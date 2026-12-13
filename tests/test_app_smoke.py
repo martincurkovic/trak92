@@ -217,3 +217,65 @@ def test_metronome_makes_one_click_per_beat(app):
     assert all(message[0] == 0x99 for _, message in clicks)
     # First click of a bar is accented.
     assert clicks[0][1][2] > clicks[1][1][2]
+
+
+def _transport_button(app, action):
+    return next(rect for rect, name in app.arrange.transport._hits if name == action)
+
+
+def test_transport_play_button_starts_and_stops(app):
+    app.draw()
+    app.arrange.mouse_down(_transport_button(app, "play").center, app)
+    assert app.playing
+
+    app.arrange.mouse_down(_transport_button(app, "stop").center, app)
+    assert not app.playing
+
+
+def test_transport_record_button_arms_and_disarms(app):
+    app.draw()
+    app.arrange.mouse_down(_transport_button(app, "rec").center, app)
+    assert app.armed
+
+    app.arrange.mouse_down(_transport_button(app, "rec").center, app)
+    assert not app.armed
+
+
+def test_transport_rewind_and_forward_move_a_bar(app):
+    app.draw()
+    app.playhead = app.song.ppqn * 4
+    app.arrange.mouse_down(_transport_button(app, "rew").center, app)
+    assert app.playhead == 0
+
+    app.arrange.mouse_down(_transport_button(app, "fwd").center, app)
+    assert app.playhead == app.song.ppqn * 4
+
+
+def test_return_to_zero_stops_and_rewinds(app):
+    app.draw()
+    app.playhead = 5000
+    app.arrange.mouse_down(_transport_button(app, "rr").center, app)
+    assert app.playhead == 0
+    assert not app.playing
+
+
+def test_tempo_can_be_typed_into_the_transport_and_undone(app):
+    app.arrange.transport.begin_tempo(app)
+    for key in (pygame.K_1, pygame.K_4, pygame.K_0):
+        assert app.arrange.key_down(press(key), app) is True
+    app.arrange.key_down(press(pygame.K_RETURN), app)
+
+    assert abs(app.song.tempos[0].bpm - 140.0) < 1e-9
+    assert not app.arrange.transport.editing
+
+    restored = app.history.undo(app.song)
+    assert restored is not None
+    assert abs(restored.tempos[0].bpm - 120.0) < 1e-9
+
+
+def test_tempo_input_is_clamped(app):
+    app.commit_tempo("9000")
+    assert app.song.tempos[0].bpm == 300.0
+
+    app.commit_tempo("nonsense")
+    assert app.song.tempos[0].bpm == 300.0

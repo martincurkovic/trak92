@@ -37,8 +37,8 @@ X201/T410 (2010), possibly back to T60/X60 (2006). Assume:
 
 ## Status
 
-Arrange page, Key Edit with note editing, List Edit, MIDI recording with
-metronome, working menus, SMF load/save, transport, snapshot undo. 59 tests.
+Arrange page with transport bar, Key Edit with note editing, List Edit, MIDI
+recording with metronome, working menus, SMF load/save, snapshot undo. 71 tests.
 
 Measured on an M-series Mac, 3000 events at 1 ms spacing:
 
@@ -55,8 +55,8 @@ Still unverified on the actual target hardware.
 1. Run `tools/jitter_report.py` on the ThinkPad; tune `EARLY`/`SPIN`.
 2. Punch-in / overdub: merge a take into an existing part instead of adding one.
 3. Drum Edit; note length by dragging an edge; multi-note selection.
-4. Tempo editing and MIDI clock sync.
-5. A count-in before recording starts.
+4. Tempo changes over time (the model supports them; the UI edits only the first).
+5. MIDI clock sync, and a count-in before recording starts.
 
 ## Design decisions worth remembering
 

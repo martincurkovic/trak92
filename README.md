@@ -7,12 +7,12 @@ Working title. The folder is deliberately generic until the project earns a name
 
 ## Status
 
-Working, and usable for simple work: arrange page, Key Edit (piano roll), List
-Edit (every event, editable), MIDI recording with a metronome, working menus,
-Standard MIDI File load/save, transport, and snapshot undo.
+Working, and usable for simple work: arrange page with a transport bar, Key Edit
+(piano roll), List Edit (every event, editable), MIDI recording with a
+metronome, working menus, Standard MIDI File load/save, and snapshot undo.
 
 Not there yet: Drum Edit, multi-note selection, resizing a note by dragging its
-edge, tempo editing, punch-in/overdub, MIDI clock sync.
+edge, tempo changes over time, punch-in/overdub, MIDI clock sync.
 
 ## Requirements
 
@@ -60,6 +60,22 @@ it to a synth without configuring anything.
 | `Left` / `Right` | nudge by one grid step |
 | `Delete` | delete the selection |
 | `Q` | quantise the part |
+
+## Transport bar
+
+Across the top of the arrange window:
+
+| Button | Action |
+|---|---|
+| `|◀` | return to zero and stop |
+| `◀◀` / `▶▶` | back / forward one bar |
+| `■` | stop |
+| `▶` | play / stop |
+| `●` | arm recording (inverts when armed) |
+| metronome | click on / off (inverts when on) |
+
+Click the tempo field and type a new tempo; `Enter` commits, `Esc` cancels.
+Tempo is clamped to 20–300 bpm and the change is undoable.
 
 ## Recording
 
