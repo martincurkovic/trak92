@@ -47,6 +47,9 @@ def default_menus() -> List[Menu]:
             Item("List Edit", "list_edit", "Ctrl L"),
         ]),
         Menu("Options", [
+            Item("Record Arm", "arm", "R"),
+            Item("Metronome", "metronome", "M"),
+            Item(separator=True),
             Item("Zoom 1x", "zoom1"),
             Item("Zoom 2x", "zoom2"),
             Item("Zoom 3x", "zoom3"),

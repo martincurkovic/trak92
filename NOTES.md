@@ -37,8 +37,8 @@ X201/T410 (2010), possibly back to T60/X60 (2006). Assume:
 
 ## Status
 
-Arrange page, Key Edit with note editing, SMF load/save, transport, snapshot
-undo. 31 tests.
+Arrange page, Key Edit with note editing, List Edit, MIDI recording with
+metronome, working menus, SMF load/save, transport, snapshot undo. 59 tests.
 
 Measured on an M-series Mac, 3000 events at 1 ms spacing:
 
@@ -53,10 +53,10 @@ Still unverified on the actual target hardware.
 ## Next
 
 1. Run `tools/jitter_report.py` on the ThinkPad; tune `EARLY`/`SPIN`.
-2. Note length by dragging an edge; multi-note selection.
-3. List Edit (every event, editable) — the other half of the Cubase feel.
-4. Tempo editing, MIDI clock sync, MIDI recording.
-5. `git init` when the name is settled.
+2. Punch-in / overdub: merge a take into an existing part instead of adding one.
+3. Drum Edit; note length by dragging an edge; multi-note selection.
+4. Tempo editing and MIDI clock sync.
+5. A count-in before recording starts.
 
 ## Design decisions worth remembering
 
@@ -69,5 +69,15 @@ Still unverified on the actual target hardware.
   object, so a held reference would go stale.
 - **Each panel owns a surface** the size of its content area, so clipping is
   free and panels never need to know where they are on screen.
+- **The MIDI thread only enqueues.** `ports.MidiIn` pushes `(host_time, bytes)`
+  into a `queue.Queue`; the UI thread drains it in `update()` and converts
+  timestamps to ticks using the transport's own origin. That keeps recording in
+  the same timebase as playback, and keeps the song off the callback thread.
+- **Recording produces a new part per take**, named `Rec`. Merging into an
+  existing part is punch-in/overdub and needs overlap rules, so it is separate.
+- **rtmidi teardown is dangerous on macOS.** Destroying a `MidiIn` that still
+  has a callback registered aborts the process inside CoreMIDI (-304). Always
+  `cancel_callback()` before `close_port()`. This cost an afternoon; it is in
+  `ports.MidiIn.close()` now.
 
 

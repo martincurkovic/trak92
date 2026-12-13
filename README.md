@@ -8,11 +8,11 @@ Working title. The folder is deliberately generic until the project earns a name
 ## Status
 
 Working, and usable for simple work: arrange page, Key Edit (piano roll), List
-Edit (every event, editable), working menus, Standard MIDI File load/save,
-transport, and snapshot undo.
+Edit (every event, editable), MIDI recording with a metronome, working menus,
+Standard MIDI File load/save, transport, and snapshot undo.
 
 Not there yet: Drum Edit, multi-note selection, resizing a note by dragging its
-edge, tempo editing, MIDI clock sync, MIDI recording.
+edge, tempo editing, punch-in/overdub, MIDI clock sync.
 
 ## Requirements
 
@@ -42,6 +42,8 @@ it to a synth without configuring anything.
 | `Home` | return to zero |
 | double-click a part | open it in Key Edit |
 | `Ctrl/Cmd+L` | open List Edit |
+| `R` | arm / disarm recording |
+| `M` | metronome on / off |
 | `Ctrl/Cmd+Z`, `Shift+Ctrl/Cmd+Z` | undo, redo |
 | `Ctrl/Cmd+1/2/3` | zoom |
 | `Ctrl/Cmd+O`, `Ctrl/Cmd+S` | open, save |
@@ -58,6 +60,26 @@ it to a synth without configuring anything.
 | `Left` / `Right` | nudge by one grid step |
 | `Delete` | delete the selection |
 | `Q` | quantise the part |
+
+## Recording
+
+1. Click the part on the track you want to record into, to select that track.
+2. Press `R`. The status bar shows `ARM 01`.
+3. Press `Space`. Recording begins at the playhead and the status shows `REC 01`.
+4. Play. Note marks appear on the track as they arrive.
+5. `Space` or `Esc` stops. The take becomes a part called `Rec`.
+
+`M` turns on a metronome: accented click on the first beat of each bar, plain
+clicks on the other three, on channel 10.
+
+The default input is a virtual port called `midi-sequencer in`, so another
+application can send to it. `--midi-in PORT` uses a real one instead. Incoming
+notes are echoed to the output while `thru` is on, so you hear yourself.
+
+Don't route the app's own output back into its input — `thru` would feed back.
+
+Each take is a new part. Recording over an existing part does not merge or
+overwrite it yet; that is punch-in/overdub, and it is the next thing.
 
 ### List Edit
 

@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import queue
 import sys
 import time
 
 import pygame
 
-from seqcore import ports, smf
+from seqcore import ports, recording, smf
 from seqcore.history import History
 from seqcore.model import Note, Part, Song, Track
 from seqcore.scheduler import Dispatcher, build_schedule
@@ -146,6 +147,14 @@ class ArrangePanel(Panel):
                     chrome.frame(surface, block, 2)
                 app.small.draw(surface, part.name, block.x + 5, block.y + 2, chrome.BLACK)
 
+            # Live feedback: notes appear as they arrive, before the part exists.
+            if app.recording and index == app.record_track:
+                for tick, message in app.capture:
+                    if (message[0] & 0xF0) == 0x90 and len(message) >= 3 and message[2] > 0:
+                        x = NAME_W + int(tick * PX_PER_TICK) - scroll_px
+                        if NAME_W <= x < width:
+                            surface.fill(chrome.BLACK, (x, y + 3, 3, ROW_H - 7))
+
         playhead_x = NAME_W + int(app.playhead * PX_PER_TICK) - scroll_px
         if NAME_W <= playhead_x < width:
             pygame.draw.line(surface, chrome.BLACK, (playhead_x, 0),
@@ -161,6 +170,18 @@ class ArrangePanel(Panel):
         )
         app.small.draw(surface, "PLAY" if app.playing else "STOP",
                        width - 56, status.y + 3, chrome.BLACK)
+
+        flags = []
+        if app.recording:
+            flags.append("REC %02d" % (app.record_track + 1))
+        elif app.armed:
+            track = app.arrange.selection[0] + 1 if app.arrange.selection else 1
+            flags.append("ARM %02d" % track)
+        if app.metronome:
+            flags.append("METRO")
+        if flags:
+            app.small.draw(surface, "   ".join(flags), width - 210, status.y + 3,
+                           chrome.BLACK)
 
     # -- events ------------------------------------------------------------
 
@@ -179,7 +200,7 @@ class ArrangePanel(Panel):
 
 
 class App:
-    def __init__(self, midi_port=None):
+    def __init__(self, midi_port=None, midi_in_port=None):
         self.screen = Screen(title="midi-sequencer")
         self.font = Font(12)
         self.small = Font(10)
@@ -193,6 +214,17 @@ class App:
         self._start_seconds = 0.0
         self._start_tick = 0
         self.dispatcher = Dispatcher(self.send)
+
+        # Recording. The MIDI thread only ever puts into this queue.
+        self.inbox = queue.Queue()
+        self.armed = False
+        self.recording = False
+        self.capture = []
+        self.record_track = 0
+        self._record_start_tick = 0
+        self.metronome = False
+        self.thru = True
+
         self.menus = menu.default_menus()
         self.open_menu = None
         self.mouse = (0, 0)
@@ -202,6 +234,7 @@ class App:
         self.wm = WindowManager()
         self.arrange = self.wm.add(ArrangePanel(self, (0, MENU_H, 1024, 768 - MENU_H)))
         self.midi = self._open_midi(midi_port)
+        self.midi_in = self._open_midi_in(midi_in_port)
 
     def _open_midi(self, midi_port):
         try:
@@ -211,6 +244,25 @@ class App:
         except Exception as error:  # no MIDI stack, no hardware, no problem
             print("MIDI unavailable (%s); playing silently" % error, file=sys.stderr)
             return None
+
+    def _open_midi_in(self, midi_in_port):
+        try:
+            midi_in = ports.MidiIn(midi_in_port, virtual=midi_in_port is None)
+            midi_in.start(self._on_midi_in)
+            return midi_in
+        except Exception as error:
+            print("MIDI input unavailable (%s); recording disabled" % error,
+                  file=sys.stderr)
+            return None
+
+    def _on_midi_in(self, host_time, message):
+        """Runs on the MIDI thread. Queue, echo, and get out."""
+        self.inbox.put((host_time, message))
+        if self.thru:
+            try:
+                self.send(message)
+            except Exception:
+                pass
 
     def changed(self) -> None:
         self.dirty = True
@@ -245,17 +297,41 @@ class App:
     def play(self):
         self._start_tick = int(self.playhead)
         schedule = build_schedule(self.song, self._start_tick)
-        if not schedule:
+        if self.metronome:
+            horizon = max(self.song.length_ticks,
+                          self._start_tick + self.song.ppqn * 4 * 8)
+            schedule.extend(self._clicks(self._start_tick, horizon))
+            schedule.sort(key=lambda item: item[0])
+        if not schedule and not self.armed:
             return
         self._origin = time.perf_counter()
         self._start_seconds = self.song.tempo_map.seconds_at(self._start_tick)
         self.dispatcher.start(schedule, self._origin)
         self.playing = True
+        if self.armed:
+            self._begin_recording()
+
+    def _clicks(self, start_tick, end_tick):
+        ppqn = self.song.ppqn
+        tempo_map = self.song.tempo_map
+        origin = tempo_map.seconds_at(start_tick)
+        clicks = []
+        tick = (start_tick // ppqn) * ppqn
+        while tick < end_tick:
+            if tick >= start_tick:
+                accent = tick % (ppqn * 4) == 0
+                clicks.append((tempo_map.seconds_at(tick) - origin,
+                               (0x99, 76 if accent else 77,
+                                112 if accent else 72)))
+            tick += ppqn
+        return clicks
 
     def stop(self, rewind=False):
         position = self.position() if self.playing else self.playhead
         self.dispatcher.stop()
         self.dispatcher.join(0.25)
+        if self.recording:
+            self._finish_recording()
         for message in ports.panic():
             self.send(message)
         self.playing = False
@@ -264,11 +340,55 @@ class App:
     def toggle_play(self):
         self.stop() if self.playing else self.play()
 
+    def tick_at_time(self, host_time):
+        """A wall-clock instant to a song tick, using the transport's own origin."""
+        return self.song.tempo_map.tick_at(
+            self._start_seconds + (host_time - self._origin))
+
     def position(self):
         if not self.playing:
             return self.playhead
-        elapsed = time.perf_counter() - self._origin
-        return self.song.tempo_map.tick_at(self._start_seconds + elapsed)
+        return self.tick_at_time(time.perf_counter())
+
+    # -- recording ---------------------------------------------------------
+
+    def _begin_recording(self):
+        self.capture = []
+        self.recording = True
+        self._record_start_tick = self._start_tick
+        self.record_track = self.arrange.selection[0] if self.arrange.selection else 0
+
+    def _drain_input(self):
+        while True:
+            try:
+                host_time, message = self.inbox.get_nowait()
+            except queue.Empty:
+                return
+            if self.recording:
+                tick = int(self.tick_at_time(host_time))
+                self.capture.append((max(self._record_start_tick, tick), message))
+
+    def _finish_recording(self):
+        self.recording = False
+        captured, self.capture = self.capture, []
+        if not captured:
+            return
+        notes, events = recording.build(captured, self._record_start_tick)
+        if not notes and not events:
+            return
+
+        if not self.song.tracks:
+            self.song.tracks.append(Track(name="Track 1"))
+        index = min(self.record_track, len(self.song.tracks) - 1)
+        end = max([note.end for note in notes]
+                  + [event.tick for event in events]
+                  + [self.song.ppqn * 4])
+
+        self.history.push(self.song)
+        self.song.tracks[index].parts.append(
+            Part(start=self._record_start_tick, length=end, name="Rec",
+                 notes=notes, events=events))
+        self.changed()
 
     def bar_beat(self, tick):
         ppqn = self.song.ppqn
@@ -276,10 +396,13 @@ class App:
         return bar + 1, rest // ppqn + 1
 
     def update(self):
+        self._drain_input()
         if not self.playing:
             return
         position = self.position()
-        if position >= self.song.length_ticks:
+        # While recording, keep going past the end of the song: that is how an
+        # empty song gets its first part.
+        if not self.recording and position >= self.song.length_ticks:
             self.stop(rewind=True)
         else:
             self.playhead = position
@@ -387,6 +510,10 @@ class App:
             self.open_key_edit(*(self.arrange.selection or (0, 0)))
         elif action == "list_edit":
             self.open_list_edit()
+        elif action == "arm":
+            self.armed = not self.armed
+        elif action == "metronome":
+            self.metronome = not self.metronome
         elif action.startswith("zoom"):
             self.screen.set_zoom(int(action[-1]))
 
@@ -415,6 +542,10 @@ class App:
 
         if event.key == pygame.K_SPACE:
             self.toggle_play()
+        elif event.key == pygame.K_r:
+            self.armed = not self.armed
+        elif event.key == pygame.K_m:
+            self.metronome = not self.metronome
         elif event.key == pygame.K_ESCAPE:
             self.stop()
         elif event.key == pygame.K_HOME:
@@ -433,6 +564,20 @@ class App:
         elif accel and event.key == pygame.K_q:
             self.running = False
 
+    def close(self) -> None:
+        if self.midi_in is not None:
+            try:
+                self.midi_in.close()
+            except Exception:
+                pass
+            self.midi_in = None
+        if self.midi is not None:
+            try:
+                self.midi.close()
+            except Exception:
+                pass
+            self.midi = None
+
     def run(self):
         clock = pygame.time.Clock()
         try:
@@ -445,6 +590,7 @@ class App:
                 clock.tick(60)
         finally:
             self.stop()
+            self.close()
             pygame.quit()
 
 
@@ -470,13 +616,14 @@ def _ask_path(open_file: bool):
 def main(argv=None):
     parser = argparse.ArgumentParser(description="A MIDI-only linear sequencer.")
     parser.add_argument("--midi", metavar="PORT", help="output port name or index")
+    parser.add_argument("--midi-in", metavar="PORT", help="input port name or index")
     parser.add_argument("--list", action="store_true", help="list MIDI outputs and exit")
     arguments = parser.parse_args(argv)
     if arguments.list:
         for index, name in enumerate(ports.list_outputs()):
             print(index, name)
         return 0
-    App(midi_port=arguments.midi).run()
+    App(midi_port=arguments.midi, midi_in_port=arguments.midi_in).run()
     return 0
 
 

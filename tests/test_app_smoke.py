@@ -10,9 +10,23 @@ from ui.keyedit import KeyEditPanel
 from ui.listedit import ListEditPanel
 
 
+class StubInput:
+    """Stands in for ports.MidiIn so tests never touch a real MIDI stack."""
+
+    def __init__(self, *args, **kwargs):
+        self.handler = None
+
+    def start(self, handler):
+        self.handler = handler
+
+    def close(self):
+        pass
+
+
 @pytest.fixture
 def app(monkeypatch):
     monkeypatch.setattr("ui.app.ports.MidiOut", lambda *args, **kwargs: None)
+    monkeypatch.setattr("ui.app.ports.MidiIn", StubInput)
     application = App()
     application.draw()  # lays out the arrange panel
     yield application
@@ -150,3 +164,56 @@ def test_list_edit_opens_once_and_can_be_edited(app):
     rows = panel.rows()
     assert rows
     assert eventlist.describe(app.song, rows[0])[2] in ("Note", "CC 7", "Prog")
+
+
+def test_recording_captures_a_note_into_a_new_part(app):
+    app.armed = True
+    app.play()
+    assert app.recording
+
+    origin = app._origin
+    app.inbox.put((origin + 0.02, (0x90, 60, 100)))
+    app.inbox.put((origin + 0.27, (0x80, 60, 0)))
+    app.update()
+    app.stop()
+
+    part = app.song.tracks[0].parts[-1]
+    assert part.name == "Rec"
+    assert len(part.notes) == 1
+
+    note = part.notes[0]
+    assert note.pitch == 60
+    assert note.velocity == 100
+    # 0.25 s at 120 bpm and 480 ppqn is 240 ticks.
+    assert 220 <= note.length <= 260
+
+
+def test_input_is_ignored_when_not_armed(app):
+    app.play()
+    app.inbox.put((app._origin, (0x90, 60, 100)))
+    app.update()
+    app.stop()
+
+    assert all(part.name != "Rec"
+               for track in app.song.tracks for part in track.parts)
+
+
+def test_record_arm_and_metronome_actions_toggle(app):
+    assert app.armed is False
+    assert app.metronome is False
+
+    app.run_action("arm")
+    app.run_action("metronome")
+
+    assert app.armed is True
+    assert app.metronome is True
+
+
+def test_metronome_makes_one_click_per_beat(app):
+    ppqn = app.song.ppqn
+    clicks = app._clicks(0, ppqn * 5)
+
+    assert len(clicks) == 5
+    assert all(message[0] == 0x99 for _, message in clicks)
+    # First click of a bar is accented.
+    assert clicks[0][1][2] > clicks[1][1][2]

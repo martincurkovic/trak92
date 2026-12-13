@@ -7,6 +7,7 @@ servers, CI).
 
 from __future__ import annotations
 
+import time
 from typing import List, Optional, Sequence, Union
 
 PortRef = Union[int, str, None]
@@ -71,3 +72,51 @@ def panic(channels: range = range(16)) -> List[tuple]:
         messages.append((0xB0 | channel, 123, 0))
         messages.append((0xB0 | channel, 120, 0))
     return messages
+
+
+class MidiIn:
+    """Input.
+
+    The handler runs on rtmidi's own thread. Keep it short: push the message
+    somewhere thread-safe and let the UI thread do the work. Never touch the
+    song from in here.
+    """
+
+    def __init__(self, port: PortRef = None, virtual: bool = False,
+                 name: str = "midi-sequencer in"):
+        import rtmidi
+
+        self._in = rtmidi.MidiIn()
+        self._epoch = 0.0
+        if virtual:
+            self._in.open_virtual_port(name)
+        elif port is not None:
+            index = _resolve(self._in.get_ports(), port)
+            self._in.open_port(index, name)
+        # Clock, active sensing and SysEx are not useful here yet.
+        self._in.ignore_types(True, True, True)
+
+    @property
+    def open(self) -> bool:
+        return bool(self._in.is_port_open())
+
+    def start(self, handler) -> None:
+        """handler(host_time, message_tuple), host_time on the perf_counter clock."""
+        self._epoch = time.perf_counter()
+
+        def callback(message, timestamp):
+            if timestamp is None or timestamp < 0:
+                timestamp = time.perf_counter() - self._epoch
+            handler(self._epoch + timestamp, tuple(message))
+
+        self._in.set_callback(callback)
+
+    def close(self) -> None:
+        # Cancel first. Destroying an rtmidi input that still has a registered
+        # callback can abort the process inside CoreMIDI on macOS.
+        try:
+            self._in.cancel_callback()
+        except Exception:
+            pass
+        if self._in.is_port_open():
+            self._in.close_port()
