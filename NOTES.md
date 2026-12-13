@@ -38,7 +38,8 @@ X201/T410 (2010), possibly back to T60/X60 (2006). Assume:
 ## Status
 
 Arrange page with transport bar, Key Edit with note editing, List Edit, MIDI
-recording with metronome, working menus, SMF load/save, snapshot undo. 71 tests.
+recording with metronome and three record modes, working menus, SMF load/save,
+snapshot undo. 86 tests.
 
 Measured on an M-series Mac, 3000 events at 1 ms spacing:
 
@@ -53,8 +54,8 @@ Still unverified on the actual target hardware.
 ## Next
 
 1. Run `tools/jitter_report.py` on the ThinkPad; tune `EARLY`/`SPIN`.
-2. Punch-in / overdub: merge a take into an existing part instead of adding one.
-3. Drum Edit; note length by dragging an edge; multi-note selection.
+2. Drum Edit; note length by dragging an edge; multi-note selection.
+3. Cycle/loop recording, so takes can stack over a fixed range.
 4. Tempo changes over time (the model supports them; the UI edits only the first).
 5. MIDI clock sync, and a count-in before recording starts.
 
@@ -73,8 +74,10 @@ Still unverified on the actual target hardware.
   into a `queue.Queue`; the UI thread drains it in `update()` and converts
   timestamps to ticks using the transport's own origin. That keeps recording in
   the same timebase as playback, and keeps the song off the callback thread.
-- **Recording produces a new part per take**, named `Rec`. Merging into an
-  existing part is punch-in/overdub and needs overlap rules, so it is separate.
+- **Where a take goes is a user setting**, not a policy baked into the recorder.
+  `seqcore/overdub.py` owns what each mode means (new / merge / replace) and
+  `App.record_mode` owns the choice. Replace erases by range, so an empty take
+  is meaningful; that is why `_finish_recording` takes the stop position.
 - **rtmidi teardown is dangerous on macOS.** Destroying a `MidiIn` that still
   has a callback registered aborts the process inside CoreMIDI (-304). Always
   `cancel_callback()` before `close_port()`. This cost an afternoon; it is in

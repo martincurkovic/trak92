@@ -9,7 +9,7 @@ import time
 
 import pygame
 
-from seqcore import ports, recording, smf
+from seqcore import overdub, ports, recording, smf
 from seqcore.history import History
 from seqcore.model import Note, Part, Song, Tempo, Track
 from seqcore.scheduler import Dispatcher, build_schedule
@@ -184,6 +184,14 @@ class ArrangePanel(Panel):
             % (app.song.tempos[0].bpm, bar, beat, int(app.playhead)),
             8, status.y + 3, chrome.BLACK,
         )
+        if app.armed or app.recording:
+            state = "REC" if app.recording else "ARM"
+            track = (app.record_track if app.recording
+                     else (self.selection[0] if self.selection else 0)) + 1
+            app.small.draw(surface, "%s %02d  %s" % (state, track,
+                                                     overdub.SHORT[app.record_mode]),
+                           width - 232, status.y + 3, chrome.BLACK)
+
         app.small.draw(surface, "PLAY" if app.playing else "STOP",
                        width - 56, status.y + 3, chrome.BLACK)
 
@@ -256,8 +264,9 @@ class App:
         self._record_start_tick = 0
         self.metronome = False
         self.thru = True
+        self.record_mode = overdub.MERGE
 
-        self.menus = menu.default_menus()
+        self.menus = menu.default_menus(self.record_mode)
         self.open_menu = None
         self.mouse = (0, 0)
         self._menu_rects = []
@@ -363,7 +372,7 @@ class App:
         self.dispatcher.stop()
         self.dispatcher.join(0.25)
         if self.recording:
-            self._finish_recording()
+            self._finish_recording(position)
         for message in ports.panic():
             self.send(message)
         self.playing = False
@@ -400,27 +409,25 @@ class App:
                 tick = int(self.tick_at_time(host_time))
                 self.capture.append((max(self._record_start_tick, tick), message))
 
-    def _finish_recording(self):
+    def _finish_recording(self, end_position):
         self.recording = False
         captured, self.capture = self.capture, []
-        if not captured:
-            return
-        notes, events = recording.build(captured, self._record_start_tick)
-        if not notes and not events:
+        start = self._record_start_tick
+        notes, events = recording.build(captured, start)
+
+        # An empty take still means something in replace mode: it erases.
+        if not notes and not events and self.record_mode != overdub.REPLACE:
             return
 
         if not self.song.tracks:
             self.song.tracks.append(Track(name="Track 1"))
         index = min(self.record_track, len(self.song.tracks) - 1)
-        end = max([note.end for note in notes]
-                  + [event.tick for event in events]
-                  + [self.song.ppqn * 4])
+        end_tick = max(int(end_position), start + 1)
 
         self.history.push(self.song)
-        self.song.tracks[index].parts.append(
-            Part(start=self._record_start_tick, length=end, name="Rec",
-                 notes=notes, events=events))
-        self.changed()
+        if overdub.apply(self.song.tracks[index], start, notes, events,
+                         self.record_mode, end_tick) is not None:
+            self.changed()
 
     def bar_beat_tick(self, tick):
         ppqn = self.song.ppqn
@@ -573,8 +580,16 @@ class App:
             self.stop()
         elif action == "play":
             self.toggle_play()
+        elif action.startswith("mode:"):
+            self.set_record_mode(action.split(":", 1)[1])
         elif action.startswith("zoom"):
             self.screen.set_zoom(int(action[-1]))
+
+    def set_record_mode(self, mode) -> None:
+        if mode not in overdub.MODES:
+            return
+        self.record_mode = mode
+        self.menus = menu.default_menus(mode)
 
     def undo(self) -> None:
         restored = self.history.undo(self.song)

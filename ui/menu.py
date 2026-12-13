@@ -11,6 +11,8 @@ from typing import List, Optional
 
 import pygame
 
+from seqcore import overdub
+
 from ui import chrome
 
 ITEM_H = 18
@@ -22,6 +24,7 @@ class Item:
     action: Optional[str] = None
     shortcut: str = ""
     separator: bool = False
+    checked: bool = False
 
 
 @dataclass
@@ -30,7 +33,7 @@ class Menu:
     items: List[Item] = field(default_factory=list)
 
 
-def default_menus() -> List[Menu]:
+def default_menus(record_mode: str = "merge") -> List[Menu]:
     return [
         Menu("File", [
             Item("Open...", "open", "Ctrl O"),
@@ -47,6 +50,13 @@ def default_menus() -> List[Menu]:
             Item("List Edit", "list_edit", "Ctrl L"),
         ]),
         Menu("Options", [
+            Item(overdub.LABELS[overdub.NEW], "mode:" + overdub.NEW,
+                 checked=record_mode == overdub.NEW),
+            Item(overdub.LABELS[overdub.MERGE], "mode:" + overdub.MERGE,
+                 checked=record_mode == overdub.MERGE),
+            Item(overdub.LABELS[overdub.REPLACE], "mode:" + overdub.REPLACE,
+                 checked=record_mode == overdub.REPLACE),
+            Item(separator=True),
             Item("Record Arm", "arm", "R"),
             Item("Metronome", "metronome", "M"),
             Item(separator=True),
@@ -86,6 +96,11 @@ def draw_bar(target: pygame.Surface, font, width: int, height: int,
     return rects
 
 
+def _check(target, x: int, y: int, colour) -> None:
+    pygame.draw.lines(target, colour, False,
+                      [(x, y - 2), (x + 3, y + 1), (x + 8, y - 5)], 1)
+
+
 def draw_dropdown(target: pygame.Surface, font, origin, menu_index: int,
                   menus: List[Menu], mouse=None):
     """Draw the open menu below `origin`; returns [(rect, item_index)]."""
@@ -98,6 +113,8 @@ def draw_dropdown(target: pygame.Surface, font, origin, menu_index: int,
     rect = pygame.Rect(origin[0], origin[1], width, height)
     target.fill(chrome.WHITE, rect)
     chrome.frame(target, rect)
+
+    has_checks = any(item.checked for item in menu.items)
 
     rects = []
     y = rect.y + 1
@@ -112,7 +129,10 @@ def draw_dropdown(target: pygame.Surface, font, origin, menu_index: int,
         if hovered:
             target.fill(chrome.BLACK, row)
         colour = chrome.WHITE if hovered else chrome.BLACK
-        font.draw(target, item.label, row.x + 10, row.y + 2, colour)
+        if item.checked:
+            _check(target, row.x + 8, row.y + 8, colour)
+        font.draw(target, item.label, row.x + (26 if has_checks else 10),
+                  row.y + 2, colour)
         if item.shortcut:
             shortcut_width = font.width(item.shortcut)
             font.draw(target, item.shortcut, row.right - shortcut_width - 10,

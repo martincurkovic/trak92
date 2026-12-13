@@ -94,8 +94,19 @@ notes are echoed to the output while `thru` is on, so you hear yourself.
 
 Don't route the app's own output back into its input — `thru` would feed back.
 
-Each take is a new part. Recording over an existing part does not merge or
-overwrite it yet; that is punch-in/overdub, and it is the next thing.
+### Where a take goes
+
+Options → Record: New Part / Record: Overdub / Record: Replace. The active mode
+is ticked in the menu, and the status bar shows it while armed.
+
+- **New Part** — every take becomes its own part, leaving everything else alone.
+- **Overdub** (default) — the take is added to the part under the playhead.
+- **Replace** — notes that *start* inside the recorded range are removed first,
+  then the take is added. Recording nothing over a range erases it, so silence
+  is a valid take.
+
+Two deliberate limits: a note that starts before the range and sustains into it
+is left alone rather than trimmed, and controllers are never erased by Replace.
 
 ### List Edit
 

@@ -4,6 +4,7 @@ import pygame
 import pytest
 
 from seqcore import eventlist
+from seqcore.model import Note, Part
 
 from ui.app import App, ArrangePanel
 from ui.keyedit import KeyEditPanel
@@ -167,6 +168,7 @@ def test_list_edit_opens_once_and_can_be_edited(app):
 
 
 def test_recording_captures_a_note_into_a_new_part(app):
+    app.record_mode = "new"
     app.armed = True
     app.play()
     assert app.recording
@@ -279,3 +281,57 @@ def test_tempo_input_is_clamped(app):
 
     app.commit_tempo("nonsense")
     assert app.song.tempos[0].bpm == 300.0
+
+
+def test_default_record_mode_is_overdub(app):
+    assert app.record_mode == "merge"
+
+
+def test_new_mode_always_makes_a_part(app):
+    app.record_mode = "new"
+    app.song.tracks[0].parts = []
+    app._record_start_tick = 0
+    app.recording = True
+    app.capture = [(0, (0x90, 60, 100)), (240, (0x80, 60, 0))]
+
+    app._finish_recording(240)
+
+    assert len(app.song.tracks[0].parts) == 1
+    assert app.song.tracks[0].parts[0].notes[0].pitch == 60
+
+
+def test_overdub_merges_into_the_part_under_the_playhead(app):
+    part = Part(0, 3840, "P", notes=[Note(0, 120, 60, 100, 0)])
+    app.song.tracks[0].parts = [part]
+    app.record_mode = "merge"
+    app._record_start_tick = 960
+    app.recording = True
+    app.capture = [(960, (0x90, 64, 100)), (1080, (0x80, 64, 0))]
+
+    app._finish_recording(1100)
+
+    assert len(app.song.tracks[0].parts) == 1
+    assert sorted(note.pitch for note in part.notes) == [60, 64]
+    assert part.notes[-1].tick == 960
+
+
+def test_replace_removes_notes_starting_inside_the_range(app):
+    part = Part(0, 3840, "P", notes=[Note(0, 120, 60, 100, 0),
+                                     Note(960, 120, 64, 100, 0)])
+    app.song.tracks[0].parts = [part]
+    app.record_mode = "replace"
+    app._record_start_tick = 500
+    app.recording = True
+    app.capture = [(600, (0x90, 66, 100)), (700, (0x80, 66, 0))]
+
+    app._finish_recording(1500)
+
+    assert sorted(note.pitch for note in part.notes) == [60, 66]
+
+
+def test_record_mode_action_updates_the_menu_checkmark(app):
+    app.run_action("mode:replace")
+
+    assert app.record_mode == "replace"
+    options = app.menus[3]
+    assert [item.label for item in options.items if item.checked] == ["Record: Replace"]
