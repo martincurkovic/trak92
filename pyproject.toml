@@ -1,0 +1,23 @@
+[project]
+name = "midi-sequencer"
+version = "0.1.0.dev0"
+description = "A MIDI-only linear sequencer in the spirit of early-90s Cubase"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "pygame-ce>=2.5.0",
+    "python-rtmidi>=1.5.8",
+]
+
+[dependency-groups]
+dev = ["pytest>=8.0"]
+
+[tool.uv]
+# An application, not a library: nothing to build or install. `uv run` puts the
+# repo root on sys.path, so `seqcore` and `ui` import without packaging.
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-q"
