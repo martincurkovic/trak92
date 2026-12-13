@@ -8,6 +8,7 @@ from seqcore.model import Note, Part
 
 from ui.app import App, ArrangePanel
 from ui.keyedit import KeyEditPanel
+from ui.drumedit import DrumEditPanel
 from ui.listedit import ListEditPanel
 
 
@@ -138,7 +139,8 @@ def test_menu_click_opens_list_edit(app):
     assert app.open_menu == 2
 
     app.draw()  # lays out the dropdown
-    list_item = next(rect for rect, index in app._dropdown_rects if index == 1)
+    list_item = next(rect for rect, index in app._dropdown_rects
+                     if app.menus[2].items[index].action == "list_edit")
     assert app._click_menu(list_item.center) is True
 
     assert app.open_menu is None
@@ -335,3 +337,63 @@ def test_record_mode_action_updates_the_menu_checkmark(app):
     assert app.record_mode == "replace"
     options = app.menus[3]
     assert [item.label for item in options.items if item.checked] == ["Record: Replace"]
+
+
+def open_drum_panel(app):
+    app.arrange.selection = (3, 0)  # the demo's Drums track
+    app.open_drum_edit()
+    return next(panel for panel in app.wm.panels
+                if isinstance(panel, DrumEditPanel))
+
+
+def test_drum_edit_shows_the_core_kit_even_when_the_part_is_sparse(app):
+    panel = open_drum_panel(app)
+    assert 36 in panel.rows()
+    assert 46 in panel.rows()      # not in the demo part
+    assert len(panel.rows()) >= 16
+
+
+def test_drum_edit_click_adds_then_removes_a_hit(app):
+    panel = open_drum_panel(app)
+    part = panel.part
+    cell = panel._cell(panel.rows().index(46), 2)
+
+    panel.mouse_down(cell.center, app)
+    added = [note for note in part.notes if note.pitch == 46]
+    assert len(added) == 1
+    assert added[0].tick == 2 * panel.step_ticks
+
+    panel.mouse_down(cell.center, app)
+    assert [note for note in part.notes if note.pitch == 46] == []
+
+
+def test_drum_edit_opens_once(app):
+    open_drum_panel(app)
+    app.open_drum_edit()
+    assert len([p for p in app.wm.panels if isinstance(p, DrumEditPanel)]) == 1
+
+
+def test_drum_edit_keys_move_the_cursor_and_toggle(app):
+    panel = open_drum_panel(app)
+    start = panel.selected
+
+    assert panel.key_down(press(pygame.K_RIGHT), app) is True
+    assert panel.selected == (start[0], start[1] + 1)
+
+    before = len(panel.part.notes)
+    panel.key_down(press(pygame.K_SPACE), app)
+    assert len(panel.part.notes) == before + 1
+
+
+def test_mute_box_silences_a_track(app):
+    app.draw()
+    _, _, rows = app.arrange._layout()
+    _, mute_box = app.arrange._row_boxes(1, rows)
+
+    app.arrange.mouse_down(mute_box.center, app)
+    assert app.song.tracks[1].mute is True
+
+    # The demo bass is on channel 1, so nothing on that channel should play.
+    messages = [message for _, message in app.song.events_absolute()]
+    assert messages
+    assert not any((message[0] & 0x0F) == 1 for message in messages)

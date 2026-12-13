@@ -62,6 +62,7 @@ class ListEditPanel(Panel):
             self.first = self.selected - visible + 1
         self.first = max(0, min(self.first, max(0, len(rows) - visible)))
 
+        surface.fill(chrome.FACE, (0, 0, width, HEADER_H - 2))
         x = 4
         for heading, column_width, _ in COLUMNS:
             app.small.draw(surface, heading.upper(), x, 3, chrome.BLACK)

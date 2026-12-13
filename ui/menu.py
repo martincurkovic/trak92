@@ -6,6 +6,7 @@ they were in System 7, and it keeps them out of the panel z-order problem.
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from typing import List, Optional
 
@@ -47,6 +48,7 @@ def default_menus(record_mode: str = "merge") -> List[Menu]:
         ]),
         Menu("View", [
             Item("Key Edit", "key_edit"),
+            Item("Drum Edit", "drum_edit", "Ctrl D"),
             Item("List Edit", "list_edit", "Ctrl L"),
         ]),
         Menu("Options", [
@@ -76,11 +78,15 @@ def _apple(target, x: int, y: int) -> None:
 def draw_bar(target: pygame.Surface, font, width: int, height: int,
              menus: List[Menu], open_index: Optional[int] = None):
     """Returns [(rect, menu_index)]."""
-    target.fill(chrome.WHITE, (0, 0, width, height))
+    target.fill(chrome.FACE, (0, 0, width, height))
     pygame.draw.line(target, chrome.BLACK, (0, height - 1), (width - 1, height - 1))
     _apple(target, 7, height // 2 - 1)
 
     centre_y = (height - font.height()) // 2
+
+    # System 7 put the clock at the right-hand end of the menu bar.
+    clock = time.strftime("%I:%M %p").lstrip("0")
+    font.draw(target, clock, width - font.width(clock) - 12, centre_y, chrome.BLACK)
     rects = []
     x = 16
     for index, menu in enumerate(menus):

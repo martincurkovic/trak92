@@ -37,9 +37,9 @@ X201/T410 (2010), possibly back to T60/X60 (2006). Assume:
 
 ## Status
 
-Arrange page with transport bar, Key Edit with note editing, List Edit, MIDI
-recording with metronome and three record modes, working menus, SMF load/save,
-snapshot undo. 86 tests.
+Arrange page with transport bar, Key Edit, Drum Edit, List Edit, MIDI recording
+with metronome and three record modes, working menus, SMF load/save, snapshot
+undo. 94 tests.
 
 Measured on an M-series Mac, 3000 events at 1 ms spacing:
 
@@ -54,10 +54,20 @@ Still unverified on the actual target hardware.
 ## Next
 
 1. Run `tools/jitter_report.py` on the ThinkPad; tune `EARLY`/`SPIN`.
-2. Drum Edit; note length by dragging an edge; multi-note selection.
+2. Note length by dragging an edge; multi-note selection.
 3. Cycle/loop recording, so takes can stack over a fixed range.
 4. Tempo changes over time (the model supports them; the UI edits only the first).
 5. MIDI clock sync, and a count-in before recording starts.
+
+## Visual reference
+
+Matched against a screenshot of MIDI-only Cubase on System 7:
+
+- grey window body, white data fields, black 1px rules; no gradients
+- 16px track rows, not 24; 18px header band with A / M / TRACK and bar numbers
+- transport strip along the bottom, not the top: buttons, Click, then labelled
+  fields for Tempo / Song Position / Signature
+- clock at the right end of the menu bar
 
 ## Design decisions worth remembering
 

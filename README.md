@@ -7,12 +7,13 @@ Working title. The folder is deliberately generic until the project earns a name
 
 ## Status
 
-Working, and usable for simple work: arrange page with a transport bar, Key Edit
-(piano roll), List Edit (every event, editable), MIDI recording with a
-metronome, working menus, Standard MIDI File load/save, and snapshot undo.
+Working, and usable for simple work: arrange page with transport bar, Key Edit
+(piano roll), Drum Edit (step grid), List Edit (every event, editable), MIDI
+recording with a metronome and three record modes, working menus, Standard MIDI
+File load/save, and snapshot undo.
 
-Not there yet: Drum Edit, multi-note selection, resizing a note by dragging its
-edge, tempo changes over time, punch-in/overdub, MIDI clock sync.
+Not there yet: multi-note selection, resizing a note by dragging its edge,
+tempo changes over time, cycle recording, MIDI clock sync.
 
 ## Requirements
 
@@ -41,7 +42,10 @@ it to a synth without configuring anything.
 | `Esc` | stop |
 | `Home` | return to zero |
 | double-click a part | open it in Key Edit |
+| click `A` | arm that track for recording |
+| click `M` | mute that track |
 | `Ctrl/Cmd+L` | open List Edit |
+| `Ctrl/Cmd+D` | open Drum Edit for the selected part |
 | `R` | arm / disarm recording |
 | `M` | metronome on / off |
 | `Ctrl/Cmd+Z`, `Shift+Ctrl/Cmd+Z` | undo, redo |
@@ -107,6 +111,17 @@ is ticked in the menu, and the status bar shows it while armed.
 
 Two deliberate limits: a note that starts before the range and sustains into it
 is left alone rather than trimmed, and controllers are never erased by Replace.
+
+### Drum Edit
+
+One row per drum sound, one column per sixteenth. Click a cell to add a hit,
+click it again to remove it. The core kit (kick through ride) is always shown,
+so you can add a sound the part does not use yet.
+
+| Key | Action |
+|---|---|
+| arrows | move the cell cursor |
+| `Space` / `Enter` | add or remove a hit |
 
 ### List Edit
 

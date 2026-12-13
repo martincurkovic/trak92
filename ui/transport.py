@@ -1,8 +1,8 @@
 """The transport strip.
 
-Buttons, tempo and position, drawn in the System 7 idiom: 1px frames, symbols
-rather than glyphs (a font may not have a play triangle), and numbers laid out
-in fixed cells so the position readout does not shuffle as it counts.
+Bottom of the arrange window, laid out like the original: transport buttons on
+the left, then a click button, then labelled data fields. Symbols are drawn as
+shapes so no font can break them.
 """
 
 from __future__ import annotations
@@ -11,10 +11,11 @@ import pygame
 
 from ui import chrome
 
-BUTTON_W = 26
-BUTTON_H = 20
-BUTTON_GAP = 2
+HEIGHT = 52
+BUTTON_W = 30
+BUTTON_H = 24
 
+# (action, label for tests)
 BUTTONS = (
     ("rr", "return to zero"),
     ("rew", "rewind a bar"),
@@ -22,7 +23,7 @@ BUTTONS = (
     ("stop", "stop"),
     ("play", "play"),
     ("rec", "record"),
-    ("metro", "metronome"),
+    ("metro", "click"),
 )
 
 
@@ -40,85 +41,94 @@ class TransportBar:
 
     def draw(self, target, font, app, rect):
         self.rect = pygame.Rect(rect)
-        target.fill(chrome.WHITE, self.rect)
-        pygame.draw.line(target, chrome.BLACK, (self.rect.x, self.rect.bottom - 1),
-                         (self.rect.right - 1, self.rect.bottom - 1))
+        target.fill(chrome.FACE, self.rect)
+        pygame.draw.line(target, chrome.BLACK, (self.rect.x, self.rect.y),
+                         (self.rect.right - 1, self.rect.y))
 
-        y = self.rect.y + (self.rect.height - BUTTON_H) // 2
+        y = self.rect.y + 18
         self._hits = []
-        x = self.rect.x + 6
-        for action, _ in BUTTONS:
-            button = pygame.Rect(x, y, BUTTON_W, BUTTON_H)
-            self._draw_button(target, button, action, app)
-            self._hits.append((button, action))
-            x += BUTTON_W + BUTTON_GAP
+        x = self.rect.x + 8
+        for action, _ in BUTTONS[:-1]:
+            box = pygame.Rect(x, y, BUTTON_W, BUTTON_H)
+            self._draw_symbol_button(target, box, action, app)
+            self._hits.append((box, action))
+            x += BUTTON_W + 3
+
+        click = pygame.Rect(x + 6, y, 46, BUTTON_H)
+        chrome.button(target, app.small, click, "Click", active=app.metronome)
+        self._hits.append((click, "metro"))
+        x = click.right + 18
 
         cell = font.width("0") + 1
-        x += 16
-        app.small.draw(target, "TEMPO", x, y + 5, chrome.BLACK)
-        x += app.small.width("TEMPO") + 6
 
-        self._tempo_rect = pygame.Rect(x, y, cell * 5 + 12, BUTTON_H)
-        if self.editing:
-            text = self.buffer + "_"
-        else:
-            text = "%.1f" % app.song.tempos[0].bpm
-        self._field(target, font, self._tempo_rect, text, cell)
-
-        x = self._tempo_rect.right + 24
-        app.small.draw(target, "POSITION", x, y + 5, chrome.BLACK)
-        x += app.small.width("POSITION") + 8
+        self._tempo_rect, x = self._labelled_field(
+            target, font, app.small, x, y, "TEMPO",
+            self.buffer + "_" if self.editing else "%.1f" % app.song.tempos[0].bpm,
+            cell * 5 + 14, cell)
 
         bar, beat, tick = app.bar_beat_tick(app.playhead)
-        self._fixed_text(target, font, "%03d.%02d.%03d" % (bar, beat, tick), x, y, cell)
+        _, x = self._labelled_field(target, font, app.small, x, y, "SONG POSITION",
+                                    "%03d.%02d.%03d" % (bar, beat, tick),
+                                    cell * 11 + 14, cell)
+        self._labelled_field(target, font, app.small, x, y, "SIGNATURE", "4/4",
+                             cell * 3 + 14, cell)
+
+        if app.armed or app.recording:
+            state = "REC" if app.recording else "ARM"
+            track = app.record_track + 1
+            app.small.draw(target, "%s %02d" % (state, track),
+                           self.rect.right - 150, self.rect.y + 20, chrome.BLACK)
+            app.small.draw(target, app.record_mode.upper(),
+                           self.rect.right - 150, self.rect.y + 32, chrome.BLACK)
+
         return self._hits
 
-    def _draw_button(self, target, rect, action, app):
+    def _labelled_field(self, target, font, small, x, y, label, value, width, cell):
+        small.draw(target, label, x + 1, y - 13, chrome.BLACK)
+        box = chrome.field(target, pygame.Rect(x, y, width, BUTTON_H))
+        text_y = box.y + (box.height - font.height()) // 2
+        self._fixed_text(target, font, value, box.x + 7, text_y, cell)
+        return box, box.right + 18
+
+    def _draw_symbol_button(self, target, rect, action, app):
         active = {
             "play": app.playing,
             "rec": app.armed or app.recording,
             "metro": app.metronome,
         }.get(action, False)
 
-        target.fill(chrome.WHITE, rect)
-        chrome.frame(target, rect)
         if active:
-            target.fill(chrome.BLACK, rect.inflate(-2, -2))
-        self._symbol(target, rect, action, chrome.WHITE if active else chrome.BLACK)
+            target.fill(chrome.BLACK, rect)
+            colour = chrome.WHITE
+        else:
+            target.fill(chrome.WHITE, rect)
+            pygame.draw.rect(target, chrome.BLACK, rect, 1)
+            colour = chrome.BLACK
+        self._symbol(target, rect, action, colour)
 
     def _symbol(self, target, rect, action, colour):
         cx, cy = rect.center
         if action == "play":
             pygame.draw.polygon(target, colour, [
-                (cx - 4, cy - 5), (cx - 4, cy + 5), (cx + 5, cy)])
+                (cx - 4, cy - 6), (cx - 4, cy + 6), (cx + 6, cy)])
         elif action == "stop":
-            target.fill(colour, (cx - 4, cy - 4, 8, 8))
+            target.fill(colour, (cx - 4, cy - 4, 9, 9))
         elif action == "rec":
-            pygame.draw.circle(target, colour, (cx, cy), 4)
+            pygame.draw.circle(target, colour, (cx, cy), 5)
         elif action == "rr":
-            target.fill(colour, (cx - 6, cy - 5, 2, 10))
+            target.fill(colour, (cx - 7, cy - 6, 2, 13))
             pygame.draw.polygon(target, colour, [
-                (cx + 4, cy - 5), (cx + 4, cy + 5), (cx - 3, cy)])
+                (cx + 5, cy - 6), (cx + 5, cy + 6), (cx - 4, cy)])
         elif action == "rew":
             pygame.draw.polygon(target, colour, [
-                (cx + 1, cy - 5), (cx + 1, cy + 5), (cx - 5, cy)])
+                (cx + 1, cy - 6), (cx + 1, cy + 6), (cx - 6, cy)])
             pygame.draw.polygon(target, colour, [
-                (cx + 6, cy - 5), (cx + 6, cy + 5), (cx, cy)])
+                (cx + 7, cy - 6), (cx + 7, cy + 6), (cx, cy)])
         elif action == "fwd":
             pygame.draw.polygon(target, colour, [
-                (cx - 1, cy - 5), (cx - 1, cy + 5), (cx + 5, cy)])
+                (cx - 1, cy - 6), (cx - 1, cy + 6), (cx + 6, cy)])
             pygame.draw.polygon(target, colour, [
-                (cx - 6, cy - 5), (cx - 6, cy + 5), (cx, cy)])
-        elif action == "metro":
-            pygame.draw.polygon(target, colour, [
-                (cx, cy - 6), (cx + 5, cy + 4), (cx - 5, cy + 4)], 1)
-            pygame.draw.line(target, colour, (cx, cy - 1), (cx + 4, cy - 6))
-
-    def _field(self, target, font, rect, text, cell):
-        target.fill(chrome.WHITE, rect)
-        pygame.draw.rect(target, chrome.BLACK, rect, 1)
-        y = rect.y + (rect.height - font.height()) // 2
-        self._fixed_text(target, font, text, rect.x + 6, y, cell)
+                (cx - 7, cy - 6), (cx - 7, cy + 6), (cx, cy)])
 
     def _fixed_text(self, target, font, text, x, y, cell):
         for index, character in enumerate(text):

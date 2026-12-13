@@ -1,7 +1,8 @@
-"""System 7-ish chrome drawn into a logical surface.
+"""System 7 chrome.
 
-One bit deep by design: black, white, and a 50% dither for anything that would
-have been grey. No anti-aliasing, no rounded shadows, no colour.
+The reference screenshots are 8-bit greys, not pure black and white: a grey
+window body, white data fields, black 1px rules, no gradients and no
+anti-aliasing. That is what this module draws.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ import pygame
 
 BLACK = (0, 0, 0)
 WHITE = (255, 255, 255)
+FACE = (170, 170, 170)
 
 TITLE_H = 20
 CLOSE_SIZE = 11
@@ -30,7 +32,7 @@ def _pattern(size):
 
 
 def dither(target: pygame.Surface, rect) -> None:
-    """Fill a rectangle with a 50% checkerboard. Stands in for grey."""
+    """50% checkerboard: the System 7 way of saying 'grey' or 'inactive'."""
     clipped = pygame.Rect(rect).clip(target.get_rect())
     if clipped.width <= 0 or clipped.height <= 0:
         return
@@ -55,22 +57,48 @@ def close_box_rect(rect, title_height: int = TITLE_H) -> pygame.Rect:
                        CLOSE_SIZE, CLOSE_SIZE)
 
 
+def field(target: pygame.Surface, rect) -> pygame.Rect:
+    """A white inset data field on the grey face."""
+    rect = pygame.Rect(rect)
+    target.fill(WHITE, rect)
+    pygame.draw.rect(target, BLACK, rect, 1)
+    return rect
+
+
+def button(target: pygame.Surface, font, rect, label: str = "",
+           active: bool = False) -> pygame.Rect:
+    rect = pygame.Rect(rect)
+    if active:
+        target.fill(BLACK, rect)
+    else:
+        target.fill(WHITE, rect)
+        pygame.draw.rect(target, BLACK, rect, 1)
+    if label:
+        colour = WHITE if active else BLACK
+        surface = font.render(label, colour)
+        target.blit(surface, (rect.centerx - surface.get_width() // 2,
+                              rect.centery - surface.get_height() // 2))
+    return rect
+
+
 def window(target: pygame.Surface, font, rect, title: str, title_height: int = TITLE_H,
            active: bool = True, grow: bool = True, close_box: bool = False):
     """Draw a window frame and title bar. Returns the content rect."""
     rect = pygame.Rect(rect)
-    target.fill(WHITE, rect)
+    target.fill(FACE, rect)
     frame(target, rect)
 
     bar = pygame.Rect(rect.x + 1, rect.y + 1, rect.width - 2, title_height)
-    target.fill(WHITE, bar)
     if active:
+        for y in range(bar.y + 2, bar.bottom - 1, 2):
+            pygame.draw.line(target, BLACK, (bar.x + 1, y), (bar.right - 2, y))
+    else:
         for y in range(bar.y + 2, bar.bottom - 1, 2):
             pygame.draw.line(target, BLACK, (bar.x + 1, y), (bar.right - 2, y))
 
     if close_box:
         box = close_box_rect(rect, title_height)
-        target.fill(WHITE, box)
+        target.fill(FACE, box)
         frame(target, box)
 
     label = font.render(title, BLACK)
@@ -98,7 +126,7 @@ def _grow_box(target: pygame.Surface, position) -> None:
 def vscrollbar(target: pygame.Surface, rect, first: float = 0.0,
                visible: float = 0.3) -> None:
     rect = pygame.Rect(rect)
-    target.fill(WHITE, rect)
+    target.fill(FACE, rect)
     frame(target, rect)
     arrow = min(11, rect.width - 2)
     pygame.draw.rect(target, BLACK, (rect.x + 1, rect.y + 1, rect.width - 2, arrow), 1)
@@ -113,14 +141,3 @@ def vscrollbar(target: pygame.Surface, rect, first: float = 0.0,
     frame(target, thumb)
     for y in range(thumb.y + 3, thumb.bottom - 2, 2):
         pygame.draw.line(target, BLACK, (thumb.x + 3, y), (thumb.right - 4, y))
-
-
-def button(target: pygame.Surface, font, rect, label: str, pressed: bool = False) -> None:
-    rect = pygame.Rect(rect)
-    target.fill(WHITE, rect)
-    pygame.draw.rect(target, BLACK, rect, 1, border_radius=6)
-    if pressed:
-        pygame.draw.rect(target, BLACK, rect.move(1, 1), 1, border_radius=6)
-    label_surface = font.render(label, BLACK)
-    target.blit(label_surface, (rect.centerx - label_surface.get_width() // 2,
-                                rect.centery - label_surface.get_height() // 2))

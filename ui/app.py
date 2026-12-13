@@ -19,15 +19,15 @@ from ui.canvas import Screen
 from ui.font import Font
 from ui.keyedit import KeyEditPanel
 from ui.listedit import ListEditPanel
+from ui.drumedit import DrumEditPanel
 from ui.transport import TransportBar
 from ui.wm import Panel, WindowManager
 
 MENU_H = 20
-TRANSPORT_H = 34
-RULER_H = 20
-ROW_H = 24
-NAME_W = 184
-STATUS_H = 20
+HEADER_H = 18
+ROW_H = 16
+NAME_W = 150
+TRANSPORT_H = 52
 PX_PER_TICK = 0.04
 
 
@@ -67,7 +67,7 @@ def demo_song() -> Song:
 
 class ArrangePanel(Panel):
     def __init__(self, app, rect):
-        super().__init__(rect, "Untitled \u2014 Arrange", closable=False)
+        super().__init__(rect, "Arrange - Untitled", closable=False)
         self.app = app
         self.scroll = 0
         self.selection = None
@@ -78,17 +78,21 @@ class ArrangePanel(Panel):
 
     def _layout(self):
         width, height = self.surface.get_size()
-        transport = pygame.Rect(0, 0, width, TRANSPORT_H)
-        ruler = pygame.Rect(0, transport.bottom, width, RULER_H)
-        status = pygame.Rect(0, height - STATUS_H, width, STATUS_H)
-        rows = pygame.Rect(0, ruler.bottom, width, status.y - ruler.bottom)
-        return transport, ruler, status, rows
+        header = pygame.Rect(0, 0, width, HEADER_H)
+        transport = pygame.Rect(0, height - TRANSPORT_H, width, TRANSPORT_H)
+        rows = pygame.Rect(0, header.bottom, width, transport.y - header.bottom)
+        return header, transport, rows
 
     def _part_rect(self, row: int, part) -> pygame.Rect:
-        _, _, _, rows = self._layout()
+        _, _, rows = self._layout()
         x = NAME_W + int(part.start * PX_PER_TICK) - int(self.scroll * PX_PER_TICK)
-        return pygame.Rect(x, rows.y + row * ROW_H + 3,
-                           max(6, int(part.length * PX_PER_TICK)), ROW_H - 7)
+        return pygame.Rect(x, rows.y + row * ROW_H + 2,
+                           max(6, int(part.length * PX_PER_TICK)), ROW_H - 4)
+
+    @staticmethod
+    def _row_boxes(index: int, rows) -> tuple:
+        y = rows.y + index * ROW_H + (ROW_H - 9) // 2
+        return pygame.Rect(4, y, 9, 9), pygame.Rect(17, y, 9, 9)
 
     def _hit(self, position):
         for track_index, track in enumerate(self.app.song.tracks):
@@ -103,9 +107,13 @@ class ArrangePanel(Panel):
         surface = self.surface
         width, height = surface.get_size()
         surface.fill(chrome.WHITE)
-        transport, ruler, status, rows = self._layout()
-        self.transport.draw(surface, app.display, app, transport)
+        header, transport, rows = self._layout()
         scroll_px = int(self.scroll * PX_PER_TICK)
+
+        surface.fill(chrome.FACE, header)
+        app.small.draw(surface, "A", 6, header.y + 4, chrome.BLACK)
+        app.small.draw(surface, "M", 19, header.y + 4, chrome.BLACK)
+        app.small.draw(surface, "TRACK", 34, header.y + 4, chrome.BLACK)
 
         bar_width = app.song.ppqn * 4 * PX_PER_TICK
         bar = 0
@@ -114,9 +122,9 @@ class ArrangePanel(Panel):
             if x >= width:
                 break
             if x >= NAME_W:
-                pygame.draw.line(surface, chrome.BLACK, (x, ruler.y + 2),
-                                 (x, ruler.bottom - 1))
-                app.small.draw(surface, str(bar + 1), x + 3, ruler.y + 2, chrome.BLACK)
+                pygame.draw.line(surface, chrome.BLACK, (x, header.y + 1),
+                                 (x, header.bottom - 1))
+                app.small.draw(surface, str(bar + 1), x + 3, header.y + 3, chrome.BLACK)
             bar += 1
 
         beat_width = app.song.ppqn * PX_PER_TICK
@@ -125,19 +133,18 @@ class ArrangePanel(Panel):
             if x >= width:
                 break
             if x >= NAME_W:
-                pygame.draw.line(surface, chrome.BLACK, (x, ruler.bottom - 5),
-                                 (x, ruler.bottom - 1))
+                pygame.draw.line(surface, chrome.BLACK, (x, header.bottom - 5),
+                                 (x, header.bottom - 1))
 
-        pygame.draw.line(surface, chrome.BLACK, (0, ruler.bottom - 1),
-                         (width - 1, ruler.bottom - 1))
-        pygame.draw.line(surface, chrome.BLACK, (NAME_W, ruler.y),
+        pygame.draw.line(surface, chrome.BLACK, (0, header.bottom - 1),
+                         (width - 1, header.bottom - 1))
+        pygame.draw.line(surface, chrome.BLACK, (NAME_W, header.y),
                          (NAME_W, rows.bottom - 1))
 
-        target = app.record_track if app.recording else (
-            self.selection[0] if self.selection else 0)
+        target = app.record_track
         armed = app.armed or app.recording
-
         visible = max(1, rows.height // ROW_H)
+
         for index in range(visible):
             y = rows.y + index * ROW_H
             pygame.draw.line(surface, chrome.BLACK, (0, y + ROW_H - 1),
@@ -145,23 +152,29 @@ class ArrangePanel(Panel):
             if index >= len(app.song.tracks):
                 continue
             track = app.song.tracks[index]
+
+            arm_box, mute_box = self._row_boxes(index, rows)
+            pygame.draw.rect(surface, chrome.BLACK, arm_box, 1)
             if armed and index == target:
-                surface.fill(chrome.BLACK, (4, y + 3, 18, ROW_H - 6))
-                app.font.draw(surface, "%02d" % (index + 1), 6, y + 4, chrome.WHITE)
-                app.font.draw(surface, track.name, 26, y + 4, chrome.BLACK)
-            else:
-                app.font.draw(surface, "%02d  %s" % (index + 1, track.name), 8, y + 4,
-                              chrome.BLACK)
+                surface.fill(chrome.BLACK, arm_box.inflate(-2, -2))
+            pygame.draw.rect(surface, chrome.BLACK, mute_box, 1)
+            if track.mute:
+                surface.fill(chrome.BLACK, mute_box.inflate(-2, -2))
+
+            app.small.draw(surface, "%02d  %s" % (index + 1, track.name), 34, y + 3,
+                           chrome.BLACK)
+
             for part_index, part in enumerate(track.parts):
                 block = self._part_rect(index, part)
                 if block.right < NAME_W or block.x > width:
                     continue
                 surface.fill(chrome.WHITE, block)
+                if track.mute:
+                    chrome.dither(surface, block.inflate(-2, -2))
                 chrome.frame(surface, block)
-                chrome.frame(surface, block.inflate(-2, -2))
                 if self.selection == (index, part_index):
                     chrome.frame(surface, block, 2)
-                app.small.draw(surface, part.name, block.x + 5, block.y + 2, chrome.BLACK)
+                app.small.draw(surface, part.name, block.x + 4, block.y + 1, chrome.BLACK)
 
             # Live feedback: notes appear as they arrive, before the part exists.
             if app.recording and index == app.record_track:
@@ -169,32 +182,14 @@ class ArrangePanel(Panel):
                     if (message[0] & 0xF0) == 0x90 and len(message) >= 3 and message[2] > 0:
                         x = NAME_W + int(tick * PX_PER_TICK) - scroll_px
                         if NAME_W <= x < width:
-                            surface.fill(chrome.BLACK, (x, y + 3, 3, ROW_H - 7))
+                            surface.fill(chrome.BLACK, (x, y + 2, 3, ROW_H - 4))
 
         playhead_x = NAME_W + int(app.playhead * PX_PER_TICK) - scroll_px
         if NAME_W <= playhead_x < width:
-            pygame.draw.line(surface, chrome.BLACK, (playhead_x, ruler.y),
+            pygame.draw.line(surface, chrome.BLACK, (playhead_x, header.y + 1),
                              (playhead_x, rows.bottom - 1))
 
-        pygame.draw.line(surface, chrome.BLACK, (0, status.y), (width - 1, status.y))
-        bar, beat = app.bar_beat(app.playhead)
-        app.small.draw(
-            surface,
-            "TEMPO %.1f    BAR %d.%d    TICK %d"
-            % (app.song.tempos[0].bpm, bar, beat, int(app.playhead)),
-            8, status.y + 3, chrome.BLACK,
-        )
-        if app.armed or app.recording:
-            state = "REC" if app.recording else "ARM"
-            track = (app.record_track if app.recording
-                     else (self.selection[0] if self.selection else 0)) + 1
-            app.small.draw(surface, "%s %02d  %s" % (state, track,
-                                                     overdub.SHORT[app.record_mode]),
-                           width - 232, status.y + 3, chrome.BLACK)
-
-        app.small.draw(surface, "PLAY" if app.playing else "STOP",
-                       width - 56, status.y + 3, chrome.BLACK)
-
+        self.transport.draw(surface, app.display, app, transport)
 
     # -- events ------------------------------------------------------------
 
@@ -207,11 +202,23 @@ class ArrangePanel(Panel):
                 app.run_action(action)
             return True
 
+        _, _, rows = self._layout()
+        visible = max(1, rows.height // ROW_H)
+        for index in range(min(visible, len(app.song.tracks))):
+            arm_box, mute_box = self._row_boxes(index, rows)
+            if mute_box.collidepoint(position):
+                app.toggle_mute(index)
+                return True
+            if arm_box.collidepoint(position):
+                app.set_record_track(index)
+                return True
+
         hit = self._hit(position)
         now = time.perf_counter()
         if hit is not None:
             previous, when = self._last_click
             self.selection = hit
+            app.record_track = hit[0]
             if previous == hit and now - when < 0.4:
                 app.open_key_edit(*hit)
             self._last_click = (hit, now)
@@ -318,6 +325,35 @@ class App:
         panel.rect.topleft = (70 + offset, 68 + offset)
         self.wm.add(panel)
 
+    def toggle_mute(self, index: int) -> None:
+        if not 0 <= index < len(self.song.tracks):
+            return
+        self.history.push(self.song)
+        self.song.tracks[index].mute = not self.song.tracks[index].mute
+        self.changed()
+
+    def set_record_track(self, index: int) -> None:
+        if not 0 <= index < len(self.song.tracks):
+            return
+        self.record_track = index
+        if self.song.tracks[index].parts:
+            self.arrange.selection = (index, 0)
+
+    def open_drum_edit(self) -> None:
+        track_index, part_index = self.arrange.selection or (0, 0)
+        for panel in self.wm.panels:
+            if isinstance(panel, DrumEditPanel) and \
+                    (panel.track_index, panel.part_index) == (track_index, part_index):
+                self.wm.bring_to_front(panel)
+                return
+        if not (0 <= track_index < len(self.song.tracks)
+                and self.song.tracks[track_index].parts):
+            return
+        panel = DrumEditPanel(self, track_index, part_index)
+        offset = 16 * (len(self.wm.panels) - 1)
+        panel.rect.topleft = (90 + offset, 80 + offset)
+        self.wm.add(panel)
+
     def open_key_edit(self, track_index: int, part_index: int) -> None:
         for panel in self.wm.panels:
             if isinstance(panel, KeyEditPanel) and \
@@ -397,7 +433,7 @@ class App:
         self.capture = []
         self.recording = True
         self._record_start_tick = self._start_tick
-        self.record_track = self.arrange.selection[0] if self.arrange.selection else 0
+        self.record_track = min(self.record_track, max(0, len(self.song.tracks) - 1))
 
     def _drain_input(self):
         while True:
@@ -565,6 +601,8 @@ class App:
             self.open_key_edit(*(self.arrange.selection or (0, 0)))
         elif action == "list_edit":
             self.open_list_edit()
+        elif action == "drum_edit":
+            self.open_drum_edit()
         elif action in ("rec", "arm"):
             self.armed = not self.armed
         elif action in ("metro", "metronome"):
@@ -629,6 +667,8 @@ class App:
             self.redo() if shift else self.undo()
         elif accel and event.key == pygame.K_l:
             self.open_list_edit()
+        elif accel and event.key == pygame.K_d:
+            self.open_drum_edit()
         elif accel and event.key in (pygame.K_1, pygame.K_2, pygame.K_3):
             self.screen.set_zoom(event.key - pygame.K_0)
         elif accel and event.key == pygame.K_o:
