@@ -82,31 +82,39 @@ def button(target: pygame.Surface, font, rect, label: str = "",
 
 
 def window(target: pygame.Surface, font, rect, title: str, title_height: int = TITLE_H,
-           active: bool = True, grow: bool = True, close_box: bool = False):
-    """Draw a window frame and title bar. Returns the content rect."""
+           active: bool = True, grow: bool = True, close_box: bool = False,
+           shadow: bool = True):
+    """Draw a window frame and title bar. Returns the content rect.
+
+    Active windows have the ruled title bar with the title in a white label;
+    inactive ones are plain white with bare text, as in System 7.
+    """
     rect = pygame.Rect(rect)
+    if shadow:
+        target.fill(BLACK, rect.move(1, 1))
     target.fill(FACE, rect)
     frame(target, rect)
 
     bar = pygame.Rect(rect.x + 1, rect.y + 1, rect.width - 2, title_height)
+    target.fill(WHITE, bar)
     if active:
-        for y in range(bar.y + 2, bar.bottom - 1, 2):
-            pygame.draw.line(target, BLACK, (bar.x + 1, y), (bar.right - 2, y))
-    else:
-        for y in range(bar.y + 2, bar.bottom - 1, 2):
+        for y in range(bar.y + 3, bar.bottom - 2, 2):
             pygame.draw.line(target, BLACK, (bar.x + 1, y), (bar.right - 2, y))
 
     if close_box:
         box = close_box_rect(rect, title_height)
-        target.fill(FACE, box)
+        target.fill(WHITE, box)
         frame(target, box)
 
     label = font.render(title, BLACK)
-    label_box = pygame.Rect(0, 0, label.get_width() + 10, label.get_height() + 3)
-    label_box.center = bar.center
-    target.fill(WHITE, label_box)
-    frame(target, label_box)
-    target.blit(label, (label_box.x + 5, label_box.y + 1))
+    if active:
+        label_box = pygame.Rect(0, 0, label.get_width() + 12, label.get_height() + 3)
+        label_box.center = bar.center
+        target.fill(WHITE, label_box)
+        target.blit(label, (label_box.x + 6, label_box.y + 1))
+    else:
+        target.blit(label, (bar.centerx - label.get_width() // 2,
+                            bar.centery - label.get_height() // 2))
 
     pygame.draw.line(target, BLACK, (bar.x, bar.bottom), (bar.right - 1, bar.bottom))
 
@@ -141,3 +149,35 @@ def vscrollbar(target: pygame.Surface, rect, first: float = 0.0,
     frame(target, thumb)
     for y in range(thumb.y + 3, thumb.bottom - 2, 2):
         pygame.draw.line(target, BLACK, (thumb.x + 3, y), (thumb.right - 4, y))
+
+
+def hscrollbar(target: pygame.Surface, rect, first: float = 0.0,
+               visible: float = 0.3) -> None:
+    """Horizontal scroll bar: a ruled thumb between two arrow boxes."""
+    rect = pygame.Rect(rect)
+    target.fill(WHITE, rect)
+    pygame.draw.line(target, BLACK, (rect.x, rect.y), (rect.right - 1, rect.y))
+    arrow = rect.height - 1
+    left = pygame.Rect(rect.x, rect.y, arrow + 1, rect.height)
+    right = pygame.Rect(rect.right - arrow - 1, rect.y, arrow + 1, rect.height)
+    for box, direction in ((left, -1), (right, 1)):
+        target.fill(WHITE, box)
+        frame(target, box)
+        cx, cy = box.centerx, box.centery + 1
+        pygame.draw.polygon(target, BLACK, [
+            (cx - 2 * direction, cy), (cx + 2 * direction, cy - 4),
+            (cx + 2 * direction, cy + 4)])
+    track = pygame.Rect(left.right - 1, rect.y, right.x - left.right + 2, rect.height)
+    dither(target, track.inflate(-2, -2).move(0, 1))
+    thumb_width = max(14, int((track.width - 2) * min(1.0, visible)))
+    thumb_x = track.x + 1 + int((track.width - 2 - thumb_width) * max(0.0, min(1.0, first)))
+    thumb = pygame.Rect(thumb_x, rect.y, thumb_width, rect.height)
+    target.fill(WHITE, thumb)
+    frame(target, thumb)
+
+
+def note_glyph(target: pygame.Surface, x: int, y: int, colour=BLACK) -> None:
+    """The small eighth-note icon the C (type) column uses. 7x9, top-left at x, y."""
+    pygame.draw.rect(target, colour, (x, y + 6, 3, 3))
+    pygame.draw.line(target, colour, (x + 2, y), (x + 2, y + 6))
+    pygame.draw.line(target, colour, (x + 2, y), (x + 5, y + 2))

@@ -45,7 +45,7 @@ class TransportBar:
         pygame.draw.line(target, chrome.BLACK, (self.rect.x, self.rect.y),
                          (self.rect.right - 1, self.rect.y))
 
-        y = self.rect.y + 18
+        y = self.rect.y + 9
         self._hits = []
         x = self.rect.x + 8
         for action, _ in BUTTONS[:-1]:
@@ -62,30 +62,32 @@ class TransportBar:
         cell = font.width("0") + 1
 
         self._tempo_rect, x = self._labelled_field(
-            target, font, app.small, x, y, "TEMPO",
+            target, font, app.small, x, y, "Tempo",
             self.buffer + "_" if self.editing else "%.1f" % app.song.tempos[0].bpm,
             cell * 5 + 14, cell)
 
         bar, beat, tick = app.bar_beat_tick(app.playhead)
-        _, x = self._labelled_field(target, font, app.small, x, y, "SONG POSITION",
+        _, x = self._labelled_field(target, font, app.small, x, y, "Song Position",
                                     "%03d.%02d.%03d" % (bar, beat, tick),
                                     cell * 11 + 14, cell)
-        self._labelled_field(target, font, app.small, x, y, "SIGNATURE", "4/4",
+        self._labelled_field(target, font, app.small, x, y, "Signature", "4/4",
                              cell * 3 + 14, cell)
 
         if app.armed or app.recording:
             state = "REC" if app.recording else "ARM"
             track = app.record_track + 1
             app.small.draw(target, "%s %02d" % (state, track),
-                           self.rect.right - 150, self.rect.y + 20, chrome.BLACK)
+                           self.rect.right - 150, self.rect.y + 12, chrome.BLACK)
             app.small.draw(target, app.record_mode.upper(),
-                           self.rect.right - 150, self.rect.y + 32, chrome.BLACK)
+                           self.rect.right - 150, self.rect.y + 25, chrome.BLACK)
 
         return self._hits
 
     def _labelled_field(self, target, font, small, x, y, label, value, width, cell):
-        small.draw(target, label, x + 1, y - 13, chrome.BLACK)
         box = chrome.field(target, pygame.Rect(x, y, width, BUTTON_H))
+        # Labels sit under their field, centred, as on the reference.
+        small.draw(target, label, box.centerx - small.width(label) // 2,
+                   box.bottom + 3, chrome.BLACK)
         text_y = box.y + (box.height - font.height()) // 2
         self._fixed_text(target, font, value, box.x + 7, text_y, cell)
         return box, box.right + 18

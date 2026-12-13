@@ -24,9 +24,16 @@ from ui.transport import TransportBar
 from ui.wm import Panel, WindowManager
 
 MENU_H = 20
-HEADER_H = 18
+HEADER_H = 16
+INFO_H = 15
+SCROLL_W = 16
 ROW_H = 16
-NAME_W = 150
+# Track list columns: A, M, C (type), Track, Chn. Rules sit on these x values.
+COL_M = 16
+COL_C = 32
+COL_NAME = 48
+COL_CHN = 138
+NAME_W = 170
 TRANSPORT_H = 52
 PX_PER_TICK = 0.04
 
@@ -65,6 +72,14 @@ def demo_song() -> Song:
     return song
 
 
+def _channel_label(track: Track) -> str:
+    """Channels live on notes, not tracks, so show what the track really plays."""
+    channels = {note.channel for part in track.parts for note in part.notes}
+    if not channels:
+        return str(track.channel + 1)
+    return str(channels.pop() + 1) if len(channels) == 1 else "Mix"
+
+
 class ArrangePanel(Panel):
     def __init__(self, app, rect):
         super().__init__(rect, "Arrange - Untitled", closable=False)
@@ -77,11 +92,24 @@ class ArrangePanel(Panel):
     # -- layout ------------------------------------------------------------
 
     def _layout(self):
+        """(header, transport, rows). The rows stop short of the scroll bars."""
         width, height = self.surface.get_size()
-        header = pygame.Rect(0, 0, width, HEADER_H)
+        header = pygame.Rect(0, INFO_H, width - SCROLL_W, HEADER_H)
         transport = pygame.Rect(0, height - TRANSPORT_H, width, TRANSPORT_H)
-        rows = pygame.Rect(0, header.bottom, width, transport.y - header.bottom)
+        rows = pygame.Rect(0, header.bottom, width - SCROLL_W,
+                           transport.y - SCROLL_W - header.bottom)
         return header, transport, rows
+
+    def _bars(self):
+        """(info strip, vertical scroll bar, horizontal scroll bar, corner)."""
+        width, _ = self.surface.get_size()
+        header, transport, rows = self._layout()
+        info = pygame.Rect(0, 0, width, INFO_H)
+        vbar = pygame.Rect(width - SCROLL_W, header.y, SCROLL_W,
+                           rows.bottom - header.y)
+        hbar = pygame.Rect(NAME_W, rows.bottom, width - SCROLL_W - NAME_W, SCROLL_W)
+        corner = pygame.Rect(width - SCROLL_W, rows.bottom, SCROLL_W, SCROLL_W)
+        return info, vbar, hbar, corner
 
     def _part_rect(self, row: int, part) -> pygame.Rect:
         _, _, rows = self._layout()
@@ -92,7 +120,7 @@ class ArrangePanel(Panel):
     @staticmethod
     def _row_boxes(index: int, rows) -> tuple:
         y = rows.y + index * ROW_H + (ROW_H - 9) // 2
-        return pygame.Rect(4, y, 9, 9), pygame.Rect(17, y, 9, 9)
+        return pygame.Rect(3, y, 9, 9), pygame.Rect(COL_M + 3, y, 9, 9)
 
     def _hit(self, position):
         for track_index, track in enumerate(self.app.song.tracks):
@@ -108,65 +136,47 @@ class ArrangePanel(Panel):
         width, height = surface.get_size()
         surface.fill(chrome.WHITE)
         header, transport, rows = self._layout()
+        info, vbar, hbar, corner = self._bars()
+        view_w = rows.width
         scroll_px = int(self.scroll * PX_PER_TICK)
 
-        surface.fill(chrome.FACE, header)
-        app.small.draw(surface, "A", 6, header.y + 4, chrome.BLACK)
-        app.small.draw(surface, "M", 19, header.y + 4, chrome.BLACK)
-        app.small.draw(surface, "TRACK", 34, header.y + 4, chrome.BLACK)
+        self._draw_info(surface, app, info)
+        self._draw_header(surface, app, header, view_w, scroll_px)
 
-        bar_width = app.song.ppqn * 4 * PX_PER_TICK
-        bar = 0
-        while True:
-            x = NAME_W + int(bar * bar_width) - scroll_px
-            if x >= width:
-                break
-            if x >= NAME_W:
-                pygame.draw.line(surface, chrome.BLACK, (x, header.y + 1),
-                                 (x, header.bottom - 1))
-                app.small.draw(surface, str(bar + 1), x + 3, header.y + 3, chrome.BLACK)
-            bar += 1
-
-        beat_width = app.song.ppqn * PX_PER_TICK
-        for beat in range((bar + 1) * 4):
-            x = NAME_W + int(beat * beat_width) - scroll_px
-            if x >= width:
-                break
-            if x >= NAME_W:
-                pygame.draw.line(surface, chrome.BLACK, (x, header.bottom - 5),
-                                 (x, header.bottom - 1))
-
-        pygame.draw.line(surface, chrome.BLACK, (0, header.bottom - 1),
-                         (width - 1, header.bottom - 1))
-        pygame.draw.line(surface, chrome.BLACK, (NAME_W, header.y),
-                         (NAME_W, rows.bottom - 1))
+        # Column rules run the full height of the list, as in the reference;
+        # rows themselves are not ruled.
+        for x in (COL_M, COL_C, COL_NAME - 3, COL_CHN, NAME_W):
+            pygame.draw.line(surface, chrome.BLACK, (x, header.y), (x, rows.bottom - 1))
 
         target = app.record_track
         armed = app.armed or app.recording
         visible = max(1, rows.height // ROW_H)
 
-        for index in range(visible):
+        for index in range(min(visible, len(app.song.tracks))):
             y = rows.y + index * ROW_H
-            pygame.draw.line(surface, chrome.BLACK, (0, y + ROW_H - 1),
-                             (width - 1, y + ROW_H - 1))
-            if index >= len(app.song.tracks):
-                continue
             track = app.song.tracks[index]
+            selected = index == target
+
+            if selected:
+                surface.fill(chrome.BLACK, (1, y, NAME_W - 1, ROW_H))
+            ink = chrome.WHITE if selected else chrome.BLACK
 
             arm_box, mute_box = self._row_boxes(index, rows)
-            pygame.draw.rect(surface, chrome.BLACK, arm_box, 1)
-            if armed and index == target:
-                surface.fill(chrome.BLACK, arm_box.inflate(-2, -2))
-            pygame.draw.rect(surface, chrome.BLACK, mute_box, 1)
+            pygame.draw.rect(surface, ink, arm_box, 1)
+            if armed and selected:
+                surface.fill(ink, arm_box.inflate(-4, -4))
+            pygame.draw.rect(surface, ink, mute_box, 1)
             if track.mute:
-                surface.fill(chrome.BLACK, mute_box.inflate(-2, -2))
+                surface.fill(ink, mute_box.inflate(-2, -2))
 
-            app.small.draw(surface, "%02d  %s" % (index + 1, track.name), 34, y + 3,
-                           chrome.BLACK)
+            chrome.note_glyph(surface, COL_C + 5, y + 3, ink)
+            app.small.draw(surface, "%02d  %s" % (index + 1, track.name),
+                           COL_NAME, y + 3, ink)
+            app.small.draw(surface, _channel_label(track), COL_CHN + 3, y + 3, ink)
 
             for part_index, part in enumerate(track.parts):
                 block = self._part_rect(index, part)
-                if block.right < NAME_W or block.x > width:
+                if block.right < NAME_W or block.x > view_w:
                     continue
                 surface.fill(chrome.WHITE, block)
                 if track.mute:
@@ -181,15 +191,84 @@ class ArrangePanel(Panel):
                 for tick, message in app.capture:
                     if (message[0] & 0xF0) == 0x90 and len(message) >= 3 and message[2] > 0:
                         x = NAME_W + int(tick * PX_PER_TICK) - scroll_px
-                        if NAME_W <= x < width:
+                        if NAME_W <= x < view_w:
                             surface.fill(chrome.BLACK, (x, y + 2, 3, ROW_H - 4))
 
         playhead_x = NAME_W + int(app.playhead * PX_PER_TICK) - scroll_px
-        if NAME_W <= playhead_x < width:
+        if NAME_W <= playhead_x < view_w:
             pygame.draw.line(surface, chrome.BLACK, (playhead_x, header.y + 1),
                              (playhead_x, rows.bottom - 1))
 
+        self._draw_scrollbars(surface, app, vbar, hbar, corner, view_w, rows)
         self.transport.draw(surface, app.display, app, transport)
+
+    def _draw_info(self, surface, app, info) -> None:
+        """The strip of status cells under the title bar: Mouse and Rec."""
+        surface.fill(chrome.WHITE, info)
+        pygame.draw.line(surface, chrome.BLACK, (info.x, info.bottom - 1),
+                         (info.right - 1, info.bottom - 1))
+
+        origin = chrome.content_rect(self.rect).topleft
+        tick = (app.mouse[0] - origin[0] - NAME_W) / PX_PER_TICK + self.scroll
+        text_y = info.y + 3
+
+        cells = [("Mouse", "%d.%d" % app.bar_beat(tick) if tick >= 0 else "",
+                  NAME_W),
+                 ("Rec", overdub.LABELS[app.record_mode].split(": ")[1], 150)]
+        x = 0
+        for label, value, width in cells:
+            cell = pygame.Rect(x, info.y, width, info.height)
+            pygame.draw.line(surface, chrome.BLACK, (cell.right - 1, cell.y),
+                             (cell.right - 1, cell.bottom - 1))
+            app.small.draw(surface, label, x + 4, text_y, chrome.BLACK)
+            app.small.draw(surface, value, x + 6 + app.small.width(label) + 8,
+                           text_y, chrome.BLACK)
+            x += width
+
+    def _draw_header(self, surface, app, header, view_w, scroll_px) -> None:
+        """Column titles over the track list, bar ruler over the parts."""
+        surface.fill(chrome.WHITE, header)
+        pygame.draw.line(surface, chrome.BLACK, (0, header.bottom - 1),
+                         (header.right - 1, header.bottom - 1))
+        for label, x in (("A", 4), ("M", COL_M + 3), ("C", COL_C + 4),
+                         ("Track", COL_NAME), ("Chn", COL_CHN + 3)):
+            app.small.draw(surface, label, x, header.y + 3, chrome.BLACK)
+
+        bar_width = app.song.ppqn * 4 * PX_PER_TICK
+        bar = 0
+        while True:
+            x = NAME_W + int(bar * bar_width) - scroll_px
+            if x >= view_w:
+                break
+            if x >= NAME_W:
+                pygame.draw.line(surface, chrome.BLACK, (x, header.y + 1),
+                                 (x, header.bottom - 1))
+                app.small.draw(surface, str(bar + 1), x + 3, header.y + 2, chrome.BLACK)
+            bar += 1
+
+        beat_width = app.song.ppqn * PX_PER_TICK
+        for beat in range((bar + 1) * 4):
+            x = NAME_W + int(beat * beat_width) - scroll_px
+            if x >= view_w:
+                break
+            if x >= NAME_W and beat % 4:
+                pygame.draw.line(surface, chrome.BLACK, (x, header.bottom - 4),
+                                 (x, header.bottom - 1))
+
+    def _draw_scrollbars(self, surface, app, vbar, hbar, corner, view_w, rows) -> None:
+        """Drawn from real state, but not yet interactive: nothing scrolls."""
+        song_px = app.song.length_ticks * PX_PER_TICK
+        visible_px = max(1, view_w - NAME_W)
+        extent = max(song_px, visible_px)
+        chrome.hscrollbar(surface, hbar,
+                          first=(self.scroll * PX_PER_TICK) / extent,
+                          visible=visible_px / extent)
+
+        chrome.vscrollbar(surface, vbar, first=0.0,
+                          visible=min(1.0, rows.height / (len(app.song.tracks) * ROW_H)
+                                      if app.song.tracks else 1.0))
+        surface.fill(chrome.FACE, corner)
+        chrome.frame(surface, corner)
 
     # -- events ------------------------------------------------------------
 

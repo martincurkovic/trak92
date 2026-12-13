@@ -67,7 +67,19 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
 - 16px track rows, not 24; 18px header band with A / M / TRACK and bar numbers
 - transport strip along the bottom, not the top: buttons, Click, then labelled
   fields for Tempo / Song Position / Signature
-- clock at the right end of the menu bar
+- clock at the right end of the menu bar, then the application-menu diamond;
+  the menu bar itself is white, not grey
+- active windows have the ruled title bar and white title label; inactive ones
+  are plain white with bare text. Windows carry a 1px black drop shadow
+- Arrange: info strip under the title bar (Mouse, Rec), white column-header band,
+  track list with A / M / C / Track / Chn columns ruled vertically, no row
+  rules, selected (record) track drawn inverse, scroll bars on the right and
+  bottom. The scroll bars are drawn from real state but are not interactive yet
+- transport field labels sit *under* their fields
+- Chn shows the channel the track's notes use ("Mix" if they differ); channels
+  live on notes, `Track.channel` is only the default for an empty track
+- not done: bundled Chicago font, left/right locators, Time Position, Master /
+  Sync buttons, the separate floating transport window
 
 ## Design decisions worth remembering
 

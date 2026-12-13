@@ -75,18 +75,27 @@ def _apple(target, x: int, y: int) -> None:
         (x, y - radius), (x + radius, y), (x, y + radius), (x - radius, y)])
 
 
+def _application_icon(target, x: int, y: int) -> None:
+    pygame.draw.polygon(target, chrome.BLACK, [
+        (x, y - 6), (x + 6, y), (x, y + 6), (x - 6, y)], 1)
+    pygame.draw.polygon(target, chrome.BLACK, [
+        (x, y - 3), (x + 3, y), (x, y + 3), (x - 3, y)], 1)
+
+
 def draw_bar(target: pygame.Surface, font, width: int, height: int,
              menus: List[Menu], open_index: Optional[int] = None):
     """Returns [(rect, menu_index)]."""
-    target.fill(chrome.FACE, (0, 0, width, height))
+    target.fill(chrome.WHITE, (0, 0, width, height))
     pygame.draw.line(target, chrome.BLACK, (0, height - 1), (width - 1, height - 1))
     _apple(target, 7, height // 2 - 1)
 
     centre_y = (height - font.height()) // 2
 
-    # System 7 put the clock at the right-hand end of the menu bar.
+    # System 7 put the clock at the right-hand end of the menu bar, with the
+    # application menu (an outlined diamond here) after it.
+    _application_icon(target, width - 14, height // 2 - 1)
     clock = time.strftime("%I:%M %p").lstrip("0")
-    font.draw(target, clock, width - font.width(clock) - 12, centre_y, chrome.BLACK)
+    font.draw(target, clock, width - font.width(clock) - 30, centre_y, chrome.BLACK)
     rects = []
     x = 16
     for index, menu in enumerate(menus):
