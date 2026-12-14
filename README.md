@@ -138,6 +138,23 @@ moves between the fields; values outside the ranges are brought inside them. It 
 not mark the song as changed and an undo does not touch it, and a change is heard from the next play. The count-in uses
 the same notes. The beep has its own two pitches, so changing the MIDI click's notes leaves it alone.
 
+**The Inspector and play parameters** (the handbook's chapter 4.1-4.2). **View > Inspector** opens a window with five play
+parameters for the selected track and, beside them, for the selected part (it follows what you select in Arrange; with no
+part selected the part column is dimmed): **Transpose** (semitones), **Velocity** (added to each note's), **Compression**
+(a percentage of each velocity: 50 halves, 200 doubles), **Length** (a percentage of each note's length) and **Delay**
+(ticks; negative pushes earlier). They change what is *played*, never what is stored, so you can always take them off
+again: 0 is Off. Click a value and type (Return applies, Esc gives up, Tab moves across, Delete sets it to Off); the arrow
+keys choose a value. A track's set and a part's add (transpose, velocity, delay) or multiply (the percentages). Notes
+stay inside their part: delay one past either end and it is not played; a note transposed off the keyboard is not played;
+velocities stay between 1 and 127 (compressed first, then offset) and a note is never shorter than a tick. A Drum Track
+applies them before its drum map. Every change is one undo step, and made while the song plays it carries on from where
+it is. A saved .mtk keeps them with the notes untouched; an exported MIDI file holds what the song plays, since it has no
+play parameters of its own. **Structure > Freeze Play Parameters** makes them permanent: the selected parts (or, with none
+selected, the whole selected track) are rewritten as what they play, with loops written out and anything they would not
+play dropped, and the parameters are turned off; it sounds exactly the same. Freezing some parts of a track bakes in only
+their own parameters and leaves the track's set in force for all of them (it turns off only when every part of the track is
+frozen together). Not yet: the book's Program Change, Bank Select and Volume at the start of each part.
+
 **Tempo and time signature changes.** A song can change tempo and time signature as it goes. **View > Master Track**
 (Cmd+M) lists the changes in time order, one row each: its position (bar.beat.tick), what it is (Tempo or Signature) and
 its value. The first of each kind is the song's own start and can be edited but not removed. Choose a row with the
@@ -309,6 +326,7 @@ keyboard, per-sound quantize, the book's four fixed levels per sound, reordering
     src/core/        THE ENGINE. No SDL, no UI includes.
       model.c          Song / Track / Part / Note / Event, tempo map (set, remove, look up)
       bars.c           bars and beats through the time signatures (every view asks here, never ppqn * 4)
+      playparams.c     the Inspector's five play parameters: limits, setting, Freeze
       drummap.c        the drum map: input / output notes, channel, name; applied at play and export
       smf.c            Standard MIDI File read + write (bounds-checked)
       mtk.c            the song format (.mtk): chunked, versioned, bounds-checked; opens either kind by content
@@ -342,7 +360,8 @@ keyboard, per-sound quantize, the book's four fixed levels per sound, reordering
     src/filedialog.c the Open / Save As / Export dialog; reports an answer, the app acts on it
     src/keyedit.c    Key Edit: piano roll
     src/drumedit.c   Drum Edit: step grid
-    src/masteredit.c Master Track: the tempo changes as a list
+    src/masteredit.c Master Track: the tempo and signature changes as a list
+    src/inspector.c  Inspector: play parameters of the selected track and part
     src/listedit.c   List Edit: every event as a row
     src/arrange.c    the Arrange window: a view over a Song (scrolling, selection, drag); reports clicks as events
     src/prompt.c     the modal text prompt: one to six fields, typed values (rename, channel, repeat, Metronome)

@@ -8,6 +8,7 @@
 #include "bars.h"
 #include "drummap.h"
 #include "fileio.h"
+#include "playparams.h"
 #include "smf.h"
 
 /* Ticks are kept well below INT_MAX so arithmetic on them cannot overflow (the same bound as the SMF reader). */
@@ -70,6 +71,17 @@ static void end(Buf *b, size_t at) {
     b->p[at + 3] = (uint8_t)len;
 }
 
+static void write_play(Buf *b, const char *tag, const PlayParams *p) {
+    if (playparams_neutral(p)) return;
+    size_t at = begin(b, tag);
+    put_i32(b, p->transpose);
+    put_i32(b, p->velocity);
+    put_i32(b, p->compression);
+    put_i32(b, p->length);
+    put_i32(b, p->delay);
+    end(b, at);
+}
+
 static void write_part(Buf *b, const Part *p) {
     size_t part = begin(b, "PART");
     size_t at = begin(b, "PINF");
@@ -79,6 +91,7 @@ static void write_part(Buf *b, const Part *p) {
     put8(b, p->mute ? 1 : 0);
     put_string(b, p->name);
     end(b, at);
+    write_play(b, "PPLY", &p->play);
     if (p->nnotes) {
         at = begin(b, "NOTE");
         for (int i = 0; i < p->nnotes; i++) {
@@ -151,6 +164,7 @@ uint8_t *mtk_write(const Song *song, const MtkMarks *marks, size_t *size) {
         put8(&b, (track->mute ? 1 : 0) | (track->solo ? 2 : 0) | (track->drum ? 4 : 0));
         put_string(&b, track->name);
         end(&b, at);
+        write_play(&b, "TPLY", &track->play);
         for (int p = 0; p < track->nparts; p++) write_part(&b, &track->parts[p]);
         end(&b, trak);
     }
@@ -207,7 +221,18 @@ static int read_name(const Span *body, size_t *pos, char out[NAME_MAX_LEN]) {
 
 static int in_ticks(int v) { return v >= 0 && v <= TICK_LIMIT; }
 
-static int read_part(Span in, Track *track, int *parts_left, const char **err) {
+/* Play parameters: five numbers, each in the range the program allows. A shorter list (an older file) leaves the rest off. */
+static int read_play(Span body, int ppqn, PlayParams *out, const char **err) {
+    int v[PP_COUNT] = {0};
+    for (int i = 0; i < PP_COUNT && body.n >= (size_t)(4 * (i + 1)); i++) {
+        v[i] = rd_i32(body.p + 4 * i);
+        if (playparam_clamp(i, v[i], ppqn) != v[i]) FAIL("a play parameter is out of range");
+    }
+    *out = (PlayParams){v[PP_TRANSPOSE], v[PP_VELOCITY], v[PP_COMPRESSION], v[PP_LENGTH], v[PP_DELAY]};
+    return 1;
+}
+
+static int read_part(Span in, Track *track, int ppqn, int *parts_left, const char **err) {
     if (*parts_left <= 0) FAIL("too many parts");
     (*parts_left)--;
     Part *part = track_add_part(track, 0, 0, "");
@@ -226,6 +251,8 @@ static int read_part(Span in, Track *track, int *parts_left, const char **err) {
             part->mute = 0;
             if (pos < body.n) part->mute = body.p[pos++] & 1;
             if (!read_name(&body, &pos, part->name)) FAIL("truncated part name");
+        } else if (is(tag, "PPLY")) {
+            if (!read_play(body, ppqn, &part->play, err)) return 0;
         } else if (is(tag, "NOTE")) {
             if (body.n % NOTE_BYTES) FAIL("a note list is the wrong size");
             for (size_t i = 0; i < body.n; i += NOTE_BYTES) {
@@ -267,8 +294,10 @@ static int read_track(Span in, Song *song, int *parts_left, const char **err) {
             track->drum = (body.p[1] >> 2) & 1;
             size_t pos = 2;
             if (!read_name(&body, &pos, track->name)) FAIL("truncated track name");
+        } else if (is(tag, "TPLY")) {
+            if (!read_play(body, song->ppqn, &track->play, err)) return 0;
         } else if (is(tag, "PART")) {
-            if (!read_part(body, track, parts_left, err)) return 0;
+            if (!read_part(body, track, song->ppqn, parts_left, err)) return 0;
         }
     }
     return ok;

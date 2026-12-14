@@ -2,6 +2,7 @@
 
 #include "drummap.h"
 
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -204,7 +205,7 @@ static int cmp_item(const void *a, const void *b) {
 #define MAX_PASSES 65536          /* a loop of a tick in a very long part would otherwise be millions of copies */
 #define MAX_PLAYED (1 << 22)
 
-static int played_content(const Part *p, Note **notes, int *nn, Event **evs, int *ne) {
+static int played_content(const Part *p, const PlayEffect *fx, Note **notes, int *nn, Event **evs, int *ne) {
     *notes = NULL; *evs = NULL; *nn = *ne = 0;
     int looped = part_is_looped(p);
     int window = looped ? p->loop_len : p->length;
@@ -237,13 +238,45 @@ static int played_content(const Part *p, Note **notes, int *nn, Event **evs, int
             ev[ce++].tick += (int)offset;
         }
     }
+    if (fx) {
+        int kn = 0, ke = 0;
+        for (int i = 0; i < cn; i++) {
+            Note n = nv[i];
+            if (fx->length != 100) {                                    /* length first, as a share of the note */
+                long scaled = ((long)n.length * fx->length + 50) / 100;
+                n.length = scaled < 1 ? 1 : scaled > INT_MAX / 4 ? INT_MAX / 4 : (int)scaled;
+            }
+            long v = n.velocity;
+            if (fx->compression != 100) v = (v * fx->compression + 50) / 100;
+            v += fx->velocity;
+            n.velocity = (uint8_t)(v < 1 ? 1 : v > 127 ? 127 : v);
+            int pitch = n.pitch + fx->transpose;
+            if (pitch < 0 || pitch > 127) continue;                     /* moved off the keyboard: not played */
+            n.pitch = (uint8_t)pitch;
+            long tick = (long)n.tick + fx->delay;
+            if (tick < 0 || tick >= p->length) continue;                /* notes stay inside their part */
+            n.tick = (int)tick;
+            if (note_end(&n) > p->length) n.length = p->length - n.tick;
+            nv[kn++] = n;
+        }
+        for (int i = 0; i < ce; i++) {
+            long tick = (long)ev[i].tick + fx->delay;
+            if (tick < 0 || tick > p->length) continue;
+            ev[ke] = ev[i];
+            ev[ke++].tick = (int)tick;
+        }
+        cn = kn;
+        ce = ke;
+    }
     *notes = nv; *nn = cn; *evs = ev; *ne = ce;
     return 1;
 }
 
-int part_flatten(Part *p) {
+int part_flatten(Part *p) { return part_bake(p, NULL); }
+
+int part_bake(Part *p, const PlayEffect *fx) {
     Note *notes; Event *evs; int nn, ne;
-    if (!played_content(p, &notes, &nn, &evs, &ne)) return 0;
+    if (!played_content(p, fx, &notes, &nn, &evs, &ne)) return 0;
     free(p->notes); free(p->events);
     p->notes = notes; p->nnotes = p->cnotes = nn;
     p->events = evs; p->nevents = p->cevents = ne;
@@ -251,11 +284,32 @@ int part_flatten(Part *p) {
     return 1;
 }
 
-int part_messages(const Part *p, Event **out, int *n) {
+int part_messages(const Part *p, Event **out, int *n) { return part_messages_fx(p, NULL, out, n); }
+
+void play_effect(const PlayParams *track, const PlayParams *part, PlayEffect *out) {
+    int tc = track && track->compression ? track->compression : 100, pc = part && part->compression ? part->compression : 100;
+    int tl = track && track->length ? track->length : 100, pl = part && part->length ? part->length : 100;
+    out->transpose = (track ? track->transpose : 0) + (part ? part->transpose : 0);
+    out->velocity = (track ? track->velocity : 0) + (part ? part->velocity : 0);
+    out->delay = (track ? track->delay : 0) + (part ? part->delay : 0);
+    out->compression = (int)(((long)tc * pc + 50) / 100);
+    out->length = (int)(((long)tl * pl + 50) / 100);
+    if (out->compression < 1) out->compression = 1;
+    if (out->length < 1) out->length = 1;
+}
+
+int song_part_messages(const Song *s, int track, int part, Event **out, int *n) {
+    const Track *t = &s->tracks[track];
+    PlayEffect fx;
+    play_effect(&t->play, &t->parts[part].play, &fx);
+    return part_messages_fx(&t->parts[part], &fx, out, n);
+}
+
+int part_messages_fx(const Part *p, const PlayEffect *fx, Event **out, int *n) {
     Note *notes; Event *evs; int nn, ne;
     *out = NULL;
     *n = 0;
-    if (!played_content(p, &notes, &nn, &evs, &ne)) return 0;
+    if (!played_content(p, fx, &notes, &nn, &evs, &ne)) return 0;
     int count = ne + 2 * nn;
     if (count == 0) { free(notes); free(evs); return 1; }
     Item *items = malloc((size_t)count * sizeof *items);
@@ -313,7 +367,7 @@ int song_events_tagged(const Song *s, int audible_only, TaggedEvent **out, int *
             Event *msgs;
             int count;
             if (p->mute) continue;                                  /* playback only: part_messages (and so a saved file) still has it */
-            if (!part_messages(p, &msgs, &count)) { free(items); return 0; }
+            if (!song_part_messages(s, i, j, &msgs, &count)) { free(items); return 0; }
             if (k + count > cap) {                                  /* a looped part can be many times its stored size */
                 int want = cap ? cap : 256;
                 while (want < k + count) want *= 2;

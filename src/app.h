@@ -55,7 +55,7 @@ enum { A_RECENT0 = 170 };
 enum { A_DRUM_TRACK = 180, A_DRUM_SOUND, A_DRUM_NAME, A_DRUM_STANDARD };
 
 /* The Master Track window and the tempo changes in it. */
-enum { A_MASTER = 190, A_TEMPO_ADD, A_SIG_ADD, A_MASTER_EDIT, A_MASTER_DELETE, A_PUNCH_IN, A_PUNCH_OUT };
+enum { A_MASTER = 190, A_TEMPO_ADD, A_SIG_ADD, A_MASTER_EDIT, A_MASTER_DELETE, A_PUNCH_IN, A_PUNCH_OUT, A_INSPECTOR, A_FREEZE_PLAY };
 
 enum { MOD_CMD = 1, MOD_SHIFT = 2, MOD_ALT = 4 };
 
@@ -194,6 +194,10 @@ void app_drum_velocity_prompt(App *app, int track, int part, int pitch, int tick
 int  app_cursor(const App *app);
 void app_open_list_edit(App *app);
 void app_open_master(App *app);
+void app_open_inspector(App *app);
+/* Set one play parameter (PP_*) of a track (part -1) or one of its parts, as one undo step. The value is brought into range;
+ * setting what is already there changes nothing. While the song plays it carries on from where it is. */
+void app_set_play_param(App *app, int track, int part, int which, int value);
 /* Ask for a tempo change: the numbers of change `index`, or (-1) a new one at the song position. The answer is applied by
  * the app as one undo step. app_delete_tempo removes change `index` (not the first, which is the song's starting tempo). */
 void app_tempo_prompt(App *app, int index);

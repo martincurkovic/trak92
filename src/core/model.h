@@ -28,6 +28,14 @@ typedef struct {
     uint8_t pitch, velocity, channel;   /* channel is 0-15 */
 } Note;
 
+/* The Inspector's play parameters (the handbook's chapter 4.2): a track and a part each have a set, and they change what is
+ * played, never what is stored. 0 is always "off", so a zeroed set does nothing. compression and length are percent
+ * (0 off, else 1-400: 50 halves, 200 doubles); transpose is semitones, velocity an offset, delay is ticks. */
+typedef struct { int transpose, velocity, compression, length, delay; } PlayParams;
+/* A track's set and a part's set together: transpose, velocity and delay add, the percentages multiply. Neutral values:
+ * 0, 0, 100, 100, 0. */
+typedef struct { int transpose, velocity, compression, length, delay; } PlayEffect;
+
 /* A part plays what is in it between its start and its end (start + length): a part made shorter hides what is
  * past its end, and made longer again shows it. loop_len, if set, makes the part repeat: its content is
  * only [0, loop_len), played again and again until the part ends (the part may be many times longer). */
@@ -35,6 +43,7 @@ typedef struct {
     int start, length;           /* ticks, on the arrange page */
     int mute;                    /* a muted part is not played (it is still saved in a MIDI file, which cannot hold the mute) */
     int loop_len;                /* 0: not looped; otherwise the length of the repeating pattern (< length to have any effect) */
+    PlayParams play;             /* this part's play parameters (see PlayParams) */
     char name[NAME_MAX_LEN];
     Event *events; int nevents, cevents;
     Note *notes; int nnotes, cnotes;
@@ -46,6 +55,7 @@ typedef struct {
     int mute;
     int solo;                    /* while any track is soloed, only the soloed ones sound */
     int drum;                    /* a Drum Track: what it plays goes through the song's drum map */
+    PlayParams play;             /* play parameters for every part of the track */
     Part *parts; int nparts, cparts;
 } Track;
 
@@ -113,6 +123,18 @@ int song_length_ticks(const Song *s);
  * same tick (a note ending where the next begins must send its off first).
  * Caller frees *out. */
 int part_messages(const Part *p, Event **out, int *n);
+/* The same as it is played with play parameters `fx` (NULL: none). Delay moves notes and events within the part: one
+ * pushed past either end is not played. A note's length is scaled first, then its velocity (compressed, then offset, kept
+ * 1-127) and pitch (a note moved off the keyboard is not played). */
+int part_messages_fx(const Part *p, const PlayEffect *fx, Event **out, int *n);
+/* What track `track`'s part `part` plays: part_messages_fx with the two sets of parameters combined. The drum map is not
+ * applied here (it is the last step, on the messages). */
+int song_part_messages(const Song *s, int track, int part, Event **out, int *n);
+/* The effect of a track's set with a part's. */
+void play_effect(const PlayParams *track, const PlayParams *part, PlayEffect *out);
+/* Make the part's stored content what it plays with `fx` (loops written out, anything it would not play dropped): the
+ * part is then played without the parameters and sounds the same. 0 on out-of-memory (the part is untouched). */
+int part_bake(Part *p, const PlayEffect *fx);
 /* Every playable message of unmuted tracks, in absolute ticks, stable-sorted by
  * time. Caller frees *out. */
 int song_events_absolute(const Song *s, Event **out, int *n);

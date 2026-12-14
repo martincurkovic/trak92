@@ -375,7 +375,9 @@ static int collect_track(OList *l, const Song *song, const Track *track) {
     for (int p = 0; p < track->nparts; p++) {
         Event *msgs;
         int n;
-        if (!part_messages(&track->parts[p], &msgs, &n)) return 0;
+        PlayEffect fx;                                            /* a MIDI file has no play parameters: it holds what plays */
+        play_effect(&track->play, &track->parts[p].play, &fx);
+        if (!part_messages_fx(&track->parts[p], &fx, &msgs, &n)) return 0;
         if (!olist_reserve(l, n)) { free(msgs); return 0; }
         for (int m = 0; m < n; m++, l->n++) {
             l->v[l->n].e = msgs[m];

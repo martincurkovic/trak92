@@ -10,8 +10,8 @@ reference only: describe what Cubase does, write our own code.
 
 ## Next up (suggested, in this order)
 
-1. Inspector play parameters (non-destructive
-   play parameters would now be a new chunk in the .mtk, like the drum map). Drum step input fits with Key Edit's.
+1. Program change / bank select / volume at part starts (the rest of the Inspector), then Part Info. Drum step input fits
+   with Key Edit's.
 
 ## Suggested order (history)
 
@@ -115,12 +115,13 @@ reference only: describe what Cubase does, write our own code.
 - [x] **Resizable editor windows** (grow box; each kind remembers its size) and **zoom in Arrange** (time, and track height).
 - [ ] Arrange zoom: add a zoom-to-fit and zoom with the mouse wheel (it is remembered in the preferences now). **S**
 - [ ] **Move and copy tracks by dragging** in the list (there are menu commands). **S**
-- [ ] **Inspector** [4.1-4.2]: non-destructive *play parameters* per track and part. Each
-  one applies at playback, never to the stored data:
-  - [ ] Transpose, Velocity (offset), Compression (%) **S** each
-  - [ ] Length (%), Delay (ticks; notes can't leave the part) **S** each
-  - [ ] Program change / bank select / volume sent at the start **S**
-  - [ ] "Freeze play parameters" (bake them into the data) **S**
+- [x] **Inspector** [4.1-4.2]: non-destructive *play parameters* per track and part, applied at playback (and to an
+  exported MIDI file), never to the stored data: Transpose, Velocity (offset), Compression (%), Length (%) and Delay
+  (ticks; notes can't leave the part), typed in a floating Inspector window that follows the Arrange selection, saved
+  in the .mtk, and **Freeze Play Parameters** (Structure menu) to bake them in.
+  - [ ] Program change / bank select / volume sent at the start of each part **S**
+  - [ ] The Inspector as a pane beside the track list as in the book, a mark in Arrange on tracks and parts that have
+    parameters, and changes heard live while the song plays (now it carries on from where it is). **S** / **M**
 - [ ] **Part Info** [4.2.8]: exclude event types (aftertouch, controllers...) from a
   part's playback; edit the part's start and length numerically. **S**
 - [ ] Ghost parts ["Ghost Parts"]; Groups and realtime groups ["Group Tracks"]. **L**, low priority.

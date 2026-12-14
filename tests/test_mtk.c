@@ -7,6 +7,7 @@
 #include "core/bars.h"
 #include "core/drummap.h"
 #include "core/mtk.h"
+#include "core/playparams.h"
 #include "core/smf.h"
 
 /* A song that uses everything the format has to carry, including what an SMF cannot. */
@@ -20,6 +21,8 @@ static Song make_song(void) {
     Part *p = track_add_part(a, 960, 7680, "Verse");
     p->loop_len = 1920;
     p->mute = 1;
+    p->play = (PlayParams){-5, 20, 150, 50, -96};
+    a->play = (PlayParams){7, 0, 0, 200, 240};
     part_add_note(p, (Note){0, 480, 60, 100, 3});
     part_add_note(p, (Note){480, 240, 67, 1, 3});
     part_add_event(p, (Event){100, 3, {0xB3, 7, 99}});
@@ -53,12 +56,12 @@ static int same_song(const Song *a, const Song *b) {
     for (int t = 0; t < a->ntracks; t++) {
         const Track *x = &a->tracks[t], *y = &b->tracks[t];
         if (strcmp(x->name, y->name) || x->channel != y->channel || x->mute != y->mute || x->solo != y->solo) return 0;
-        if (x->drum != y->drum) return 0;
+        if (x->drum != y->drum || memcmp(&x->play, &y->play, sizeof x->play)) return 0;
         if (x->nparts != y->nparts) return 0;
         for (int i = 0; i < x->nparts; i++) {
             const Part *p = &x->parts[i], *q = &y->parts[i];
             if (strcmp(p->name, q->name) || p->start != q->start || p->length != q->length) return 0;
-            if (p->loop_len != q->loop_len || p->mute != q->mute) return 0;
+            if (p->loop_len != q->loop_len || p->mute != q->mute || memcmp(&p->play, &q->play, sizeof p->play)) return 0;
             if (p->nnotes != q->nnotes || p->nevents != q->nevents) return 0;
             if (p->nnotes && memcmp(p->notes, q->notes, (size_t)p->nnotes * sizeof *p->notes)) return 0;
             for (int k = 0; k < p->nevents; k++) {
@@ -110,6 +113,9 @@ static void test_roundtrip(void) {
     CHECK(back.tracks[0].parts[0].loop_len == 1920 && back.tracks[0].parts[0].mute == 1);   /* what SMF loses */
     CHECK(back.tracks[0].solo == 1 && back.tracks[1].mute == 1);
     CHECK(back.nsigs == 3 && back.sigs[0].bar == 0 && back.sigs[1].bar == 4 && back.sigs[1].num == 3 && back.sigs[2].den == 8);
+    CHECK(back.tracks[0].play.transpose == 7 && back.tracks[0].play.length == 200 && back.tracks[0].play.delay == 240);   /* play parameters */
+    CHECK(back.tracks[0].parts[0].play.transpose == -5 && back.tracks[0].parts[0].play.velocity == 20 && back.tracks[0].parts[0].play.delay == -96);
+    CHECK(playparams_neutral(&back.tracks[1].play) && playparams_neutral(&back.tracks[0].parts[1].play));
     CHECK(back.tracks[1].drum == 1 && back.tracks[0].drum == 0);               /* the Drum Track flag and the map */
     CHECK(back.drum_map.n == 3 && back.drum_map.sound[0].in == 36 && back.drum_map.sound[0].out == 60 && back.drum_map.sound[0].channel == 9);
     CHECK(strcmp(back.drum_map.sound[1].name, "Snare") == 0 && back.drum_map.sound[1].channel == -1 && back.drum_map.sound[2].channel == 15);
@@ -333,6 +339,35 @@ static void test_rejects_bad_values(void) {
     r.n = 0; raw_song(&r, 480); raw_chunk(&r, "TEMP", temp, 7);
     CHECK(!raw_reads(&r, &back, &err));
 
+    /* play parameters: each number must be what the program allows; an older, shorter list leaves the rest off */
+    {
+        static const struct { int v[5]; } bad[] = {{{97, 0, 0, 0, 0}}, {{-97, 0, 0, 0, 0}}, {{0, 128, 0, 0, 0}}, {{0, -128, 0, 0, 0}},
+                                                     {{0, 0, 401, 0, 0}}, {{0, 0, -1, 0, 0}}, {{0, 0, 0, 401, 0}}, {{0, 0, 0, 0, 7681}}, {{0, 0, 0, 0, -7681}}};
+        for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+            uint8_t body[20];
+            for (int k = 0; k < 5; k++) be32(body + 4 * k, (uint32_t)bad[i].v[k]);
+            CHECK(!part_with("PPLY", body, 20, &err));
+            uint8_t trak[40];
+            size_t tn = chunk(trak, "TPLY", body, 20);
+            r.n = 0; raw_song(&r, 480); raw_chunk(&r, "TRAK", trak, tn);
+            CHECK(!raw_reads(&r, &back, &err) && strstr(err, "play parameter"));
+        }
+        uint8_t ok[20] = {0};
+        be32(ok, (uint32_t)96); be32(ok + 4, (uint32_t)-127); be32(ok + 8, 400); be32(ok + 12, 1); be32(ok + 16, (uint32_t)(480 * 16));
+        CHECK(part_with("PPLY", ok, 20, &err));                                              /* every limit is allowed */
+        uint8_t shorter[8];
+        be32(shorter, (uint32_t)12); be32(shorter + 4, (uint32_t)-30);                    /* only transpose and velocity */
+        uint8_t trak[40];
+        size_t tn = chunk(trak, "TPLY", shorter, 8);
+        r.n = 0; raw_song(&r, 480); raw_chunk(&r, "TRAK", trak, tn);
+        size_t psize;
+        uint8_t *pf = file_of((const char *)r.b, r.n, &psize, 1);
+        CHECK(mtk_read(pf, psize, &back, NULL, &err) && back.ntracks == 1);
+        CHECK(back.tracks[0].play.transpose == 12 && back.tracks[0].play.velocity == -30 && back.tracks[0].play.compression == 0 && back.tracks[0].play.delay == 0);
+        song_free(&back);
+        free(pf);
+    }
+
     /* time signatures: a good list, then one at a time what is wrong with it */
     uint8_t sig[6] = {0};
     {
@@ -482,6 +517,14 @@ static void check_invariants(const Song *s) {
     CHECK(s->ppqn > 0 && s->ntempos >= 1 && s->tempos[0].tick == 0);
     for (int i = 1; i < s->ntempos; i++) CHECK(s->tempos[i].tick >= s->tempos[i - 1].tick);
     for (int i = 0; i < s->ntempos; i++) CHECK(isfinite(s->tempos[i].bpm) && s->tempos[i].bpm > 0);
+    for (int t = 0; t < s->ntracks; t++) {                                     /* play parameters are always within their limits */
+        const PlayParams *sets[1 + 64];
+        int ns = 0;
+        sets[ns++] = &s->tracks[t].play;
+        for (int q = 0; q < s->tracks[t].nparts && ns < 65; q++) sets[ns++] = &s->tracks[t].parts[q].play;
+        for (int q = 0; q < ns; q++)
+            for (int w = 0; w < PP_COUNT; w++) CHECK(playparam_clamp(w, playparam_get(sets[q], w), s->ppqn) == playparam_get(sets[q], w));
+    }
     CHECK(s->nsigs >= 0 && s->nsigs <= SIG_MAX && (s->nsigs == 0 || s->sigs[0].bar == 0));
     for (int i = 0; i < s->nsigs; i++) {
         CHECK(sig_valid(s->sigs[i].num, s->sigs[i].den) && s->sigs[i].bar >= 0);

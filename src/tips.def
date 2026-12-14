@@ -67,6 +67,8 @@ TIP(TIP_DRUM_GRID,      "Click a cell to add or remove a hit\nArrows move the cu
 TIP(TIP_DRUM_LABELS,    "Drum sounds\nDouble-click one to set its notes and channel")
 TIP(TIP_DRUM_VELOCITY,  "Velocity of the hit at the cursor\nClick to type a number")
 TIP(TIP_DRUM_NEWVEL,    "Velocity a new hit gets\nClick to type a number")
+TIP(TIP_INSPECTOR_PANEL, "Inspector: play parameters of the selected track and part\nThey change what is played, not what is stored")
+TIP(TIP_INSPECTOR_VALUE, "Click, type a number, press Return\n0 is Off. Percentages: 50 halves, 200 doubles")
 TIP(TIP_MASTER_PANEL,    "Master Track: the song's tempo and time signature changes\nThe Transport menu adds one at the song position")
 TIP(TIP_MASTER_ROWS,     "Return or a double-click edits one; Delete removes it")
 TIP(TIP_LIST_PANEL,     "List Edit: every event in the song, in time order\nClick a row, type a number to edit it; Return applies, Esc cancels")

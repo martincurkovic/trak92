@@ -9,7 +9,7 @@
 #include "core/model.h"
 #include "wm.h"
 
-enum { PANEL_KEY = 1, PANEL_DRUM, PANEL_LIST, PANEL_MASTER };
+enum { PANEL_KEY = 1, PANEL_DRUM, PANEL_LIST, PANEL_MASTER, PANEL_INSPECTOR };
 
 struct App;
 
@@ -17,6 +17,7 @@ Panel *keyedit_new(Rect rect, int track, int part);
 Panel *drumedit_new(Rect rect, int track, int part);
 Panel *listedit_new(Rect rect);
 Panel *masteredit_new(Rect rect);
+Panel *inspector_new(Rect rect);
 /* What the Master Track window has selected: an index into the song's tempos (kind MASTER_TEMPO) or its signatures
  * (MASTER_SIGNATURE), or -1 if `p` is not that window or nothing is there. `kind` may be NULL. */
 enum { MASTER_TEMPO = 0, MASTER_SIGNATURE };
@@ -105,6 +106,30 @@ const char *drumedit_sound_name(const Song *song, int track, int pitch, char *bu
 /* The input note of the row the front Drum Edit has selected, or -1. */
 int  drumedit_selected_pitch(const struct App *app, const Panel *p);
 Rect drumedit_cell(const DrumEdit *d, const Part *p, int content_w, int row, int step);
+
+/* -- Inspector --------------------------------------------------------------- */
+
+/* The play parameters of the selected track and (when one is selected) part, as a grid of typed values: a row for each
+ * parameter (PP_* in core/playparams.h), a column for the track and one for the part. */
+#define INSP_HEADER_H 34
+#define INSP_ROW_H 20
+#define INSP_LABEL_X 8
+#define INSP_COL_TRACK 112
+#define INSP_COL_PART 206
+#define INSP_CELL_W 84
+enum { INSP_TRACK = 0, INSP_PART = 1 };
+
+typedef struct {
+    int row, col;                /* the value chosen */
+    int editing;                 /* typing into it */
+    char buf[8];
+    int fresh;                   /* what was shown is replaced by the first thing typed */
+} Inspector;
+
+/* Where a value is, panel-local. */
+Rect inspector_cell(int row, int col);
+/* What the Inspector is showing: the selected track, and its selected part or -1. 0 if there is no track. */
+int  inspector_target(const struct App *app, int *track, int *part);
 
 /* -- Master Track ------------------------------------------------------------ */
 

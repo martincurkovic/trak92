@@ -22,6 +22,7 @@
 #include "core/drummap.h"
 #include "core/drums.h"
 #include "core/mtk.h"
+#include "core/playparams.h"
 #include "core/smf.h"
 #include "dialogs.h"
 
@@ -4910,6 +4911,295 @@ static void test_automatic_punch(void) {
     app_close(&app);
 }
 
+/* -- play parameters: the Inspector and Freeze -------------------------------------------------------------- */
+
+/* The pitches the transport would send for a track, as a sorted list of note-on pitches. */
+static int pitches_sent(const App *app, int track, int *out, int max) {
+    TaggedEvent *ev;
+    int n, k = 0;
+    if (!song_events_tagged(&app->song, 0, &ev, &n)) return -1;
+    for (int i = 0; i < n && k < max; i++)
+        if (ev[i].track == track && (ev[i].e.b[0] & 0xF0) == 0x90 && ev[i].e.b[2] > 0) out[k++] = ev[i].e.b[1];
+    free(ev);
+    for (int i = 1; i < k; i++) { int v = out[i], j = i - 1; while (j >= 0 && out[j] > v) { out[j + 1] = out[j]; j--; } out[j + 1] = v; }
+    return k;
+}
+
+static void click_cell(App *app, Panel *p, int row, int col) {
+    Rect c = inspector_cell(row, col);
+    click_panel(app, p, c.x + 6, c.y + 4);
+}
+
+static void test_inspector(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app.tips.delay = 0.0;
+    app_draw(&app, &fb);
+    CHECK(menu_item(&app, A_INSPECTOR) && menu_item(&app, A_FREEZE_PLAY) && menu_item(&app, A_FREEZE_PLAY)->disabled);
+    click_part(&app, 1, 0);                                       /* the Bass track's one part */
+    app_action(&app, A_INSPECTOR);
+    Panel *p = wm_find(&app.wm, PANEL_INSPECTOR);
+    CHECK(p != NULL);
+    app_action(&app, A_INSPECTOR);
+    CHECK(count_kind(&app, PANEL_INSPECTOR) == 1);
+    app_draw(&app, &fb);
+    int track, part;
+    CHECK(inspector_target(&app, &track, &part) && track == 1 && part == 0);
+    int before[64], nbefore = pitches_sent(&app, 1, before, 64);
+    CHECK(nbefore == 16);
+
+    /* click a value and type: the track's Transpose becomes +7, in one undo step; what is stored does not change */
+    int depth = app.history.npast, stored = app.song.tracks[1].parts[0].notes[0].pitch;
+    click_cell(&app, p, PP_TRANSPOSE, INSP_TRACK);
+    type(&app, "7");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[1].play.transpose == 7 && app.history.npast == depth + 1);
+    int after[64];
+    CHECK(pitches_sent(&app, 1, after, 64) == 16);
+    int shifted = 1;
+    for (int i = 0; i < 16; i++) shifted &= after[i] == before[i] + 7;
+    CHECK(shifted && app.song.tracks[1].parts[0].notes[0].pitch == stored);
+    CHECK(menu_item(&app, A_FREEZE_PLAY) != NULL);
+
+    /* the part's own column adds to the track's; negative numbers; typing replaces what was there */
+    click_cell(&app, p, PP_TRANSPOSE, INSP_PART);
+    type(&app, "-12");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[1].parts[0].play.transpose == -12 && app.history.npast == depth + 2);
+    CHECK(pitches_sent(&app, 1, after, 64) == 16 && after[0] == before[0] - 5);
+
+    /* the same value costs no undo step; Esc gives up; a lone minus sign is nothing */
+    click_cell(&app, p, PP_TRANSPOSE, INSP_PART);
+    type(&app, "-12");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.history.npast == depth + 2);
+    click_cell(&app, p, PP_VELOCITY, INSP_TRACK);
+    type(&app, "55");
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(app.song.tracks[1].play.velocity == 0 && modal_kind(&app) == 0 && app.history.npast == depth + 2);
+    click_cell(&app, p, PP_VELOCITY, INSP_TRACK);
+    type(&app, "-");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[1].play.velocity == 0 && app.history.npast == depth + 2);
+
+    /* the arrow keys choose a value (Up and Down the parameter, Left and Right the column); digits start typing in it */
+    app_key(&app, SDLK_DOWN, 0);                                   /* from Velocity to Compression */
+    app_key(&app, SDLK_RIGHT, 0);
+    type(&app, "50");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[1].parts[0].play.compression == 50);
+    app_key(&app, SDLK_DOWN, 0);                                   /* Length */
+    app_key(&app, SDLK_LEFT, 0);
+    app_key(&app, SDLK_RETURN, 0);                                 /* Return starts editing the chosen value */
+    type(&app, "200");
+    app_key(&app, SDLK_TAB, 0);                                    /* Tab applies it and moves across */
+    CHECK(app.song.tracks[1].play.length == 200);
+    type(&app, "0");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[1].parts[0].play.length == 0);
+    app_key(&app, SDLK_DOWN, 0);                                   /* Delay */
+    type(&app, "96");
+    app_key(&app, SDLK_UP, 0);                                     /* moving away applies it */
+    CHECK(app.song.tracks[1].parts[0].play.delay == 96);
+    app_key(&app, SDLK_DELETE, 0);                                 /* Delete sets the chosen value back to off */
+    app_key(&app, SDLK_DOWN, 0);
+    app_key(&app, SDLK_DELETE, 0);
+    CHECK(app.song.tracks[1].parts[0].play.delay == 0);
+
+    /* values are brought into range, not refused */
+    click_cell(&app, p, PP_TRANSPOSE, INSP_TRACK);
+    type(&app, "500");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[1].play.transpose == 96);
+    click_cell(&app, p, PP_COMPRESSION, INSP_TRACK);
+    type(&app, "9999");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[1].play.compression == 400);
+    click_cell(&app, p, PP_TRANSPOSE, INSP_TRACK);
+    type(&app, "7");
+    app_key(&app, SDLK_RETURN, 0);
+    click_cell(&app, p, PP_COMPRESSION, INSP_TRACK);
+    type(&app, "0");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[1].play.transpose == 7 && app.song.tracks[1].play.compression == 0);
+
+    /* undo and redo take the parameters with them, one value at a time */
+    int steps = app.history.npast;
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.song.tracks[1].play.compression == 400 && app.history.npast == steps - 1);
+    app_key(&app, SDLK_z, MOD_CMD | MOD_SHIFT);
+    CHECK(app.song.tracks[1].play.compression == 0);
+
+    /* with no part selected the Part column is dimmed and does nothing; the Inspector follows what is selected */
+    arrange_select_none(&app.arrange);
+    app.arrange.selected_part = -1;
+    app_draw(&app, &fb);
+    CHECK(inspector_target(&app, &track, &part) && track == 1 && part == -1);
+    depth = app.history.npast;
+    click_cell(&app, p, PP_TRANSPOSE, INSP_PART);
+    type(&app, "3");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.history.npast == depth && app.song.tracks[1].parts[0].play.transpose == -12);
+    click_part(&app, 2, 0);
+    app_draw(&app, &fb);
+    CHECK(inspector_target(&app, &track, &part) && track == 2 && part == 0);
+    click_cell(&app, p, PP_VELOCITY, INSP_TRACK);
+    type(&app, "20");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[2].play.velocity == 20 && app.song.tracks[1].play.velocity == 0);       /* that track, not the old one */
+
+    /* hover help */
+    Rect cc = chrome_content(p->rect), cell = inspector_cell(PP_LENGTH, INSP_TRACK);
+    CHECK(has(tip_at(&app, &fb, cc.x + cell.x + 10, cc.y + cell.y + 5), "Return"));
+
+    /* a change while the song plays carries on from where it is; recording leaves them alone */
+    click_part(&app, 1, 0);
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.player.playing);
+    app_set_play_param(&app, 1, -1, PP_TRANSPOSE, 3);
+    CHECK(app.player.playing && app.song.tracks[1].play.transpose == 3);
+    app_key(&app, SDLK_SPACE, 0);
+    app.recording = 1;
+    app_draw(&app, &fb);
+    CHECK(menu_item(&app, A_FREEZE_PLAY)->disabled);
+    app_set_play_param(&app, 1, -1, PP_TRANSPOSE, 9);
+    CHECK(app.song.tracks[1].play.transpose == 3);
+    app.recording = 0;
+
+    /* bad addresses are ignored */
+    int d2 = app.history.npast;
+    app_set_play_param(&app, 77, -1, PP_TRANSPOSE, 1);
+    app_set_play_param(&app, 1, 55, PP_TRANSPOSE, 1);
+    app_set_play_param(&app, 1, -1, 99, 1);
+    CHECK(app.history.npast == d2);
+
+    /* saved with the song */
+    size_t size;
+    uint8_t *data = mtk_write(&app.song, NULL, &size);
+    Song back;
+    const char *err = NULL;
+    CHECK(data && mtk_read(data, size, &back, NULL, &err));
+    CHECK(back.tracks[1].play.transpose == 3 && back.tracks[1].parts[0].play.transpose == -12 && back.tracks[2].play.velocity == 20);
+    song_free(&back);
+    free(data);
+
+    /* with no track at all there is nothing to show, and it still draws */
+    while (app.song.ntracks > 0) { app.arrange.selected = 0; app_action(&app, A_DELETE_TRACK); }
+    app_draw(&app, &fb);
+    CHECK(!inspector_target(&app, &track, &part));
+    app_set_play_param(&app, 0, -1, PP_TRANSPOSE, 1);
+    wm_remove(&app.wm, p);
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* Everything a track plays, as (tick, pitch, velocity) triples in one array, to compare before and after. */
+static int track_triples(const App *app, int track, int *out, int max) {
+    TaggedEvent *ev;
+    int n, k = 0;
+    if (!song_events_tagged(&app->song, 0, &ev, &n)) return -1;
+    for (int i = 0; i < n && k + 3 <= max; i++)
+        if (ev[i].track == track && (ev[i].e.b[0] & 0xF0) == 0x90 && ev[i].e.b[2] > 0) {
+            out[k++] = ev[i].e.tick;
+            out[k++] = ev[i].e.b[1];
+            out[k++] = ev[i].e.b[2];
+        }
+    free(ev);
+    return k;
+}
+
+static void test_freeze_play(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+
+    /* a part and its track: the selected part takes what it plays, and (it being the whole track) the track's set goes too */
+    click_part(&app, 1, 0);
+    app_set_play_param(&app, 1, -1, PP_TRANSPOSE, 5);
+    app_set_play_param(&app, 1, 0, PP_VELOCITY, -10);
+    app_set_play_param(&app, 1, 0, PP_LENGTH, 50);
+    int before[64], after[64];
+    int nb = pitches_sent(&app, 1, before, 64);
+    TaggedEvent *ev;
+    int nev;
+    CHECK(song_events_tagged(&app.song, 0, &ev, &nev));
+    int velocity_before = 0;
+    for (int i = 0; i < nev; i++) if (ev[i].track == 1 && (ev[i].e.b[0] & 0xF0) == 0x90) { velocity_before = ev[i].e.b[2]; break; }
+    free(ev);
+    int stored_pitch = app.song.tracks[1].parts[0].notes[0].pitch;
+    app_draw(&app, &fb);
+    CHECK(!menu_item(&app, A_FREEZE_PLAY)->disabled);
+    app_open_key_edit(&app, 1, 0);
+    int depth = app.history.npast;
+    app_action(&app, A_FREEZE_PLAY);
+    CHECK(app.history.npast == depth + 1);
+    CHECK(playparams_neutral(&app.song.tracks[1].play) && playparams_neutral(&app.song.tracks[1].parts[0].play));
+    CHECK(app.song.tracks[1].parts[0].notes[0].pitch == stored_pitch + 5);
+    CHECK(pitches_sent(&app, 1, after, 64) == nb);
+    int same = 1;
+    for (int i = 0; i < nb; i++) same &= before[i] == after[i];
+    CHECK(same);                                                             /* it sounds exactly as it did */
+    CHECK(song_events_tagged(&app.song, 0, &ev, &nev));
+    int velocity_after = 0;
+    for (int i = 0; i < nev; i++) if (ev[i].track == 1 && (ev[i].e.b[0] & 0xF0) == 0x90) { velocity_after = ev[i].e.b[2]; break; }
+    free(ev);
+    CHECK(velocity_after == velocity_before);
+    CHECK(count_kind(&app, PANEL_KEY) == 0);                                  /* the editor is closed, as for any change of a part's content */
+    app_draw(&app, &fb);
+    CHECK(menu_item(&app, A_FREEZE_PLAY)->disabled);                          /* nothing left to freeze */
+    app_action(&app, A_FREEZE_PLAY);
+    CHECK(app.history.npast == depth + 1);
+    app_key(&app, SDLK_z, MOD_CMD);                                           /* one undo step brings the parameters back */
+    CHECK(app.song.tracks[1].play.transpose == 5 && app.song.tracks[1].parts[0].play.velocity == -10 && app.song.tracks[1].parts[0].notes[0].pitch == stored_pitch);
+    CHECK(pitches_sent(&app, 1, after, 64) == nb);
+
+    /* with no part selected, the whole selected track; a track's set alone is enough to freeze */
+    arrange_select_none(&app.arrange);
+    app.arrange.selected = 1;
+    app_draw(&app, &fb);
+    CHECK(!menu_item(&app, A_FREEZE_PLAY)->disabled);
+    app_action(&app, A_FREEZE_PLAY);
+    CHECK(playparams_neutral(&app.song.tracks[1].play) && playparams_neutral(&app.song.tracks[1].parts[0].play));
+
+    /* a track with another part left over keeps its own set: the frozen part takes only its own, the track's still apply to both */
+    track_add_part(&app.song.tracks[2], 9000, 960, "more");
+    part_add_note(&app.song.tracks[2].parts[1], (Note){0, 240, 70, 90, 2});
+    app_set_play_param(&app, 2, -1, PP_TRANSPOSE, -3);
+    app_set_play_param(&app, 2, 0, PP_COMPRESSION, 80);
+    app_set_play_param(&app, 2, 1, PP_VELOCITY, 7);
+    int trip_before[400], trip_after[400];
+    int nt_before = track_triples(&app, 2, trip_before, 400);
+    CHECK(nt_before > 0);
+    click_part(&app, 2, 0);
+    app_draw(&app, &fb);
+    app_action(&app, A_FREEZE_PLAY);
+    CHECK(app.song.tracks[2].play.transpose == -3 && playparams_neutral(&app.song.tracks[2].parts[0].play));
+    CHECK(app.song.tracks[2].parts[1].play.velocity == 7);                      /* the other part is untouched */
+    int nt_after = track_triples(&app, 2, trip_after, 400);
+    CHECK(nt_after == nt_before && memcmp(trip_before, trip_after, (size_t)nt_before * sizeof *trip_before) == 0);
+
+    /* freezing the whole track (nothing selected) turns the track's set off too: one part at a time never does, because the
+     * track's set still applies to the parts frozen before */
+    arrange_select_none(&app.arrange);
+    app.arrange.selected = 2;
+    app.arrange.selected_part = -1;
+    app_draw(&app, &fb);
+    app_action(&app, A_FREEZE_PLAY);
+    CHECK(playparams_neutral(&app.song.tracks[2].play));
+    CHECK(track_triples(&app, 2, trip_after, 400) == nt_before && memcmp(trip_before, trip_after, (size_t)nt_before * sizeof *trip_before) == 0);
+    app_set_play_param(&app, 2, -1, PP_TRANSPOSE, -3);                          /* something left to protect from the next step */
+
+    /* recording blocks it */
+    app.recording = 1;
+    app_action(&app, A_FREEZE_PLAY);
+    CHECK(app.song.tracks[2].play.transpose == -3);
+    app.recording = 0;
+    fb_free(&fb);
+    app_close(&app);
+}
+
 /* -- the drum map ---------------------------------------------------------------------------------------- */
 
 static int notes_with(const App *app, int track, int pitch) {
@@ -5993,6 +6283,7 @@ int main(int argc, char **argv) {
     if (WANT("drummap")) test_drum_map();
     if (WANT("master")) test_tempo_changes();
     if (WANT("sigs")) test_time_signatures();
+    if (WANT("inspector")) { test_inspector(); test_freeze_play(); }
     if (WANT("punch")) { test_punch_by_hand(); test_punch_replace_range(); test_automatic_punch(); }
     if (WANT("ruler")) test_keyedit_ruler();
     if (WANT("ends")) test_part_ends();

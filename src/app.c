@@ -14,6 +14,7 @@
 #include "core/drummap.h"
 #include "core/drums.h"
 #include "core/mtk.h"
+#include "core/playparams.h"
 #include "core/smf.h"
 #include "dialogs.h"
 #include "editors.h"
@@ -181,6 +182,7 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(view, "Drum Edit", "Cmd D", A_DRUM_EDIT);
     menu_add(view, "List Edit", "Cmd L", A_LIST_EDIT);
     menu_add(view, "Master Track", "Cmd M", A_MASTER);
+    menu_add(view, "Inspector", "", A_INSPECTOR);
     menu_add_separator(view);
     menu_add(view, "Zoom In", "Cmd ]", A_ZOOM_IN);
     menu_add(view, "Zoom Out", "Cmd [", A_ZOOM_OUT);
@@ -271,6 +273,7 @@ int app_init(App *app, const AppOptions *options) {
     menu_add_separator(st);
     menu_add(st, "Solo Track", "S", A_SOLO);
     menu_add_separator(st);
+    menu_add(st, "Freeze Play Parameters", "", A_FREEZE_PLAY);
     menu_add(st, "Drum Track", "", A_DRUM_TRACK);
     menu_add(st, "Drum Sound...", "", A_DRUM_SOUND);
     menu_add(st, "Name Sound...", "", A_DRUM_NAME);
@@ -286,6 +289,8 @@ int app_init(App *app, const AppOptions *options) {
 
 static void stop(App *app, int rewind);
 static void finish_recording(App *app, double end_position);
+static int freeze_scope_has_params(const App *app);
+static void freeze_play(App *app);
 
 void app_close(App *app) {
     app_save_prefs(app);
@@ -407,6 +412,7 @@ static void sync_menus(App *app) {
     menubar_set_checked(mb, A_CYCLE, app->cycle);
     menubar_set_checked(mb, A_PUNCH_IN, app->punch_in);
     menubar_set_checked(mb, A_PUNCH_OUT, app->punch_out);
+    menubar_set_disabled(mb, A_FREEZE_PLAY, app->recording || !freeze_scope_has_params(app));
     menubar_set_disabled(mb, A_PUNCH_IN, app->recording);
     menubar_set_disabled(mb, A_PUNCH_OUT, app->recording);
     menubar_set_checked(mb, A_COUNT_OFF, app->precount == 0);
@@ -1180,6 +1186,12 @@ void app_open_master(App *app) {
     wm_add(&app->wm, masteredit_new(window_rect(app, 130, 90, 300, 240)));
 }
 
+void app_open_inspector(App *app) {
+    Panel *existing = wm_find(&app->wm, PANEL_INSPECTOR);
+    if (existing) { wm_raise(&app->wm, existing); return; }
+    wm_add(&app->wm, inspector_new(window_rect(app, 180, 110, INSP_COL_PART + INSP_CELL_W + 24, INSP_HEADER_H + PP_COUNT * INSP_ROW_H + 40)));
+}
+
 /* The part an editor opened from the menu should show: the selected one, else the
  * first part of the selected track. */
 static void selected_part(const App *app, int *track, int *part) {
@@ -1288,6 +1300,68 @@ static void apply_tempo_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROM
 void app_delete_tempo(App *app, int index) {
     if (index < 1) return;                                   /* the song always starts with a tempo */
     edit_tempo_map(app, &(TempoEdit){TE_DELETE, index, 0, 0});
+}
+
+/* -- play parameters ---------------------------------------------------------------- */
+
+typedef struct { int track, part, which, value; } ParamEdit;
+
+static int param_edit_fn(Song *s, const void *arg) {
+    const ParamEdit *e = arg;
+    if (e->track < 0 || e->track >= s->ntracks) return 0;
+    Track *t = &s->tracks[e->track];
+    PlayParams *set = &t->play;
+    if (e->part >= 0) {
+        if (e->part >= t->nparts) return 0;
+        set = &t->parts[e->part].play;
+    }
+    return playparam_set(set, e->which, e->value, s->ppqn);          /* 0, so no undo step, when nothing changes */
+}
+
+void app_set_play_param(App *app, int track, int part, int which, int value) {
+    edit_map(app, param_edit_fn, &(ParamEdit){track, part, which, value});
+}
+
+/* Freeze Play Parameters: what the selected parts play, with their parameters and their track's, becomes what they hold. With
+ * no part selected, every part of the selected track. */
+static int freeze_scope_has_params(const App *app) {
+    PartRef refs[ARR_MAX_SEL + 1];
+    int n = arrange_selection(&app->arrange, &app->song, refs, ARR_MAX_SEL + 1);
+    if (n == 0) {
+        int t = app->arrange.selected;
+        if (t < 0 || t >= app->song.ntracks) return 0;
+        if (!playparams_neutral(&app->song.tracks[t].play)) return 1;
+        for (int i = 0; i < app->song.tracks[t].nparts; i++) if (!playparams_neutral(&app->song.tracks[t].parts[i].play)) return 1;
+        return 0;
+    }
+    for (int i = 0; i < n; i++) {
+        const Track *t = &app->song.tracks[refs[i].track];
+        if (!playparams_neutral(&t->play) || !playparams_neutral(&t->parts[refs[i].part].play)) return 1;
+    }
+    return 0;
+}
+
+static void freeze_play(App *app) {
+    if (app->recording || !freeze_scope_has_params(app)) return;
+    PartRef refs[ARR_MAX_SEL + 1];
+    int n = arrange_selection(&app->arrange, &app->song, refs, ARR_MAX_SEL + 1);
+    if (!begin_edit(app)) return;
+    int changed = 0, failed = 0;
+    if (n == 0) {
+        int r = playparams_freeze(&app->song, app->arrange.selected, NULL, 0);
+        if (r < 0) failed = 1; else changed += r;
+    }
+    for (int i = 0; i < n; i++) {                                   /* each track once, with all its selected parts */
+        int track = refs[i].track, seen = 0;
+        for (int k = 0; k < i; k++) if (refs[k].track == track) seen = 1;
+        if (seen) continue;
+        int parts[ARR_MAX_SEL + 1], np = 0;
+        for (int k = 0; k < n; k++) if (refs[k].track == track) parts[np++] = refs[k].part;
+        int r = playparams_freeze(&app->song, track, parts, np);
+        if (r < 0) failed = 1; else changed += r;
+    }
+    end_edit(app, changed > 0);
+    if (failed) tell(app, "Out of memory: some parts could not be frozen.");
 }
 
 /* -- time signature changes ------------------------------------------------------- */
@@ -1868,6 +1942,8 @@ void app_action(App *app, int action) {
     case A_DRUM_EDIT: { int t, p; selected_part(app, &t, &p); app_open_drum_edit(app, t, p); break; }
     case A_LIST_EDIT: app_open_list_edit(app); break;
     case A_MASTER: app_open_master(app); break;
+    case A_INSPECTOR: app_open_inspector(app); break;
+    case A_FREEZE_PLAY: freeze_play(app); break;
     case A_TEMPO_ADD: app_tempo_prompt(app, -1); break;
     case A_SIG_ADD: app_signature_prompt(app, -1); break;
     case A_MASTER_EDIT: {

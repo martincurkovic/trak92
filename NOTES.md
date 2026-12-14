@@ -246,3 +246,20 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
   there is no count-in and no click), recording punches out and disarms, during a count-in it stops, and round a loop it is
   the old cycle recording (the locators are the loop then, so the Punch switches are ignored there). Stopped, the button
   still only arms. The switches are settings like the click mode: not in the song and not undoable.
+- **Play parameters are applied to what a part plays, in one place, and everything that plays or saves goes there.** A track
+  and a part each have a `PlayParams` (five integers where 0 is always "off", so a zeroed struct does nothing and old files
+  and fresh parts need no setup); `play_effect` combines the two (add transpose, velocity and delay; multiply the percentages)
+  into a `PlayEffect` with real values (100 means unchanged). `played_content` in `model.c` already turns a part into what it
+  plays (loops expanded, the part's end respected); the effect is applied right after that, so a delay moves every repeat of a
+  loop and notes stay inside the part. Order inside a note: length (a share of its own), velocity (compression, then offset,
+  clamped 1-127), pitch (off the keyboard: dropped), then delay (outside the part: dropped, a note's end cut at the part's).
+  `song_events_tagged` (playing) and `smf.c` (export) both call `song_part_messages`, never `part_messages` directly (which
+  is the raw part, for tests and the editors); the drum map is applied after, on the messages, so a Drum Track's transposed
+  pitch is what looks up its sound. An exported MIDI file holds what plays because it cannot hold the parameters, the same
+  reasoning as the drum map; the .mtk holds the parameters (`TPLY` in a track, `PPLY` in a part, five i32s, each range-checked,
+  a shorter list from an older writer leaving the rest off). Freeze (`playparams_freeze`) is `part_bake`, which is
+  `part_flatten` with the effect, done on copies first so running out of memory cannot leave half the parts baked and the track's
+  set still on (which would play it twice); freezing a subset bakes only the parts' own sets, because baking the track's in as well
+  would apply it twice, and the track's set goes off only when every part is frozen in the same command. The Inspector is a floating
+  panel that follows the Arrange selection; it reports typed values to `app_set_play_param`, which goes through the same
+  `edit_map` wrapper as tempo and signature changes (one undo step, restart from the song position if playing).

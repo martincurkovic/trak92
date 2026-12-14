@@ -32,6 +32,9 @@ launches. Add tests with the change, and update README / TODO / NOTES where they
   workaround. Only ever append fields to a chunk; keep the reader bounds-checked (`test_mtk` fuzzes it).
 - Never compute a bar as `ppqn * 4` (or a beat as `% 4`): the song has time signatures. Ask `core/bars.h`
   (`song_bar_at`, `song_bar_start`, `song_pos_text`). Bars and beats are 0-based there and shown from 1.
+- What a part plays comes from `song_part_messages` (play parameters, then the drum map in `song_events_tagged`); calling
+  `part_messages` directly gives the raw stored part, which is right only for tests and for editing, never for playing
+  or saving.
 - Modal dialogs only record an answer; `pump()` in `app.c` reads it and acts.
 - All hover-help text lives in `src/tips.def` (an X-macro list), nowhere else, so it can be reviewed in one place.
 - Disabled menu text is a solid blended grey (`fb_text_dim`) and enabled labels are plain black: the Chicago-style
