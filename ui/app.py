@@ -363,6 +363,10 @@ class App:
         self.midi = self._open_midi(midi_port)
         self.midi_in = self._open_midi_in(midi_in_port)
 
+        # Last, so an early window event never repaints a half-built app.
+        # Repaints during a window-edge drag, when the main loop is frozen.
+        self.screen.enable_live_resize(self._repaint)
+
     def _open_midi(self, midi_port):
         try:
             if midi_port is not None:
@@ -624,6 +628,10 @@ class App:
                 surface, self.font, (title_rect.x, MENU_H), self.open_menu,
                 self.menus, self.mouse)
 
+    def _repaint(self) -> None:
+        self.draw()
+        self.screen.present()
+
     def handle(self, event):
         if event.type == pygame.QUIT:
             self.running = False
@@ -758,6 +766,7 @@ class App:
             self.running = False
 
     def close(self) -> None:
+        self.screen.close()
         if self.midi_in is not None:
             try:
                 self.midi_in.close()

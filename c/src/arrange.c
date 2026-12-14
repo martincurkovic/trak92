@@ -1,0 +1,351 @@
+#include "arrange.h"
+
+#include "chrome.h"
+#include "core/scheduler.h"      /* clock_now, for double-click timing */
+
+#include <stdio.h>
+#include <string.h>
+
+#define INFO_H 15
+#define HEADER_H 16
+#define SCROLL_W 16
+#define ROW_H 16
+#define TRANSPORT_H 52
+#define BUTTON_W 30
+#define BUTTON_H 24
+
+/* Track-list columns: A, M, C (type), Track, Chn. */
+#define COL_M 16
+#define COL_C 32
+#define COL_NAME 48
+#define COL_CHN 138
+#define NAME_W 170
+
+#define PX_PER_TICK 0.04
+
+static int imax(int a, int b) { return a > b ? a : b; }
+
+/* drawing relative to the window's content origin: see chrome.h */
+#define p_fill pen_fill
+#define p_fillr pen_fillr
+#define p_frame pen_frame
+#define p_hline pen_hline
+#define p_vline pen_vline
+#define p_line pen_line
+#define p_text pen_text
+#define p_dither pen_dither
+
+static void note_glyph(Pen *p, int x, int y, uint32_t c) {
+    p_fill(p, x, y + 6, 3, 3, c);
+    p_vline(p, x + 2, y, 7, c);
+    p_line(p, x + 2, y, x + 5, y + 2, c);
+}
+
+/* -- layout --------------------------------------------------------------- */
+
+typedef struct { Rect info, header, rows, vbar, hbar, corner, transport; } Layout;
+
+static Layout layout(int w, int h) {
+    Layout l;
+    l.info = rect_make(0, 0, w, INFO_H);
+    l.header = rect_make(0, INFO_H, w - SCROLL_W, HEADER_H);
+    l.transport = rect_make(0, h - TRANSPORT_H, w, TRANSPORT_H);
+    l.rows = rect_make(0, rect_bottom(l.header), w - SCROLL_W,
+                       l.transport.y - SCROLL_W - rect_bottom(l.header));
+    l.vbar = rect_make(w - SCROLL_W, l.header.y, SCROLL_W, rect_bottom(l.rows) - l.header.y);
+    l.hbar = rect_make(NAME_W, rect_bottom(l.rows), w - SCROLL_W - NAME_W, SCROLL_W);
+    l.corner = rect_make(w - SCROLL_W, rect_bottom(l.rows), SCROLL_W, SCROLL_W);
+    return l;
+}
+
+static Rect part_rect(const Layout *l, const Part *part, int row) {
+    return rect_make(NAME_W + (int)(part->start * PX_PER_TICK), l->rows.y + row * ROW_H + 2,
+                     imax(6, (int)(part->length * PX_PER_TICK)), ROW_H - 4);
+}
+
+static Rect arm_box(const Layout *l, int row) { return rect_make(3, l->rows.y + row * ROW_H + (ROW_H - 9) / 2, 9, 9); }
+static Rect mute_box(const Layout *l, int row) { return rect_make(COL_M + 3, l->rows.y + row * ROW_H + (ROW_H - 9) / 2, 9, 9); }
+
+/* Channels live on notes, not tracks, so show what the track really plays. */
+static void channel_label(const Track *t, char *out, size_t size) {
+    int channel = -1, mixed = 0;
+    for (int i = 0; i < t->nparts && !mixed; i++)
+        for (int j = 0; j < t->parts[i].nnotes; j++) {
+            int c = t->parts[i].notes[j].channel;
+            if (channel < 0) channel = c;
+            else if (c != channel) { mixed = 1; break; }
+        }
+    if (mixed) snprintf(out, size, "Mix");
+    else snprintf(out, size, "%d", (channel < 0 ? t->channel : channel) + 1);
+}
+
+/* -- transport ------------------------------------------------------------ */
+
+static void transport_symbol(Pen *p, Rect r, int which, uint32_t c) {
+    int cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+    Fb *fb = p->fb;
+    int ox = p->ox, oy = p->oy;
+    switch (which) {
+    case BTN_PLAY: fb_triangle(fb, ox + cx - 4, oy + cy - 6, 11, 13, 1, c); break;
+    case BTN_STOP: fb_fill(fb, rect_make(ox + cx - 4, oy + cy - 4, 9, 9), c); break;
+    case BTN_RECORD: fb_circle_fill(fb, ox + cx, oy + cy, 5, c); break;
+    case BTN_ZERO:
+        fb_fill(fb, rect_make(ox + cx - 7, oy + cy - 6, 2, 13), c);
+        fb_triangle(fb, ox + cx - 4, oy + cy - 6, 10, 13, -1, c);
+        break;
+    case BTN_REWIND:
+        fb_triangle(fb, ox + cx - 7, oy + cy - 6, 7, 13, -1, c);
+        fb_triangle(fb, ox + cx, oy + cy - 6, 7, 13, -1, c);
+        break;
+    case BTN_FORWARD:
+        fb_triangle(fb, ox + cx - 7, oy + cy - 6, 7, 13, 1, c);
+        fb_triangle(fb, ox + cx, oy + cy - 6, 7, 13, 1, c);
+        break;
+    }
+}
+
+static Rect labelled_field(Pen *p, int x, int y, const char *label, const char *value, int chars) {
+    int w = chars * FONT_ADVANCE * 2 + 14;
+    Rect box = rect_make(x, y, w, BUTTON_H);
+    p_fillr(p, box, WHITE);
+    p_frame(p, box, BLACK);
+    p_text(p, box.x + 7, box.y + (box.h - 14) / 2, value, BLACK, 2);
+    p_text(p, box.x + (box.w - text_width(label, 1)) / 2, rect_bottom(box) + 3, label, BLACK, 1);
+    return box;
+}
+
+static void draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t) {
+    p_fillr(p, t, FACE);
+    p_hline(p, t.x, t.y, t.w, BLACK);
+
+    int y = t.y + 9, x = t.x + 8;
+    for (int i = 0; i < TRANSPORT_BUTTONS - 1; i++) {
+        Rect box = rect_make(x, y, BUTTON_W, BUTTON_H);
+        int on = (i == BTN_PLAY && v->playing) || (i == BTN_RECORD && v->armed) || a->pressed == i;
+        p_fillr(p, box, on ? BLACK : WHITE);
+        if (!on) p_frame(p, box, BLACK);
+        transport_symbol(p, box, i, on ? WHITE : BLACK);
+        a->button[i] = rect_make(p->ox + box.x, p->oy + box.y, box.w, box.h);
+        x += BUTTON_W + 3;
+    }
+
+    Rect click = rect_make(x + 6, y, 46, BUTTON_H);
+    int on = v->metronome || a->pressed == BTN_CLICK;
+    p_fillr(p, click, on ? BLACK : WHITE);
+    if (!on) p_frame(p, click, BLACK);
+    p_text(p, click.x + (click.w - text_width("Click", 1)) / 2, click.y + (click.h - FONT_CAP) / 2,
+           "Click", on ? WHITE : BLACK, 1);
+    a->button[BTN_CLICK] = rect_make(p->ox + click.x, p->oy + click.y, click.w, click.h);
+    x = rect_right(click) + 18;
+
+    const Song *song = v->song;
+    double bpm = song->ntempos ? song->tempos[0].bpm : DEFAULT_BPM;
+    if (bpm > 999.9) bpm = 999.9;
+    char tempo[16], position[24];
+    if (v->tempo_edit) snprintf(tempo, sizeof tempo, "%s_", v->tempo_edit);   /* typing: show the cursor */
+    else snprintf(tempo, sizeof tempo, "%5.1f", bpm);
+    int ticks = (int)(v->playhead < 0 ? 0 : v->playhead), bar_ticks = song->ppqn * 4;
+    snprintf(position, sizeof position, "%03d.%02d.%03d", ticks / bar_ticks + 1,
+             (ticks % bar_ticks) / song->ppqn + 1, ticks % song->ppqn);
+
+    Rect box = labelled_field(p, x, y, "Tempo", tempo, 5);
+    a->tempo_field = rect_make(p->ox + box.x, p->oy + box.y, box.w, box.h);
+    x = rect_right(box) + 18;
+    box = labelled_field(p, x, y, "Song Position", position, 10);
+    x = rect_right(box) + 18;
+    box = labelled_field(p, x, y, "Signature", "4/4", 3);
+
+    /* Where a take will go, just after the last field (not pinned to the window's
+     * right edge: on a narrow window that would land on top of the fields). */
+    if (v->armed || v->recording) {
+        char line[24];
+        snprintf(line, sizeof line, "%s %02d", v->recording ? "REC" : "ARM", a->selected + 1);
+        static const char *const modes[] = {"NEW", "OVERDUB", "REPLACE"};
+        int rx = rect_right(box) + 14;
+        p_text(p, rx, t.y + 12, line, BLACK, 1);
+        p_text(p, rx, t.y + 25, modes[v->rec_mode], BLACK, 1);
+    }
+}
+
+/* -- the whole window ----------------------------------------------------- */
+
+void arrange_init(Arrange *a) {
+    memset(a, 0, sizeof *a);
+    a->last_click_track = a->last_click_part = -1;
+    a->selected_part = -1;
+    a->pressed = -1;
+}
+
+static const char *const REC_NAMES[] = {"New Part", "Overdub", "Replace"};
+
+void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mouse_x) {
+    const Song *song = v->song;
+    char title[96];
+    snprintf(title, sizeof title, "Arrange - %s", v->title ? v->title : "Untitled");
+    chrome_window(fb, window, title, v->active, 0, 0);
+    Rect c = chrome_content(window);
+    a->content = c;
+    fb_set_clip(fb, c);
+    Pen pen = {fb, c.x, c.y}, *p = &pen;
+    Layout l = layout(c.w, c.h);
+    int bar_ticks = song->ppqn * 4;
+
+    if (a->selected >= song->ntracks) a->selected = song->ntracks ? song->ntracks - 1 : 0;
+
+    p_fill(p, 0, 0, c.w, c.h, WHITE);
+
+    /* Info strip: what is under the mouse, and where a take will go. */
+    p_hline(p, 0, INFO_H - 1, c.w, BLACK);
+    char buf[32] = "";
+    int lx = mouse_x - c.x;
+    if (lx >= NAME_W) {
+        int tick = (int)((lx - NAME_W) / PX_PER_TICK);
+        snprintf(buf, sizeof buf, "%d.%d", tick / bar_ticks + 1, (tick % bar_ticks) / song->ppqn + 1);
+    }
+    p_text(p, 4, 4, "Mouse", BLACK, 1);
+    p_text(p, 4 + text_width("Mouse", 1) + 8, 4, buf, BLACK, 1);
+    p_vline(p, NAME_W - 1, 0, INFO_H - 1, BLACK);
+    p_text(p, NAME_W + 4, 4, "Rec", BLACK, 1);
+    p_text(p, NAME_W + 4 + text_width("Rec", 1) + 8, 4, REC_NAMES[v->rec_mode], BLACK, 1);
+    p_vline(p, NAME_W + 149, 0, INFO_H - 1, BLACK);
+
+    /* Column header and bar ruler. */
+    p_hline(p, 0, rect_bottom(l.header) - 1, l.header.w, BLACK);
+    static const struct { const char *label; int x; } heads[] = {
+        {"A", 4}, {"M", COL_M + 3}, {"C", COL_C + 4}, {"Track", COL_NAME}, {"Chn", COL_CHN + 3}};
+    for (int i = 0; i < 5; i++) p_text(p, heads[i].x, l.header.y + 4, heads[i].label, BLACK, 1);
+
+    double bar_w = bar_ticks * PX_PER_TICK, beat_w = song->ppqn * PX_PER_TICK;
+    int view_w = l.rows.w, bars = 0;
+    for (; ; bars++) {
+        int x = NAME_W + (int)(bars * bar_w);
+        if (x >= view_w) break;
+        p_vline(p, x, l.header.y + 1, HEADER_H - 1, BLACK);
+        char n[12];
+        snprintf(n, sizeof n, "%d", bars + 1);
+        p_text(p, x + 3, l.header.y + 4, n, BLACK, 1);
+    }
+    for (int beat = 0; beat < (bars + 1) * 4; beat++) {
+        int x = NAME_W + (int)(beat * beat_w);
+        if (x >= view_w) break;
+        if (beat % 4) p_vline(p, x, rect_bottom(l.header) - 4, 3, BLACK);
+    }
+
+    /* Column rules run the full height of the list; rows themselves are not ruled. */
+    static const int rules[] = {COL_M, COL_C, COL_NAME - 3, COL_CHN, NAME_W};
+    for (int i = 0; i < 5; i++) p_vline(p, rules[i], l.header.y, rect_bottom(l.rows) - l.header.y, BLACK);
+
+    Rect parts_area = rect_clip(c, rect_make(c.x + NAME_W + 1, c.y, view_w - NAME_W - 1, c.h));
+    int visible = l.rows.h / ROW_H;
+    for (int i = 0; i < song->ntracks && i < visible; i++) {
+        const Track *t = &song->tracks[i];
+        int y = l.rows.y + i * ROW_H, sel = i == a->selected;
+        uint32_t ink = sel ? WHITE : BLACK;
+        if (sel) p_fill(p, 1, y, NAME_W - 1, ROW_H, BLACK);
+
+        Rect arm = arm_box(&l, i), mute = mute_box(&l, i);
+        p_frame(p, arm, ink);
+        if (v->armed && sel) p_fillr(p, rect_inflate(arm, -2, -2), ink);
+        p_frame(p, mute, ink);
+        if (t->mute) p_fillr(p, rect_inflate(mute, -1, -1), ink);
+
+        note_glyph(p, COL_C + 5, y + 3, ink);
+        char label[NAME_MAX_LEN + 8], chn[8];
+        snprintf(label, sizeof label, "%02d  %s", i + 1, t->name);
+        fb_set_clip(fb, rect_clip(c, rect_make(c.x + COL_NAME, c.y, COL_CHN - COL_NAME - 3, c.h)));
+        p_text(p, COL_NAME, y + 4, label, ink, 1);
+        fb_set_clip(fb, c);
+        channel_label(t, chn, sizeof chn);
+        p_text(p, COL_CHN + 3, y + 4, chn, ink, 1);
+
+        fb_set_clip(fb, parts_area);
+        for (int j = 0; j < t->nparts; j++) {
+            const Part *part = &t->parts[j];
+            Rect block = part_rect(&l, part, i);
+            if (rect_right(block) < NAME_W || block.x >= view_w) continue;
+            p_fillr(p, block, WHITE);
+            if (t->mute) p_dither(p, rect_inflate(block, -1, -1));
+            p_frame(p, block, BLACK);
+            if (sel && a->selected_part == j) p_frame(p, rect_inflate(block, -1, -1), BLACK);
+            p_text(p, block.x + 4, block.y + 2, part->name, BLACK, 1);
+        }
+        fb_set_clip(fb, c);
+    }
+
+    /* Live feedback: notes appear as they arrive, before the part exists. */
+    if (v->recording && a->selected < song->ntracks && a->selected < visible) {
+        int y = l.rows.y + a->selected * ROW_H;
+        fb_set_clip(fb, parts_area);
+        for (int i = 0; i < v->ncapture; i++) {
+            const Event *e = &v->capture[i];
+            if ((e->b[0] & 0xF0) != 0x90 || e->len < 3 || e->b[2] == 0) continue;
+            int x = NAME_W + (int)(e->tick * PX_PER_TICK);
+            if (x >= NAME_W && x < view_w) p_fill(p, x, y + 2, 3, ROW_H - 4, BLACK);
+        }
+        fb_set_clip(fb, c);
+    }
+
+    /* The playhead. */
+    int px = NAME_W + (int)(v->playhead * PX_PER_TICK);
+    if (px >= NAME_W && px < view_w) p_vline(p, px, l.header.y + 1, rect_bottom(l.rows) - l.header.y - 1, BLACK);
+
+    /* Scroll bars: drawn from real state, but nothing scrolls yet. */
+    int song_px = (int)(song_length_ticks(song) * PX_PER_TICK);
+    int seen_px = imax(1, view_w - NAME_W), extent = imax(song_px, seen_px);
+    double tracks_px = song->ntracks * ROW_H;
+    chrome_vscrollbar(fb, rect_make(c.x + l.vbar.x, c.y + l.vbar.y, l.vbar.w, l.vbar.h), 0.0,
+               tracks_px > l.rows.h ? l.rows.h / tracks_px : 1.0);
+    chrome_hscrollbar(fb, rect_make(c.x + l.hbar.x, c.y + l.hbar.y, l.hbar.w, l.hbar.h), 0.0,
+               (double)seen_px / extent);
+    p_fillr(p, l.corner, FACE);
+    p_frame(p, l.corner, BLACK);
+
+    draw_transport(a, v, p, l.transport);
+    fb_reset_clip(fb);
+}
+
+ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y) {
+    ArrangeEvent none = {AR_NONE, 0, 0};
+    Rect c = a->content;
+    if (!rect_contains(c, x, y)) return none;
+
+    for (int i = 0; i < TRANSPORT_BUTTONS; i++)
+        if (rect_contains(a->button[i], x, y)) {
+            a->pressed = i;
+            return (ArrangeEvent){AR_BUTTON, i, 0};
+        }
+    if (rect_contains(a->tempo_field, x, y)) return (ArrangeEvent){AR_EDIT_TEMPO, 0, 0};
+
+    Layout l = layout(c.w, c.h);
+    int lx = x - c.x, ly = y - c.y;
+    if (!rect_contains(l.rows, lx, ly)) return none;
+    int visible = l.rows.h / ROW_H;
+    for (int i = 0; i < song->ntracks && i < visible; i++) {
+        if (rect_contains(mute_box(&l, i), lx, ly)) return (ArrangeEvent){AR_TOGGLE_MUTE, i, 0};
+        if (rect_contains(arm_box(&l, i), lx, ly)) {      /* the A box picks the record track */
+            if (a->selected != i) a->selected_part = -1;
+            a->selected = i;
+            return none;
+        }
+        for (int j = 0; j < song->tracks[i].nparts; j++)
+            if (rect_contains(part_rect(&l, &song->tracks[i].parts[j], i), lx, ly)) {
+                double now = clock_now();
+                int again = a->last_click_track == i && a->last_click_part == j && now - a->last_click_time < 0.4;
+                a->selected = i;
+                a->selected_part = j;
+                a->last_click_track = i;
+                a->last_click_part = j;
+                a->last_click_time = again ? 0 : now;        /* a triple-click is not two doubles */
+                return again ? (ArrangeEvent){AR_OPEN_PART, i, j} : none;
+            }
+        if (ly >= l.rows.y + i * ROW_H && ly < l.rows.y + (i + 1) * ROW_H && lx < NAME_W) {
+            a->selected = i;
+            a->selected_part = -1;
+            return none;
+        }
+    }
+    a->selected_part = -1;
+    return none;
+}
+
+void arrange_mouse_up(Arrange *a) { a->pressed = -1; }

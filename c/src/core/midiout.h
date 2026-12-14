@@ -1,0 +1,26 @@
+/* MIDI output. macOS CoreMIDI only, for now; the rest of the engine reaches it
+ * through a SinkFn and never includes this. */
+#ifndef CORE_MIDIOUT_H
+#define CORE_MIDIOUT_H
+
+#include <stdint.h>
+
+typedef struct MidiOut MidiOut;
+
+/* A virtual source other programs can connect to. NULL on failure. */
+MidiOut *midiout_open_virtual(const char *name);
+/* Send to the first destination whose name contains `match` (case-insensitive).
+ * NULL if there is none. */
+MidiOut *midiout_open_port(const char *match);
+/* Channel-voice messages, 2 or 3 bytes. Safe to call from any thread. */
+void midiout_send(MidiOut *m, const uint8_t *msg, int len);
+void midiout_close(MidiOut *m);
+/* Names of the available destinations, one per line on stdout. */
+void midiout_print_destinations(void);
+/* The CoreMIDI status of the last open that failed (0 if none), for messages. */
+int  midiout_last_error(void);
+
+/* A SinkFn (see scheduler.h) that sends to a MidiOut; pass the MidiOut as ud. */
+void midiout_sink(void *ud, const uint8_t *msg, int len);
+
+#endif

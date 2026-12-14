@@ -1,0 +1,44 @@
+/* The two modal windows: an alert (a message and up to three buttons) and the file
+ * dialog (Open and Save As). Both are ordinary panels that never touch the app:
+ * they record an answer, and the app reads it with *_result and removes them. */
+#ifndef DIALOGS_H
+#define DIALOGS_H
+
+#include <stddef.h>
+
+#include "wm.h"
+
+enum { PANEL_FILE = 10, PANEL_ALERT = 11 };
+
+/* -- Alert ------------------------------------------------------------------ */
+
+#define ALERT_MAX_BUTTONS 3
+
+/* Buttons are laid out left to right, the way they read. `default_button` answers
+ * Return, `cancel_button` answers Esc (-1: none). Centred on a canvas_w x canvas_h screen. */
+Panel *alert_new(int canvas_w, int canvas_h, const char *title, const char *message,
+                 int nbuttons, const char *const *labels, int default_button, int cancel_button);
+int    alert_result(const Panel *p);              /* -1 until answered, then the button index */
+Rect   alert_button_rect(const Panel *p, int index);   /* on the screen, as it is now drawn (for tests) */
+
+/* -- File dialog -------------------------------------------------------------- */
+
+enum { FILE_OPEN = 0, FILE_SAVE };
+
+/* Lists folders and .mid/.midi files in `dir` (falls back to "/" if unreadable).
+ * `name` is the suggested file name when saving. */
+Panel *filedialog_new(int canvas_w, int canvas_h, int mode, const char *dir, const char *name);
+/* 0 while open, 1 once a file was chosen (path filled in), -1 if cancelled. For a
+ * save, ".mid" is added to a name that has no MIDI extension. */
+int    filedialog_result(const Panel *p, char *path, size_t size);
+
+/* What the dialog is showing, for tests. */
+const char *filedialog_dir(const Panel *p);
+int         filedialog_count(const Panel *p);
+const char *filedialog_entry(const Panel *p, int index, int *is_dir);
+int         filedialog_selected(const Panel *p);
+const char *filedialog_name(const Panel *p);          /* the text typed in the Save field */
+int    filedialog_is_midi_name(const char *name);
+void   filedialog_join(char *out, size_t size, const char *dir, const char *name);
+
+#endif

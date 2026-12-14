@@ -1,0 +1,215 @@
+/* midi-sequencer, C edition.
+ *
+ *   mseq [file.mid]                    open the window (the demo song if no file)
+ *   mseq --midi NAME                   send to the destination matching NAME
+ *   mseq --midi-in NAME                record from the source matching NAME
+ *   mseq --list-midi                   list MIDI destinations and sources, then exit
+ *   mseq --shot out.bmp [WxH] [N] [key] [drum] [list] [open] [save] [ask]
+ *                                      render one frame to a BMP, no window: size, menu N open,
+ *                                      windows opened first (editors, file dialogs, the unsaved-changes alert)
+ *   mseq --bench                       time drawing, presenting and live-resize steps */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <SDL.h>
+
+#include "app.h"
+#include "core/scheduler.h"
+#include "screen.h"
+
+/* Keys that auto-repeat when held: the ones for moving and deleting, never the ones
+ * that toggle (Space, Return, letters). */
+static int key_repeats(int sym) {
+    switch (sym) {
+    case SDLK_BACKSPACE:
+    case SDLK_UP: case SDLK_DOWN: case SDLK_LEFT: case SDLK_RIGHT:
+    case SDLK_PAGEUP: case SDLK_PAGEDOWN:
+        return 1;
+    default: return 0;
+    }
+}
+
+static void redraw(void *ud, Fb *fb) { app_draw(ud, fb); }
+
+static void set_zoom(void *ud, int zoom) { screen_set_zoom(ud, zoom); }
+
+static int save_bmp(const Fb *fb, const char *path) {
+    SDL_Surface *surf = SDL_CreateRGBSurfaceWithFormatFrom(fb->px, fb->w, fb->h, 32,
+                                                           fb->w * 4, SDL_PIXELFORMAT_ARGB8888);
+    if (!surf) return 0;
+    int ok = SDL_SaveBMP(surf, path) == 0;
+    SDL_FreeSurface(surf);
+    return ok;
+}
+
+static int shot(const char *file, const char *path, int w, int h, int menu, int editors) {
+    App app;
+    AppOptions opt = {file, NULL, NULL, 0};
+    if (!app_init(&app, &opt)) return 1;
+    app.menubar.open = menu;
+    app.mouse_x = 400;
+    app.mouse_y = 200;
+    Fb fb = {0};
+    if (!fb_resize(&fb, w, h)) return 1;
+    app_draw(&app, &fb);                   /* once, so the canvas size is known before windows open */
+    if (editors & 1) app_open_key_edit(&app, app.arrange.selected, 0);
+    if (editors & 2) app_open_drum_edit(&app, app.song.ntracks > 3 ? 3 : 0, 0);
+    if (editors & 4) app_open_list_edit(&app);
+    if (editors & 8) app_action(&app, A_OPEN);
+    if (editors & 16) app_action(&app, A_SAVE_AS);
+    if (editors & 32) { app_push_undo(&app); app_action(&app, A_QUIT); }
+    app_draw(&app, &fb);
+    if (menu >= 0) app_draw(&app, &fb);    /* second pass: hit rects exist, hover is right */
+    int ok = save_bmp(&fb, path);
+    fb_free(&fb);
+    app_close(&app);
+    return ok ? 0 : 1;
+}
+
+static double now_ms(void) { return clock_now() * 1000.0; }
+
+static int bench(void) {
+    if (SDL_Init(SDL_INIT_VIDEO) != 0) return 1;
+    Screen screen;
+    App app;
+    AppOptions opt = {NULL, NULL, NULL, 0};
+    if (!app_init(&app, &opt)) return 1;
+    if (!screen_init(&screen, "midi-sequencer bench", 1)) return 1;
+    screen.redraw = redraw;
+    screen.redraw_ud = &app;
+    SDL_PumpEvents();
+
+    int n = 120;
+    double draw = 0, present = 0, t;
+    for (int i = 0; i < n; i++) {
+        t = now_ms();
+        app_draw(&app, &screen.fb);
+        draw += now_ms() - t;
+        t = now_ms();
+        screen_present(&screen);
+        present += now_ms() - t;
+    }
+    printf("canvas %dx%d, dpi %d\n", screen.fb.w, screen.fb.h, screen.dpi);
+    printf("draw    %.2f ms/frame\n", draw / n);
+    printf("present %.2f ms/frame\n", present / n);
+
+    /* A drag as the watcher sees it: each size change repaints from the event watch. */
+    int w, h;
+    SDL_GetWindowSize(screen.win, &w, &h);
+    int steps = 40;
+    t = now_ms();
+    for (int i = 0; i < steps; i++) SDL_SetWindowSize(screen.win, w - 2 * (i % 20), h - (i % 20));
+    printf("live-resize step %.2f ms (draw + present, from the watcher)\n", (now_ms() - t) / steps);
+
+    screen_close(&screen);
+    app_close(&app);
+    SDL_Quit();
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    AppOptions opt = {NULL, NULL, NULL, 1};
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--bench") == 0) return bench();
+        if (strcmp(argv[i], "--list-midi") == 0) {
+            printf("destinations (--midi):\n");
+            midiout_print_destinations();
+            printf("sources (--midi-in):\n");
+            midiin_print_sources();
+            return 0;
+        }
+        if (strcmp(argv[i], "--shot") == 0) {
+            if (i + 1 >= argc) { fprintf(stderr, "--shot needs an output path\n"); return 2; }
+            int w = 640, h = 480, menu = -1, editors = 0;
+            for (int j = i + 2; j < argc; j++) {
+                if (strchr(argv[j], 'x')) sscanf(argv[j], "%dx%d", &w, &h);
+                else if (strcmp(argv[j], "key") == 0) editors |= 1;
+                else if (strcmp(argv[j], "drum") == 0) editors |= 2;
+                else if (strcmp(argv[j], "list") == 0) editors |= 4;
+                else if (strcmp(argv[j], "open") == 0) editors |= 8;
+                else if (strcmp(argv[j], "save") == 0) editors |= 16;
+                else if (strcmp(argv[j], "ask") == 0) editors |= 32;
+                else menu = atoi(argv[j]);
+            }
+            return shot(opt.file, argv[i + 1], w, h, menu, editors);
+        }
+        if (strcmp(argv[i], "--midi") == 0 && i + 1 < argc) { opt.midi_match = argv[++i]; continue; }
+        if (strcmp(argv[i], "--midi-in") == 0 && i + 1 < argc) { opt.midi_in_match = argv[++i]; continue; }
+        if (argv[i][0] == '-') { fprintf(stderr, "unknown option %s\n", argv[i]); return 2; }
+        opt.file = argv[i];
+    }
+
+    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
+        fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
+        return 1;
+    }
+    Screen screen;
+    App app;
+    if (!app_init(&app, &opt)) return 1;
+    if (!screen_init(&screen, "midi-sequencer", 1)) return 1;
+    screen.redraw = redraw;
+    screen.redraw_ud = &app;
+    app.set_zoom = set_zoom;
+    app.set_zoom_ud = &screen;
+    app.zoom = screen.zoom;
+
+    while (app.running) {
+        SDL_Event e;
+        int dirty = 0;
+        /* While the song plays the playhead moves, so wake often; otherwise twice a
+         * second is enough to keep the menu-bar clock honest. */
+        if (!SDL_WaitEventTimeout(&e, app_animating(&app) ? 16 : 500)) dirty = 1;
+        else do {
+            dirty = 1;
+            int lx, ly;
+            switch (e.type) {
+            case SDL_QUIT: app_action(&app, A_QUIT); break;      /* asks about unsaved changes */
+            case SDL_WINDOWEVENT:
+                if (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) screen_handle_resize(&screen);
+                break;
+            case SDL_KEYDOWN: {
+                if (e.key.repeat && !key_repeats(e.key.keysym.sym)) break;   /* holding Space must not toggle */
+                int mods = ((e.key.keysym.mod & KMOD_GUI) ? MOD_CMD : 0) |
+                           ((e.key.keysym.mod & KMOD_SHIFT) ? MOD_SHIFT : 0);
+                app_key(&app, e.key.keysym.sym, mods);
+                break;
+            }
+            case SDL_MOUSEMOTION:
+                screen_to_logical(&screen, e.motion.x, e.motion.y, &lx, &ly);
+                app_mouse_move(&app, lx, ly);
+                break;
+            case SDL_MOUSEBUTTONDOWN:
+                if (e.button.button != SDL_BUTTON_LEFT) break;
+                screen_to_logical(&screen, e.button.x, e.button.y, &lx, &ly);
+                app_mouse_down(&app, lx, ly);
+                break;
+            case SDL_MOUSEWHEEL:
+                app_wheel(&app, app.mouse_x, app.mouse_y, e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y);
+                break;
+            case SDL_DROPFILE:
+                app_open_file(&app, e.drop.file);
+                SDL_free(e.drop.file);
+                break;
+            case SDL_MOUSEBUTTONUP:
+                if (e.button.button != SDL_BUTTON_LEFT) break;
+                screen_to_logical(&screen, e.button.x, e.button.y, &lx, &ly);
+                app_mouse_up(&app, lx, ly);
+                break;
+            default: break;
+            }
+        } while (SDL_PollEvent(&e));
+
+        app.zoom = screen.zoom;
+        app_update(&app);
+        if (dirty || app_animating(&app)) {
+            app_draw(&app, &screen.fb);
+            screen_present(&screen);
+        }
+    }
+
+    screen_close(&screen);
+    app_close(&app);
+    SDL_Quit();
+    return 0;
+}

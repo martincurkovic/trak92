@@ -1,0 +1,182 @@
+#include "midiin.h"
+
+#include <CoreFoundation/CoreFoundation.h>
+#include <CoreMIDI/CoreMIDI.h>
+#include <ctype.h>
+#include <mach/mach_time.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+struct MidiIn {
+    MIDIClientRef client;
+    MIDIPortRef port;               /* port mode */
+    MIDIEndpointRef endpoint;       /* virtual mode: our destination */
+    int is_virtual;
+    Inbox *inbox;
+    _Atomic(SinkFn) thru;
+    void *_Atomic thru_ud;
+};
+
+/* The packet's host-time stamp, converted to our clock: when the player actually
+ * played, not when the callback got round to running. */
+static double arrival_time(MIDITimeStamp stamp) {
+    static mach_timebase_info_data_t tb;
+    if (tb.denom == 0) mach_timebase_info(&tb);
+    double now = clock_now();
+    uint64_t host = mach_absolute_time();
+    if (stamp == 0 || stamp > host) return now;
+    double age = (double)(host - stamp) * (double)tb.numer / (double)tb.denom * 1e-9;
+    return age < 1.0 ? now - age : now;          /* ignore absurd stamps */
+}
+
+static void handle(MidiIn *m, const MIDIEventList *list) {
+    const MIDIEventPacket *pk = &list->packet[0];
+    for (UInt32 i = 0; i < list->numPackets; i++) {
+        double t = arrival_time(pk->timeStamp);
+        for (UInt32 w = 0; w < pk->wordCount; w++) {
+            uint32_t word = pk->words[w];
+            if ((word >> 28) != 2) continue;               /* channel voice only: no clock, no sysex */
+            uint8_t status = (uint8_t)((word >> 16) & 0xFF);
+            if (status < 0x80 || status >= 0xF0) continue;
+            int two = (status & 0xF0) == 0xC0 || (status & 0xF0) == 0xD0;
+            uint8_t msg[3] = {status, (uint8_t)((word >> 8) & 0x7F), (uint8_t)(word & 0x7F)};
+            int len = two ? 2 : 3;
+            inbox_push(m->inbox, t, msg, len);
+            SinkFn thru = atomic_load(&m->thru);
+            if (thru) thru(atomic_load(&m->thru_ud), msg, len);
+        }
+        pk = MIDIEventPacketNext(pk);
+    }
+}
+
+/* CoreMIDI sometimes refuses a new client for a while (-304: the system MIDI
+ * server is unreachable; it is started on demand and exits when idle). Seen in
+ * testing, cause not pinned down, and it cleared by itself. A short retry covers a
+ * server that is mid-restart; anything longer would freeze the window at start-up,
+ * so after that we give up and report the status code. */
+#define MIDI_RETRIES 20
+static int g_last_error;
+int midiin_last_error(void) { return g_last_error; }
+
+static void retry_pause(void) {
+    struct timespec ts = {0, 100 * 1000 * 1000};
+    nanosleep(&ts, NULL);
+}
+
+static CFStringRef cfstr(const char *s) { return CFStringCreateWithCString(NULL, s, kCFStringEncodingUTF8); }
+
+static MidiIn *alloc_in(Inbox *inbox) {
+    MidiIn *m = calloc(1, sizeof *m);
+    if (!m) return NULL;
+    m->inbox = inbox;
+    atomic_init(&m->thru, (SinkFn)NULL);
+    atomic_init(&m->thru_ud, NULL);
+    return m;
+}
+
+MidiIn *midiin_open_virtual(const char *name, Inbox *inbox) {
+    MidiIn *m = alloc_in(inbox);
+    if (!m) return NULL;
+    CFStringRef n = cfstr(name);
+    OSStatus b = -1;
+    for (int attempt = 0; attempt < MIDI_RETRIES && b != noErr; attempt++) {
+        if (attempt) retry_pause();
+        OSStatus a = MIDIClientCreate(n, NULL, NULL, &m->client);
+        b = a == noErr
+            ? MIDIDestinationCreateWithProtocol(m->client, n, kMIDIProtocol_1_0, &m->endpoint,
+                  ^(const MIDIEventList *list, void *src) { (void)src; handle(m, list); })
+            : a;
+        if (b != noErr && a == noErr) { MIDIClientDispose(m->client); m->client = 0; }
+    }
+    CFRelease(n);
+    if (b != noErr) {
+        g_last_error = (int)b;
+        if (m->client) MIDIClientDispose(m->client);
+        free(m);
+        return NULL;
+    }
+    m->is_virtual = 1;
+    return m;
+}
+
+static void source_name(MIDIEndpointRef e, char *out, size_t size) {
+    CFStringRef s = NULL;
+    out[0] = 0;
+    if (MIDIObjectGetStringProperty(e, kMIDIPropertyDisplayName, &s) == noErr && s) {
+        CFStringGetCString(s, out, (CFIndex)size, kCFStringEncodingUTF8);
+        CFRelease(s);
+    }
+}
+
+static int contains_nocase(const char *hay, const char *needle) {
+    size_t n = strlen(needle);
+    if (!n) return 1;
+    for (; *hay; hay++) {
+        size_t i = 0;
+        while (i < n && hay[i] && tolower((unsigned char)hay[i]) == tolower((unsigned char)needle[i])) i++;
+        if (i == n) return 1;
+    }
+    return 0;
+}
+
+void midiin_print_sources(void) {
+    ItemCount n = MIDIGetNumberOfSources();
+    for (ItemCount i = 0; i < n; i++) {
+        char name[256];
+        source_name(MIDIGetSource(i), name, sizeof name);
+        printf("%s\n", name);
+    }
+}
+
+MidiIn *midiin_open_port(const char *match, Inbox *inbox) {
+    MIDIEndpointRef source = 0;
+    ItemCount n = MIDIGetNumberOfSources();
+    for (ItemCount i = 0; i < n && !source; i++) {
+        char name[256];
+        MIDIEndpointRef e = MIDIGetSource(i);
+        source_name(e, name, sizeof name);
+        if (contains_nocase(name, match)) source = e;
+    }
+    if (!source) return NULL;
+    MidiIn *m = alloc_in(inbox);
+    if (!m) return NULL;
+    CFStringRef n1 = cfstr("midi-sequencer in");
+    OSStatus b = -1;
+    for (int attempt = 0; attempt < MIDI_RETRIES && b != noErr; attempt++) {
+        if (attempt) retry_pause();
+        OSStatus a = MIDIClientCreate(n1, NULL, NULL, &m->client);
+        b = a == noErr
+            ? MIDIInputPortCreateWithProtocol(m->client, n1, kMIDIProtocol_1_0, &m->port,
+                  ^(const MIDIEventList *list, void *src) { (void)src; handle(m, list); })
+            : a;
+        if (b == noErr) b = MIDIPortConnectSource(m->port, source, NULL);
+        if (b != noErr && a == noErr) { MIDIClientDispose(m->client); m->client = 0; }
+    }
+    CFRelease(n1);
+    if (b != noErr) {
+        g_last_error = (int)b;
+        if (m->client) MIDIClientDispose(m->client);   /* disposes the port with it */
+        free(m);
+        return NULL;
+    }
+    return m;
+}
+
+void midiin_set_thru(MidiIn *m, SinkFn sink, void *ud) {
+    if (!m) return;
+    atomic_store(&m->thru_ud, ud);
+    atomic_store(&m->thru, sink);
+}
+
+void midiin_close(MidiIn *m) {
+    if (!m) return;
+    midiin_set_thru(m, NULL, NULL);
+    /* Stop the callbacks before anything they touch goes away. */
+    if (m->is_virtual) MIDIEndpointDispose(m->endpoint);
+    else MIDIPortDispose(m->port);
+    MIDIClientDispose(m->client);
+    free(m);
+}

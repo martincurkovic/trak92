@@ -33,6 +33,7 @@ def app(monkeypatch):
     application.draw()  # lays out the arrange panel
     yield application
     application.stop()
+    application.close()
 
 
 EMPTY = (400, 88)  # y=88 is pitch 72: no demo chord uses it

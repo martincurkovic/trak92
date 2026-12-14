@@ -1,0 +1,101 @@
+/* CoreMIDI loopback for input: our virtual output feeds a MidiIn in the same
+ * process. Checks the bytes, the timestamps, thru, and the virtual destination. */
+#include <CoreFoundation/CoreFoundation.h>
+#include <CoreMIDI/CoreMIDI.h>
+#include <stdatomic.h>
+#include <string.h>
+#include <time.h>
+
+#include "check.h"
+#include "coremidi_probe.h"
+#include "core/inbox.h"
+#include "core/midiin.h"
+#include "core/midiout.h"
+
+static void sleep_ms(int ms) {
+    struct timespec ts = {ms / 1000, (ms % 1000) * 1000000L};
+    nanosleep(&ts, NULL);
+}
+
+static int drain(Inbox *q, InMsg *out, int max, int want) {
+    int n = 0;
+    for (int tries = 0; tries < 400 && n < want; tries++) {
+        while (n < max && inbox_pop(q, &out[n])) n++;
+        if (n < want) sleep_ms(5);
+    }
+    return n;
+}
+
+static atomic_int g_thru;
+static uint8_t g_thru_last[3];
+static void thru_sink(void *ud, const uint8_t *msg, int len) {
+    (void)ud;
+    memcpy(g_thru_last, msg, (size_t)len);
+    atomic_fetch_add(&g_thru, 1);
+}
+
+int main(void) {
+    if (!coremidi_works(20)) return 0;
+    static Inbox q;
+    inbox_init(&q);
+    MidiOut *out = midiout_open_virtual("mseq-test-in-src");
+    CHECK(out != NULL);
+    if (!out) return finish();
+    sleep_ms(50);
+
+    CHECK(midiin_open_port("no-such-source-anywhere", &q) == NULL);
+
+    MidiIn *in = midiin_open_port("mseq-test-in-src", &q);
+    CHECK(in != NULL);
+    if (!in) return finish();
+    sleep_ms(50);
+
+    /* bytes survive, 2- and 3-byte alike, in order */
+    const uint8_t on[3] = {0x92, 64, 90}, pc[2] = {0xC1, 7}, cc[3] = {0xB0, 1, 127};
+    double before = clock_now();
+    midiout_send(out, on, 3);
+    midiout_send(out, pc, 2);
+    midiout_send(out, cc, 3);
+    InMsg m[8];
+    CHECK(drain(&q, m, 8, 3) == 3);
+    CHECK(m[0].len == 3 && memcmp(m[0].b, on, 3) == 0);
+    CHECK(m[1].len == 2 && m[1].b[0] == 0xC1 && m[1].b[1] == 7);
+    CHECK(m[2].len == 3 && memcmp(m[2].b, cc, 3) == 0);
+
+    /* timestamps are on our clock, and close to when the message was sent */
+    double after = clock_now();
+    for (int i = 0; i < 3; i++) CHECK(m[i].time >= before - 0.005 && m[i].time <= after + 0.001);
+
+    /* thru echoes what arrives, as it arrives */
+    midiin_set_thru(in, thru_sink, NULL);
+    midiout_send(out, on, 3);
+    CHECK(drain(&q, m, 8, 1) == 1);
+    for (int i = 0; i < 100 && atomic_load(&g_thru) < 1; i++) sleep_ms(5);
+    CHECK(atomic_load(&g_thru) == 1 && memcmp(g_thru_last, on, 3) == 0);
+    midiin_set_thru(in, NULL, NULL);
+    midiout_send(out, on, 3);
+    CHECK(drain(&q, m, 8, 1) == 1);
+    sleep_ms(30);
+    CHECK(atomic_load(&g_thru) == 1);                       /* off means off */
+
+    /* closing stops the callbacks: later sends go nowhere, and nothing crashes */
+    midiin_close(in);
+    midiout_send(out, on, 3);
+    sleep_ms(50);
+    CHECK(!inbox_pop(&q, &m[0]));
+    midiout_close(out);
+
+    /* the virtual destination: another program (here, us) sends to it by name */
+    inbox_init(&q);
+    MidiIn *virt = midiin_open_virtual("mseq-test-in-virtual", &q);
+    CHECK(virt != NULL);
+    MidiOut *to_virtual = midiout_open_port("mseq-test-in-virtual");
+    CHECK(to_virtual != NULL);
+    if (virt && to_virtual) {
+        midiout_send(to_virtual, on, 3);
+        CHECK(drain(&q, m, 8, 1) == 1 && memcmp(m[0].b, on, 3) == 0);
+    }
+    midiout_close(to_virtual);
+    midiin_close(virt);
+    return finish();
+}

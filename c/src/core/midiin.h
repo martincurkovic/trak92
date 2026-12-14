@@ -1,0 +1,25 @@
+/* MIDI input. macOS CoreMIDI only, for now.
+ *
+ * The driver calls us on its own thread. That thread does two things and no
+ * more: it timestamps each channel-voice message and pushes it into an Inbox
+ * for the UI thread, and (optionally) echoes it straight to a sink so you hear
+ * what you play ("thru"). It never touches the song. */
+#ifndef CORE_MIDIIN_H
+#define CORE_MIDIIN_H
+
+#include "inbox.h"
+#include "scheduler.h"      /* SinkFn */
+
+typedef struct MidiIn MidiIn;
+
+/* A virtual destination other programs can send to. NULL on failure. */
+MidiIn *midiin_open_virtual(const char *name, Inbox *inbox);
+/* Listen to the first source whose name contains `match` (case-insensitive). */
+MidiIn *midiin_open_port(const char *match, Inbox *inbox);
+/* Echo every incoming message to sink as well. Pass NULL to turn thru off. */
+void midiin_set_thru(MidiIn *m, SinkFn sink, void *ud);
+void midiin_close(MidiIn *m);
+void midiin_print_sources(void);
+int  midiin_last_error(void);       /* CoreMIDI status of the last failed open, 0 if none */
+
+#endif

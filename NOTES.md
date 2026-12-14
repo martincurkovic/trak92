@@ -35,6 +35,19 @@ X201/T410 (2010), possibly back to T60/X60 (2006). Assume:
 - 1024×768 or 1280×800 panels
 - No expectation of 32-bit support, but nothing may make it impossible
 
+## Direction (read this first)
+
+The project is being **rewritten in plain C11 + SDL2, macOS only, in `c/`** (see
+`c/README.md`). Python is the behavioural reference until the C version matches
+it, then it goes. ThinkPad / Linux support is deliberately parked ("get it working
+on the Mac first"), not dropped: nothing in the C engine prevents it, but the only
+MIDI backend is CoreMIDI. Port order: 1 window/chrome (done), 2 engine + playback
+(done), 3 tempo editing + recording + record modes (done), 4 Key/Drum/List edit (done),
+5 file dialogs + unsaved-changes prompts + cleanup (done; the font was reviewed glyph by glyph
+and left alone). Reason for the rewrite: footprint and
+startup (the original Cubase was 1.44 MB on a 68k Mac), not speed: a Python
+repaint was 1.2 ms. The sections below describe the Python version.
+
 ## Status
 
 Arrange page with transport bar, Key Edit, Drum Edit, List Edit, MIDI recording
@@ -80,6 +93,36 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
   live on notes, `Track.channel` is only the default for an empty track
 - not done: bundled Chicago font, left/right locators, Time Position, Master /
   Sync buttons, the separate floating transport window
+
+## Display scaling
+
+`ui/canvas.py`. Rules live in the pure `fit()` / `window_for()` (tested in
+`tests/test_canvas.py`):
+
+- canvas = window // zoom, anchored top-left; the sub-zoom remainder strip shows
+  the desktop colour. Zoom drops automatically if the window can't hold 320x240.
+- A resize event only re-reads the display surface. **Never call `set_mode()`
+  from a resize handler**; it fights the window manager.
+- Choosing a zoom resizes the window to canvas x zoom, clamped to the desktop.
+  `Screen._wish` remembers the canvas the user chose so a clamped zoom is
+  reversible.
+- Scaling is still software (`transform.scale` straight into the window
+  surface, no per-frame allocation). `pygame._sdl2` Window/Renderer would give
+  GPU scaling, but it is experimental and misbehaved under the dummy driver, so
+  it was not used. Revisit if the ThinkPad can't keep up.
+- **Live redraw while dragging an edge** (`ui/livesize.py`). On macOS and
+  Windows the OS runs a modal loop for the whole drag, freezing our main loop;
+  the window only repainted on release. SDL still calls event watchers in that
+  loop, so `LiveResize` registers one through ctypes on the SDL library pygame
+  already loaded and repaints from it. Not installed on Linux/X11 (not needed).
+  Best effort: any failure leaves it off. Two things that bit us, so don't
+  "simplify" them away: the callback object must stay referenced for as long as
+  SDL holds it (a freed callback segfaults on the next window event; ctypes
+  callbacks are unhashable, hence the id-keyed dict), and `App.close()` must
+  unregister it (tests create many Apps). Our own `set_mode` (zoom) pauses it.
+  Verified only by tests that simulate a resize; the real drag needs a human.
+- Not handled: HiDPI. Without the high-DPI flag macOS upscales the window, so
+  1-bit text can look soft on Retina.
 
 ## Design decisions worth remembering
 
