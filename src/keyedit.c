@@ -18,10 +18,21 @@
 #include "tip_text.h"
 
 #define DRAG_SLOP 4
-#define EDGE_PX 4               /* how close to a note's right end counts as its edge */
+#define NOTE_EDGE_PX 4          /* how close to a note's right end counts as its edge */
+#define EDGE_PX 12              /* a drag this close to an edge of the view scrolls it */
+#define EDGE_STEP 2             /* pixels of scrolling a step, plus half of how far out the pointer is */
 
 static int imax(int a, int b) { return a > b ? a : b; }
 static int imin(int a, int b) { return a < b ? a : b; }
+
+/* The zoom steps, as Arrange's: a few fixed sizes, so nothing is drawn at a fraction of a pixel. */
+static const double TIME_ZOOMS[] = {0.02, 0.04, 0.08, 0.16, 0.32, 0.64};
+#define NTIME_ZOOMS ((int)(sizeof TIME_ZOOMS / sizeof *TIME_ZOOMS))
+static const int ROW_HEIGHTS[] = {8, 11, 16, 24, 32};
+#define NROW_HEIGHTS ((int)(sizeof ROW_HEIGHTS / sizeof *ROW_HEIGHTS))
+
+static double ppt(const KeyEdit *k) { return k->px_per_tick > 0 ? k->px_per_tick : KEY_PX_PER_TICK; }
+static int row_h(const KeyEdit *k) { return k->row_h > 0 ? k->row_h : KEY_ROW_H; }
 
 static Part *part_of(App *app, const KeyEdit *k) {
     if (k->track < 0 || k->track >= app->song.ntracks) return NULL;
@@ -36,8 +47,8 @@ static void content_size(const Panel *p, int *w, int *h) {
     *h = c.h;
 }
 
-static int rows_in(int h) { return imax(1, (h - KEY_INFO_H - KEY_LANE_H - KEY_SCROLL) / KEY_ROW_H); }
-static int ticks_in(int w) { return imax(1, (int)((w - KEY_W - KEY_SCROLL) / KEY_PX_PER_TICK)); }
+static int rows_in(const KeyEdit *k, int h) { return imax(1, (h - KEY_INFO_H - KEY_LANE_H - KEY_SCROLL) / row_h(k)); }
+static int ticks_in(const KeyEdit *k, int w) { return imax(1, (int)((w - KEY_W - KEY_SCROLL) / ppt(k))); }
 
 /* The velocity lane: bars under the grid, one per note, at the note's start. */
 static Rect lane_rect(int w, int h) { return rect_make(KEY_W, h - KEY_SCROLL - KEY_LANE_H, w - KEY_W - KEY_SCROLL, KEY_LANE_H); }
@@ -57,25 +68,70 @@ static int extent_ticks(const Part *part, int ppqn) {
 }
 
 static void clamp_view(KeyEdit *k, const Part *part, int ppqn, int w, int h) {
-    int rows = rows_in(h);
+    int rows = rows_in(k, h);
     k->top_pitch = imax(imin(k->top_pitch, 127), imin(rows - 1, 127));
-    int max_first = imax(0, extent_ticks(part, ppqn) - ticks_in(w));
+    int max_first = imax(0, extent_ticks(part, ppqn) - ticks_in(k, w));
     k->first_tick = imax(0, imin(k->first_tick, max_first));
 }
 
 Rect keyedit_note_rect(const KeyEdit *k, const Note *n) {
-    return rect_make(KEY_W + (int)floor((n->tick - k->first_tick) * KEY_PX_PER_TICK),
-                     KEY_INFO_H + (k->top_pitch - n->pitch) * KEY_ROW_H + 1,
-                     imax(3, (int)(n->length * KEY_PX_PER_TICK)), KEY_ROW_H - 3);
+    return rect_make(KEY_W + (int)floor((n->tick - k->first_tick) * ppt(k)),
+                     KEY_INFO_H + (k->top_pitch - n->pitch) * row_h(k) + 1,
+                     imax(3, (int)(n->length * ppt(k))), row_h(k) - 3);
 }
 
 static int tick_at(const KeyEdit *k, int x) {
-    int t = k->first_tick + (int)floor((x - KEY_W) / KEY_PX_PER_TICK);
+    int t = k->first_tick + (int)floor((x - KEY_W) / ppt(k));
     return t < 0 ? 0 : t;
 }
 static int pitch_at(const KeyEdit *k, int y) {
-    int row = y < KEY_INFO_H ? 0 : (y - KEY_INFO_H) / KEY_ROW_H;
+    int row = y < KEY_INFO_H ? 0 : (y - KEY_INFO_H) / row_h(k);
     return editing_clamp_pitch(k->top_pitch - row);
+}
+
+/* -- zoom ------------------------------------------------------------------------- */
+
+static int time_zoom_index(const KeyEdit *k) {
+    int at = 0;
+    for (int i = 0; i < NTIME_ZOOMS; i++) if (TIME_ZOOMS[i] <= ppt(k) * 1.001) at = i;
+    return at;
+}
+
+static int row_height_index(const KeyEdit *k) {
+    for (int i = 0; i < NROW_HEIGHTS; i++) if (ROW_HEIGHTS[i] == row_h(k)) return i;
+    return 1;
+}
+
+int keyedit_can_zoom(const Panel *p, int delta, int rows) {
+    if (!p || !p->data || delta == 0) return 0;
+    const KeyEdit *k = p->data;
+    int at = rows ? row_height_index(k) : time_zoom_index(k);
+    return delta > 0 ? at < (rows ? NROW_HEIGHTS : NTIME_ZOOMS) - 1 : at > 0;
+}
+
+int keyedit_zoom(App *app, Panel *p, int delta, int rows) {
+    KeyEdit *k = p->data;
+    Part *part = part_of(app, k);
+    if (!part || delta == 0) return 0;
+    int w, h;
+    content_size(p, &w, &h);
+    if (rows) {
+        int at = row_height_index(k), was = at;
+        at = delta > 0 ? (at < NROW_HEIGHTS - 1 ? at + 1 : at) : (at > 0 ? at - 1 : at);
+        if (at == was) return 0;
+        int middle = k->top_pitch - (rows_in(k, h) - 1) / 2;      /* the middle pitch stays in the middle */
+        k->row_h = ROW_HEIGHTS[at];
+        k->top_pitch = middle + (rows_in(k, h) - 1) / 2;
+    } else {
+        int at = time_zoom_index(k), was = at;
+        at = delta > 0 ? (at < NTIME_ZOOMS - 1 ? at + 1 : at) : (at > 0 ? at - 1 : at);
+        if (at == was) return 0;
+        double middle = k->first_tick + ticks_in(k, w) / 2.0;
+        k->px_per_tick = TIME_ZOOMS[at];
+        k->first_tick = imax(0, (int)(middle - ticks_in(k, w) / 2.0));
+    }
+    clamp_view(k, part, app->song.ppqn, w, h);
+    return 1;
 }
 
 /* -- selection ------------------------------------------------------------------ */
@@ -248,7 +304,7 @@ static double hbar_first(const KeyEdit *k, int extent, int view) { return extent
 static void scroll_press(Panel *p, App *app, KeyEdit *k, const Part *part, int x, int y) {
     int w, h;
     content_size(p, &w, &h);
-    int rows = rows_in(h), ppqn = app->song.ppqn, extent = extent_ticks(part, ppqn), view = ticks_in(w);
+    int rows = rows_in(k, h), ppqn = app->song.ppqn, extent = extent_ticks(part, ppqn), view = ticks_in(k, w);
     Rect vb = vbar_rect(w, h), hb = hbar_rect(w, h);
     if (rect_contains(vb, x, y)) {
         ScrollGeom g = chrome_vscroll_geom(vb, vbar_first(k, rows), imin(1.0, (double)rows / 128));
@@ -277,7 +333,7 @@ static void scroll_press(Panel *p, App *app, KeyEdit *k, const Part *part, int x
 static void thumb_drag(Panel *p, App *app, KeyEdit *k, const Part *part, int x, int y) {
     int w, h;
     content_size(p, &w, &h);
-    int rows = rows_in(h), ppqn = app->song.ppqn, extent = extent_ticks(part, ppqn), view = ticks_in(w);
+    int rows = rows_in(k, h), ppqn = app->song.ppqn, extent = extent_ticks(part, ppqn), view = ticks_in(k, w);
     if (k->drag == KD_VTHUMB) {
         Rect vb = vbar_rect(w, h);
         ScrollGeom g = chrome_vscroll_geom(vb, vbar_first(k, rows), imin(1.0, (double)rows / 128));
@@ -404,7 +460,7 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
     Part *part = part_of(app, k);
     pen_fill(pen, 0, 0, content.w, content.h, WHITE);
     if (!part) return;
-    int w = content.w, h = content.h, rows = rows_in(h), view = ticks_in(w);
+    int w = content.w, h = content.h, rows = rows_in(k, h), view = ticks_in(k, w);
 
     if (!k->placed) {                                        /* first time: show the notes, whatever their pitch */
         k->placed = 1;
@@ -424,11 +480,11 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
     for (int row = 0; row < rows + 1; row++) {
         int pitch = k->top_pitch - row;
         if (pitch < 0) break;
-        int y = KEY_INFO_H + row * KEY_ROW_H, pc = pitch % 12;
-        if (y + KEY_ROW_H > grid_h + 1) break;
+        int y = KEY_INFO_H + row * row_h(k), pc = pitch % 12;
+        if (y + row_h(k) > grid_h + 1) break;
         if (pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10)
-            pen_fill(pen, 0, y, KEY_W - 14, KEY_ROW_H - 1, BLACK);
-        pen_hline(pen, 0, y + KEY_ROW_H - 1, w - KEY_SCROLL, BLACK);
+            pen_fill(pen, 0, y, KEY_W - 14, row_h(k) - 1, BLACK);
+        pen_hline(pen, 0, y + row_h(k) - 1, w - KEY_SCROLL, BLACK);
         if (pc == 0) {
             char label[8];
             snprintf(label, sizeof label, "C%d", pitch / 12 - 1);
@@ -438,14 +494,14 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
     pen_vline(pen, KEY_W, KEY_INFO_H, grid_h - KEY_INFO_H, BLACK);
 
     int grid_w = w - KEY_SCROLL, snap_ticks = app_snap_ticks(app);
-    if ((int)(snap_ticks * KEY_PX_PER_TICK) >= 4)            /* the snap grid, dotted, when it is wide enough to read */
+    if ((int)(snap_ticks * ppt(k)) >= 4)                     /* the snap grid, dotted, when it is wide enough to read */
         for (int tick = k->first_tick / snap_ticks * snap_ticks;; tick += snap_ticks) {
-            int x = KEY_W + (int)floor((tick - k->first_tick) * KEY_PX_PER_TICK);
+            int x = KEY_W + (int)floor((tick - k->first_tick) * ppt(k));
             if (x >= grid_w) break;
             if (x > KEY_W) for (int y = KEY_INFO_H; y < grid_h; y += 4) pen_pixel(pen, x, y, BLACK);
         }
     for (int tick = k->first_tick / app->song.ppqn * app->song.ppqn;; tick += app->song.ppqn) {      /* beat lines */
-        int x = KEY_W + (int)floor((tick - k->first_tick) * KEY_PX_PER_TICK);
+        int x = KEY_W + (int)floor((tick - k->first_tick) * ppt(k));
         if (x >= grid_w) break;
         if (x > KEY_W) pen_vline(pen, x, KEY_INFO_H, grid_h - KEY_INFO_H, BLACK);
     }
@@ -467,7 +523,7 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
     if (k->drag == KD_BAND) pen_frame(pen, k->band, BLACK);
 
     /* A dotted column reads on top of both black notes and the white grid. */
-    int x = KEY_W + (int)floor(((int)app->player.playhead - part->start - k->first_tick) * KEY_PX_PER_TICK);
+    int x = KEY_W + (int)floor(((int)app->player.playhead - part->start - k->first_tick) * ppt(k));
     if (x >= KEY_W && x < grid_w)
         for (int y = KEY_INFO_H; y < grid_h; y += 2) pen_pixel(pen, x, y, BLACK);
 
@@ -503,6 +559,8 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
     KeyEdit *k = p->data;
     Part *part = part_of(app, k);
     if (!part) return 0;
+    k->last_x = x;
+    k->last_y = y;
     int w, h;
     content_size(p, &w, &h);
     end_drag(k);
@@ -562,7 +620,7 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
         else if (k->selected != hit && k->selected >= 0) set_selected(k, k->selected, 1);   /* the old primary joins the flags */
         k->selected = hit;
         Rect r = keyedit_note_rect(k, &part->notes[hit]);
-        int resize = r.w >= 8 && rect_right(r) - x <= EDGE_PX;
+        int resize = r.w >= 8 && rect_right(r) - x <= NOTE_EDGE_PX;
         k->grab_tick = tick_at(k, x) - part->notes[hit].tick;
         k->grab_pitch = pitch_at(k, y) - part->notes[hit].pitch;
         begin_drag(p, k, part, resize ? KD_RESIZE : KD_MOVE, hit);
@@ -588,6 +646,8 @@ static void mouse_move(Panel *p, void *vapp, int x, int y) {
     KeyEdit *k = p->data;
     Part *part = part_of(app, k);
     if (!part) { end_drag(k); return; }
+    k->last_x = x;
+    k->last_y = y;
     switch (k->drag) {
     case KD_MOVE: drag_move(app, k, x, y); break;
     case KD_RESIZE: drag_resize(app, k, x); break;
@@ -620,7 +680,39 @@ static void mouse_up(Panel *p, void *vapp, int x, int y) {
     end_drag(k);
 }
 
-/* -- keys --------------------------------------------------------------------------------- */
+/* A drag held near an edge scrolls the view; the notes follow the pointer, which has not moved, so they keep
+ * being dragged onto the rows and ticks that come into view. Called by the app while the button is down. */
+static int autoscroll(Panel *p, void *vapp, int x, int y) {
+    App *app = vapp;
+    KeyEdit *k = p->data;
+    Part *part = part_of(app, k);
+    if (!part) return 0;
+    if (k->drag != KD_MOVE && k->drag != KD_RESIZE && k->drag != KD_BAND) return 0;
+    int w, h;
+    content_size(p, &w, &h);
+    int left = KEY_W, right = w - KEY_SCROLL, top = KEY_INFO_H, bottom = h - KEY_SCROLL - KEY_LANE_H;
+    int moved = 0;
+    if (x < left + EDGE_PX) {
+        k->first_tick -= imax(1, (int)((EDGE_STEP + (left + EDGE_PX - x) / 2) / ppt(k)));
+        moved = 1;
+    } else if (x > right - EDGE_PX) {
+        k->first_tick += imax(1, (int)((EDGE_STEP + (x - (right - EDGE_PX)) / 2) / ppt(k)));
+        moved = 1;
+    }
+    if (k->drag != KD_RESIZE) {                                /* resizing only has a horizontal meaning */
+        if (y < top + EDGE_PX) { k->top_pitch += 1; moved = 1; }
+        else if (y > bottom - EDGE_PX) { k->top_pitch -= 1; moved = 1; }
+    }
+    if (!moved) return 0;
+    clamp_view(k, part, app->song.ppqn, w, h);
+    switch (k->drag) {
+    case KD_MOVE: drag_move(app, k, k->last_x, k->last_y); break;
+    case KD_RESIZE: drag_resize(app, k, k->last_x); break;
+    case KD_BAND: update_band(k, part, k->last_x, k->last_y); break;
+    default: break;
+    }
+    return 1;
+}
 
 /* Run an edit as one undo step; if it changed nothing, leave no step behind. */
 #define EDIT(app, expr) do { if (app_push_undo(app)) { if (!(expr)) app_drop_undo(app); } } while (0)
@@ -801,6 +893,8 @@ Panel *keyedit_new(Rect rect, int track, int part) {
     k->track = track; k->part = part; k->selected = -1;
     k->edit_field = -1;
     k->top_pitch = 80;
+    k->row_h = KEY_ROW_H;
+    k->px_per_tick = KEY_PX_PER_TICK;
     p->resizable = 1;
     p->min_w = 380;
     p->min_h = 240;
@@ -811,6 +905,7 @@ Panel *keyedit_new(Rect rect, int track, int part) {
     p->mouse_move = mouse_move;
     p->mouse_up = mouse_up;
     p->wheel = wheel;
+    p->autoscroll = autoscroll;
     p->key_down = key_down;
     p->valid = valid;
     p->song_replaced = song_replaced;

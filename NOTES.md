@@ -127,9 +127,17 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
 - **Part mute is playback only.** `song_events_tagged` skips muted parts; `part_messages` (what a saved file is made
   from) does not, so saving never loses a muted part's notes, but a MIDI file cannot hold the mute, so reloading unmutes.
   Muting while playing restarts the schedule from the current position (unlike a track mute, which is live).
-- **Zoom is in steps, per view.** Arrange's time zoom (`px_per_tick`) and track height (`row_h`) are one of a few fixed
-  values, so nothing is ever drawn at a fractional size and the ruler labels stay readable (it labels every 2nd, 4th... bar
-  when bars get narrow). Window zoom (`Zoom 1x..3x`) is separate: it scales everything, including text.
+- **Zoom is in steps, per view, and the View menu follows the front window.** Arrange's time zoom (`px_per_tick`) and
+  track height (`row_h`) are one of a few fixed values, so nothing is ever drawn at a fractional size and the ruler labels
+  stay readable (it labels every 2nd, 4th... bar when bars get narrow); Key Edit's time zoom and pitch row height are the
+  same kind of stepped list (`keyedit_zoom`), keeping the middle tick or pitch in place. Cmd+] / Cmd+[ and Cmd+= / Cmd+-
+  act on whichever view is in front, and each editor window starts at the defaults. Window zoom (`Zoom 1x..3x`) is
+  separate: it scales everything, including text.
+- **Holding a drag at an edge scrolls that view.** While a mouse button is down the main loop wakes every 60 ms
+  (`app.mouse_down`), and `app_update` asks Arrange or the front panel to take a step: the front panel gets an
+  `autoscroll` hook (`wm_autoscroll`), and Arrange has `arrange_autoscroll`. The drag is then recomputed with the
+  pointer where it is, so the notes or parts keep up with the view; Arrange measures its drag offset in ticks under the
+  pointer (`press_tick`) rather than pixels for the same reason.
 - **Resizable windows.** A panel sets `resizable` and a minimum size; the window manager draws the grow box over the
   panel's lower right corner and does the drag. Editors lay out from their content size every draw, so they need
   nothing else. The manager remembers the size per panel kind (the first 16 kinds), not per part.

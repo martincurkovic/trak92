@@ -4139,6 +4139,214 @@ static void test_time_zoom(void) {
     app_close(&app);
 }
 
+/* The menu item bound to an action, for the dimming checks. */
+static const MenuItem *menu_item(App *app, int action) {
+    for (int m = 0; m < app->menubar.n; m++)
+        for (int i = 0; i < app->menubar.menus[m].n; i++)
+            if (app->menubar.menus[m].items[i].action == action) return &app->menubar.menus[m].items[i];
+    return NULL;
+}
+
+/* Key Edit zooms along time and in pitch rows, in the same steps as Arrange, and the front view is the
+ * one the View menu and its keys act on. */
+static void test_keyedit_zoom(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    NoteSpec specs[] = {{480, 480, 60}, {960, 240, 64}, {1920, 480, 67}, {4000, 480, 55}};
+    Part *part = set_notes(&app, specs, 4);
+    app_open_key_edit(&app, 2, 0);
+    Panel *p = wm_find(&app.wm, PANEL_KEY);
+    KeyEdit *k = p->data;
+    app_draw(&app, &fb);
+    Rect c = chrome_content(p->rect);
+    const MenuItem *zin = menu_item(&app, A_ZOOM_IN), *zout = menu_item(&app, A_ZOOM_OUT);
+    const MenuItem *taller = menu_item(&app, A_TALLER), *shorter = menu_item(&app, A_SHORTER);
+    CHECK(zin && zout && taller && shorter);
+
+    CHECK(k->px_per_tick == KEY_PX_PER_TICK && k->row_h == KEY_ROW_H);
+    CHECK(keyedit_can_zoom(p, 1, 0) && keyedit_can_zoom(p, -1, 0));
+    CHECK(keyedit_can_zoom(p, 1, 1) && keyedit_can_zoom(p, -1, 1));
+
+    /* time: twice as wide, and the tick in the middle of the view stays there */
+    k->first_tick = 1920;
+    app_draw(&app, &fb);
+    int view = (int)((c.w - KEY_W - KEY_SCROLL) / k->px_per_tick);
+    int middle = k->first_tick + view / 2;
+    app_action(&app, A_ZOOM_IN);
+    CHECK(k->px_per_tick == 0.16);
+    int after = k->first_tick + (int)((c.w - KEY_W - KEY_SCROLL) / k->px_per_tick) / 2;
+    CHECK(abs(after - middle) <= 1);
+
+    /* the notes are where the new scale draws them: a click still selects one */
+    app_key(&app, SDLK_ESCAPE, 0);
+    int x = 0, y = 0, pick = -1, best = 1 << 30;
+    for (int i = 0; i < part->nnotes; i++) {                   /* whichever note sits closest to the middle */
+        int nx, ny;
+        note_center(k, &part->notes[i], &nx, &ny);
+        if (nx < KEY_W || nx >= c.w - KEY_SCROLL) continue;
+        if (abs(nx - c.w / 2) < best) { best = abs(nx - c.w / 2); pick = i; x = nx; y = ny; }
+    }
+    CHECK(pick >= 0);
+    kdown(&app, p, x, y);
+    kup(&app, p, x, y);
+    CHECK(pick >= 0 && note_selected(&app, p, pick));
+
+    /* out and in to the ends of the steps; the menu dims there */
+    for (int i = 0; i < 10; i++) app_action(&app, A_ZOOM_IN);
+    app_draw(&app, &fb);
+    CHECK(k->px_per_tick == 0.64 && !keyedit_can_zoom(p, 1, 0) && zin->disabled && !zout->disabled);
+    for (int i = 0; i < 10; i++) app_action(&app, A_ZOOM_OUT);
+    app_draw(&app, &fb);
+    CHECK(k->px_per_tick == 0.02 && !keyedit_can_zoom(p, -1, 0) && zout->disabled && !zin->disabled);
+
+    /* pitch rows: taller, and the pitch in the middle of the view stays there */
+    k->px_per_tick = KEY_PX_PER_TICK;
+    k->row_h = KEY_ROW_H;
+    k->top_pitch = 80;
+    k->first_tick = 0;
+    app_draw(&app, &fb);
+    int rows0 = (c.h - KEY_INFO_H - KEY_LANE_H - KEY_SCROLL) / k->row_h;
+    int middle_pitch = k->top_pitch - (rows0 - 1) / 2;
+    app_action(&app, A_TALLER);
+    CHECK(k->row_h == 16);
+    int rows1 = (c.h - KEY_INFO_H - KEY_LANE_H - KEY_SCROLL) / k->row_h;
+    CHECK(abs((k->top_pitch - (rows1 - 1) / 2) - middle_pitch) <= 1);
+    app_key(&app, SDLK_ESCAPE, 0);
+    pick = -1, best = 1 << 30;
+    for (int i = 0; i < part->nnotes; i++) {
+        int nx, ny;
+        note_center(k, &part->notes[i], &nx, &ny);
+        if (nx < KEY_W || nx >= c.w - KEY_SCROLL) continue;
+        if (abs(nx - c.w / 2) < best) { best = abs(nx - c.w / 2); pick = i; x = nx; y = ny; }
+    }
+    CHECK(pick >= 0);
+    kdown(&app, p, x, y);
+    kup(&app, p, x, y);
+    CHECK(pick >= 0 && note_selected(&app, p, pick));          /* the rows hit-test at the new height */
+
+    for (int i = 0; i < 10; i++) app_action(&app, A_TALLER);
+    app_draw(&app, &fb);
+    CHECK(k->row_h == 32 && !keyedit_can_zoom(p, 1, 1) && taller->disabled && !shorter->disabled);
+    for (int i = 0; i < 10; i++) app_action(&app, A_SHORTER);
+    app_draw(&app, &fb);
+    CHECK(k->row_h == 8 && !keyedit_can_zoom(p, -1, 1) && shorter->disabled && !taller->disabled);
+
+    /* with no Key Edit in front the same commands zoom Arrange, as before */
+    wm_remove(&app.wm, p);
+    double was = app.arrange.px_per_tick;
+    app_action(&app, A_ZOOM_IN);
+    CHECK(app.arrange.px_per_tick > was);
+
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* Dragging to the edge of either view scrolls it, and the thing being dragged keeps up with the view.
+ * The app wakes while a button is held, which is what gives the scroll its own steps. */
+static void test_edge_scroll(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    NoteSpec specs[] = {{0, 480, 60}, {960, 240, 64}, {20000, 480, 67}};
+    Part *part = set_notes(&app, specs, 3);
+    app_open_key_edit(&app, 2, 0);
+    Panel *p = wm_find(&app.wm, PANEL_KEY);
+    KeyEdit *k = p->data;
+    app_draw(&app, &fb);
+    Rect c = chrome_content(p->rect);
+    int right = c.w - KEY_SCROLL - 2, top = KEY_INFO_H;
+
+    /* time: hold a note at the right edge and the view runs on, the note going with it */
+    Rect r = keyedit_note_rect(k, &part->notes[0]);
+    kdown(&app, p, r.x + 1, r.y + r.h / 2);
+    CHECK(app.mouse_down && k->drag == KD_MOVE);
+    kmove(&app, p, right, r.y + r.h / 2);
+    int first = k->first_tick;
+    for (int i = 0; i < 4; i++) app_update(&app);
+    CHECK(k->first_tick > first);
+    CHECK(part->notes[0].tick > 0);
+    kup(&app, p, right, r.y + r.h / 2);
+    CHECK(!app.mouse_down);
+    app_key(&app, SDLK_z, MOD_CMD);                             /* put the note back */
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->notes[0].tick == 0);
+
+    /* pitch: the same at the top edge */
+    k->first_tick = 0;
+    app_draw(&app, &fb);
+    r = keyedit_note_rect(k, &part->notes[0]);
+    kdown(&app, p, r.x + 1, r.y + r.h / 2);
+    CHECK(k->drag == KD_MOVE);
+    kmove(&app, p, r.x + 1, top + 1);
+    int top_pitch = k->top_pitch, pitch = part->notes[0].pitch;
+    for (int i = 0; i < 3; i++) app_update(&app);
+    CHECK(k->top_pitch > top_pitch && part->notes[0].pitch > pitch);
+    kup(&app, p, r.x + 1, top + 1);
+
+    /* a press that has not become a drag does not scroll, and nor does a view with nothing to scroll to */
+    int first_now = k->first_tick;
+    CHECK(app.arrange.drag == DRAG_NONE);
+    app_update(&app);
+    CHECK(k->first_tick == first_now);
+    fb_free(&fb);
+    app_close(&app);
+
+    /* Arrange: the same for parts, along time and down the track list */
+    Fb small = {0};
+    CHECK(app_init(&app, &(AppOptions){NULL, NULL, NULL, 0}));
+    fb_resize(&small, 640, 300);
+    app_draw(&app, &small);
+    CHECK(arr_ensure_tracks(&app.song, 30));
+    track_add_part(&app.song.tracks[5], 480, 960, "far");
+    app_draw(&app, &small);
+    Rect ac = app.arrange.content;
+    int rows = app.arrange.visible_rows;
+    CHECK(rows > 5);
+
+    press_part(&app, 0, 0);
+    app_mouse_move(&app, ac.x + ac.w - 18, row_py(&app, 0));
+    CHECK(app.arrange.drag_moved);
+    int scroll = app.arrange.scroll_tick;
+    for (int i = 0; i < 3; i++) app_update(&app);
+    CHECK(app.arrange.scroll_tick > scroll && app.arrange.drag_dtick > 0);
+    int dtick = app.arrange.drag_dtick;
+    app_mouse_up(&app, 0, 0);
+    int found = 0;
+    for (int i = 0; i < app.song.tracks[0].nparts; i++) found |= app.song.tracks[0].parts[i].start == dtick;
+    CHECK(dtick > 0 && found);                                  /* it was dropped where the ghost was */
+    app_key(&app, SDLK_z, MOD_CMD);
+
+    /* down the track list: the rows scroll and the drop goes further down */
+    app_draw(&app, &small);
+    press_part(&app, 5, 0);
+    app_mouse_move(&app, part_px(&app, 480) + 8, ac.y + ac.h - 52 - 16 - 2);
+    CHECK(app.arrange.drag_moved);
+    int first_track = app.arrange.first_track;
+    for (int i = 0; i < 3; i++) app_update(&app);
+    CHECK(app.arrange.first_track > first_track && app.arrange.drag_dtrack > 0);
+    int dtrack = app.arrange.drag_dtrack;
+    app_mouse_up(&app, 0, 0);
+    found = 0;
+    for (int t = 0; t < app.song.ntracks; t++)
+        for (int i = 0; i < app.song.tracks[t].nparts; i++)
+            if (strcmp(app.song.tracks[t].parts[i].name, "far") == 0) found |= t == 5 + dtrack;
+    CHECK(dtrack > 0 && found);
+    app_key(&app, SDLK_z, MOD_CMD);
+
+    /* with no drag in progress the frame timer changes nothing */
+    app_draw(&app, &small);
+    int before = app.arrange.scroll_tick;
+    app.mouse_down = 1;                                         /* still holding, but no drag */
+    app_update(&app);
+    app.mouse_down = 0;
+    CHECK(app.arrange.scroll_tick == before);
+    CHECK(arrange_autoscroll(&app.arrange, &app.song, ac.x + ac.w - 18, row_py(&app, 0)) == 0);
+
+    fb_free(&small);
+    app_close(&app);
+}
+
 /* -- part mute ---------------------------------------------------------------------------------------- */
 
 static void test_part_mute(void) {
@@ -4240,6 +4448,8 @@ int main(int argc, char **argv) {
     if (WANT("height")) test_track_height();
     if (WANT("pmute")) test_part_mute();
     if (WANT("tzoom")) test_time_zoom();
+    if (WANT("kzoom")) test_keyedit_zoom();
+    if (WANT("edgescroll")) test_edge_scroll();
     if (WANT("cycle")) test_locators_and_cycle();
     if (WANT("cyclerun")) test_cycle_playback();
     if (WANT("countin")) test_count_in_and_loop_recording();

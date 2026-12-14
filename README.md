@@ -28,6 +28,8 @@ Needs SDL2 (`brew install sdl2`) and the Xcode command-line tools.
                                               ... with windows open: editors, the Open and
                                               Save As dialogs, the unsaved-changes alert, the
                                               Metronome dialog
+    ./build/miditrak --shot out.bmp 640x480 key keyzoom
+                                              ... Key Edit one step in along time and in pitch
     ./build/miditrak --bench                 time draw / present / live-resize steps
 
 By default the app offers a virtual MIDI output called "Miditrak" (point a
@@ -62,8 +64,9 @@ what was selected). Drag selected parts to move them, snapped to the Snap value;
 to copy instead. Dropping below the last track makes a new one, and nothing goes before bar 1 or above
 the first track. Up / Down choose the track and Left / Right the part (by start time) when no editor is
 open; Delete removes the selected parts. The list scrolls: the wheel (sideways too), the arrows, the
-page areas and the thumbs all work, and while the song plays the view follows it. Double-click a track's
-name to rename it, or its channel to change it (every note on the track moves to that channel).
+page areas and the thumbs all work, a drag held at an edge of the parts area scrolls it, and while
+the song plays the view follows it. Double-click a track's name to rename it, or its channel to change
+it (every note on the track moves to that channel).
 
 | Command | Key | Notes |
 |---|---|---|
@@ -91,9 +94,11 @@ across the loop end is released at it. The Transport menu also has Go to Left / 
 
 **Zoom and window size.** View > **Zoom In / Zoom Out** (Cmd+] / Cmd+[) changes how much time Arrange shows, and
 **Taller Tracks / Shorter Tracks** (Cmd+= / Cmd+-) changes the height of the tracks. A bigger track makes a part's end
-handles bigger too, which helps when you are looping or resizing. Both zoom in a few fixed steps, keep what is in the
-middle of the view there, and reset when you start the program. Key, Drum and List Edit have a **grow box** in their
-lower right corner: drag it to resize the window. Each kind of window comes back at the size you last left it.
+handles bigger too, which helps when you are looping or resizing. With Key Edit in front the same two commands zoom
+*its* time axis and its pitch rows (the piano keys get taller), so what you edit is what zooms. All of them step
+through a few fixed sizes, keep what is in the middle of the view there, and stop (and dim) at the ends. Each editor
+window starts at the default zoom. Key, Drum and List Edit have a **grow box** in their lower right corner: drag it to
+resize the window. Each kind of window comes back at the size you last left it.
 
 **Resizing and looping parts.** Each part has two small handles at its right end. Drag the **lower** one (solid) to
 change the part's length: what a shorter part loses is only hidden, and comes back if you lengthen it again. Drag the
@@ -189,6 +194,8 @@ does nothing, and leaves no undo step, if no note would move.
 pitch and velocity; a count when several are selected) and scroll bars. It opens showing the part's notes, and
 scrolls in both directions (wheel, sideways wheel, arrows, page areas, thumbs; the view follows the song while it
 plays).
+- View > Zoom In / Zoom Out and Taller / Shorter Tracks zoom this window when it is in front: more or less time
+  across, and taller or shorter pitch rows. A drag held at an edge of the grid scrolls it, in time and in pitch.
 - Click empty grid to draw a note; it is made when you let go, so dragging from empty grid draws a rubber band
   instead, which selects every note it touches (Shift keeps what was selected).
 - Click a note to select it; Shift-click adds or removes one; Cmd+A selects them all and Esc clears.
@@ -319,10 +326,9 @@ the dialog or `./build/miditrak file.mid`.
 Known limits:
 - Mute and solo are live, but any other edit made while the song is playing (notes, parts, tracks) is heard from
   the next play: the running schedule was built from the old song.
-- Key Edit cannot zoom, has no lane yet for controllers other than velocity (pitch bend, mod wheel ...), and a drag does
-  not scroll the view at its edges.
-- Arrange cannot zoom, and the wheel does not scroll List Edit. Dragging a part does not scroll the view
-  at the edges, and there is no merge (Cubase's Ctrl+Alt drag) or toolbox yet.
+- Key Edit has no lane yet for controllers other than velocity (pitch bend, mod wheel ...), and each new Key Edit
+  window opens at the default zoom.
+- The wheel does not scroll List Edit, and there is no merge (Cubase's Ctrl+Alt drag) or toolbox yet in Arrange.
 - Recording while cycling does not play back the earlier passes on the next one (Cubase's
   "Mix cycle" does); the take appears when you stop. There is no Punch cycle mode yet.
 - The locators and cycle are fixed to a 4/4 grid and are not saved with the song.

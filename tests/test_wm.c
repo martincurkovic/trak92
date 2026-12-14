@@ -4,12 +4,19 @@
 #include "check.h"
 #include "wm.h"
 
-typedef struct { int clicks, last_x, last_y, keys, last_key, destroyed, wheels, last_dy, last_dx; int *destroyed_flag; } Rec;
+typedef struct { int clicks, last_x, last_y, keys, last_key, destroyed, wheels, last_dy, last_dx;
+                 int scrolls; int *destroyed_flag; } Rec;
 
 static int rec_down(Panel *p, void *app, int x, int y) {
     (void)app;
     Rec *r = p->data;
     r->clicks++; r->last_x = x; r->last_y = y;
+    return 1;
+}
+static int rec_scroll(Panel *p, void *app, int x, int y) {
+    (void)app;
+    Rec *r = p->data;
+    r->scrolls++; r->last_x = x; r->last_y = y;
     return 1;
 }
 static int rec_key(Panel *p, void *app, int key, int mods) {
@@ -93,6 +100,21 @@ int main(void) {
     CHECK(wm_top(&wm) == first);
     CHECK(wm_key_down(&wm, &app, 'a', 0));
     CHECK(rec(first)->keys == 1 && rec(first)->last_key == 'a' && rec(second)->keys == 0);
+
+    /* autoscroll goes to the front panel, in its content coordinates, and only if it has the hook */
+    CHECK(wm_autoscroll(&wm, &app, 50, 50) == 0);            /* no panel has one */
+    wm_raise(&wm, second);
+    second->autoscroll = rec_scroll;
+    Rect asc = chrome_content(second->rect);
+    CHECK(wm_autoscroll(&wm, &app, asc.x + 9, asc.y + 4) == 1);
+    CHECK(rec(second)->scrolls == 1 && rec(second)->last_x == 9 && rec(second)->last_y == 4);
+    CHECK(wm_autoscroll(&wm, &app, 2, 3) == 1 && rec(second)->last_x == 2 - asc.x && rec(second)->last_y == 3 - asc.y);
+    wm_raise(&wm, first);                                    /* only the front one */
+    CHECK(wm_autoscroll(&wm, &app, 50, 50) == 0);
+    second->autoscroll = NULL;                               /* optional */
+    wm_raise(&wm, second);
+    CHECK(wm_autoscroll(&wm, &app, 50, 50) == 0);
+    wm_raise(&wm, first);
 
     /* overlapping windows: the front one gets the click, the one behind does not */
     CHECK(wm_mouse_down(&wm, &app, 100, 100));

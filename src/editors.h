@@ -23,11 +23,11 @@ int editor_edits(const Panel *p, int track, int part);
 /* -- Key Edit ---------------------------------------------------------------- */
 
 #define KEY_W 46                 /* the piano keys down the left */
-#define KEY_ROW_H 11
+#define KEY_ROW_H 11             /* the default pitch row height; see keyedit_zoom */
 #define KEY_INFO_H 15            /* the info strip along the top */
 #define KEY_SCROLL 15            /* scroll bar thickness */
 #define KEY_LANE_H 44            /* the velocity lane under the grid */
-#define KEY_PX_PER_TICK 0.08
+#define KEY_PX_PER_TICK 0.08     /* the default horizontal zoom; see keyedit_zoom */
 
 typedef enum { KD_NONE, KD_PENDING, KD_BAND, KD_MOVE, KD_RESIZE, KD_VELOCITY, KD_VTHUMB, KD_HTHUMB } KeyDrag;
 
@@ -41,6 +41,9 @@ typedef struct {
     int top_pitch;               /* scroll: the pitch of the top row */
     int first_tick;              /* scroll: the tick at the left edge, relative to the part */
     int placed;                  /* the view has been fitted to the part's notes */
+    int row_h;                   /* the pitch row height, one of a few steps (see keyedit_zoom) */
+    double px_per_tick;          /* the horizontal zoom, one of a few steps (see keyedit_zoom) */
+    int last_x, last_y;          /* where the pointer is, so a drag at an edge can scroll and keep up */
 
     KeyDrag drag;                /* what the mouse is doing */
     int grab_note, grab_tick, grab_pitch;   /* MOVE / RESIZE: the note held, and where in it */
@@ -58,6 +61,11 @@ typedef struct {
 } KeyEdit;
 
 Rect keyedit_note_rect(const KeyEdit *k, const Note *n);        /* panel-local, through the scroll */
+/* Zoom in (delta > 0) or out by one step, keeping what is in the middle of the view there: along time, or,
+ * with `rows`, the pitch rows. Returns 1 if it changed. */
+int  keyedit_zoom(struct App *app, Panel *p, int delta, int rows);
+/* 1 if a step that way exists (for dimming the menu). */
+int  keyedit_can_zoom(const Panel *p, int delta, int rows);
 /* The selected notes (the one last clicked and any others), valid and without repeats. Returns how many fit. */
 int  keyedit_selection(const Panel *p, const Part *part, int *out, int max);
 /* Cut / copy the selected notes into the app's note clipboard, paste at the song position, select every note. */

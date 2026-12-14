@@ -216,6 +216,14 @@ int wm_key_down(Wm *wm, void *app, int key, int mods) {
     return p && p->key_down && p->key_down(p, app, key, mods);
 }
 
+int wm_autoscroll(Wm *wm, void *app, int x, int y) {
+    Panel *p = wm_top(wm);
+    if (!p || !p->autoscroll) return 0;
+    int lx, ly;
+    local(p, x, y, &lx, &ly);
+    return p->autoscroll(p, app, lx, ly);
+}
+
 int wm_wheel(Wm *wm, void *app, int x, int y, int dx, int dy) {
     for (int i = wm->n - 1; i >= 0; i--) {
         Panel *p = wm->panels[i];

@@ -10,12 +10,10 @@ reference only: describe what Cubase does, write our own code.
 
 ## Next up (suggested, in this order)
 
-1. **Key Edit zoom** (time and pitch rows), the same stepped way as Arrange's, and scrolling when a drag reaches the
-   edge of a view (Arrange and Key Edit). **S**
-2. **Transport keys** from the book's keypad table, **auto save + recent files**, **preferences** (and make the
+1. **Transport keys** from the book's keypad table, **auto save + recent files**, **preferences** (and make the
    Arrange zoom and tips-on/off part of them). **S** each
-3. **Drum Map** and Drum Edit's info line / per-hit velocity. **M**
-4. Then the bigger ones: tempo and time-signature changes over time, punch in / out, Inspector play parameters.
+2. **Drum Map** and Drum Edit's info line / per-hit velocity. **M**
+3. Then the bigger ones: tempo and time-signature changes over time, punch in / out, Inspector play parameters.
 
 ## Suggested order (history)
 
@@ -45,6 +43,8 @@ reference only: describe what Cubase does, write our own code.
   (one take covering the loop), click-the-ruler to move the song position
 - [x] The Metronome dialog: the MIDI click's channel, notes and velocities as typed values; the prompt takes up to
   six fields, and the beep is told which beat is an accent instead of guessing from note 76
+- [x] Key Edit zoom along time and in pitch rows (the front view takes the View menu's zoom), and a drag held at
+  the edge of Arrange or Key Edit scrolls the view
 
 ## Transport and recording
 
@@ -84,12 +84,12 @@ reference only: describe what Cubase does, write our own code.
 - [x] **New / delete / duplicate / move / rename track**, change a track's MIDI channel, rename a part.
 - [x] **Select parts**: click, Shift-click, rubber band ["Selecting Parts"].
 - [x] **Move and copy parts by dragging** (Alt to copy), snapped to the Snap value; dropping below the
-  last track makes a track. Still to do: the view scrolling while you drag near an edge. **S**
+  last track makes a track, and a drag held at an edge scrolls the view.
 - [x] **Repeat parts** (Cmd+K) [3.10], **split** at the song position, **glue**, **new part** between the
   locators, **delete**.
 - [x] **Clipboard**: cut / copy / paste parts [4.2.10]. Notes and events in the editors still need theirs.
-- [x] **Scrolling in Arrange**, both ways, wheel / arrows / pages / thumbs, with Follow Song while playing.
-  Still to do: zoom, in and out [2.4]. **S**
+- [x] **Scrolling in Arrange**, both ways, wheel / arrows / pages / thumbs, with Follow Song while playing,
+  and while a part is dragged to an edge. **Zoom** in and out is in the View menu [2.4].
 - [ ] **Merge parts** (drag one onto another with a modifier: notes merge at the drop position, or
   replace in Replace mode) ["Merging Parts"]. **M**
 - [ ] **Toolbox** [3.13]: pencil, eraser, scissors, glue, magnifier, part-mute as clickable tools, with the
@@ -114,8 +114,8 @@ reference only: describe what Cubase does, write our own code.
 - [x] **Resize a note by dragging its edge.**
 - [x] **Multi-note selection**: click, Shift-click, rubber band, Cmd+A; transpose, nudge, move, resize, delete,
   quantize and copy / paste work on the whole selection.
-- [x] **Scrolling** both ways, and the view opens fitted to the part's notes. Still to do: **zoom**, and
-  scrolling when a drag reaches the edge of the view. **S**
+- [x] **Scrolling** both ways, and the view opens fitted to the part's notes; **zoom** along time and in pitch
+  rows, and a drag at an edge scrolls the view.
 - [x] **Info bar**: shows and edits length, pitch and velocity (not the position yet). **S**
 - [x] **Copy / paste notes** (the note clipboard follows the front window).
 - [x] **Velocity**: a velocity lane under the grid (drag the bars), typed Len / Pitch / Vel in the info strip, and a

@@ -112,6 +112,7 @@ typedef struct App {
     int precount;               /* bars of count-in before a recording starts: 0, 1, 2 or 4 */
     int record_loop_end;        /* the loop end if the take being recorded is going round a loop, else 0 */
     int mouse_x, mouse_y;
+    int mouse_down;              /* the button is held: the loop wakes to let a drag at an edge scroll, and to follow it */
     int zoom;                   /* mirrored from Screen, for the menu check mark */
     int running;
     void (*set_zoom)(void *ud, int zoom);   /* provided by the platform layer */

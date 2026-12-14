@@ -4,7 +4,7 @@
  *   miditrak --midi NAME                   send to the destination matching NAME
  *   miditrak --midi-in NAME                record from the source matching NAME
  *   miditrak --list-midi                   list MIDI destinations and sources, then exit
- *   miditrak --shot out.bmp [WxH] [N] [key] [drum] [list] [open] [save] [ask] [metro] [tall] [zoomin] [hover=X,Y]
+ *   miditrak --shot out.bmp [WxH] [N] [key] [drum] [list] [open] [save] [ask] [metro] [tall] [zoomin] [keyzoom] [hover=X,Y]
  *                                           render one frame to a BMP, no window: size, menu N open,
  *                                           windows opened first (editors, file dialogs, the unsaved-changes alert)
  *   miditrak --bench                       time drawing, presenting and live-resize steps */
@@ -17,6 +17,7 @@
 #include "app.h"
 #include "beep.h"
 #include "core/scheduler.h"
+#include "editors.h"
 #include "screen.h"
 
 /* Keys that auto-repeat when held: the ones for moving and deleting, never the ones
@@ -69,6 +70,10 @@ static int shot(const char *file, const char *path, int w, int h, int menu, int 
     if (editors & 16) app_action(&app, A_SAVE_AS);
     if (editors & 32) { app_push_undo(&app); app_action(&app, A_QUIT); }
     if (editors & 256) app_action(&app, A_METRONOME_DIALOG);
+    if (editors & 512) {                                   /* keyzoom: Key Edit one step in along time and in pitch */
+        Panel *key = wm_find(&app.wm, PANEL_KEY);
+        if (key) { wm_raise(&app.wm, key); app_action(&app, A_ZOOM_IN); app_action(&app, A_TALLER); }
+    }
     app_draw(&app, &fb);
     if (menu >= 0) app_draw(&app, &fb);    /* second pass: hit rects exist, hover is right */
     if (hover_x >= 0) {                    /* a tooltip: the pointer rests there, with no delay */
@@ -148,6 +153,7 @@ int main(int argc, char **argv) {
                 else if (strcmp(argv[j], "tall") == 0) editors |= 64;
                 else if (strcmp(argv[j], "zoomin") == 0) editors |= 128;
                 else if (strcmp(argv[j], "metro") == 0) editors |= 256;
+                else if (strcmp(argv[j], "keyzoom") == 0) editors |= 512;
                 else if (strncmp(argv[j], "hover=", 6) == 0) sscanf(argv[j] + 6, "%d,%d", &hx, &hy);
                 else menu = atoi(argv[j]);
             }
@@ -184,9 +190,10 @@ int main(int argc, char **argv) {
     while (app.running) {
         SDL_Event e;
         int dirty = 0;
-        /* While the song plays the playhead moves, so wake often; otherwise twice a
-         * second is enough to keep the menu-bar clock honest. */
-        if (!SDL_WaitEventTimeout(&e, app_animating(&app) ? 16 : app_waiting_for_tip(&app) ? 60 : 500)) dirty = 1;
+        /* While the song plays the playhead moves, so wake often; while a button is held a drag may
+         * scroll at an edge, so wake fairly often; otherwise twice a second keeps the clock honest. */
+        int wait = app_animating(&app) ? 16 : (app_waiting_for_tip(&app) || app.mouse_down) ? 60 : 500;
+        if (!SDL_WaitEventTimeout(&e, wait)) dirty = 1;
         else do {
             dirty = 1;
             int lx, ly;

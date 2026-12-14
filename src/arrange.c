@@ -26,6 +26,8 @@
 
 #define PX_PER_TICK_DEFAULT 0.04      /* the zoom steps are in px_zoom_steps; a bar is 76.8 pixels at the default */
 #define DRAG_SLOP 4           /* pixels before a press becomes a drag */
+#define EDGE_PX 12            /* a drag this close to an edge of the view scrolls it */
+#define EDGE_STEP 2           /* pixels of scrolling a step, plus half of how far out the pointer is */
 #define HANDLE_W 7            /* a part's right edge at the default height: the upper half loops it, the lower half resizes it */
 #define HANDLE_MIN_PART 18    /* narrower parts have no handles */
 
@@ -678,6 +680,89 @@ static int row_at(const Arrange *a, const Layout *l, int ly) {
     return a->first_track + (d >= 0 ? d / row_h(a) : -((-d + row_h(a) - 1) / row_h(a)));
 }
 
+/* Where the selected parts would land: how far the tick under the pointer has moved, snapped, and the row
+ * under it. Then the same limits arr_move_parts applies: nothing before tick 0, nothing above the first
+ * track, and no further below the last than one new track. */
+static void update_parts_drag(Arrange *a, const Song *song, const Layout *l, int lx, int ly) {
+    int snap = a->snap_ticks > 0 ? a->snap_ticks : song->ppqn / 4;
+    a->drag_dtick = (int)lround((double)(tick_of(a, lx) - a->press_tick) / snap) * snap;
+    a->drag_dtrack = row_at(a, l, ly) - a->press_row;
+    PartRef refs[ARR_MAX_SEL + 1];
+    int n = arrange_selection(a, song, refs, ARR_MAX_SEL + 1), min_start = 0, min_track = 0, max_track = 0;
+    for (int k = 0; k < n; k++) {
+        int start = song->tracks[refs[k].track].parts[refs[k].part].start;
+        if (k == 0 || start < min_start) min_start = start;
+        if (k == 0 || refs[k].track < min_track) min_track = refs[k].track;
+        if (k == 0 || refs[k].track > max_track) max_track = refs[k].track;
+    }
+    if (n) {
+        if (min_start + a->drag_dtick < 0) a->drag_dtick = -min_start;
+        if (min_track + a->drag_dtrack < 0) a->drag_dtrack = -min_track;
+        if (max_track + a->drag_dtrack > song->ntracks) a->drag_dtrack = song->ntracks - max_track;
+    }
+}
+
+/* How much longer (or shorter) a part's end would be: the end follows the tick under the pointer, snapped,
+ * and never goes below one grid step. */
+static void update_end_drag(Arrange *a, const Song *song, int lx) {
+    if (a->selected >= song->ntracks || a->selected_part < 0 || a->selected_part >= song->tracks[a->selected].nparts) return;
+    const Part *main = &song->tracks[a->selected].parts[a->selected_part];
+    int snap = a->snap_ticks > 0 ? a->snap_ticks : song->ppqn / 4, end = part_end(main);
+    int target = snap_to(end + tick_of(a, lx) - a->press_tick, snap);
+    int least = imin(snap, main->length);
+    a->drag_dlength = imax(target - end, least - main->length);
+}
+
+/* The rubber band, and the parts it picks (canvas coordinates, like the band itself). */
+static void update_band(Arrange *a, const Song *song, const Layout *l, int x, int y) {
+    int x0 = imin(a->press_x, x), y0 = imin(a->press_y, y);
+    a->band = rect_make(x0, y0, imax(1, abs(x - a->press_x)), imax(1, abs(y - a->press_y)));
+    Rect band = rect_make(a->band.x - a->content.x, a->band.y - a->content.y, a->band.w, a->band.h);
+    arrange_select_none(a);
+    for (int k = 0; k < a->nbase; k++) sel_add(a, a->base[k].track, a->base[k].part);
+    for (int row = 0; row < a->visible_rows; row++) {
+        int i = a->first_track + row;
+        if (i >= song->ntracks) break;
+        for (int j = 0; j < song->tracks[i].nparts; j++) {
+            Rect r = part_rect(a, l, &song->tracks[i].parts[j], i);
+            if (rect_clip(r, band).w > 0 && rect_clip(r, band).h > 0) sel_add(a, i, j);
+        }
+    }
+}
+
+/* The pointer, held near an edge of the parts area, scrolls the view: a step, and faster the further out
+ * it is. Returns 1 if the view moved. */
+static int edge_scroll(Arrange *a, const Song *song, const Layout *l, int lx, int ly) {
+    int before_tick = a->scroll_tick, before_track = a->first_track;
+    int step = imax(1, (int)(EDGE_STEP / PX_PER_TICK));
+    if (lx < NAME_W + EDGE_PX) {
+        int over = NAME_W + EDGE_PX - lx;
+        a->scroll_tick -= step + (int)((over / 2) / PX_PER_TICK);
+    } else if (lx > l->rows.w - EDGE_PX) {
+        int over = lx - (l->rows.w - EDGE_PX);
+        a->scroll_tick += step + (int)((over / 2) / PX_PER_TICK);
+    }
+    if (ly < l->rows.y + EDGE_PX) a->first_track--;
+    else if (ly > rect_bottom(l->rows) - EDGE_PX) a->first_track++;
+    clamp_scroll(a, song);
+    return a->scroll_tick != before_tick || a->first_track != before_track;
+}
+
+int arrange_autoscroll(Arrange *a, const Song *song, int x, int y) {
+    if (!a->drag_moved) return 0;
+    if (a->drag != DRAG_PARTS && a->drag != DRAG_RESIZE && a->drag != DRAG_LOOP && a->drag != DRAG_BAND) return 0;
+    Layout l = layout(a->content.w, a->content.h);
+    int lx = x - a->content.x, ly = y - a->content.y;
+    if (!edge_scroll(a, song, &l, lx, ly)) return 0;
+    switch (a->drag) {
+    case DRAG_PARTS: update_parts_drag(a, song, &l, lx, ly); break;
+    case DRAG_RESIZE: case DRAG_LOOP: update_end_drag(a, song, lx); break;
+    case DRAG_BAND: update_band(a, song, &l, x, y); break;
+    default: break;
+    }
+    return 1;
+}
+
 static void scroll_bar_press(Arrange *a, const Song *song, const Layout *l, int vertical, int lx, int ly) {
     int rows = a->visible_rows, ntracks = song->ntracks;
     if (vertical) {
@@ -764,6 +849,7 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
                 if (handle) {                                /* an end of the part: drag to loop or resize */
                     a->drag = handle == 1 ? DRAG_LOOP : DRAG_RESIZE;
                     a->press_x = x;
+                    a->press_tick = tick_of(a, lx);
                     a->drag_dlength = 0;
                     a->last_click_track = a->last_click_part = -1;
                     return none;
@@ -774,6 +860,7 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
                 a->drag = DRAG_PARTS;
                 a->press_x = x;
                 a->press_y = y;
+                a->press_tick = tick_of(a, lx);
                 a->press_row = row_at(a, &l, ly);
                 a->drag_dtick = a->drag_dtrack = 0;
                 return again ? (ArrangeEvent){AR_OPEN_PART, i, j, 0, 0} : none;
@@ -822,53 +909,20 @@ ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y) {
     case DRAG_PARTS: {
         if (!a->drag_moved && abs(x - a->press_x) < DRAG_SLOP && abs(y - a->press_y) < DRAG_SLOP) return none_event();
         a->drag_moved = 1;
-        int snap = a->snap_ticks > 0 ? a->snap_ticks : song->ppqn / 4;
-        a->drag_dtick = (int)lround((x - a->press_x) / PX_PER_TICK / snap) * snap;
-        a->drag_dtrack = row_at(a, &l, ly) - a->press_row;
-        /* The same limits arr_move_parts applies: nothing before tick 0, nothing above the first track, and
-         * no further below the last than one new track. */
-        PartRef refs[ARR_MAX_SEL + 1];
-        int n = arrange_selection(a, song, refs, ARR_MAX_SEL + 1), min_start = 0, min_track = 0, max_track = 0;
-        for (int k = 0; k < n; k++) {
-            int start = song->tracks[refs[k].track].parts[refs[k].part].start;
-            if (k == 0 || start < min_start) min_start = start;
-            if (k == 0 || refs[k].track < min_track) min_track = refs[k].track;
-            if (k == 0 || refs[k].track > max_track) max_track = refs[k].track;
-        }
-        if (n) {
-            if (min_start + a->drag_dtick < 0) a->drag_dtick = -min_start;
-            if (min_track + a->drag_dtrack < 0) a->drag_dtrack = -min_track;
-            if (max_track + a->drag_dtrack > song->ntracks) a->drag_dtrack = song->ntracks - max_track;
-        }
+        update_parts_drag(a, song, &l, lx, ly);
         return none_event();
     }
     case DRAG_RESIZE:
     case DRAG_LOOP: {
         if (!a->drag_moved && abs(x - a->press_x) < DRAG_SLOP) return none_event();
         a->drag_moved = 1;
-        if (a->selected >= song->ntracks || a->selected_part < 0 || a->selected_part >= song->tracks[a->selected].nparts) return none_event();
-        const Part *main = &song->tracks[a->selected].parts[a->selected_part];
-        int snap = a->snap_ticks > 0 ? a->snap_ticks : song->ppqn / 4, end = part_end(main);
-        int target = snap_to(end + (int)lround((x - a->press_x) / PX_PER_TICK), snap);     /* the end lands on the grid */
-        int least = imin(snap, main->length);                                              /* never narrower than a step */
-        a->drag_dlength = imax(target - end, least - main->length);
+        update_end_drag(a, song, lx);
         return none_event();
     }
     case DRAG_BAND: {
         if (a->band.w == 0 && a->band.h == 0 && abs(x - a->press_x) < DRAG_SLOP && abs(y - a->press_y) < DRAG_SLOP) return none_event();
-        int x0 = imin(a->press_x, x), y0 = imin(a->press_y, y);
-        a->band = rect_make(x0, y0, imax(1, abs(x - a->press_x)), imax(1, abs(y - a->press_y)));
-        Rect band = rect_make(a->band.x - c.x, a->band.y - c.y, a->band.w, a->band.h);
-        arrange_select_none(a);
-        for (int k = 0; k < a->nbase; k++) sel_add(a, a->base[k].track, a->base[k].part);
-        for (int row = 0; row < a->visible_rows; row++) {
-            int i = a->first_track + row;
-            if (i >= song->ntracks) break;
-            for (int j = 0; j < song->tracks[i].nparts; j++) {
-                Rect r = part_rect(a, &l, &song->tracks[i].parts[j], i);
-                if (rect_clip(r, band).w > 0 && rect_clip(r, band).h > 0) sel_add(a, i, j);
-            }
-        }
+        a->drag_moved = 1;
+        update_band(a, song, &l, x, y);
         return none_event();
     }
     case DRAG_VTHUMB: {

@@ -97,6 +97,9 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
 ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y);
 /* Returns AR_MOVE_PARTS, AR_RESIZE_PARTS or AR_LOOP_PARTS when a drag of parts is dropped somewhere new. */
 ArrangeEvent arrange_mouse_up(Arrange *a, int mods);
+/* While a drag is held near an edge of the parts area, scroll the view by a step and keep the drag following
+ * the pointer (which has not moved). Called each frame while the button is down; 1 if the view moved. */
+int  arrange_autoscroll(Arrange *a, const Song *song, int x, int y);
 /* dx, dy: wheel clicks (dy > 0 scrolls up, dx > 0 scrolls left). */
 void arrange_wheel(Arrange *a, const Song *song, int dx, int dy);
 

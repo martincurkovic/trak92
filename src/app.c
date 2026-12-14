@@ -275,6 +275,13 @@ void app_update(App *app) {
     /* While recording, keep going past the end of the song: that is how an empty
      * song gets its first part. */
     player_update(&app->player, &app->song, app->recording);
+    /* A drag held at an edge scrolls its view; the notes or parts follow the pointer. */
+    if (app->mouse_down && !wm_modal(&app->wm)) {
+        if (app->arrange.drag != DRAG_NONE)
+            arrange_autoscroll(&app->arrange, &app->song, app->mouse_x, app->mouse_y);
+        else
+            wm_autoscroll(&app->wm, app, app->mouse_x, app->mouse_y);
+    }
 }
 
 int app_animating(const App *app) { return app->player.playing; }
@@ -338,10 +345,10 @@ static void sync_menus(App *app) {
     for (int i = 0; i < nsel; i++) nmuted += app->song.tracks[refs[i].track].parts[refs[i].part].mute != 0;
     menubar_set_disabled(mb, A_PART_MUTE, nsel == 0);
     menubar_set_checked(mb, A_PART_MUTE, nsel > 0 && nmuted == nsel);
-    menubar_set_disabled(mb, A_ZOOM_IN, app->arrange.px_per_tick >= 0.32);
-    menubar_set_disabled(mb, A_ZOOM_OUT, app->arrange.px_per_tick <= 0.005);
-    menubar_set_disabled(mb, A_TALLER, app->arrange.row_h >= 64);
-    menubar_set_disabled(mb, A_SHORTER, app->arrange.row_h <= 16);
+    menubar_set_disabled(mb, A_ZOOM_IN, in_notes ? !keyedit_can_zoom(front, 1, 0) : app->arrange.px_per_tick >= 0.32);
+    menubar_set_disabled(mb, A_ZOOM_OUT, in_notes ? !keyedit_can_zoom(front, -1, 0) : app->arrange.px_per_tick <= 0.005);
+    menubar_set_disabled(mb, A_TALLER, in_notes ? !keyedit_can_zoom(front, 1, 1) : app->arrange.row_h >= 64);
+    menubar_set_disabled(mb, A_SHORTER, in_notes ? !keyedit_can_zoom(front, -1, 1) : app->arrange.row_h <= 16);
     menubar_set_disabled(mb, A_RENAME_PART, nsel == 0);
     menubar_set_disabled(mb, A_DELETE_TRACK, tracks == 0);
     menubar_set_disabled(mb, A_DUPLICATE_TRACK, tracks == 0);
@@ -1333,11 +1340,23 @@ void app_action(App *app, int action) {
     case A_GLUE: glue_parts(app); break;
     case A_UNLOOP: unloop_parts(app); break;
     case A_PART_MUTE: mute_parts(app); break;
-    case A_ZOOM_IN: case A_ZOOM_OUT: arrange_zoom_time(&app->arrange, action == A_ZOOM_IN ? 1 : -1); break;
-    case A_TALLER: case A_SHORTER:
-        arrange_set_row_height(&app->arrange, action == A_TALLER ? 1 : -1);
-        arrange_show_track(&app->arrange, app->arrange.selected);      /* keep the record track in view at the new height */
+    case A_ZOOM_IN: case A_ZOOM_OUT: {
+        int delta = action == A_ZOOM_IN ? 1 : -1;
+        Panel *top = wm_top(&app->wm);
+        if (top && top->kind == PANEL_KEY) keyedit_zoom(app, top, delta, 0);   /* the front view zooms */
+        else arrange_zoom_time(&app->arrange, delta);
         break;
+    }
+    case A_TALLER: case A_SHORTER: {
+        int delta = action == A_TALLER ? 1 : -1;
+        Panel *top = wm_top(&app->wm);
+        if (top && top->kind == PANEL_KEY) keyedit_zoom(app, top, delta, 1);
+        else {
+            arrange_set_row_height(&app->arrange, delta);
+            arrange_show_track(&app->arrange, app->arrange.selected);      /* keep the record track in view at the new height */
+        }
+        break;
+    }
     case A_DELETE_PARTS: delete_parts(app); break;
     case A_OVER_QUANTIZE: case A_NOTE_ON_QUANTIZE: case A_ITERATIVE_QUANTIZE: case A_DELETE_DOUBLES:
         quantize(app, action);
@@ -1374,6 +1393,7 @@ static void handle_mouse_down(App *app, int x, int y);
 void app_mouse_down(App *app, int x, int y) {
     app->mouse_x = x;
     app->mouse_y = y;
+    app->mouse_down = 1;
     tips_dismiss(&app->tips);                              /* a click answers the question the tip was asking */
     if (wm_modal(&app->wm)) wm_mouse_down(&app->wm, app, x, y);   /* menus and Arrange are out of reach */
     else handle_mouse_down(app, x, y);
@@ -1409,6 +1429,7 @@ static void handle_mouse_down(App *app, int x, int y) {
 void app_mouse_up(App *app, int x, int y) {
     app->mouse_x = x;
     app->mouse_y = y;
+    app->mouse_down = 0;
     int dragged_loop = app->arrange.ruler_dragged;
     ArrangeEvent e = arrange_mouse_up(&app->arrange, app->mods);
     if (dragged_loop && app->cycle) restart_if_playing(app);      /* the new loop, once, not on every pixel */
