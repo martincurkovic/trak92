@@ -22,7 +22,7 @@ _Static_assert(REC_NEW == OD_NEW && REC_MERGE == OD_MERGE && REC_REPLACE == OD_R
                "the UI's record modes and the engine's must agree");
 
 enum { PK_NONE, PK_TRACK_NAME, PK_PART_NAME, PK_CHANNEL, PK_REPEAT, PK_QUANTIZE, PK_BEEP, PK_METRONOME,
-       PK_DRUM_SOUND, PK_DRUM_NAME, PK_DRUM_VELOCITY };      /* what a prompt is asking */
+       PK_DRUM_SOUND, PK_DRUM_NAME, PK_DRUM_VELOCITY, PK_TEMPO_CHANGE };      /* what a prompt is asking */
 
 #define PROMPT_TEXT 80                   /* what one prompt field can hold: room to spare */
 
@@ -179,6 +179,7 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(view, "Key Edit", "", A_KEY_EDIT);
     menu_add(view, "Drum Edit", "Cmd D", A_DRUM_EDIT);
     menu_add(view, "List Edit", "Cmd L", A_LIST_EDIT);
+    menu_add(view, "Master Track", "Cmd M", A_MASTER);
     menu_add_separator(view);
     menu_add(view, "Zoom In", "Cmd ]", A_ZOOM_IN);
     menu_add(view, "Zoom Out", "Cmd [", A_ZOOM_OUT);
@@ -216,6 +217,10 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(tr, "Count-in: 1 Bar", "", A_COUNT_1);
     menu_add(tr, "Count-in: 2 Bars", "", A_COUNT_2);
     menu_add(tr, "Count-in: 4 Bars", "", A_COUNT_4);
+    menu_add_separator(tr);
+    menu_add(tr, "Add Tempo Change...", "", A_TEMPO_ADD);
+    menu_add(tr, "Edit Tempo Change...", "", A_TEMPO_EDIT);
+    menu_add(tr, "Delete Tempo Change", "", A_TEMPO_DELETE);
 
     static const char *const snap_names[NOTE_VALUE_COUNT] = {"1/1", "1/2", "1/4", "1/8", "1/16", "1/32", "1/64"};
     static const char *const quant_names[NOTE_VALUE_COUNT] = {"Value: 1/1", "Value: 1/2", "Value: 1/4", "Value: 1/8",
@@ -456,6 +461,10 @@ static void sync_menus(App *app) {
     menubar_set_disabled(mb, A_DRUM_SOUND, !sound_ok);
     menubar_set_disabled(mb, A_DRUM_NAME, !sound_ok);
     menubar_set_disabled(mb, A_DRUM_STANDARD, tracks == 0);
+    int tempo_sel = front && front->kind == PANEL_MASTER ? masteredit_selected(front, app) : -1;
+    menubar_set_disabled(mb, A_TEMPO_ADD, app->recording);
+    menubar_set_disabled(mb, A_TEMPO_EDIT, tempo_sel < 0 || app->recording);
+    menubar_set_disabled(mb, A_TEMPO_DELETE, tempo_sel < 1 || app->recording);          /* the first one is the song's starting tempo */
     menubar_set_disabled(mb, A_UNDO, !history_can_undo(&app->history));
     menubar_set_disabled(mb, A_REDO, !history_can_redo(&app->history));
 }
@@ -953,6 +962,8 @@ static void preferences_dialog(App *app) {
 }
 
 static void apply_drum_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]);
+static void apply_tempo_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]);
+static void tell(App *app, const char *message);
 
 static void apply_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) {
     int track = app->prompt_track, part = app->prompt_part;
@@ -1013,6 +1024,7 @@ static void apply_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEX
         end_edit(app, arr_repeat_parts(&app->song, refs, n, copies) > 0);
         break;
     }
+    case PK_TEMPO_CHANGE: apply_tempo_prompt(app, text); break;
     default: apply_drum_prompt(app, text); break;
     }
 }
@@ -1074,6 +1086,12 @@ void app_open_list_edit(App *app) {
     wm_add(&app->wm, listedit_new(window_rect(app, 70, 40, 780, 580)));
 }
 
+void app_open_master(App *app) {
+    Panel *existing = wm_find(&app->wm, PANEL_MASTER);
+    if (existing) { wm_raise(&app->wm, existing); return; }
+    wm_add(&app->wm, masteredit_new(window_rect(app, 130, 90, 300, 240)));
+}
+
 /* The part an editor opened from the menu should show: the selected one, else the
  * first part of the selected track. */
 static void selected_part(const App *app, int *track, int *part) {
@@ -1081,23 +1099,97 @@ static void selected_part(const App *app, int *track, int *part) {
     *part = app->arrange.selected_part >= 0 ? app->arrange.selected_part : 0;
 }
 
+/* -- tempo changes -------------------------------------------------------------- */
+
+enum { TE_SEGMENT, TE_ADD, TE_EDIT, TE_DELETE };
+typedef struct { int op, index, tick; double bpm; } TempoEdit;
+
+/* The change itself, on a song. 0 if it asks for something that cannot be done, or changes nothing worth an undo step. */
+static int do_tempo_edit(Song *s, const TempoEdit *e) {
+    switch (e->op) {
+    case TE_SEGMENT: {                                       /* the typed tempo: the change in force at that tick */
+        s->tempos[song_tempo_index_at(s, e->tick)].bpm = tempo_clamp(e->bpm);
+        return 1;
+    }
+    case TE_ADD: return song_set_tempo(s, e->tick, e->bpm);
+    case TE_EDIT:
+        if (e->index < 0 || e->index >= s->ntempos) return 0;
+        if (e->index == 0) {
+            if (s->tempos[0].bpm == tempo_clamp(e->bpm)) return 0;
+            s->tempos[0].bpm = tempo_clamp(e->bpm);
+            return 1;
+        }
+        if (s->tempos[e->index].tick == e->tick && s->tempos[e->index].bpm == tempo_clamp(e->bpm)) return 0;
+        return song_remove_tempo(s, e->index) && song_set_tempo(s, e->tick, e->bpm);     /* moved: out, and in at its new place */
+    case TE_DELETE: return song_remove_tempo(s, e->index);
+    default: return 0;
+    }
+}
+
+/* One undo step. The running schedule and position maths belong to the old tempo map, so a change while playing
+ * restarts from where the song is. */
+static int edit_tempo_map(App *app, const TempoEdit *e) {
+    if (app->recording) return 0;
+    int was_playing = app->player.playing;
+    double at = was_playing ? player_position(&app->player, &app->song) : 0;
+    if (was_playing) stop(app, 0);
+    int ok = app_push_undo(app);
+    if (ok && !do_tempo_edit(&app->song, e)) { app_drop_undo(app); ok = 0; }
+    if (was_playing) { app->player.playhead = at; play(app); }
+    return ok;
+}
+
 int app_commit_tempo(App *app, const char *text) {
     if (app->recording || !text || !text[0] || app->song.ntempos == 0) return 0;
     char *end = NULL;
     double bpm = strtod(text, &end);
     if (end == text || *end != 0) return 0;                  /* "nonsense", "1.2.3", "" */
-    if (bpm < 20.0) bpm = 20.0;
-    if (bpm > 300.0) bpm = 300.0;
+    /* The Tempo field shows the tempo where the song is, so what is typed changes that one. */
+    return edit_tempo_map(app, &(TempoEdit){TE_SEGMENT, 0, song_position(app), bpm});
+}
 
-    /* The running schedule and position maths belong to the old tempo, so a change
-     * mid-song restarts from where it is. */
-    int was_playing = app->player.playing;
-    double at = was_playing ? player_position(&app->player, &app->song) : 0;
-    if (was_playing) stop(app, 0);
-    int ok = history_push(&app->history, &app->song);
-    if (ok) app->song.tempos[0].bpm = bpm;
-    if (was_playing) { app->player.playhead = at; play(app); }
-    return ok;
+void app_tempo_prompt(App *app, int index) {
+    const Song *s = &app->song;
+    if (app->recording || index >= s->ntempos) return;
+    int tick = index >= 0 ? s->tempos[index].tick : song_position(app), bar = s->ppqn * 4;
+    char bar_text[12], beat_text[4], tempo_text[16];
+    snprintf(bar_text, sizeof bar_text, "%d", tick / bar + 1);
+    snprintf(beat_text, sizeof beat_text, "%d", tick % bar / s->ppqn + 1);
+    snprintf(tempo_text, sizeof tempo_text, "%.1f", index >= 0 ? s->tempos[index].bpm : song_bpm_at(s, tick));
+    app->editing_tempo = 0;
+    app->menubar.open = -1;
+    app->prompt_track = index;
+    PromptField fields[3];
+    int n = 0;
+    if (index != 0) {                                        /* the first change is always at the very start */
+        fields[n++] = (PromptField){"Bar:", bar_text, 5};
+        fields[n++] = (PromptField){"Beat (1-4):", beat_text, 1};
+    }
+    fields[n++] = (PromptField){index == 0 ? "Tempo at the start (20-300):" : "Tempo (20-300):", tempo_text, 6};
+    if (wm_add(&app->wm, prompt_fields_new(app->canvas_w, app->canvas_h, index < 0 ? "Add Tempo Change" : "Tempo Change",
+                                           fields, n, 0)))
+        app->prompt_kind = PK_TEMPO_CHANGE;
+}
+
+static void apply_tempo_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) {
+    int index = app->prompt_track;
+    const char *tempo_text = index == 0 ? text[0] : text[2];
+    char *end = NULL;
+    double bpm = strtod(tempo_text, &end);
+    if (end == tempo_text || *end != 0) return;              /* not a number: nothing changes */
+    if (index == 0) { edit_tempo_map(app, &(TempoEdit){TE_EDIT, 0, 0, bpm}); return; }
+    int bar = atoi(text[0]), beat = atoi(text[1]);
+    if (bar < 1) bar = 1;
+    if (beat < 1) beat = 1;
+    if (beat > 4) beat = 4;
+    int tick = (bar - 1) * app->song.ppqn * 4 + (beat - 1) * app->song.ppqn;
+    if (index > 0 && tick == 0) { tell(app, "The first tempo is the one at the very start: edit that one instead."); return; }
+    edit_tempo_map(app, &(TempoEdit){index < 0 ? TE_ADD : TE_EDIT, index, tick, bpm});
+}
+
+void app_delete_tempo(App *app, int index) {
+    if (index < 1) return;                                   /* the song always starts with a tempo */
+    edit_tempo_map(app, &(TempoEdit){TE_DELETE, index, 0, 0});
 }
 
 static void tempo_key(App *app, int key) {
@@ -1611,6 +1703,14 @@ void app_action(App *app, int action) {
     case A_KEY_EDIT: { int t, p; selected_part(app, &t, &p); app_open_key_edit(app, t, p); break; }
     case A_DRUM_EDIT: { int t, p; selected_part(app, &t, &p); app_open_drum_edit(app, t, p); break; }
     case A_LIST_EDIT: app_open_list_edit(app); break;
+    case A_MASTER: app_open_master(app); break;
+    case A_TEMPO_ADD: app_tempo_prompt(app, -1); break;
+    case A_TEMPO_EDIT: {
+        int i = masteredit_selected(wm_top(&app->wm), app);
+        if (i >= 0) app_tempo_prompt(app, i);
+        break;
+    }
+    case A_TEMPO_DELETE: app_delete_tempo(app, masteredit_selected(wm_top(&app->wm), app)); break;
     case A_UNDO: undo_redo(app, 0); break;
     case A_REDO: undo_redo(app, 1); break;
     case A_MODE_NEW: app->rec_mode = REC_NEW; break;
@@ -1827,6 +1927,7 @@ static int handle_key(App *app, int key, int mods) {
         case SDLK_o: app_action(app, A_OPEN); return 1;
         case SDLK_d: app_action(app, A_DRUM_EDIT); return 1;
         case SDLK_l: app_action(app, A_LIST_EDIT); return 1;
+        case SDLK_m: app_action(app, A_MASTER); return 1;
         case SDLK_EQUALS: case SDLK_PLUS: case SDLK_KP_PLUS: app_action(app, A_TALLER); return 1;
         case SDLK_MINUS: case SDLK_KP_MINUS: app_action(app, A_SHORTER); return 1;
         case SDLK_RIGHTBRACKET: app_action(app, A_ZOOM_IN); return 1;

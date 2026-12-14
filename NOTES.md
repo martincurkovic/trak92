@@ -202,3 +202,19 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
   as bits), turned into SDL cursors by `main.c`, which swaps the cursor only when the wanted one changes; with no
   custom-cursor support it falls back to the arrow. A looped part is drawn with its first pass white and its repeats
   grey (`FACE`), plus a solid line where the pattern restarts, so a loop reads as one thing with a shaded tail.
+- **Tempo changes are a list in a Master Track window, and the Tempo field means "here".** `song_set_tempo` /
+  `song_remove_tempo` / `song_tempo_index_at` keep the one invariant (sorted, a change at tick 0 that cannot be removed)
+  and clamp to `TEMPO_MIN`..`TEMPO_MAX`; playback already converted ticks to seconds through the whole map, and both file
+  formats already stored it, so this was UI. Every edit goes through `edit_tempo_map` in `app.c`: one undo step, and
+  while playing it stops and restarts from the current position because the running schedule belongs to the old map
+  (the same reason typing a tempo always did). The window is `masteredit.c`, a panel that only reports (Return, a
+  double-click and Delete call `app_tempo_prompt` / `app_delete_tempo`), and an edit of the map is not a structure change,
+  so open editors stay open. Positions are typed as bar and beat (the signature is still 4/4 here; the signature work
+  will replace that with the bar/beat helper). The Tempo field shows `song_bpm_at(playhead)`, and typing changes the change
+  in force at the song position, which with one tempo is what it always did. A refused edit (a move onto the start, a
+  non-number, nothing changed) leaves no undo step.
+- **Key Edit's ruler is the song's time, the region's ends are flags.** The grid starts at `KEY_TOP` (info strip plus the
+  ruler); bar and beat numbers are absolute (a part at bar 3 reads 3), the stretch that plays is white and the rest of
+  the ruler grey, because the editor shows one pass of a looped pattern (`part_pattern_len`), so for a loop the white ends
+  at the loop point, drawn as a repeat sign. The start and end are flags like Arrange's locators. The ruler is display
+  only.

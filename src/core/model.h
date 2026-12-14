@@ -87,6 +87,16 @@ Part  *track_add_part(Track *t, int start, int length, const char *name);
 int    part_add_note(Part *p, Note n);
 int    part_add_event(Part *p, Event e);
 int    song_add_tempo(Song *s, int tick, double bpm);   /* keeps the invariant */
+/* What the program lets a tempo be (a file may hold others, and plays them). */
+#define TEMPO_MIN 20.0
+#define TEMPO_MAX 300.0
+double tempo_clamp(double bpm);
+/* The tempo change in force at `tick`: its index in tempos (always valid: there is one at tick 0). */
+int    song_tempo_index_at(const Song *s, int tick);
+/* Give `tick` the tempo `bpm` (clamped): changes the one already there, else adds a change. 0 on out-of-memory. */
+int    song_set_tempo(Song *s, int tick, double bpm);
+/* Remove the change at `index`. Not the first one (the song always has a tempo from tick 0): 0 for that or a bad index. */
+int    song_remove_tempo(Song *s, int index);
 
 static inline int note_end(const Note *n) { return n->tick + n->length; }
 static inline int part_end(const Part *p) { return p->start + p->length; }

@@ -153,6 +153,29 @@ int song_add_tempo(Song *s, int tick, double bpm) {
     return 1;
 }
 
+double tempo_clamp(double bpm) { return bpm < TEMPO_MIN ? TEMPO_MIN : bpm > TEMPO_MAX ? TEMPO_MAX : bpm; }
+
+int song_tempo_index_at(const Song *s, int tick) {
+    int at = 0;
+    for (int i = 0; i < s->ntempos && s->tempos[i].tick <= tick; i++) at = i;
+    return at;
+}
+
+int song_set_tempo(Song *s, int tick, double bpm) {
+    bpm = tempo_clamp(bpm);
+    if (tick < 0) tick = 0;
+    for (int i = 0; i < s->ntempos; i++)
+        if (s->tempos[i].tick == tick) { s->tempos[i].bpm = bpm; return 1; }
+    return song_add_tempo(s, tick, bpm);
+}
+
+int song_remove_tempo(Song *s, int index) {
+    if (index < 1 || index >= s->ntempos) return 0;
+    memmove(&s->tempos[index], &s->tempos[index + 1], (size_t)(s->ntempos - index - 1) * sizeof *s->tempos);
+    s->ntempos--;
+    return 1;
+}
+
 int song_length_ticks(const Song *s) {
     int end = 0;
     for (int i = 0; i < s->ntracks; i++)

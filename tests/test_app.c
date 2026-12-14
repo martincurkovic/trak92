@@ -1467,7 +1467,7 @@ static void test_key_edit(void) {
     /* clicking empty grid inserts a note; one undo removes it */
     Part *part = &app.song.tracks[0].parts[0];
     int before = part->nnotes;
-    click_panel(&app, p, 400, KEY_INFO_H + 88);                                   /* pitch 72: unused by the demo chord */
+    click_panel(&app, p, 400, KEY_TOP + 88);                                   /* pitch 72: unused by the demo chord */
     CHECK(part->nnotes == before + 1 && history_can_undo(&app.history));
     KeyEdit *k = p->data;
     CHECK(k->selected == before && part->notes[before].pitch == 72 && part->notes[before].length == app_snap_ticks(&app));
@@ -1614,7 +1614,7 @@ static void test_panels_follow_the_song(void) {
     /* an editor with a held-down mouse: undo mid-drag must not crash */
     Panel *k = open_key(&app, 1, 0);
     Rect c = chrome_content(k->rect);
-    app_mouse_down(&app, c.x + 400, c.y + KEY_INFO_H + 88);
+    app_mouse_down(&app, c.x + 400, c.y + KEY_TOP + 88);
     app_key(&app, SDLK_z, MOD_CMD);
     app_mouse_move(&app, c.x + 420, c.y + 100);
     app_mouse_up(&app, c.x + 420, c.y + 100);
@@ -2172,7 +2172,7 @@ static void test_snap(void) {
         app.snap = cases[c].v;
         app_draw(&app, &fb);
         int before = part->nnotes;
-        click_panel(&app, p, 400, KEY_INFO_H + 88);                                 /* pitch 72, unused by the demo chord */
+        click_panel(&app, p, 400, KEY_TOP + 88);                                 /* pitch 72, unused by the demo chord */
         CHECK(part->nnotes == before + 1);
         const Note *n = &part->notes[part->nnotes - 1];
         CHECK(n->length == cases[c].ticks && n->tick % cases[c].ticks == 0 && n->pitch == 72);
@@ -2933,10 +2933,10 @@ static void test_keyedit_view(void) {
     CHECK(k->top_pitch == 80);                                       /* until it is first drawn */
     app_draw(&app, &fb);
     Rect c = chrome_content(p->rect);
-    int rows = (c.h - KEY_INFO_H - KEY_LANE_H - KEY_SCROLL) / KEY_ROW_H;
+    int rows = (c.h - KEY_TOP - KEY_LANE_H - KEY_SCROLL) / KEY_ROW_H;
     CHECK(k->top_pitch >= 100 && k->top_pitch - rows + 1 <= 90);
     Rect r = keyedit_note_rect(k, &app.song.tracks[2].parts[0].notes[0]);
-    CHECK(r.y >= KEY_INFO_H && r.y + r.h <= c.h - KEY_SCROLL - KEY_LANE_H);   /* both are on screen */
+    CHECK(r.y >= KEY_TOP && r.y + r.h <= c.h - KEY_SCROLL - KEY_LANE_H);   /* both are on screen */
     wm_remove(&app.wm, p);
     NoteSpec low[] = {{0, 480, 5}, {480, 480, 20}};
     set_notes(&app, low, 2);
@@ -2946,7 +2946,7 @@ static void test_keyedit_view(void) {
     app_draw(&app, &fb);
     CHECK(k->top_pitch - rows + 1 <= 5);
     r = keyedit_note_rect(k, &app.song.tracks[2].parts[0].notes[0]);
-    CHECK(r.y >= KEY_INFO_H && r.y + r.h <= c.h - KEY_SCROLL - KEY_LANE_H);
+    CHECK(r.y >= KEY_TOP && r.y + r.h <= c.h - KEY_SCROLL - KEY_LANE_H);
     wm_remove(&app.wm, p);
 
     /* an ordinary part stays where it always was */
@@ -2983,7 +2983,7 @@ static void test_keyedit_view(void) {
     k->first_tick = 0;
     app_draw(&app, &fb);
     int w = c.w, h = c.h;
-    int vx = w - KEY_SCROLL / 2, vtop = KEY_INFO_H, vbottom = h - KEY_SCROLL - KEY_LANE_H;
+    int vx = w - KEY_SCROLL / 2, vtop = KEY_TOP, vbottom = h - KEY_SCROLL - KEY_LANE_H;
     kdown(&app, p, vx, vtop + 4); kup(&app, p, 0, 0);                 /* the up arrow: toward higher pitches */
     CHECK(k->top_pitch == 81);
     kdown(&app, p, vx, vbottom - 4); kup(&app, p, 0, 0);
@@ -3000,7 +3000,7 @@ static void test_keyedit_view(void) {
     app_draw(&app, &fb);
     k->top_pitch = 127;
     app_draw(&app, &fb);
-    ScrollGeom g = chrome_vscroll_geom(rect_make(w - KEY_SCROLL, KEY_INFO_H, KEY_SCROLL, h - KEY_INFO_H - KEY_LANE_H - KEY_SCROLL),
+    ScrollGeom g = chrome_vscroll_geom(rect_make(w - KEY_SCROLL, KEY_TOP, KEY_SCROLL, h - KEY_TOP - KEY_LANE_H - KEY_SCROLL),
                                        0.0, (double)rows / 128);
     kdown(&app, p, vx, g.thumb_pos + 3);
     CHECK(k->drag == KD_VTHUMB);
@@ -3070,10 +3070,10 @@ static void test_keyedit_selection_and_groups(void) {
 
     /* a rubber band from empty grid picks what it touches; releasing without moving makes a note instead */
     int before = part->nnotes;
-    kdown(&app, p, 300, KEY_INFO_H + 40);
+    kdown(&app, p, 300, KEY_TOP + 40);
     CHECK(part->nnotes == before);                                    /* nothing yet: it might be a band */
-    kmove(&app, p, 300, KEY_INFO_H + 41);
-    kup(&app, p, 300, KEY_INFO_H + 41);
+    kmove(&app, p, 300, KEY_TOP + 41);
+    kup(&app, p, 300, KEY_TOP + 41);
     CHECK(part->nnotes == before + 1);                                /* a click, so a note */
     app_key(&app, SDLK_z, MOD_CMD);
     part = &app.song.tracks[2].parts[0];
@@ -3602,7 +3602,7 @@ static void test_keyedit_velocity(void) {
     app_key(&app, SDLK_ESCAPE, 0);
     CHECK(k->edit_field == -1 && part->notes[3].velocity == 20);
     kdown(&app, p, f.x + 3, f.y + 3); kup(&app, p, f.x + 3, f.y + 3);
-    kdown(&app, p, 300, KEY_INFO_H + 20); kup(&app, p, 300, KEY_INFO_H + 20);
+    kdown(&app, p, 300, KEY_TOP + 20); kup(&app, p, 300, KEY_TOP + 20);
     CHECK(k->edit_field == -1);
     app_key(&app, SDLK_z, MOD_CMD);                                    /* the click above drew a note: undo it */
     part = &app.song.tracks[2].parts[0];
@@ -3670,7 +3670,7 @@ static void test_keyedit_velocity(void) {
     app_key(&app, SDLK_RETURN, 0);
     CHECK(app.new_velocity == 40);
     depth = app.history.npast;
-    click_panel(&app, p, 400, KEY_INFO_H + 20);                         /* draw a note: it gets 40 */
+    click_panel(&app, p, 400, KEY_TOP + 20);                         /* draw a note: it gets 40 */
     part = &app.song.tracks[2].parts[0];
     CHECK(part->nnotes == 5 && part->notes[4].velocity == 40 && app.history.npast == depth + 1);
     app_key(&app, SDLK_ESCAPE, 0);
@@ -3835,9 +3835,9 @@ static void test_tooltips(void) {
     app_draw(&app, &fb);
     Panel *kp = wm_find(&app.wm, PANEL_KEY);
     Rect kc = chrome_content(kp->rect);
-    const char *under = tip_at(&app, &fb, kc.x + KEY_W + 40, kc.y + KEY_INFO_H + 30);
+    const char *under = tip_at(&app, &fb, kc.x + KEY_W + 40, kc.y + KEY_TOP + 30);
     CHECK(has(under, "draw a note") && !has(under, "Drag across parts"));
-    CHECK(has(tip_at(&app, &fb, kc.x + 20, kc.y + KEY_INFO_H + 40), "Keyboard"));
+    CHECK(has(tip_at(&app, &fb, kc.x + 20, kc.y + KEY_TOP + 40), "Keyboard"));
     CHECK(has(tip_at(&app, &fb, kc.x + KEY_W + 20, kc.y + kc.h - KEY_SCROLL - 10), "Velocity"));
     CHECK(has(tip_at(&app, &fb, kc.x + kc.w - 8, kc.y + 100), "Scroll the pitches"));
     CHECK(has(tip_at(&app, &fb, kc.x + KEY_W + 60, kc.y + kc.h - 6), "Scroll through the part"));
@@ -4096,6 +4096,283 @@ static void test_beep_settings(void) {
 }
 
 /* -- the Metronome dialog ---------------------------------------------------------------------------- */
+
+/* Key Edit's time ruler: the region's start and end, and where a loop starts over. */
+static void test_keyedit_ruler(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app.tips.delay = 0.0;
+    Panel *p = open_key(&app, 0, 0);
+    CHECK(p != NULL);
+    app_draw(&app, &fb);
+    Rect c = chrome_content(p->rect);
+    KeyEdit *k = p->data;
+    const int top = KEY_INFO_H, grid_w = c.w - KEY_SCROLL;
+    CHECK(KEY_TOP == KEY_INFO_H + KEY_RULER_H);
+#define AT(lx, ly) fb.px[(c.y + (ly)) * fb.w + c.x + (lx)]
+    int length = app.song.tracks[0].parts[0].length;
+    int start_x = KEY_W + (int)floor((0 - k->first_tick) * k->px_per_tick), end_x = KEY_W + (int)floor((length - k->first_tick) * k->px_per_tick);
+    CHECK(k->px_per_tick > 0 && end_x < grid_w);                         /* the whole region is on screen */
+
+    /* a plain region: a flag at its start, white while it lasts, grey after, and a flag at its end */
+    CHECK(AT(start_x, top + 3) == BLACK && AT(start_x + 1, top + 3) == BLACK);            /* the start flag's pole */
+    CHECK(AT(start_x + 3, top + 4) == BLACK);                                              /* and its pennant */
+    CHECK(AT(KEY_W + 40, top + 1) == WHITE);                                               /* inside: white */
+    CHECK(AT(end_x + 20, top + 1) == FACE);                                                /* past the end: grey */
+    CHECK(AT(end_x, top + 3) == BLACK && AT(end_x - 1, top + 3) == BLACK);                 /* the end flag's pole */
+    CHECK(AT(end_x - 4, top + 4) == BLACK && AT(end_x - 4, top + 9) == WHITE);             /* pointing back into the region */
+    CHECK(AT(KEY_W + 5, KEY_TOP - 1) == BLACK && AT(end_x + 20, KEY_TOP - 1) == BLACK);    /* a rule under the whole ruler */
+
+    /* a shorter region ends sooner, and a longer one later: it is the region, not the notes */
+    app.song.tracks[0].parts[0].length = length / 2;
+    app_draw(&app, &fb);
+    int half_x = KEY_W + (int)floor((length / 2) * k->px_per_tick);
+    CHECK(AT(half_x - 4, top + 4) == BLACK && AT(half_x + 20, top + 1) == FACE && AT(half_x - 20, top + 1) == WHITE);
+    app.song.tracks[0].parts[0].length = length;
+
+    /* looped: the first pass is the region that plays in the editor; a repeat sign sits at the loop point */
+    Part *part = &app.song.tracks[0].parts[0];
+    part->loop_len = length / 2;
+    CHECK(part_is_looped(part));
+    app_draw(&app, &fb);
+    int loop_x = KEY_W + (int)floor(part->loop_len * k->px_per_tick);
+    CHECK(AT(loop_x, top + 3) == BLACK && AT(loop_x - 2, top + 3) == BLACK);              /* the double bar */
+    CHECK(AT(loop_x - 5, top + 4) == BLACK && AT(loop_x - 5, top + 9) == BLACK);          /* with its two dots */
+    CHECK(AT(loop_x - 20, top + 1) == WHITE && AT(loop_x + 20, top + 1) == FACE);         /* past the pattern is outside what is edited */
+    part->loop_len = 0;
+    app_draw(&app, &fb);
+    CHECK(AT(loop_x + 20, top + 1) == WHITE);                                              /* unlooped: all one region again */
+
+    /* a region that starts later shows the song's bars, not its own: it starts at bar 3 */
+    part = &app.song.tracks[0].parts[0];
+    part->start = 3840;
+    app_draw(&app, &fb);
+    int bar3 = 0;                                                                          /* the "3" is drawn beside the flag */
+    for (int y = top + 4; y < top + 11; y++) for (int x = start_x + 10; x < start_x + 16; x++) bar3 += AT(x, y) == BLACK;
+    CHECK(bar3 > 5);
+    part->start = 0;
+    app_draw(&app, &fb);
+
+    /* it is only a display: a press on it draws nothing, selects nothing and takes no undo step */
+    int depth = app.history.npast, notes = app.song.tracks[0].parts[0].nnotes;
+    click_panel(&app, p, 400, top + 5);
+    click_panel(&app, p, 100, top + 5);
+    CHECK(app.history.npast == depth && app.song.tracks[0].parts[0].nnotes == notes);
+    CHECK(k->selected < 0 || k->selected < notes);
+
+    /* the pointer over it says what it is */
+    app_draw(&app, &fb);
+    Rect kc = chrome_content(p->rect);
+    const char *tip = tip_at(&app, &fb, kc.x + 200, kc.y + top + 6);
+    CHECK(has(tip, "Time ruler"));
+#undef AT
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* -- the Master Track and tempo changes ------------------------------------------------------------------- */
+
+static void test_tempo_changes(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app.tips.delay = 0.0;
+    app_draw(&app, &fb);
+    CHECK(menu_item(&app, A_MASTER) && menu_item(&app, A_TEMPO_ADD) && menu_item(&app, A_TEMPO_EDIT) && menu_item(&app, A_TEMPO_DELETE));
+    CHECK(!menu_item(&app, A_TEMPO_ADD)->disabled && menu_item(&app, A_TEMPO_EDIT)->disabled && menu_item(&app, A_TEMPO_DELETE)->disabled);
+    CHECK(app.song.ntempos == 1);
+
+    /* the Master Track window: one only, from the menu or Cmd+M */
+    app_action(&app, A_MASTER);
+    Panel *p = wm_find(&app.wm, PANEL_MASTER);
+    CHECK(p != NULL && app.wm.n == 1);
+    app_key(&app, SDLK_m, MOD_CMD);
+    CHECK(count_kind(&app, PANEL_MASTER) == 1);
+    app_draw(&app, &fb);
+    CHECK(masteredit_selected(p, &app) == 0);
+    CHECK(!menu_item(&app, A_TEMPO_EDIT)->disabled && menu_item(&app, A_TEMPO_DELETE)->disabled);      /* the first cannot be removed */
+    CHECK(has(tip_at(&app, &fb, chrome_content(p->rect).x + 40, chrome_content(p->rect).y + MASTER_HEADER_H + 40), "Delete"));
+
+    /* add a change at the song position: bar 5, beat 2, 90.5 */
+    int depth = app.history.npast;
+    app.player.playhead = 0;
+    app_action(&app, A_TEMPO_ADD);
+    CHECK(modal_kind(&app) == PANEL_PROMPT);
+    type(&app, "5"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "2"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "90.5");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == 0 && app.song.ntempos == 2 && app.history.npast == depth + 1);
+    CHECK(app.song.tempos[1].tick == 4 * 1920 + 480 && fabs(app.song.tempos[1].bpm - 90.5) < 1e-9);
+    CHECK(count_kind(&app, PANEL_MASTER) == 1);                                   /* an edit of the map is not a structure change */
+
+    /* the prompt starts at the song position and the tempo there */
+    app.player.playhead = 2 * 1920 + 960;
+    app_action(&app, A_TEMPO_ADD);
+    type(&app, "3"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "3"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "150");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.ntempos == 3 && app.song.tempos[1].tick == 2 * 1920 + 960 && fabs(app.song.tempos[1].bpm - 150.0) < 1e-9);
+    CHECK(app.song.tempos[2].tick == 4 * 1920 + 480);                                // kept in order
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.song.ntempos == 2 && app.history.npast == depth + 1);
+    app_key(&app, SDLK_z, MOD_CMD | MOD_SHIFT);
+    CHECK(app.song.ntempos == 3);
+
+    /* adding at bar 1 beat 1 changes the first tempo (there is only one change at a tick) */
+    app.player.playhead = 0;
+    app_action(&app, A_TEMPO_ADD);
+    type(&app, "1"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "1"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "100");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.ntempos == 3 && fabs(app.song.tempos[0].bpm - 100.0) < 1e-9);
+
+    /* the window lists them; Down chooses one, Return edits it: here it moves to bar 7 and slows */
+    app_draw(&app, &fb);
+    app_key(&app, SDLK_DOWN, 0);
+    CHECK(masteredit_selected(p, &app) == 1);
+    app_draw(&app, &fb);
+    CHECK(!menu_item(&app, A_TEMPO_DELETE)->disabled);
+    depth = app.history.npast;
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == PANEL_PROMPT);
+    type(&app, "7"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "1"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "60");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.ntempos == 3 && app.song.tempos[1].tick == 4 * 1920 + 480 && app.song.tempos[2].tick == 6 * 1920);    /* moved past the other */
+    CHECK(fabs(app.song.tempos[2].bpm - 60.0) < 1e-9 && app.history.npast == depth + 1);
+
+    /* the first change has only its tempo to edit */
+    app_key(&app, SDLK_HOME, 0);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == PANEL_PROMPT);
+    type(&app, "110");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(fabs(app.song.tempos[0].bpm - 110.0) < 1e-9 && app.song.tempos[0].tick == 0);
+
+    /* what cannot be done changes nothing and costs no undo step: a move onto the start, a non-number, the same values */
+    depth = app.history.npast;
+    app_key(&app, SDLK_DOWN, 0);
+    app_key(&app, SDLK_RETURN, 0);
+    type(&app, "1"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "1"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "90");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == PANEL_ALERT && app.song.tempos[1].tick == 4 * 1920 + 480 && app.history.npast == depth);
+    app_draw(&app, &fb);
+    answer_alert(&app, 0);
+    app_key(&app, SDLK_RETURN, 0);
+    app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_TAB, 0);
+    type(&app, "abc");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == 0 && app.history.npast == depth);
+    app_key(&app, SDLK_RETURN, 0);                              /* the same tempo, at the same place: nothing to undo */
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == 0 && app.history.npast == depth);
+    /* out of range is brought in range */
+    app_key(&app, SDLK_RETURN, 0);
+    app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_TAB, 0);
+    type(&app, "900");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(fabs(app.song.tempos[1].bpm - TEMPO_MAX) < 1e-9);
+    app_key(&app, SDLK_RETURN, 0);
+    app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_TAB, 0);
+    type(&app, "2");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(fabs(app.song.tempos[1].bpm - TEMPO_MIN) < 1e-9);
+
+    /* double-clicking a row edits it; Delete removes it; the first can't be removed; undo brings it back */
+    app_draw(&app, &fb);
+    click_panel(&app, p, 40, MASTER_HEADER_H + 2 * MASTER_ROW_H + 4);
+    CHECK(masteredit_selected(p, &app) == 2 && modal_kind(&app) == 0);
+    click_panel(&app, p, 40, MASTER_HEADER_H + 2 * MASTER_ROW_H + 4);
+    CHECK(modal_kind(&app) == PANEL_PROMPT);
+    app_key(&app, SDLK_ESCAPE, 0);
+    depth = app.history.npast;
+    app_key(&app, SDLK_DELETE, 0);
+    CHECK(app.song.ntempos == 2 && app.history.npast == depth + 1);
+    app_draw(&app, &fb);
+    CHECK(masteredit_selected(p, &app) == 1);                    /* the selection stays on a row that exists */
+    app_key(&app, SDLK_HOME, 0);
+    app_key(&app, SDLK_DELETE, 0);
+    CHECK(app.song.ntempos == 2 && app.history.npast == depth + 1);
+    app_action(&app, A_TEMPO_DELETE);
+    CHECK(app.song.ntempos == 2);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.song.ntempos == 3);
+    app_key(&app, SDLK_END, 0);
+    app_draw(&app, &fb);
+    app_key(&app, SDLK_z, MOD_CMD);                              /* undo until a row the window had chosen is gone */
+    app_key(&app, SDLK_z, MOD_CMD);
+    app_key(&app, SDLK_z, MOD_CMD);
+    app_draw(&app, &fb);
+    CHECK(masteredit_selected(p, &app) >= 0 && masteredit_selected(p, &app) < app.song.ntempos);
+
+    /* the Tempo field is the tempo where the song is, and what is typed changes that one */
+    for (int i = 0; i < 10; i++) app_key(&app, SDLK_z, MOD_CMD | MOD_SHIFT);
+    app_draw(&app, &fb);
+    CHECK(app.song.ntempos >= 2);
+    int second = app.song.tempos[1].tick;
+    Rect tf = app.arrange.tempo_field;
+    app.player.playhead = 0;
+    app_draw(&app, &fb);
+    unsigned before = 0, after = 0;
+    for (int y = tf.y; y < tf.y + tf.h; y++) for (int x = tf.x; x < tf.x + tf.w; x++) before = before * 31u + (unsigned)fb.px[y * fb.w + x];
+    app.player.playhead = second + 10;
+    app_draw(&app, &fb);
+    for (int y = tf.y; y < tf.y + tf.h; y++) for (int x = tf.x; x < tf.x + tf.w; x++) after = after * 31u + (unsigned)fb.px[y * fb.w + x];
+    CHECK(before != after);                                      /* it shows another tempo past the change */
+    double first_bpm = app.song.tempos[0].bpm;
+    depth = app.history.npast;
+    CHECK(app_commit_tempo(&app, "133"));
+    CHECK(fabs(app.song.tempos[1].bpm - 133.0) < 1e-9 && fabs(app.song.tempos[0].bpm - first_bpm) < 1e-9 && app.history.npast == depth + 1);
+    app.player.playhead = 0;
+    CHECK(app_commit_tempo(&app, "88"));
+    CHECK(fabs(app.song.tempos[0].bpm - 88.0) < 1e-9 && fabs(app.song.tempos[1].bpm - 133.0) < 1e-9);
+
+    /* a change made while playing carries on from where the song is, and the new map is what plays */
+    app.player.playhead = 480;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.player.playing);
+    app_action(&app, A_TEMPO_ADD);
+    type(&app, "9"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "1"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "75");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.player.playing && song_bpm_at(&app.song, 8 * 1920) > 74.9 && song_bpm_at(&app.song, 8 * 1920) < 75.1);
+    CHECK(player_position(&app.player, &app.song) >= 480);
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(!app.player.playing);
+
+    /* not while recording */
+    app.recording = 1;
+    app_draw(&app, &fb);
+    CHECK(menu_item(&app, A_TEMPO_ADD)->disabled);
+    int notempos = app.song.ntempos;
+    app_action(&app, A_TEMPO_ADD);
+    CHECK(modal_kind(&app) == 0 && !app_commit_tempo(&app, "99") && app.song.ntempos == notempos);
+    app_delete_tempo(&app, 1);
+    CHECK(app.song.ntempos == notempos);
+    app.recording = 0;
+
+    /* the editor window closes like any other, and the song saved with the changes keeps them */
+    size_t size;
+    uint8_t *data = mtk_write(&app.song, NULL, &size);
+    Song back;
+    const char *err = NULL;
+    CHECK(data && mtk_read(data, size, &back, NULL, &err) && back.ntempos == app.song.ntempos);
+    for (int i = 0; i < back.ntempos; i++) CHECK(back.tempos[i].tick == app.song.tempos[i].tick && back.tempos[i].bpm == app.song.tempos[i].bpm);
+    song_free(&back);
+    free(data);
+    wm_remove(&app.wm, p);
+    CHECK(count_kind(&app, PANEL_MASTER) == 0);
+    fb_free(&fb);
+    app_close(&app);
+}
 
 /* -- the drum map ---------------------------------------------------------------------------------------- */
 
@@ -4788,11 +5065,11 @@ static void test_keyedit_zoom(void) {
     k->top_pitch = 80;
     k->first_tick = 0;
     app_draw(&app, &fb);
-    int rows0 = (c.h - KEY_INFO_H - KEY_LANE_H - KEY_SCROLL) / k->row_h;
+    int rows0 = (c.h - KEY_TOP - KEY_LANE_H - KEY_SCROLL) / k->row_h;
     int middle_pitch = k->top_pitch - (rows0 - 1) / 2;
     app_action(&app, A_TALLER);
     CHECK(k->row_h == 16);
-    int rows1 = (c.h - KEY_INFO_H - KEY_LANE_H - KEY_SCROLL) / k->row_h;
+    int rows1 = (c.h - KEY_TOP - KEY_LANE_H - KEY_SCROLL) / k->row_h;
     CHECK(abs((k->top_pitch - (rows1 - 1) / 2) - middle_pitch) <= 1);
     app_key(&app, SDLK_ESCAPE, 0);
     pick = -1, best = 1 << 30;
@@ -4837,7 +5114,7 @@ static void test_edge_scroll(void) {
     KeyEdit *k = p->data;
     app_draw(&app, &fb);
     Rect c = chrome_content(p->rect);
-    int right = c.w - KEY_SCROLL - 2, top = KEY_INFO_H;
+    int right = c.w - KEY_SCROLL - 2, top = KEY_TOP;
 
     /* time: hold a note at the right edge and the view runs on, the note going with it */
     Rect r = keyedit_note_rect(k, &part->notes[0]);
@@ -5178,6 +5455,8 @@ int main(int argc, char **argv) {
     if (WANT("beep")) test_beep_settings();
     if (WANT("metronome")) test_metronome_dialog();
     if (WANT("drummap")) test_drum_map();
+    if (WANT("master")) test_tempo_changes();
+    if (WANT("ruler")) test_keyedit_ruler();
     if (WANT("ends")) test_part_ends();
     if (WANT("resize")) test_editor_resize();
     if (WANT("height")) test_track_height();

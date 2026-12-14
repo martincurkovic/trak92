@@ -10,7 +10,7 @@ reference only: describe what Cubase does, write our own code.
 
 ## Next up (suggested, in this order)
 
-1. The bigger ones: tempo and time-signature changes over time, punch in / out, Inspector play parameters (non-destructive
+1. Time-signature changes (the Master Track window is ready for the rows), then punch in / out, Inspector play parameters (non-destructive
    play parameters would now be a new chunk in the .mtk, like the drum map). Drum step input fits with Key Edit's.
 
 ## Suggested order (history)
@@ -85,9 +85,12 @@ reference only: describe what Cubase does, write our own code.
   fast forward remain on the transport buttons.
 - [ ] **MIDI clock out + Song Position Pointer**, then clock **in** to follow another
   machine [chapter 17, "Synchronization"]. **M** / **L**
-- [ ] Tempo changes over time: a graphical Master Track, insert tempo and time-signature
-  changes. The model already supports tempo maps; the UI edits only the first. **M** ["The Master Track"]
-- [ ] Time-signature changes and a Signature field that is not static. **M**
+- [x] **Tempo changes over time** ["The Master Track"]: the Master Track window lists them (add at the song position,
+  edit, move, delete), the Tempo field follows the song position, all undoable and saved in the .mtk. Still to do: a
+  graphical tempo curve, tempo markers on the Arrange ruler, the book's Master on/off switch. **S** / **M**
+- [ ] Time-signature changes and a Signature field that is not static: one bar/beat helper in place of the ~25
+  hard-coded 4/4 sites (Arrange ruler and grid, Key and Drum Edit, metronome accents, count-in, locators), a `SIGN`
+  chunk in the .mtk, SMF time-signature events, and rows for them in the Master Track window. **M** / **L**
 
 ## Arrange: tracks and parts [chapters 2-4]
 
@@ -128,6 +131,7 @@ reference only: describe what Cubase does, write our own code.
   rows, and a drag at an edge scrolls the view.
 - [x] **Info bar**: shows and edits length, pitch and velocity (not the position yet). **S**
 - [x] **Copy / paste notes** (the note clipboard follows the front window).
+- [x] **Time ruler** under the info strip: song bars and beats, the region's start and end, and loop points
 - [x] **Velocity**: a velocity lane under the grid (drag the bars), typed Len / Pitch / Vel in the info strip, and a
   velocity for new notes.
 - [ ] **Controller display** ["The Controller Display"]: the same lane for any controller, pitch bend and program

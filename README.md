@@ -60,7 +60,8 @@ and fast forward stay on the transport buttons.
 
 **Transport bar** (along the bottom): return to zero, back and forward one bar, stop, play,
 record-arm, Click (metronome). Click the tempo field and type a tempo (20-300);
-Return commits, Esc cancels; it is undoable. In Arrange, click `A` to arm a track,
+Return commits, Esc cancels; it is undoable. The field shows the tempo where the song is, and what you type changes
+the tempo change in force there (see **Tempo changes** below). In Arrange, click `A` to arm a track,
 `M` to mute it, double-click a part to open Key Edit. Mute and solo (the S key, or Structure > Solo Track, on the
 selected track) take effect at once while the song plays: a silenced track stops sounding immediately, nothing
 restarts, and a restored one plays from its next event. While anything is soloed only the soloed tracks sound,
@@ -136,6 +137,14 @@ bar and for the others, five fields, with Cubase's own values to begin with (cha
 moves between the fields; values outside the ranges are brought inside them. It is a setting, not song data, so it does
 not mark the song as changed and an undo does not touch it, and a change is heard from the next play. The count-in uses
 the same notes. The beep has its own two pitches, so changing the MIDI click's notes leaves it alone.
+
+**Tempo changes.** A song can change tempo as it goes. **View > Master Track** (Cmd+M) lists the changes, one row each,
+with its position (bar.beat.tick) and tempo; the first row is the song's starting tempo. Choose a row with the arrows,
+Return (or a double-click) edits it (bar, beat and tempo; the first has only a tempo), Delete removes it (not the first).
+**Transport > Add Tempo Change...** adds one at the song position, in a bar and beat (changes sit on beats; one more at
+the same place replaces it). Tempos are kept between 20 and 300. Every change is one undo step; made while playing, it
+carries on from where the song is. Saved in the .mtk and in a MIDI file (and read from one). Not yet: a graphical tempo
+curve, and showing the changes on the Arrange ruler.
 
 **Cue points:** with no editor open, Shift+1 to Shift+9 store the song position as cue point 1-9 and the plain digit
 jumps there, carrying on playing if the song is (the keypad's 3-8 do the same for cue points 3-8). They show as
@@ -237,6 +246,10 @@ plays).
 - Cmd+C / X / V copy, cut and paste notes (pasted at the song position, spaced as they were, and left selected).
   While Key Edit is in front the Edit menu is about notes; otherwise it is about parts.
 - Q / W / E quantise the selected notes, or the whole part if none is selected.
+- **Time ruler:** under the info strip, in the song's own bars and beats (a part that starts at bar 3 reads 3, 3.2, ...).
+  The white stretch is the region that plays; a flag marks its start and another its end, and past the end the ruler
+  goes grey. For a looped part the editor shows one pass of the pattern, so the white stretch ends at the loop point,
+  marked with a repeat sign (a double bar with two dots). It only shows time: pressing on it does nothing.
 - **Velocity lane:** under the grid, one bar per note at its start, as tall as its velocity (hollow when the note is
   selected). Click a bar to set its velocity at that height and drag up and down; the other selected notes change by
   the same amount, so a selection keeps its shape (nothing goes below 1 or above 127). Notes that start together (a
@@ -270,7 +283,7 @@ keyboard, per-sound quantize, the book's four fixed levels per sound, reordering
 ## Layout
 
     src/core/        THE ENGINE. No SDL, no UI includes.
-      model.c          Song / Track / Part / Note / Event, tempo map
+      model.c          Song / Track / Part / Note / Event, tempo map (set, remove, look up)
       drummap.c        the drum map: input / output notes, channel, name; applied at play and export
       smf.c            Standard MIDI File read + write (bounds-checked)
       mtk.c            the song format (.mtk): chunked, versioned, bounds-checked; opens either kind by content
@@ -304,6 +317,7 @@ keyboard, per-sound quantize, the book's four fixed levels per sound, reordering
     src/filedialog.c the Open / Save As / Export dialog; reports an answer, the app acts on it
     src/keyedit.c    Key Edit: piano roll
     src/drumedit.c   Drum Edit: step grid
+    src/masteredit.c Master Track: the tempo changes as a list
     src/listedit.c   List Edit: every event as a row
     src/arrange.c    the Arrange window: a view over a Song (scrolling, selection, drag); reports clicks as events
     src/prompt.c     the modal text prompt: one to six fields, typed values (rename, channel, repeat, Metronome)
@@ -383,7 +397,8 @@ Known limits:
 - Recording while cycling does not play back the earlier passes on the next one (Cubase's
   "Mix cycle" does); the take appears when you stop. There is no Punch cycle mode yet.
 - The locators and cycle are fixed to a 4/4 grid.
-- The UI edits only the first tempo; the model supports tempo changes over time.
+- Tempo changes have a list (Master Track) but no graphical curve and no markers on the Arrange ruler yet; time
+  signatures cannot change (the song is 4/4 throughout).
 
 The list of what to build next, taken from the Cubase handbook, is in `TODO.md`.
 

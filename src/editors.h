@@ -9,13 +9,16 @@
 #include "core/model.h"
 #include "wm.h"
 
-enum { PANEL_KEY = 1, PANEL_DRUM, PANEL_LIST };
+enum { PANEL_KEY = 1, PANEL_DRUM, PANEL_LIST, PANEL_MASTER };
 
 struct App;
 
 Panel *keyedit_new(Rect rect, int track, int part);
 Panel *drumedit_new(Rect rect, int track, int part);
 Panel *listedit_new(Rect rect);
+Panel *masteredit_new(Rect rect);
+/* The tempo change the Master Track window has selected (an index into the song's tempos), or -1 if `p` is not one. */
+int    masteredit_selected(const Panel *p, const struct App *app);
 
 /* Panel subject, for finding an editor again: 1 if this panel edits that part. */
 int editor_edits(const Panel *p, int track, int part);
@@ -25,6 +28,8 @@ int editor_edits(const Panel *p, int track, int part);
 #define KEY_W 46                 /* the piano keys down the left */
 #define KEY_ROW_H 11             /* the default pitch row height; see keyedit_zoom */
 #define KEY_INFO_H 15            /* the info strip along the top */
+#define KEY_RULER_H 15           /* the time ruler under it */
+#define KEY_TOP (KEY_INFO_H + KEY_RULER_H)   /* where the grid starts */
 #define KEY_SCROLL 15            /* scroll bar thickness */
 #define KEY_LANE_H 44            /* the velocity lane under the grid */
 #define KEY_PX_PER_TICK 0.08     /* the default horizontal zoom; see keyedit_zoom */
@@ -98,6 +103,17 @@ const char *drumedit_sound_name(const Song *song, int track, int pitch, char *bu
 /* The input note of the row the front Drum Edit has selected, or -1. */
 int  drumedit_selected_pitch(const struct App *app, const Panel *p);
 Rect drumedit_cell(const DrumEdit *d, const Part *p, int content_w, int row, int step);
+
+/* -- Master Track ------------------------------------------------------------ */
+
+#define MASTER_HEADER_H 18
+#define MASTER_ROW_H 16
+
+typedef struct {
+    int selected, first;         /* the tempo change chosen, and the first row shown */
+    int last_row;                /* for the double-click that edits one (row + 1; 0: none) */
+    double last_click;
+} MasterEdit;
 
 /* -- List Edit --------------------------------------------------------------- */
 

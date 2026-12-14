@@ -78,5 +78,28 @@ int main(void) {
 
     song_free(&t);
     song_free(&u);
+
+    /* editing the map: set, look up, remove; the first change is always there */
+    Song tm;
+    song_init(&tm, 480);
+    CHECK(song_tempo_index_at(&tm, 0) == 0 && song_tempo_index_at(&tm, 99999) == 0);
+    CHECK(song_set_tempo(&tm, 0, 100.0) && tm.ntempos == 1 && near(tm.tempos[0].bpm, 100.0));     /* changes the one at tick 0 */
+    CHECK(song_set_tempo(&tm, 1920, 140.0) && song_set_tempo(&tm, 960, 80.0) && tm.ntempos == 3);
+    CHECK(tm.tempos[1].tick == 960 && tm.tempos[2].tick == 1920);                                /* kept in order */
+    CHECK(song_set_tempo(&tm, 960, 90.0) && tm.ntempos == 3 && near(tm.tempos[1].bpm, 90.0));    /* same tick: replaced, not doubled */
+    CHECK(song_tempo_index_at(&tm, 0) == 0 && song_tempo_index_at(&tm, 959) == 0);
+    CHECK(song_tempo_index_at(&tm, 960) == 1 && song_tempo_index_at(&tm, 1919) == 1);
+    CHECK(song_tempo_index_at(&tm, 1920) == 2 && song_tempo_index_at(&tm, 5000) == 2);
+    CHECK(song_set_tempo(&tm, 3000, 5.0) && near(tm.tempos[3].bpm, TEMPO_MIN));                   /* clamped to what the program allows */
+    CHECK(song_set_tempo(&tm, 4000, 900.0) && near(tm.tempos[4].bpm, TEMPO_MAX));
+    CHECK(song_set_tempo(&tm, -50, 111.0) && tm.ntempos == 5 && near(tm.tempos[0].bpm, 111.0));   /* before the start is the start */
+    CHECK(near(tempo_clamp(120.0), 120.0) && near(tempo_clamp(-1), TEMPO_MIN));
+    /* playback follows: ticks 0-960 at 111, 960-1920 at 90 */
+    CHECK(near(song_seconds_at(&tm, 960), 960 * 60.0 / (111.0 * 480)));
+    CHECK(near(song_seconds_at(&tm, 1920), 960 * 60.0 / (111.0 * 480) + 960 * 60.0 / (90.0 * 480)));
+    CHECK(!song_remove_tempo(&tm, 0) && !song_remove_tempo(&tm, 5) && !song_remove_tempo(&tm, -1) && tm.ntempos == 5);
+    CHECK(song_remove_tempo(&tm, 1) && tm.ntempos == 4 && tm.tempos[1].tick == 1920 && near(tm.tempos[1].bpm, 140.0));
+    CHECK(song_remove_tempo(&tm, 3) && tm.ntempos == 3 && tm.tempos[2].tick == 3000);             /* the last one */
+    song_free(&tm);
     return finish();
 }

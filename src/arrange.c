@@ -195,7 +195,7 @@ static void draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t) {
     x = rect_right(last) + 15;
 
     const Song *song = v->song;
-    double bpm = song->ntempos ? song->tempos[0].bpm : DEFAULT_BPM;
+    double bpm = song->ntempos ? song_bpm_at(song, v->playhead < 0 ? 0 : (int)v->playhead) : DEFAULT_BPM;   /* the tempo in force here */
     if (bpm > 999.9) bpm = 999.9;
     char tempo[16], position[24];
     if (v->tempo_edit) snprintf(tempo, sizeof tempo, "%s_", v->tempo_edit);   /* typing: show the cursor */

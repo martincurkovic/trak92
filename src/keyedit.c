@@ -47,7 +47,7 @@ static void content_size(const Panel *p, int *w, int *h) {
     *h = c.h;
 }
 
-static int rows_in(const KeyEdit *k, int h) { return imax(1, (h - KEY_INFO_H - KEY_LANE_H - KEY_SCROLL) / row_h(k)); }
+static int rows_in(const KeyEdit *k, int h) { return imax(1, (h - KEY_TOP - KEY_LANE_H - KEY_SCROLL) / row_h(k)); }
 static int ticks_in(const KeyEdit *k, int w) { return imax(1, (int)((w - KEY_W - KEY_SCROLL) / ppt(k))); }
 
 /* The velocity lane: bars under the grid, one per note, at the note's start. */
@@ -76,7 +76,7 @@ static void clamp_view(KeyEdit *k, const Part *part, int ppqn, int w, int h) {
 
 Rect keyedit_note_rect(const KeyEdit *k, const Note *n) {
     return rect_make(KEY_W + (int)floor((n->tick - k->first_tick) * ppt(k)),
-                     KEY_INFO_H + (k->top_pitch - n->pitch) * row_h(k) + 1,
+                     KEY_TOP + (k->top_pitch - n->pitch) * row_h(k) + 1,
                      imax(3, (int)(n->length * ppt(k))), row_h(k) - 3);
 }
 
@@ -85,7 +85,7 @@ static int tick_at(const KeyEdit *k, int x) {
     return t < 0 ? 0 : t;
 }
 static int pitch_at(const KeyEdit *k, int y) {
-    int row = y < KEY_INFO_H ? 0 : (y - KEY_INFO_H) / row_h(k);
+    int row = y < KEY_TOP ? 0 : (y - KEY_TOP) / row_h(k);
     return editing_clamp_pitch(k->top_pitch - row);
 }
 
@@ -291,7 +291,7 @@ static void update_band(KeyEdit *k, const Part *part, int x, int y) {
 
 /* -- scroll bars ------------------------------------------------------------------- */
 
-static Rect vbar_rect(int w, int h) { return rect_make(w - KEY_SCROLL, KEY_INFO_H, KEY_SCROLL, h - KEY_INFO_H - KEY_LANE_H - KEY_SCROLL); }
+static Rect vbar_rect(int w, int h) { return rect_make(w - KEY_SCROLL, KEY_TOP, KEY_SCROLL, h - KEY_TOP - KEY_LANE_H - KEY_SCROLL); }
 
 static Rect hbar_rect(int w, int h) { return rect_make(KEY_W, h - KEY_SCROLL, w - KEY_W - KEY_SCROLL, KEY_SCROLL); }
 
@@ -454,6 +454,74 @@ static void draw_lane(App *app, KeyEdit *k, const Part *part, Pen *pen, int w, i
     }
 }
 
+/* The time ruler. Bar numbers are the song's (the part's own time starts wherever the part does), the white stretch is
+ * the region that plays, and the grey beyond it is outside the part (or, for a looped part, past the pattern the
+ * editor shows). Flags mark the region's start and end; a repeat sign marks where a loop starts over. */
+static int tick_x(const KeyEdit *k, int tick) { return KEY_W + (int)floor((tick - k->first_tick) * ppt(k)); }
+
+static void draw_ruler(const App *app, const KeyEdit *k, const Part *part, Pen *pen, int w) {
+    const int top = KEY_INFO_H, base = KEY_TOP - 1, grid_w = w - KEY_SCROLL;
+    const int ppqn = app->song.ppqn, bar_ticks = ppqn * 4;
+    pen_fill(pen, 0, top, w, KEY_RULER_H, FACE);
+    int x0 = tick_x(k, 0), x1 = tick_x(k, part_pattern_len(part));
+    if (x0 < KEY_W) x0 = KEY_W;
+    if (x1 > grid_w) x1 = grid_w;
+    if (x1 > x0) pen_fill(pen, x0, top, x1 - x0, KEY_RULER_H - 1, WHITE);
+    pen_hline(pen, 0, base, w, BLACK);
+    pen_vline(pen, KEY_W, top, KEY_RULER_H, BLACK);
+
+    int first_bar = (part->start + k->first_tick) / bar_ticks;
+    for (int bar = first_bar; ; bar++) {
+        int x = tick_x(k, bar * bar_ticks - part->start);
+        if (x >= grid_w) break;
+        if (x < KEY_W) continue;
+        if (x > KEY_W) pen_vline(pen, x, top + 1, KEY_RULER_H - 2, BLACK);       /* at the left edge the keyboard's rule is the line */
+        char n[12];
+        snprintf(n, sizeof n, "%d", bar + 1);
+        pen_text_small(pen, x + (x == tick_x(k, 0) ? 10 : 3), top + 4, n, BLACK);     /* clear of the start flag */
+    }
+    double beat_px = ppqn * ppt(k);
+    if (beat_px >= 5)
+        for (int beat = (part->start + k->first_tick) / ppqn; ; beat++) {
+            int x = tick_x(k, beat * ppqn - part->start);
+            if (x >= grid_w) break;
+            if (x <= KEY_W || beat % 4 == 0) continue;
+            pen_vline(pen, x, base - 3, 3, BLACK);
+            if (beat_px >= 26) {                                  /* room for "bar.beat" */
+                char n[16];
+                snprintf(n, sizeof n, "%d.%d", beat / 4 + 1, beat % 4 + 1);
+                pen_text_small(pen, x + 3, top + 4, n, BLACK);
+            }
+        }
+
+    Pen *pp = pen;
+    int start_x = tick_x(k, 0);                                    /* the region's start: a flag pointing in */
+    if (start_x >= KEY_W && start_x < grid_w) {
+        pen_vline(pen, start_x, top + 1, KEY_RULER_H - 2, BLACK);
+        pen_vline(pen, start_x + 1, top + 1, KEY_RULER_H - 2, BLACK);
+        fb_triangle(pp->fb, pp->ox + start_x + 2, pp->oy + top + 1, 5, 7, 1, BLACK);
+    }
+    if (part_is_looped(part)) {                                    /* where the pattern starts over: a repeat sign */
+        for (int rep = 1; (long)rep * part->loop_len < part->length; rep++) {
+            int x = tick_x(k, rep * part->loop_len);
+            if (x >= grid_w) break;
+            if (x <= KEY_W) continue;
+            pen_vline(pen, x, top + 1, KEY_RULER_H - 2, BLACK);
+            pen_vline(pen, x - 2, top + 1, KEY_RULER_H - 2, BLACK);
+            pen_fill(pen, x - 5, top + 4, 2, 2, BLACK);
+            pen_fill(pen, x - 5, top + 9, 2, 2, BLACK);
+        }
+    }
+    int end_x = tick_x(k, part->length);                           /* the region's end: a flag pointing back */
+    if (end_x > KEY_W && end_x < grid_w) {
+        pen_vline(pen, end_x, top + 1, KEY_RULER_H - 2, BLACK);
+        pen_vline(pen, end_x - 1, top + 1, KEY_RULER_H - 2, BLACK);
+        fb_triangle(pp->fb, pp->ox + end_x - 7, pp->oy + top + 1, 5, 7, -1, BLACK);
+    }
+    int play_x = tick_x(k, (int)app->player.playhead - part->start);       /* the song position, continued up through the ruler */
+    if (play_x > KEY_W && play_x < grid_w) for (int y = top; y < base; y += 2) pen_pixel(pen, play_x, y, BLACK);
+}
+
 static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
     App *app = vapp;
     KeyEdit *k = p->data;
@@ -480,7 +548,7 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
     for (int row = 0; row < rows + 1; row++) {
         int pitch = k->top_pitch - row;
         if (pitch < 0) break;
-        int y = KEY_INFO_H + row * row_h(k), pc = pitch % 12;
+        int y = KEY_TOP + row * row_h(k), pc = pitch % 12;
         if (y + row_h(k) > grid_h + 1) break;
         if (pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10)
             pen_fill(pen, 0, y, KEY_W - 14, row_h(k) - 1, BLACK);
@@ -491,24 +559,24 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
             pen_text_small(pen, KEY_W - 13, y + 2, label, BLACK);
         }
     }
-    pen_vline(pen, KEY_W, KEY_INFO_H, grid_h - KEY_INFO_H, BLACK);
+    pen_vline(pen, KEY_W, KEY_TOP, grid_h - KEY_TOP, BLACK);
 
     int grid_w = w - KEY_SCROLL, snap_ticks = app_snap_ticks(app);
     if ((int)(snap_ticks * ppt(k)) >= 4)                     /* the snap grid, dotted, when it is wide enough to read */
         for (int tick = k->first_tick / snap_ticks * snap_ticks;; tick += snap_ticks) {
             int x = KEY_W + (int)floor((tick - k->first_tick) * ppt(k));
             if (x >= grid_w) break;
-            if (x > KEY_W) for (int y = KEY_INFO_H; y < grid_h; y += 4) pen_pixel(pen, x, y, BLACK);
+            if (x > KEY_W) for (int y = KEY_TOP; y < grid_h; y += 4) pen_pixel(pen, x, y, BLACK);
         }
     for (int tick = k->first_tick / app->song.ppqn * app->song.ppqn;; tick += app->song.ppqn) {      /* beat lines */
         int x = KEY_W + (int)floor((tick - k->first_tick) * ppt(k));
         if (x >= grid_w) break;
-        if (x > KEY_W) pen_vline(pen, x, KEY_INFO_H, grid_h - KEY_INFO_H, BLACK);
+        if (x > KEY_W) pen_vline(pen, x, KEY_TOP, grid_h - KEY_TOP, BLACK);
     }
 
     for (int i = 0; i < part->nnotes; i++) {
         Rect r = keyedit_note_rect(k, &part->notes[i]);
-        if (rect_right(r) < KEY_W || r.x >= grid_w || r.y < KEY_INFO_H || r.y + r.h > grid_h) continue;
+        if (rect_right(r) < KEY_W || r.x >= grid_w || r.y < KEY_TOP || r.y + r.h > grid_h) continue;
         if (r.x < KEY_W) { r.w -= KEY_W - r.x; r.x = KEY_W; }
         if (rect_right(r) > grid_w) r.w = grid_w - r.x;
         if (is_selected(k, i)) {
@@ -525,17 +593,19 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
     /* A dotted column reads on top of both black notes and the white grid. */
     int x = KEY_W + (int)floor(((int)app->player.playhead - part->start - k->first_tick) * ppt(k));
     if (x >= KEY_W && x < grid_w)
-        for (int y = KEY_INFO_H; y < grid_h; y += 2) pen_pixel(pen, x, y, BLACK);
+        for (int y = KEY_TOP; y < grid_h; y += 2) pen_pixel(pen, x, y, BLACK);
 
     if (pen->tips) {                                           /* hover help: the general regions first, the fields on top */
-        pen_tip(pen, rect_make(KEY_W, KEY_INFO_H, grid_w - KEY_W, grid_h - KEY_INFO_H),
+        pen_tip(pen, rect_make(KEY_W, KEY_TOP, grid_w - KEY_W, grid_h - KEY_TOP),
                 tip_text(TIP_KEY_GRID));
-        pen_tip(pen, rect_make(0, KEY_INFO_H, KEY_W, grid_h - KEY_INFO_H), tip_text(TIP_KEY_KEYBOARD));
+        pen_tip(pen, rect_make(0, KEY_TOP, KEY_W, grid_h - KEY_TOP), tip_text(TIP_KEY_KEYBOARD));
+        pen_tip(pen, rect_make(0, KEY_INFO_H, w, KEY_RULER_H), tip_text(TIP_KEY_RULER));
         pen_tip(pen, lane_rect(w, h), tip_text(TIP_KEY_LANE));
         pen_tip(pen, vbar_rect(w, h), tip_text(TIP_KEY_VSCROLL));
         pen_tip(pen, hbar_rect(w, h), tip_text(TIP_KEY_HSCROLL));
     }
     draw_lane(app, k, part, pen, w, h);
+    draw_ruler(app, k, part, pen, w);
     draw_info(app, k, part, pen, w);
     int extent = extent_ticks(part, app->song.ppqn);
     Rect vb = vbar_rect(w, h), hb = hbar_rect(w, h);
@@ -582,6 +652,7 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
         return 1;
     }
     k->edit_field = -1;                                        /* a click anywhere else abandons what was being typed */
+    if (y < KEY_TOP) return 1;                                 /* the ruler only shows time: a press there does nothing */
     if (rect_contains(vbar_rect(w, h), x, y) || rect_contains(hbar_rect(w, h), x, y)) { scroll_press(p, app, k, part, x, y); return 1; }
     if (rect_contains(lane_rect(w, h), x, y)) {                /* the velocity lane: grab the bar(s) under the pointer */
         int *hits = malloc((size_t)(part->nnotes > 0 ? part->nnotes : 1) * sizeof *hits), nh = 0;
@@ -690,7 +761,7 @@ static int autoscroll(Panel *p, void *vapp, int x, int y) {
     if (k->drag != KD_MOVE && k->drag != KD_RESIZE && k->drag != KD_BAND) return 0;
     int w, h;
     content_size(p, &w, &h);
-    int left = KEY_W, right = w - KEY_SCROLL, top = KEY_INFO_H, bottom = h - KEY_SCROLL - KEY_LANE_H;
+    int left = KEY_W, right = w - KEY_SCROLL, top = KEY_TOP, bottom = h - KEY_SCROLL - KEY_LANE_H;
     int moved = 0;
     if (x < left + EDGE_PX) {
         k->first_tick -= imax(1, (int)((EDGE_STEP + (left + EDGE_PX - x) / 2) / ppt(k)));
