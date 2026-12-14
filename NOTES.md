@@ -232,3 +232,17 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
   nearest change of that kind. SMF: written as `FF 58` events in the conductor track (format 0: merged in), read from any
   track, put in time order, and a signature that is not on a bar line takes effect from its bar's first beat; the `.mtk`
   has a `SIGN` chunk.
+- **A punched take is an exact range; the Record key means "here" while the song plays.** A take has a start
+  (`record_start`), an optional end (`record_end`) and a flag, `record_exact`, for one that begins at a chosen tick rather
+  than where play started. `drain_input` throws away anything before an exact start (the ordinary take keeps a warm-up note
+  up to a beat early and clamps it onto the start), and `finish_recording` builds a punched take with
+  `recording_build_range`, which keeps only [start, end] and closes a held note at the end, then hands the range to
+  `overdub_apply`, so Replace erases exactly the punched stretch. Punching out at the right locator is a check in
+  `app_update` against the real position, but the *capture* is gated by tick, so a note played just past the locator while
+  the check waits for its frame is ignored and one played just after the left locator is never lost. Waiting for a punch in
+  is a take that exists from Play (`recording` is on, so edits are blocked, and the Info says PUNCH) but whose start is in the
+  future; stopping before it discards it entirely (an empty Replace take would otherwise erase a tick). `punch_by_hand` is
+  shared by the Record button and keypad `*`: playing and not recording punches in (it does not restart the transport, so
+  there is no count-in and no click), recording punches out and disarms, during a count-in it stops, and round a loop it is
+  the old cycle recording (the locators are the loop then, so the Punch switches are ignored there). Stopped, the button
+  still only arms. The switches are settings like the click mode: not in the song and not undoable.

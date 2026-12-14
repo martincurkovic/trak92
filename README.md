@@ -51,8 +51,8 @@ Options > **Hover Help** turns them off and on (it has a check mark when they ar
 Cmd+Z / Shift+Cmd+Z undo/redo, Cmd+N/O/S/Shift+S new/open/save/save as,
 Cmd+1/2/3 zoom, Cmd+Q quit. Esc also closes a menu.
 
-**The numeric keypad** (with no editor in front) is the book's transport table: `*` begins a take where the song is,
-or ends one (it arms the track first); Enter plays; `0` stops, and pressed again goes to the left locator and then to
+**The numeric keypad** (with no editor in front) is the book's transport table: `*` begins a take where the song is
+(it arms the track first) and, with the song going, punches in and out (see below); Enter plays; `0` stops, and pressed again goes to the left locator and then to
 bar 1; `1` / `2` go to the left / right locator, and Shift+`1` / `2` set them there; `3`-`8` go to cue points 3-8
 (Shift stores them); `9` goes to where the song last stopped; `/` turns Cycle on or off. The top-row digits keep all
 nine cue points. On a Mac keyboard `(` and `)` are not keys of their own (they are Shift+9 and Shift+0), so rewind
@@ -173,6 +173,22 @@ Incoming notes are echoed to the output (thru), so you hear yourself.
 **Count-in:** Transport > Count-in: Off / 1 / 2 / 4 bars of click before a recording starts, at the
 tempo in force there (the Info shows COUNT while it runs). Plain playback has none. A note played
 less than a beat before the song starts is kept and lands on the first beat; earlier ones are dropped.
+
+**Punch in and out** (the book's chapter 2.12.6-7). *By hand:* play the song (not recording), and press **Record** (the
+button, or keypad `*`) where you want to start: a take begins right there, with no restart and no count-in, and the
+song keeps playing. Press Record again to punch out; the song still carries on, and you can punch in again, as often as
+you like. The take is the Record mode's (New Part / Overdub / Replace) and covers exactly from where you punched in to where
+you punched out (Replace erases only that stretch), and a note still held when it ends is cut there. Stop ends a take at
+the song position too. *Automatically:* the **In** and **Out** buttons in the transport bar (under "Punch"; Transport >
+Punch In / Punch Out; the keys `I` and `O`) use the locators. With **Punch In** on, playing from before the left locator
+records from the left locator onward (the Info shows PUNCH while it waits; what you play before it is never kept, and
+stopping before the locator records nothing, not even an empty Replace); with Record armed and Punch In on, play starts *at*
+the left locator, after the count-in. With **Punch Out** on, a take ends by itself at the right locator and the song carries
+on (Punch Out alone, with Record armed, records from where play starts to the right locator). Switch both on and playing
+from the start records exactly between the locators. The switches are settings (they are not saved with the song) and hold
+still while a take is under way. While **Cycle** is on, the locators are the loop and punching does not apply: recording
+round a loop works as below. Not yet: the book's Preroll (hearing the song for some bars before the punch, without a
+click), Punch Cycle, and a mark for the punch range on the ruler.
 
 **Recording while cycling:** every pass goes into one take, which covers the whole loop however far
 in you started. A note held across the loop end lasts to the end of the loop. Overdub, Replace and

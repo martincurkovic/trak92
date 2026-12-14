@@ -10,7 +10,7 @@ reference only: describe what Cubase does, write our own code.
 
 ## Next up (suggested, in this order)
 
-1. Punch in / out, Inspector play parameters (non-destructive
+1. Inspector play parameters (non-destructive
    play parameters would now be a new chunk in the .mtk, like the drum map). Drum step input fits with Key Edit's.
 
 ## Suggested order (history)
@@ -66,8 +66,10 @@ reference only: describe what Cubase does, write our own code.
     played back on the next pass the way the book describes. Needs a way to hand the
     dispatcher a new loop schedule at the wrap. **M**
   - [ ] *Punch cycle*: playing something replaces from that point to the right locator. **M**
-- [ ] **Punch in / out** [2.12.6]: manual (press record while playing, again to punch
-  out) then automatic between the locators. **M**
+- [x] **Punch in / out** [2.12.6-7]: manual (Record while playing punches in, again punches out, the song carries on)
+  and automatic (the In / Out switches use the locators; Record armed with Punch In starts at the left locator).
+  Still to do: the book's **Preroll** (play some bars before the punch without a click), a mark for the punch range on
+  the ruler. **S**
 - [x] **Solo**, and mute and solo that take effect **live** while playing ["Mute and Solo"]. Still to do:
   **recording mutes** (a track muted for the take being recorded) and saved mute configurations. **S**
 - [ ] **Edits take effect live** while playing (notes, parts and tracks are still heard from the next play).

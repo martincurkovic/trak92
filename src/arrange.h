@@ -16,14 +16,14 @@
 #include "core/model.h"
 #include "gfx.h"
 
-#define TRANSPORT_BUTTONS 8
+#define TRANSPORT_BUTTONS 10
 #define ARR_MAX_SEL 256
 
 /* Modifier bits, the same values as the app's MOD_SHIFT / MOD_ALT. */
 enum { ARR_MOD_SHIFT = 2, ARR_MOD_ALT = 4 };
 
 /* Transport button indices, in drawing order. */
-enum { BTN_ZERO, BTN_REWIND, BTN_FORWARD, BTN_STOP, BTN_PLAY, BTN_RECORD, BTN_CLICK, BTN_CYCLE };
+enum { BTN_ZERO, BTN_REWIND, BTN_FORWARD, BTN_STOP, BTN_PLAY, BTN_RECORD, BTN_CLICK, BTN_CYCLE, BTN_PUNCH_IN, BTN_PUNCH_OUT };
 
 enum { REC_NEW, REC_MERGE, REC_REPLACE };
 
@@ -34,6 +34,8 @@ typedef struct {
     int playing, armed, recording, metronome, rec_mode;
     int counting_in;        /* playing, but still in the count-in */
     int cycle;              /* looping between the locators */
+    int punch_in, punch_out;    /* recording starts at the left locator / ends at the right one */
+    int punch_wait;         /* a punched take is armed and the song has not reached its start yet */
     int left, right;        /* locators, in ticks */
     const char *snap, *quant;   /* "1/16", "1/8T": shown in the info strip */
     struct Tips *tips;      /* where to register hover help, or NULL */

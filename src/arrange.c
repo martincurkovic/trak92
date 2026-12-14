@@ -157,7 +157,7 @@ static Rect labelled_field(Pen *p, int x, int y, const char *label, const char *
 }
 
 /* The transport buttons' tips are TIP_BTN_ZERO + the button's index (they are in the same order). */
-_Static_assert(TIP_BTN_CYCLE - TIP_BTN_ZERO == BTN_CYCLE - BTN_ZERO, "tips.def lists the transport buttons in their drawing order");
+_Static_assert(TIP_BTN_PUNCH_OUT - TIP_BTN_ZERO == BTN_PUNCH_OUT - BTN_ZERO, "tips.def lists the transport buttons in their drawing order");
 static const char *button_tip(int button) { return tip_text((TipId)(TIP_BTN_ZERO + button)); }
 
 static void draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t) {
@@ -177,12 +177,18 @@ static void draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t) {
     }
 
     x += 3;
-    static const struct { int which; const char *label; } texts[] = {{BTN_CLICK, "Click"}, {BTN_CYCLE, "Cycle"}};
-    Rect last = {0};
-    for (int i = 0; i < 2; i++) {
+    static const struct { int which; const char *label; } texts[] = {
+        {BTN_CLICK, "Click"}, {BTN_CYCLE, "Cycle"}, {BTN_PUNCH_IN, "In"}, {BTN_PUNCH_OUT, "Out"}};
+    Rect last = {0}, punch_in_box = {0};
+    for (int i = 0; i < 4; i++) {
         int bw = text_width(texts[i].label, 1) + 16;
-        Rect b = rect_make(x, y, bw > 42 ? bw : 42, BUTTON_H);
-        int on = (texts[i].which == BTN_CLICK ? v->metronome : v->cycle) || a->pressed == texts[i].which;
+        if (i == 2) x += 6;                                                   /* the punch pair stands a little apart */
+        int least = i < 2 ? 42 : 30;
+        Rect b = rect_make(x, y, bw > least ? bw : least, BUTTON_H);
+        int flag = texts[i].which == BTN_CLICK ? v->metronome : texts[i].which == BTN_CYCLE ? v->cycle
+                 : texts[i].which == BTN_PUNCH_IN ? v->punch_in : v->punch_out;
+        int on = flag || a->pressed == texts[i].which;
+        if (i == 2) punch_in_box = b;
         p_fillr(p, b, on ? BLACK : WHITE);
         if (!on) p_frame(p, b, BLACK);
         p_text(p, b.x + (b.w - text_width(texts[i].label, 1)) / 2, b.y + (b.h - FONT_CAP) / 2,
@@ -191,6 +197,10 @@ static void draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t) {
         pen_tip(p, b, button_tip(texts[i].which));
         x = rect_right(b) + 3;
         last = b;
+    }
+    {                                                                         /* "Punch", under the pair of buttons */
+        int px = punch_in_box.x + (rect_right(last) - punch_in_box.x - text_width("Punch", 1)) / 2;
+        p_text(p, px, rect_bottom(punch_in_box) + 3, "Punch", BLACK, 1);
     }
     x = rect_right(last) + 15;
 
@@ -233,9 +243,10 @@ static void draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t) {
 
     /* Where a take will go, just after the last field (not pinned to the window's
      * right edge: on a narrow window that would land on top of the fields). */
-    if (v->armed || v->recording) {
+    if (v->armed || v->recording || v->punch_in) {
         char line[24];
-        snprintf(line, sizeof line, "%s %02d", v->counting_in ? "COUNT" : v->recording ? "REC" : "ARM", a->selected + 1);
+        const char *state = v->counting_in ? "COUNT" : v->recording ? (v->punch_wait ? "PUNCH" : "REC") : v->armed ? "ARM" : "PUNCH";
+        snprintf(line, sizeof line, "%s %02d", state, a->selected + 1);
         static const char *const modes[] = {"NEW", "OVERDUB", "REPLACE"};
         int rx = rect_right(box) + 14;
         p_text(p, rx, t.y + 12, line, BLACK, 1);

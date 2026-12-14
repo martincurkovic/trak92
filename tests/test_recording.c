@@ -124,5 +124,29 @@ int main(void) {
     take_free(&t);
     free(burst);
 
+    /* a punched take: only [start, end] counts; a note held at the end is closed there, not at the last message */
+    Event punched[] = {msg(100, 0x90, 55, 90), msg(150, 0x80, 55, 0),          /* before the start: not part of it */
+                       msg(500, 0x90, 60, 100), msg(620, 0x80, 60, 0),         /* inside */
+                       msg(900, 0x90, 64, 80),                                  /* held when the punch ends */
+                       msg(1100, 0x90, 67, 70), msg(1150, 0x80, 67, 0)};       /* after the end */
+    CHECK(recording_build_range(punched, 7, 480, 960, &t));
+    CHECK(t.nnotes == 2);
+    CHECK(t.notes[0].tick == 20 && t.notes[0].length == 120 && t.notes[0].pitch == 60);
+    CHECK(t.notes[1].tick == 420 && t.notes[1].length == 60 && t.notes[1].pitch == 64);     /* 900 to 960 */
+    take_free(&t);
+    Event stray_off[] = {msg(300, 0x80, 60, 0), msg(500, 0x90, 62, 100), msg(700, 0x80, 62, 0)};   /* the release of a note held before */
+    CHECK(recording_build_range(stray_off, 3, 480, 960, &t) && t.nnotes == 1 && t.notes[0].pitch == 62);
+    take_free(&t);
+    Event inside_cc[] = {msg(490, 0xB0, 7, 100), msg(2000, 0xB0, 7, 20)};
+    CHECK(recording_build_range(inside_cc, 2, 480, 960, &t) && t.nevents == 1 && t.events[0].tick == 10);
+    take_free(&t);
+    CHECK(recording_build_range(punched, 0, 480, 960, &t) && t.nnotes == 0 && t.nevents == 0);       /* nothing played: empty */
+    CHECK(recording_build_range(punched, 7, 480, 480, &t));                                            /* an end at the start still makes sense */
+    CHECK(t.nnotes == 0);
+    take_free(&t);
+    Event held_only[] = {msg(600, 0x90, 60, 100)};
+    CHECK(recording_build_range(held_only, 1, 480, 1000, &t) && t.nnotes == 1 && t.notes[0].length == 400);   /* to the end of the range */
+    take_free(&t);
+
     return finish();
 }

@@ -209,6 +209,8 @@ int app_init(App *app, const AppOptions *options) {
 
     Menu *tr = menubar_add(mb, "Transport");
     menu_add(tr, "Cycle", "C", A_CYCLE);
+    menu_add(tr, "Punch In", "I", A_PUNCH_IN);
+    menu_add(tr, "Punch Out", "O", A_PUNCH_OUT);
     menu_add(tr, "Set Left Locator", "[", A_SET_LEFT);
     menu_add(tr, "Set Right Locator", "]", A_SET_RIGHT);
     menu_add(tr, "Go to Left Locator", "", A_GOTO_LEFT);
@@ -283,6 +285,7 @@ int app_init(App *app, const AppOptions *options) {
 }
 
 static void stop(App *app, int rewind);
+static void finish_recording(App *app, double end_position);
 
 void app_close(App *app) {
     app_save_prefs(app);
@@ -322,8 +325,11 @@ static void drain_input(App *app) {
         int tick = (int)floor(player_tick_at(&app->player, &app->song, m.time));
         /* During a count-in a note a moment ahead of the beat is kept (it lands on the beat);
          * anything earlier than a beat before the start is just someone warming up. */
-        if (tick < app->record_start - app->song.ppqn) continue;
-        if (tick < app->record_start) tick = app->record_start;
+        if (app->record_exact) { if (tick < app->record_start) continue; }      /* a punched take starts exactly there */
+        else {
+            if (tick < app->record_start - app->song.ppqn) continue;
+            if (tick < app->record_start) tick = app->record_start;
+        }
         capture_push(app, (Event){tick, m.len, {m.b[0], m.b[1], m.b[2]}});
     }
 }
@@ -357,6 +363,12 @@ void app_update(App *app) {
     /* While recording, keep going past the end of the song: that is how an empty
      * song gets its first part. */
     player_update(&app->player, &app->song, app->recording);
+    /* A take that ends by itself (Punch Out) ends when the song reaches its end; the song carries on. */
+    if (app->recording && app->record_end > 0 && app->player.playing && !player_counting_in(&app->player) &&
+        player_position(&app->player, &app->song) >= app->record_end) {
+        finish_recording(app, app->record_end);
+        app->armed = 0;
+    }
     /* A drag held at an edge scrolls its view; the notes or parts follow the pointer. */
     if (app->mouse_down && !wm_modal(&app->wm)) {
         if (app->arrange.drag != DRAG_NONE)
@@ -393,6 +405,10 @@ static void sync_menus(App *app) {
     menubar_set_disabled(mb, A_CLICK_BEEP, app->beep_failed);
     menubar_set_disabled(mb, A_BEEP_PITCH, app->beep_failed);
     menubar_set_checked(mb, A_CYCLE, app->cycle);
+    menubar_set_checked(mb, A_PUNCH_IN, app->punch_in);
+    menubar_set_checked(mb, A_PUNCH_OUT, app->punch_out);
+    menubar_set_disabled(mb, A_PUNCH_IN, app->recording);
+    menubar_set_disabled(mb, A_PUNCH_OUT, app->recording);
     menubar_set_checked(mb, A_COUNT_OFF, app->precount == 0);
     menubar_set_checked(mb, A_COUNT_1, app->precount == 1);
     menubar_set_checked(mb, A_COUNT_2, app->precount == 2);
@@ -491,6 +507,8 @@ void app_draw(App *app, Fb *fb) {
         .playing = app->player.playing, .armed = app->armed, .recording = app->recording,
         .metronome = app->metronome, .rec_mode = app->rec_mode,
         .counting_in = player_counting_in(&app->player), .cycle = app->cycle,
+        .punch_in = app->punch_in, .punch_out = app->punch_out,
+        .punch_wait = app->recording && app->record_exact && app->player.playhead < app->record_start,
         .left = app->left_loc, .right = app->right_loc, .snap_ticks = app_snap_ticks(app),
         .cue = app->cue, .ncue = CUE_POINTS, .tips = &app->tips,
         .tempo_edit = app->editing_tempo ? app->tempo_buf : NULL,
@@ -509,23 +527,51 @@ void app_draw(App *app, Fb *fb) {
 
 /* -- transport ------------------------------------------------------------ */
 
+static void select_record_track(App *app) {
+    if (app->song.ntracks && app->arrange.selected >= app->song.ntracks)
+        app->arrange.selected = app->song.ntracks - 1;
+}
+
+/* A take from where the song starts playing (or from the loop start, going round a loop). With Punch Out it ends by
+ * itself at the right locator, unless it is going round a loop. */
 static void begin_recording(App *app) {
     app->recording = 1;
     app->ncapture = 0;
+    app->record_exact = 0;
     /* Going round a loop, a take covers the whole loop however far in it began. */
     app->record_loop_end = app->player.looping ? app->player.loop_end : 0;
     app->record_start = app->player.looping ? app->player.loop_start : app->player.start_tick;
-    if (app->song.ntracks && app->arrange.selected >= app->song.ntracks)
-        app->arrange.selected = app->song.ntracks - 1;
+    app->record_end = app->punch_out && !app->player.looping && app->right_loc > app->record_start ? app->right_loc : 0;
+    select_record_track(app);
+}
+
+/* A punched take: it is exactly [start, end] (end 0: until stopped or punched out). It may begin in the future, with the
+ * song playing up to it; what is played before `start` is not recorded. */
+static void begin_punch(App *app, int start, int end) {
+    app->recording = 1;
+    app->ncapture = 0;
+    app->record_exact = 1;
+    app->record_loop_end = 0;
+    app->record_start = start;
+    app->record_end = end > start ? end : 0;
+    select_record_track(app);
 }
 
 /* Turn the captured MIDI into a take and put it where the record mode says. */
 static void finish_recording(App *app, double end_position) {
     if (!app->recording) return;
     app->recording = 0;
+    int exact = app->record_exact, end = app->record_end > 0 && end_position > app->record_end ? app->record_end : (int)end_position;
+    app->record_exact = 0;
+    int ranged = exact || app->record_end > 0;
+    app->record_end = 0;
+    if (exact && end_position < app->record_start) { app->ncapture = 0; return; }       /* stopped before the punch in: no take at all */
 
     Take take;
-    if (!recording_build_loop(app->capture, app->ncapture, app->record_start, app->record_loop_end, &take)) {
+    int built = ranged && !app->record_loop_end
+                    ? recording_build_range(app->capture, app->ncapture, app->record_start, end, &take)
+                    : recording_build_loop(app->capture, app->ncapture, app->record_start, app->record_loop_end, &take);
+    if (!built) {
         app->ncapture = 0;
         return;
     }
@@ -538,7 +584,7 @@ static void finish_recording(App *app, double end_position) {
     int index = app->arrange.selected;
     if (index >= app->song.ntracks) index = app->song.ntracks - 1;
     if (index < 0) index = 0;
-    int end_tick = app->record_loop_end ? app->record_loop_end : (int)end_position;
+    int end_tick = app->record_loop_end ? app->record_loop_end : end;
     if (end_tick < app->record_start + 1) end_tick = app->record_start + 1;
 
     if (history_push(&app->history, &app->song)) {
@@ -561,8 +607,15 @@ static void play(App *app) {
     app->player.loop_start = app->left_loc;
     app->player.loop_end = app->right_loc;
     app->player.precount_bars = app->armed ? app->precount : 0;       /* a count-in is for recording */
+    /* The locators punch only when not cycling (round a loop a take is the whole loop). Recording with Punch In
+     * starts at the left locator; without Record armed, Punch In records from the left locator on its way past. */
+    int punching = !app->cycle;
+    if (app->armed && punching && app->punch_in) app->player.playhead = app->left_loc;
     /* An armed song may be empty: recording into silence is the whole point. */
-    if (player_play(&app->player, &app->song, app->armed) && app->armed) begin_recording(app);
+    int started = player_play(&app->player, &app->song, app->armed);
+    if (started && app->armed) begin_recording(app);
+    else if (started && punching && app->punch_in && app->player.start_tick < app->left_loc)
+        begin_punch(app, app->left_loc, app->punch_out ? app->right_loc : 0);
 }
 
 static void stop(App *app, int rewind) {
@@ -618,12 +671,42 @@ static void toggle_cycle(App *app) {
 
 /* -- the numeric keypad, from the book's transport table --------------------- */
 
-/* Keypad *: begin a take here, or end one. It sets the record arm, so play() records. */
+/* Record pressed while the song plays (the book's manual punch): in goes a take from here, with no count-in and no
+ * restart, and pressing it again punches out, the song carrying on. Round a loop it is the cycle recording as always.
+ * Returns 0 if the song is not playing, for the caller to decide. */
+static int punch_by_hand(App *app) {
+    if (!app->player.playing) return 0;
+    if (app->recording) {
+        if (player_counting_in(&app->player)) { stop(app, 0); return 1; }        /* during the count-in there is nothing to punch out of */
+        finish_recording(app, player_position(&app->player, &app->song));
+        app->armed = 0;
+        return 1;
+    }
+    if (app->player.looping) { app->armed = 1; restart_if_playing(app); return 1; }
+    int at = song_position(app);
+    begin_punch(app, at, app->punch_out && app->right_loc > at ? app->right_loc : 0);
+    app->armed = 1;                                          /* the Record button shows that a take is under way */
+    return 1;
+}
+
+/* The Record button: while the song plays it punches in and out; stopped, it arms or disarms. */
+static void record_button(App *app) {
+    if (!punch_by_hand(app)) app->armed = !app->armed;
+}
+
+/* Keypad *: begin a take here (stopped: arm and play), or, with the song going, punch in / out. */
 static void toggle_record(App *app) {
-    if (app->recording) { stop(app, 0); return; }
+    if (punch_by_hand(app)) return;
     app->armed = 1;
-    if (app->player.playing) restart_if_playing(app);
-    else play(app);
+    play(app);
+}
+
+/* Punch In / Punch Out: which locators start and end a take by themselves. Not while a take is under way, whose shape
+ * is already decided. */
+static void toggle_punch(App *app, int which) {
+    if (app->recording) return;
+    if (which == BTN_PUNCH_IN) app->punch_in = !app->punch_in;
+    else app->punch_out = !app->punch_out;
 }
 
 /* Keypad 0, like a tape machine's stop: stop; then to the left locator; then to bar 1. */
@@ -1309,7 +1392,8 @@ static void button(App *app, int which) {
     case BTN_FORWARD: seek(app, app->player.playhead + here.bar_ticks); break;
     case BTN_STOP: stop(app, 0); break;
     case BTN_PLAY: if (app->player.playing) stop(app, 0); else play(app); break;
-    case BTN_RECORD: app->armed = !app->armed; break;
+    case BTN_RECORD: record_button(app); break;
+    case BTN_PUNCH_IN: case BTN_PUNCH_OUT: toggle_punch(app, which); break;
     case BTN_CLICK: app->metronome = !app->metronome; app->player.metronome = app->metronome; break;
     case BTN_CYCLE: toggle_cycle(app); break;
     default: break;
@@ -1805,6 +1889,8 @@ void app_action(App *app, int action) {
     case A_MODE_MERGE: app->rec_mode = REC_MERGE; break;
     case A_MODE_REPLACE: app->rec_mode = REC_REPLACE; break;
     case A_ARM: app->armed = !app->armed; break;
+    case A_PUNCH_IN: toggle_punch(app, BTN_PUNCH_IN); break;
+    case A_PUNCH_OUT: toggle_punch(app, BTN_PUNCH_OUT); break;
     case A_METRO: app->metronome = !app->metronome; app->player.metronome = app->metronome; break;
     case A_CYCLE: toggle_cycle(app); break;
     case A_SET_LEFT: set_locators(app, song_position(app), app->right_loc); restart_if_playing(app); break;
@@ -2069,6 +2155,8 @@ static int handle_key(App *app, int key, int mods) {
     case SDLK_r: app_action(app, A_ARM); return 1;
     case SDLK_m: app_action(app, A_METRO); return 1;
     case SDLK_c: app_action(app, A_CYCLE); return 1;
+    case SDLK_i: app_action(app, A_PUNCH_IN); return 1;
+    case SDLK_o: app_action(app, A_PUNCH_OUT); return 1;
     case SDLK_s: app_action(app, A_SOLO); return 1;
     case SDLK_q: app_action(app, A_OVER_QUANTIZE); return 1;
     case SDLK_w: app_action(app, A_NOTE_ON_QUANTIZE); return 1;

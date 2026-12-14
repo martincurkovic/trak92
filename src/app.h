@@ -55,7 +55,7 @@ enum { A_RECENT0 = 170 };
 enum { A_DRUM_TRACK = 180, A_DRUM_SOUND, A_DRUM_NAME, A_DRUM_STANDARD };
 
 /* The Master Track window and the tempo changes in it. */
-enum { A_MASTER = 190, A_TEMPO_ADD, A_SIG_ADD, A_MASTER_EDIT, A_MASTER_DELETE };
+enum { A_MASTER = 190, A_TEMPO_ADD, A_SIG_ADD, A_MASTER_EDIT, A_MASTER_DELETE, A_PUNCH_IN, A_PUNCH_OUT };
 
 enum { MOD_CMD = 1, MOD_SHIFT = 2, MOD_ALT = 4 };
 
@@ -93,6 +93,9 @@ typedef struct App {
 
     int recording;
     int record_start;           /* tick the take began at */
+    int record_end;             /* a take that ends by itself (punch out): the tick it ends at, else 0 */
+    int record_exact;           /* a punched take: anything before record_start is not part of it (not even a warm-up note) */
+    int punch_in, punch_out;    /* settings: recording starts at the left locator / ends at the right one (not saved) */
     Event *capture;             /* what has arrived so far, absolute ticks */
     int ncapture, ccapture;
 

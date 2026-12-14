@@ -19,6 +19,9 @@ int  recording_build(const Event *messages, int n, int start_tick, Take *out);
  * whose release arrives "before" its press was held across the loop end, and lasts until
  * `loop_end`. loop_end <= start_tick behaves like recording_build. */
 int  recording_build_loop(const Event *messages, int n, int start_tick, int loop_end, Take *out);
+/* The same for a take punched in and out: only the messages from start_tick to end_tick are kept (a note-off before the
+ * start, or anything after the end, is not part of it), and a note still held at end_tick ends there, as the take does. */
+int  recording_build_range(const Event *messages, int n, int start_tick, int end_tick, Take *out);
 void take_free(Take *t);
 
 #endif

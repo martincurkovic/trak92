@@ -1424,13 +1424,15 @@ static void test_transport_keys(void) {
     app_key(&app, SDLK_SLASH, 0);
     CHECK(!app.cycle);
 
-    /* * starts a take at once and ends it; it leaves the track armed */
+    /* * starts a take at once; pressed again it punches out, and the song carries on until stopped */
     app.armed = 0;
     app.player.playhead = 0;
     app_key(&app, SDLK_KP_MULTIPLY, 0);
     CHECK(app.armed && app.recording && app.player.playing);
     app_key(&app, SDLK_KP_MULTIPLY, 0);
-    CHECK(!app.recording && !app.player.playing);
+    CHECK(!app.recording && app.player.playing && !app.armed);
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(!app.player.playing);
     app.armed = 0;
 
     /* the keypad's digits belong to Arrange: with an editor in front they do nothing */
@@ -1891,7 +1893,7 @@ static void test_locators_and_cycle(void) {
 
     app_action(&app, A_COUNT_2);
     app_draw(&app, &fb);
-    CHECK(app.precount == 2 && tr->items[8].checked && !tr->items[6].checked);
+    CHECK(app.precount == 2 && menu_item(&app, A_COUNT_2)->checked && !menu_item(&app, A_COUNT_OFF)->checked);
     app_action(&app, A_COUNT_OFF);
     CHECK(app.precount == 0);
 
@@ -3789,7 +3791,7 @@ static void test_tooltips(void) {
     app_draw(&app, &fb);
 
     /* every transport control explains itself */
-    static const char *const expect[TRANSPORT_BUTTONS] = {"start", "Back one bar", "Forward one bar", "Stop", "Play", "Record", "metronome", "Cycle"};
+    static const char *const expect[TRANSPORT_BUTTONS] = {"start", "Back one bar", "Forward one bar", "Stop", "Play", "Record", "metronome", "Cycle", "Punch In", "Punch Out"};
     for (int i = 0; i < TRANSPORT_BUTTONS; i++) {
         Rect b = app.arrange.button[i];
         const char *tip = tip_at(&app, &fb, b.x + b.w / 2, b.y + b.h / 2);
@@ -4619,6 +4621,291 @@ static void test_time_signatures(void) {
     for (int i = 0; i < back.nsigs; i++) CHECK(back.sigs[i].bar == app.song.sigs[i].bar && back.sigs[i].num == app.song.sigs[i].num && back.sigs[i].den == app.song.sigs[i].den);
     song_free(&back);
     free(data);
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* -- punch in and out ------------------------------------------------------------------------------------- */
+
+/* Keep the app's loop turning until the take is over (the real loop calls app_update many times a second). */
+static int wait_until_not_recording(App *app, int timeout_ms) {
+    for (int waited = 0; waited < timeout_ms && app->recording; waited += 10) {
+        sleep_ms(10);
+        app_update(app);
+    }
+    return !app->recording;
+}
+
+/* A note of `pitch` starting within `tol` ticks of `tick` (the clock the notes are timed on is real). */
+static int has_note_near(App *app, int track, int tick, int pitch, int tol) {
+    for (int d = -tol; d <= tol; d++) if (has_note_at(app, track, tick + d, pitch)) return 1;
+    return 0;
+}
+
+static App *punch_app(App *app, Fb *fb) {
+    CHECK(app_init(app, &(AppOptions){NULL, NULL, NULL, 0, NULL, NULL}));
+    fb_resize(fb, 1100, 768);
+    app_draw(app, fb);
+    app->arrange.selected = 1;                               /* the Bass track: one part, 16 notes */
+    app->metronome = 0;
+    app->precount = 0;
+    app->armed = 0;
+    return app;
+}
+
+static void test_punch_by_hand(void) {
+    App app;
+    Fb fb = {0};
+    punch_app(&app, &fb);
+    int parts = app.song.tracks[1].nparts, notes = notes_of(&app, 1);
+
+    /* playing, not recording: Record punches in where the song is, with no restart and no count-in */
+    app.rec_mode = REC_NEW;
+    app.precount = 2;                                        /* a count-in is for recording from stopped: a punch has none */
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.player.playing && !app.recording && !app.armed);
+    sleep_ms(100);
+    app_update(&app);
+    double origin = app.player.origin;
+    click_button(&app, BTN_RECORD);
+    CHECK(app.recording && app.record_exact && app.armed && app.player.playing && !player_counting_in(&app.player));
+    CHECK(app.record_start > 20 && app.record_start < 700 && app.record_end == 0);
+    int punched_at = app.record_start;
+    CHECK(fabs(app.player.origin - origin) < 1e-9);          /* the song did not restart */
+    send_at(&app, origin + 0.03, 0x90, 50, 90);              /* before the punch in: not part of the take */
+    send_at(&app, origin + 0.04, 0x80, 50, 0);
+    send_at(&app, origin + 1.20, 0x90, 72, 100);             /* well after: inside the take */
+    send_at(&app, origin + 1.30, 0x80, 72, 0);
+    sleep_ms(1400);
+    app_update(&app);
+    CHECK(app.recording && app.ncapture == 2);
+    int out_tick = (int)player_position(&app.player, &app.song);
+    click_button(&app, BTN_RECORD);                          /* punch out: the song carries on */
+    CHECK(!app.recording && app.player.playing && !app.armed && !app.record_exact);
+    CHECK(app.song.tracks[1].nparts == parts + 1 && notes_of(&app, 1) == notes + 1);
+    const Part *rec = &app.song.tracks[1].parts[parts];
+    CHECK(rec->start == punched_at && rec->nnotes == 1 && rec->notes[0].pitch == 72);
+    CHECK(out_tick > rec->start && rec->start + rec->length <= out_tick + 40);                   /* a part ends where its last note does */
+    CHECK(has_note_near(&app, 1, 1152, 72, 3));                                                  /* 1.20 s in */
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(!app.player.playing);
+    app.precount = 0;
+
+    /* a second punch in and out in the same pass (each its own take, one undo step) */
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.song.tracks[1].nparts == parts);
+    app_key(&app, SDLK_z, MOD_CMD | MOD_SHIFT);
+    CHECK(app.song.tracks[1].nparts == parts + 1);
+
+    /* the keypad's * does the same: stopped it arms and plays, playing it punches out, again in */
+    app.armed = 0;
+    app.player.playhead = 0;
+    app_key(&app, SDLK_KP_MULTIPLY, 0);
+    CHECK(app.recording && app.player.playing && !app.record_exact);       /* from stopped: a take from the start */
+    app_key(&app, SDLK_KP_MULTIPLY, 0);
+    CHECK(!app.recording && app.player.playing);
+    app_key(&app, SDLK_KP_MULTIPLY, 0);
+    CHECK(app.recording && app.record_exact && app.player.playing);
+    app_key(&app, SDLK_SPACE, 0);                            /* Stop also ends the take, at the position */
+    CHECK(!app.recording && !app.player.playing);
+
+    /* during the count-in there is nothing to punch out of: Record stops it */
+    app.precount = 1;
+    app.armed = 1;
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.recording && player_counting_in(&app.player));
+    click_button(&app, BTN_RECORD);
+    CHECK(!app.recording && !app.player.playing);
+    app.precount = 0;
+
+    /* stopped, the button only arms and disarms */
+    app.armed = 0;
+    click_button(&app, BTN_RECORD);
+    CHECK(app.armed && !app.recording && !app.player.playing);
+    click_button(&app, BTN_RECORD);
+    CHECK(!app.armed);
+    fb_free(&fb);
+    app_close(&app);
+}
+
+static void test_punch_replace_range(void) {
+    App app;
+    Fb fb = {0};
+    punch_app(&app, &fb);
+    app.rec_mode = REC_REPLACE;
+    int before[64], nb = 0;
+    for (int i = 0; i < app.song.tracks[1].nparts; i++)
+        for (int j = 0; j < app.song.tracks[1].parts[i].nnotes; j++)
+            before[nb++] = app.song.tracks[1].parts[i].start + app.song.tracks[1].parts[i].notes[j].tick;
+    CHECK(nb == 16);
+    app_key(&app, SDLK_SPACE, 0);
+    sleep_ms(80);
+    app_update(&app);
+    double origin = app.player.origin;
+    click_button(&app, BTN_RECORD);
+    int from = app.record_start;
+    send_at(&app, origin + 0.30, 0x90, 99, 100);
+    send_at(&app, origin + 0.35, 0x80, 99, 0);
+    sleep_ms(600);
+    app_update(&app);
+    int to = (int)player_position(&app.player, &app.song);
+    click_button(&app, BTN_RECORD);
+    CHECK(!app.recording);
+    app_key(&app, SDLK_SPACE, 0);
+    /* every old note that began inside the punched range is gone; the ones outside are all still there */
+    int kept_outside = 0, expected_outside = 0, inside_left = 0;
+    for (int i = 0; i < nb; i++) expected_outside += before[i] < from || before[i] >= to;
+    for (int i = 0; i < app.song.tracks[1].nparts; i++)
+        for (int j = 0; j < app.song.tracks[1].parts[i].nnotes; j++) {
+            const Note *n = &app.song.tracks[1].parts[i].notes[j];
+            int at = app.song.tracks[1].parts[i].start + n->tick;
+            if (n->pitch == 99) continue;
+            if (at >= from && at < to) inside_left++; else kept_outside++;
+        }
+    CHECK(inside_left == 0 && kept_outside == expected_outside && expected_outside < nb);
+    CHECK(has_note_near(&app, 1, 288, 99, 3));
+    fb_free(&fb);
+    app_close(&app);
+}
+
+static void test_automatic_punch(void) {
+    App app;
+    Fb fb = {0};
+    punch_app(&app, &fb);
+    int parts = app.song.tracks[1].nparts;
+    app.left_loc = 240;                                      /* 0.25 s in */
+    app.right_loc = 720;                                     /* 0.75 s in */
+
+    /* the switches: buttons, keys and the menu, which shows them ticked */
+    click_button(&app, BTN_PUNCH_IN);
+    app_key(&app, SDLK_o, 0);
+    CHECK(app.punch_in && app.punch_out);
+    app_draw(&app, &fb);
+    CHECK(menu_item(&app, A_PUNCH_IN)->checked && menu_item(&app, A_PUNCH_OUT)->checked);
+    app_action(&app, A_PUNCH_IN);
+    app_action(&app, A_PUNCH_IN);
+    CHECK(app.punch_in);
+    CHECK(app.arrange.button[BTN_PUNCH_IN].w > 0 && app.arrange.button[BTN_PUNCH_OUT].w > 0 &&
+          app.arrange.button[BTN_PUNCH_OUT].x > app.arrange.button[BTN_PUNCH_IN].x);
+
+    /* play from the start, not armed: the take waits for the left locator, then ends at the right one by itself */
+    app.rec_mode = REC_NEW;
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.player.playing && app.recording && app.record_exact && app.record_start == 240 && app.record_end == 720);
+    CHECK(!app.armed);
+    app_draw(&app, &fb);
+    double origin = app.player.origin;
+    send_at(&app, origin + 0.104, 0x90, 50, 90);             /* tick 100: before the locator, a warm-up */
+    send_at(&app, origin + 0.110, 0x80, 50, 0);
+    send_at(&app, origin + 0.417, 0x90, 60, 100);            /* tick 400 */
+    send_at(&app, origin + 0.520, 0x80, 60, 0);              /* tick 500 */
+    send_at(&app, origin + 0.729, 0x90, 64, 80);             /* tick 700: still held when the punch ends at 720 */
+    send_at(&app, origin + 0.940, 0x90, 67, 70);             /* tick 900: after it */
+    send_at(&app, origin + 0.990, 0x80, 67, 0);
+    app_update(&app);
+    CHECK(app.recording && app.ncapture == 5);               /* the warm-up was never kept */
+    CHECK(wait_until_not_recording(&app, 2500));
+    CHECK(app.player.playing);                               /* playback carries on */
+    CHECK(app.song.tracks[1].nparts == parts + 1);
+    const Part *rec = &app.song.tracks[1].parts[parts];
+    CHECK(rec->start == 240 && rec->nnotes == 2 && rec->length >= 470 && rec->length <= 490);
+    int found60 = 0, found64 = 0;
+    for (int i = 0; i < rec->nnotes; i++) {
+        if (rec->notes[i].pitch == 60) { found60 = 1; CHECK(rec->notes[i].tick >= 158 && rec->notes[i].tick <= 164 && rec->notes[i].length >= 98 && rec->notes[i].length <= 106); }
+        if (rec->notes[i].pitch == 64) { found64 = 1; CHECK(rec->notes[i].length >= 14 && rec->notes[i].length <= 26); }     /* closed at the right locator */
+    }
+    CHECK(found60 && found64);
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(!app.player.playing);
+
+    /* stopped before the left locator: no take at all, not even an empty one that erases (Replace) */
+    app.rec_mode = REC_REPLACE;
+    app.left_loc = 1920;
+    app.right_loc = 3840;
+    app.player.playhead = 0;
+    int depth = app.history.npast, notes = notes_of(&app, 1);
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.recording && app.record_start == 1920);
+    app_draw(&app, &fb);
+    sleep_ms(60);
+    app_update(&app);
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(!app.recording && app.history.npast == depth && notes_of(&app, 1) == notes);
+
+    /* starting after the left locator: it has been passed, nothing is recorded */
+    app.left_loc = 240;
+    app.right_loc = 720;
+    app.player.playhead = 480;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.player.playing && !app.recording);
+    app_key(&app, SDLK_SPACE, 0);
+
+    /* Record armed with Punch In: play starts at the left locator (after the count-in), recording from there */
+    app.rec_mode = REC_NEW;
+    app.armed = 1;
+    app.punch_out = 0;
+    app.precount = 1;
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.player.playing && app.recording && player_counting_in(&app.player));
+    CHECK(app.player.start_tick == 240 && app.record_start == 240 && !app.record_exact && app.record_end == 0);
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(!app.recording);
+
+    /* armed with Punch Out only: a take from where play starts, ended by the right locator */
+    app.punch_in = 0;
+    app.punch_out = 1;
+    app.precount = 0;
+    app.armed = 1;
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.recording && app.record_start == 0 && app.record_end == 720 && !app.record_exact);
+    origin = app.player.origin;
+    send_at(&app, origin + 0.30, 0x90, 70, 100);
+    send_at(&app, origin + 0.40, 0x80, 70, 0);
+    CHECK(wait_until_not_recording(&app, 2500));
+    CHECK(app.player.playing && !app.armed && app.song.tracks[1].nparts == parts + 2);
+    rec = &app.song.tracks[1].parts[parts + 1];
+    CHECK(rec->nnotes == 1 && rec->start == 0 && rec->notes[0].pitch == 70);
+    app_key(&app, SDLK_SPACE, 0);
+
+    /* round a loop the locators are the loop: punching is ignored, the cycle take is as it always was */
+    app.cycle = 1;
+    app.punch_in = 1;
+    app.armed = 1;
+    app.left_loc = 0;
+    app.right_loc = 1920;
+    app.player.playhead = 480;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.recording && app.player.looping && app.record_loop_end == 1920 && !app.record_exact && app.record_end == 0);
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(!app.recording);
+
+    /* not while a take is under way: the switches hold still */
+    app.cycle = 0;
+    app.player.playhead = 0;
+    app.armed = 1;
+    app.punch_in = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.recording);
+    click_button(&app, BTN_PUNCH_IN);
+    app_key(&app, SDLK_i, 0);
+    app_action(&app, A_PUNCH_OUT);
+    CHECK(!app.punch_in && app.punch_out);
+    app_draw(&app, &fb);
+    CHECK(menu_item(&app, A_PUNCH_IN)->disabled);
+    app_key(&app, SDLK_SPACE, 0);
+    app.armed = 0;
+
+    /* hover help */
+    app.tips.delay = 0.0;
+    Rect b = app.arrange.button[BTN_PUNCH_IN];
+    CHECK(has(tip_at(&app, &fb, b.x + b.w / 2, b.y + b.h / 2), "Punch In"));
+    b = app.arrange.button[BTN_PUNCH_OUT];
+    CHECK(has(tip_at(&app, &fb, b.x + b.w / 2, b.y + b.h / 2), "Punch Out"));
+    app_mouse_move(&app, 5, 5);
     fb_free(&fb);
     app_close(&app);
 }
@@ -5706,6 +5993,7 @@ int main(int argc, char **argv) {
     if (WANT("drummap")) test_drum_map();
     if (WANT("master")) test_tempo_changes();
     if (WANT("sigs")) test_time_signatures();
+    if (WANT("punch")) { test_punch_by_hand(); test_punch_replace_range(); test_automatic_punch(); }
     if (WANT("ruler")) test_keyedit_ruler();
     if (WANT("ends")) test_part_ends();
     if (WANT("resize")) test_editor_resize();
