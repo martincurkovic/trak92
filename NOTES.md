@@ -145,6 +145,12 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
   1 / 2 are the locators (Shift sets them), 3-8 are cue points 3-8, 9 is the last stop (`App.last_stop`, session state
   like the cue points) and `/` is Cycle. `(` and `)` are not distinct keys on a Mac keyboard (Shift+9 and Shift+0, which
   already store cue 9 and cue 0), so rewind and fast forward stay on the transport buttons.
+- **Preferences are a small plain-text file under `~/Library/Application Support/Miditrak`.** The app has no path of
+  its own: `main.c` makes the folder and passes `preferences` and `Backup.mid` with the options, so tests (which pass
+  none) never touch a real one. The format is one `key value` line each, so it can be read and edited by hand and a
+  missing file means the defaults. Auto save writes that backup copy, never the document, so the unsaved-changes state
+  and undo are untouched; the recent files are rebuilt into the File menu from the list rather than kept as five fixed,
+  mostly empty items.
 - **Resizable windows.** A panel sets `resizable` and a minimum size; the window manager draws the grow box over the
   panel's lower right corner and does the drag. Editors lay out from their content size every draw, so they need
   nothing else. The manager remembers the size per panel kind (the first 16 kinds), not per part.

@@ -161,7 +161,7 @@ static void test_dimmed_items(void) {
     /* a fresh app has nothing to undo: Undo is dimmed, clicking it does nothing and the
      * menu stays open (it never "chooses" a disabled item) */
     App app;
-    CHECK(app_init(&app, &(AppOptions){NULL, NULL, NULL, 0}));
+    CHECK(app_init(&app, &(AppOptions){NULL, NULL, NULL, 0, NULL, NULL}));
     Fb fb = {0};
     CHECK(fb_resize(&fb, 640, 480));
     app_draw(&app, &fb);
@@ -201,7 +201,7 @@ static void test_dimmed_items(void) {
 static void test_robust_drawing(void) {
     /* every window size down to the minimum, and a song far taller than the window */
     App app;
-    AppOptions opt = {NULL, NULL, NULL, 0};
+    AppOptions opt = {NULL, NULL, NULL, 0, NULL, NULL};
     CHECK(app_init(&app, &opt));
     for (int i = 0; i < 80; i++) {
         Track *t = song_add_track(&app.song, "A track with a very long name that must be clipped", i % 16);
@@ -299,7 +299,7 @@ static void edit_something(App *app) {                         /* any undoable c
 static void fresh_in_files(App *app, Fb *fb, const char *file) {
     char path[400];
     if (file) in_dir(path, sizeof path, file);
-    CHECK(app_init(app, &(AppOptions){file ? path : NULL, NULL, NULL, 0}));
+    CHECK(app_init(app, &(AppOptions){file ? path : NULL, NULL, NULL, 0, NULL, NULL}));
     fb_resize(fb, 800, 600);
     app_draw(app, fb);
 }
@@ -341,14 +341,14 @@ static void test_files(void) {
     app_close(&app);
 
     /* a missing or broken file given on the command line is an error, not a crash */
-    AppOptions bad = {"build/no-such-file.mid", NULL, NULL, 0};
+    AppOptions bad = {"build/no-such-file.mid", NULL, NULL, 0, NULL, NULL};
     CHECK(!app_init(&app, &bad));
     char junk_path[400];
     in_dir(junk_path, sizeof junk_path, "junk.mid");
     FILE *f = fopen(junk_path, "wb");
     fputs("this is not a midi file at all", f);
     fclose(f);
-    AppOptions junk = {junk_path, NULL, NULL, 0};
+    AppOptions junk = {junk_path, NULL, NULL, 0, NULL, NULL};
     CHECK(!app_init(&app, &junk));
 
     /* the File menu: only Revert is dimmed, and only because there is nothing saved to go back to */
@@ -815,7 +815,7 @@ static void take(App *app, int mode, double from, int with_note, int hold_ms) {
 
 static void test_recording_modes(void) {
     App app;
-    CHECK(app_init(&app, &(AppOptions){NULL, NULL, NULL, 0}));
+    CHECK(app_init(&app, &(AppOptions){NULL, NULL, NULL, 0, NULL, NULL}));
     Fb fb = {0};
     fb_resize(&fb, 1024, 768);
     app_draw(&app, &fb);
@@ -899,7 +899,7 @@ static void test_recording_modes(void) {
     app_close(&app);
 
     /* recording into a song with no tracks makes one */
-    CHECK(app_init(&app, &(AppOptions){NULL, NULL, NULL, 0}));
+    CHECK(app_init(&app, &(AppOptions){NULL, NULL, NULL, 0, NULL, NULL}));
     song_free(&app.song);
     song_init(&app.song, 480);
     CHECK(app.song.ntracks == 0);
@@ -909,7 +909,7 @@ static void test_recording_modes(void) {
     app_close(&app);
 
     /* closing the app mid-take keeps what was played instead of crashing or leaking it */
-    CHECK(app_init(&app, &(AppOptions){NULL, NULL, NULL, 0}));
+    CHECK(app_init(&app, &(AppOptions){NULL, NULL, NULL, 0, NULL, NULL}));
     app.armed = 1;
     app_key(&app, SDLK_SPACE, 0);
     send_at(&app, app.player.origin + 0.05, 0x90, 60, 100);
@@ -921,7 +921,7 @@ static void test_recording_modes(void) {
 
 static void test_tempo_editing(void) {
     App app;
-    CHECK(app_init(&app, &(AppOptions){NULL, NULL, NULL, 0}));
+    CHECK(app_init(&app, &(AppOptions){NULL, NULL, NULL, 0, NULL, NULL}));
     Fb fb = {0};
     fb_resize(&fb, 1024, 768);
     app_draw(&app, &fb);
@@ -999,7 +999,7 @@ static void test_tempo_editing(void) {
 
 static void test_arm_box_and_readout(void) {
     App app;
-    CHECK(app_init(&app, &(AppOptions){NULL, NULL, NULL, 0}));
+    CHECK(app_init(&app, &(AppOptions){NULL, NULL, NULL, 0, NULL, NULL}));
     Fb fb = {0};
     fb_resize(&fb, 1024, 768);
     app_draw(&app, &fb);
@@ -1031,7 +1031,7 @@ static void test_recording_from_real_midi(void) {
     if (!keyboard) return;
     sleep_ms(50);
     App app;
-    CHECK(app_init(&app, &(AppOptions){NULL, NULL, "miditrak-e2e-keyboard", 1}));
+    CHECK(app_init(&app, &(AppOptions){NULL, NULL, "miditrak-e2e-keyboard", 1, NULL, NULL}));
     CHECK(app.midi_in != NULL);
     if (!app.midi_in) { midiout_close(keyboard); app_close(&app); return; }
     app.rec_mode = REC_NEW;
@@ -1085,9 +1085,110 @@ static int count_kind(App *app, int kind) {
 }
 
 static void fresh_app(App *app, Fb *fb) {
-    CHECK(app_init(app, &(AppOptions){NULL, NULL, NULL, 0}));
+    CHECK(app_init(app, &(AppOptions){NULL, NULL, NULL, 0, NULL, NULL}));
     fb_resize(fb, 1024, 768);
     app_draw(app, fb);
+}
+
+/* -- preferences, recent files and auto save ------------------------------------------------------ */
+
+static void test_preferences(void) {
+    make_files_dir();
+    char prefs[400], backup[400], song[400];
+    in_dir(prefs, sizeof prefs, "preferences");
+    in_dir(backup, sizeof backup, "Backup.mid");
+    in_dir(song, sizeof song, "recent-song.mid");
+    write_song("recent-song.mid", 2);
+
+    App app;
+    Fb fb = {0};
+    AppOptions opt = {NULL, NULL, NULL, 0, prefs, backup};
+    CHECK(app_init(&app, &opt));
+    fb_resize(&fb, 1024, 768);
+    app_draw(&app, &fb);
+    CHECK(app.tips.enabled && app.prefs.remember_zoom && app.prefs.autosave_minutes == 0);
+    int depth = app.history.npast;
+
+    /* the dialog: hover help off, remembering off, auto save every 5 minutes; no undo step */
+    app_action(&app, A_PREFS);
+    Panel *pd = wm_find(&app.wm, PANEL_PREFS);
+    CHECK(pd && pd->modal && wm_modal(&app.wm));
+    app_draw(&app, &fb);
+    Fb small = {0};
+    CHECK(fb_resize(&small, 320, 240));
+    app_draw(&app, &small);                                   /* it fits the smallest window */
+    fb_free(&small);
+    Rect c = chrome_content(pd->rect);
+    app_mouse_down(&app, c.x + 16, c.y + 22 + 6);
+    app_mouse_up(&app, c.x + 16, c.y + 22 + 6);
+    app_mouse_down(&app, c.x + 16, c.y + 22 + 26 + 6);
+    app_mouse_up(&app, c.x + 16, c.y + 22 + 26 + 6);
+    app_key(&app, SDLK_TAB, 0);                               /* the minutes field */
+    app_key(&app, SDLK_5, 0);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(wm_find(&app.wm, PANEL_PREFS) == NULL);
+    CHECK(!app.tips.enabled && !app.prefs.remember_zoom && app.prefs.autosave_minutes == 5);
+    CHECK(app.history.npast == depth);
+    app_draw(&app, &fb);
+
+    /* Cancel leaves everything as it was */
+    app_action(&app, A_PREFS);
+    pd = wm_find(&app.wm, PANEL_PREFS);
+    CHECK(pd != NULL);
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(app.prefs.autosave_minutes == 5);
+
+    /* the file keeps them; and a remembered zoom comes back on the next run */
+    app_action(&app, A_PREFS);
+    pd = wm_find(&app.wm, PANEL_PREFS);
+    CHECK(pd != NULL);
+    app_draw(&app, &fb);
+    c = chrome_content(pd->rect);
+    app_mouse_down(&app, c.x + 16, c.y + 22 + 26 + 6);        /* remembering back on */
+    app_mouse_up(&app, c.x + 16, c.y + 22 + 26 + 6);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.prefs.remember_zoom);
+    double was = app.arrange.px_per_tick;
+    app_action(&app, A_ZOOM_IN);
+    CHECK(app.arrange.px_per_tick > was);
+    double zoom = app.arrange.px_per_tick;
+    app_close(&app);
+
+    CHECK(app_init(&app, &opt));
+    fb_resize(&fb, 1024, 768);
+    app_draw(&app, &fb);
+    CHECK(!app.tips.enabled && app.prefs.remember_zoom && app.arrange.px_per_tick == zoom);
+    CHECK(app.prefs.autosave_minutes == 5);
+
+    /* opening a file puts it in the File menu, and the menu item opens it again */
+    app_open_file(&app, song);
+    CHECK(app.prefs.nrecent == 1 && strcmp(app.prefs.recent[0], song) == 0);
+    app_draw(&app, &fb);
+    const MenuItem *recent = menu_item(&app, A_RECENT0);
+    CHECK(recent && strstr(recent->label, "recent-song.mid") != NULL);
+    app.song.tracks[0].mute = 1;                              /* something to keep the same file */
+    app_action(&app, A_RECENT0);
+    CHECK(app.wm.n == 0 && app.song.tracks[0].mute == 0);     /* reloaded from the file */
+    CHECK(app.arrange.px_per_tick == zoom);                   /* opening a file keeps the zoom */
+
+    /* auto save writes a backup copy, not the document, and leaves the song dirty */
+    CHECK(app_push_undo(&app));
+    app.song.tracks[0].parts[0].notes[0].pitch = 71;
+    app.last_autosave = 0;                                    /* as if the interval had passed */
+    app_update(&app);
+    CHECK(app_dirty(&app));
+    Song saved;
+    const char *err = NULL;
+    CHECK(smf_load(backup, &saved, &err));
+    CHECK(saved.ntracks == app.song.ntracks && saved.tracks[0].parts[0].notes[0].pitch == 71);
+    song_free(&saved);
+
+    app_close(&app);
+    remove(prefs);
+    remove(backup);
+    remove(song);
+    remove_files_dir();
+    fb_free(&fb);
 }
 
 /* -- the numeric keypad's transport keys ----------------------------------------------------------- */
@@ -2315,7 +2416,7 @@ static void test_arrange_drag(void) {
 static void test_arrange_scrolling(void) {
     App app;
     Fb fb = {0};
-    CHECK(app_init(&app, &(AppOptions){NULL, NULL, NULL, 0}));
+    CHECK(app_init(&app, &(AppOptions){NULL, NULL, NULL, 0, NULL, NULL}));
     fb_resize(&fb, 640, 300);                                          /* a short window: a few rows */
     app_draw(&app, &fb);
     CHECK(arr_ensure_tracks(&app.song, 30));
@@ -4400,7 +4501,7 @@ static void test_edge_scroll(void) {
 
     /* Arrange: the same for parts, along time and down the track list */
     Fb small = {0};
-    CHECK(app_init(&app, &(AppOptions){NULL, NULL, NULL, 0}));
+    CHECK(app_init(&app, &(AppOptions){NULL, NULL, NULL, 0, NULL, NULL}));
     fb_resize(&small, 640, 300);
     app_draw(&app, &small);
     CHECK(arr_ensure_tracks(&app.song, 30));
@@ -4535,13 +4636,14 @@ int main(int argc, char **argv) {
     const char *only = argc > 1 ? argv[1] : NULL;     /* e.g. `test_app files,e2e` to run part of it */
 #define WANT(name) (!only || strstr(only, name))
     App app;
-    AppOptions opt = {NULL, NULL, NULL, 0};
+    AppOptions opt = {NULL, NULL, NULL, 0, NULL, NULL};
     CHECK(app_init(&app, &opt));
     Fb fb = {0};
     CHECK(fb_resize(&fb, 1024, 768));
 
     if (WANT("transport")) test_transport(&app, &fb);
     if (WANT("tkeys")) test_transport_keys();
+    if (WANT("prefs")) test_preferences();
     if (WANT("mute")) test_mute_and_undo(&app, &fb);
     if (WANT("selection")) test_selection_and_menus(&app, &fb);
 

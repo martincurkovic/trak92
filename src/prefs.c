@@ -1,0 +1,76 @@
+#include "prefs.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+void prefs_init(Prefs *p) {
+    memset(p, 0, sizeof *p);
+    p->tips = 1;
+    p->remember_zoom = 1;
+}
+
+/* Trim the line ending; return the value after the first space, or NULL if it has none. */
+static char *value_of(char *line) {
+    size_t n = strlen(line);
+    while (n && (line[n - 1] == '\n' || line[n - 1] == '\r')) line[--n] = 0;
+    char *space = strchr(line, ' ');
+    if (!space) return NULL;
+    *space = 0;
+    return space + 1;
+}
+
+static int clamp_minutes(int m) {
+    if (m <= 0) return 0;
+    if (m < 2) return 2;
+    return m > 30 ? 30 : m;
+}
+
+int prefs_load(Prefs *p, const char *path) {
+    if (!path || !path[0]) return 0;
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    char line[PREFS_PATH_MAX + 32];
+    while (fgets(line, sizeof line, f)) {
+        char *v = value_of(line);
+        if (!v) continue;
+        if (strcmp(line, "tips") == 0) p->tips = atoi(v) != 0;
+        else if (strcmp(line, "remember_zoom") == 0) p->remember_zoom = atoi(v) != 0;
+        else if (strcmp(line, "arrange_zoom") == 0) {
+            double z = atof(v);
+            p->arrange_zoom = z > 0 ? z : 0;
+        } else if (strcmp(line, "autosave") == 0) {
+            p->autosave_minutes = clamp_minutes(atoi(v));
+        } else if (strcmp(line, "recent") == 0 && p->nrecent < PREFS_MAX_RECENT && v[0]) {
+            snprintf(p->recent[p->nrecent], PREFS_PATH_MAX, "%s", v);
+            p->nrecent++;
+        }
+    }
+    fclose(f);
+    return 1;
+}
+
+int prefs_save(const Prefs *p, const char *path) {
+    if (!path || !path[0]) return 0;
+    FILE *f = fopen(path, "w");
+    if (!f) return 0;
+    fprintf(f, "tips %d\n", p->tips ? 1 : 0);
+    fprintf(f, "remember_zoom %d\n", p->remember_zoom ? 1 : 0);
+    fprintf(f, "arrange_zoom %.6g\n", p->remember_zoom && p->arrange_zoom > 0 ? p->arrange_zoom : 0.0);
+    fprintf(f, "autosave %d\n", clamp_minutes(p->autosave_minutes));
+    for (int i = 0; i < p->nrecent && i < PREFS_MAX_RECENT; i++)
+        if (p->recent[i][0]) fprintf(f, "recent %s\n", p->recent[i]);
+    int ok = fclose(f) == 0;
+    return ok;
+}
+
+void prefs_add_recent(Prefs *p, const char *path) {
+    if (!path || !path[0]) return;
+    int at = -1;
+    for (int i = 0; i < p->nrecent; i++) if (strcmp(p->recent[i], path) == 0) { at = i; break; }
+    if (at < 0) {                                       /* a new one: make room at the top */
+        at = p->nrecent < PREFS_MAX_RECENT ? p->nrecent++ : PREFS_MAX_RECENT - 1;
+    }
+    for (int i = at; i > 0; i--) snprintf(p->recent[i], PREFS_PATH_MAX, "%s", p->recent[i - 1]);
+    snprintf(p->recent[0], PREFS_PATH_MAX, "%s", path);
+}

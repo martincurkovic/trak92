@@ -8,7 +8,7 @@
 
 #include "wm.h"
 
-enum { PANEL_FILE = 10, PANEL_ALERT = 11, PANEL_PROMPT = 12 };
+enum { PANEL_FILE = 10, PANEL_ALERT = 11, PANEL_PROMPT = 12, PANEL_PREFS = 13 };
 
 /* The character a key types in a text field, or 0: letters (shifted for capitals), digits, space and a few
  * safe symbols (. - _ ( ) # + '), never '/' or ':'. The keyboard is assumed US, as SDL keycodes are. */
@@ -36,6 +36,14 @@ Panel *prompt_fields_new(int canvas_w, int canvas_h, const char *title, const Pr
                          int numeric);
 /* An answered prompt's text: field `index` in out. The answer is 0 while open, 1 for OK, -1 for Cancel. */
 int    prompt_field_result(const Panel *p, int index, char *out, size_t size);
+
+/* -- Preferences ------------------------------------------------------------- */
+
+/* Hover help, remembering the Arrange zoom, and the auto-save interval, with OK and Cancel. */
+Panel *prefsdialog_new(int canvas_w, int canvas_h, int tips, int remember_zoom, int autosave_minutes);
+int    prefsdialog_result(const Panel *p);          /* 0 while open, 1 OK, -1 cancelled */
+/* The answers, once answered (or while open): 1/0 for the two switches, 0-30 for the minutes. */
+void   prefsdialog_values(const Panel *p, int *tips, int *remember_zoom, int *autosave_minutes);
 
 /* -- Alert ------------------------------------------------------------------ */
 

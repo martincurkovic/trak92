@@ -24,10 +24,10 @@ Needs SDL2 (`brew install sdl2`) and the Xcode command-line tools.
 
     ./build/miditrak --shot out.bmp 640x480  render one frame to a BMP, no window
     ./build/miditrak --shot out.bmp 640x480 3   ... with menu 3 (Options) open
-    ./build/miditrak --shot out.bmp 640x480 key drum list open save ask metro
+    ./build/miditrak --shot out.bmp 640x480 key drum list open save ask metro prefs
                                               ... with windows open: editors, the Open and
                                               Save As dialogs, the unsaved-changes alert, the
-                                              Metronome dialog
+                                              Metronome and Preferences dialogs
     ./build/miditrak --shot out.bmp 640x480 key keyzoom
                                               ... Key Edit one step in along time and in pitch
     ./build/miditrak --bench                 time draw / present / live-resize steps
@@ -105,9 +105,10 @@ across the loop end is released at it. The Transport menu also has Go to Left / 
 **Taller Tracks / Shorter Tracks** (Cmd+= / Cmd+-) changes the height of the tracks. A bigger track makes a part's end
 handles bigger too, which helps when you are looping or resizing. With Key Edit in front the same two commands zoom
 *its* time axis and its pitch rows (the piano keys get taller), so what you edit is what zooms. All of them step
-through a few fixed sizes, keep what is in the middle of the view there, and stop (and dim) at the ends. Each editor
-window starts at the default zoom. Key, Drum and List Edit have a **grow box** in their lower right corner: drag it to
-resize the window. Each kind of window comes back at the size you last left it.
+through a few fixed sizes, keep what is in the middle of the view there, and stop (and dim) at the ends. Each
+editor window starts at the default zoom; Arrange's is remembered for the next run when **Preferences > Remember the
+Arrange zoom** is ticked (it is to begin with). Key, Drum and List Edit have a **grow box** in their lower right
+corner: drag it to resize the window. Each kind of window comes back at the size you last left it.
 
 **Resizing and looping parts.** Each part has two small handles at its right end. Drag the **lower** one (solid) to
 change the part's length: what a shorter part loses is only hidden, and comes back if you lengthen it again. Drag the
@@ -178,6 +179,14 @@ Anything that would throw away unsaved changes (New, Open, Quit, a file dropped 
 window) asks first: Save / Don't Save / Cancel. A dialog is modal: the menu bar, Arrange and
 every key but the dialog's are out of reach. Undoing back to the saved state still counts
 as changed (the safe way to be wrong).
+
+**Preferences...** (Options) has three settings: **Hover Help** on or off, **Remember the Arrange zoom**, and
+**Auto save** every 2-30 minutes (0 turns it off). They are kept in a plain text file,
+`~/Library/Application Support/Miditrak/preferences`, together with the recent-file list; with no home directory
+none of it is written. **Auto save** writes a backup copy of a song with unsaved changes to the same folder
+(`Backup.mid`), never the document itself and never clearing its changed state, so it can be opened like any other
+file after a crash. The **File** menu lists the last five files opened or saved; choosing one asks about unsaved
+changes first, as Open does.
 
 **Snap and Quantize** are two separate settings, as in Cubase, each a note value from 1/1 to 1/64
 with a triplet or dotted modifier (the two exclude each other). Both are shown in the Arrange info
@@ -268,6 +277,8 @@ plays).
     src/listedit.c   List Edit: every event as a row
     src/arrange.c    the Arrange window: a view over a Song (scrolling, selection, drag); reports clicks as events
     src/prompt.c     the modal text prompt: one to six fields, typed values (rename, channel, repeat, Metronome)
+    src/prefs.c      the preferences file: tips, zoom, auto save, recent files (pure, tested)
+    src/prefsdialog.c the Preferences dialog: two switches and the auto-save interval
     src/app.c        song + history + transport + menus; draws into an Fb
     src/demo.c       the built-in four-bar song
     src/main.c       event loop, CLI, --shot, --bench

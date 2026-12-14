@@ -1,0 +1,95 @@
+/* The preferences file: defaults, a round trip, hand-edited values and the recent-files list. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "check.h"
+#include "prefs.h"
+
+static void write_file(const char *path, const char *text) {
+    FILE *f = fopen(path, "w");
+    if (!f) { perror("fopen"); exit(2); }
+    fputs(text, f);
+    fclose(f);
+}
+
+int main(void) {
+    char dir[256], path[512], bad[600];
+    const char *base = getenv("TMPDIR");
+    snprintf(dir, sizeof dir, "%s/miditrak-prefs-XXXXXX", base && base[0] ? base : "/tmp");
+    if (!mkdtemp(dir)) { perror("mkdtemp"); return 2; }
+    snprintf(path, sizeof path, "%s/preferences", dir);
+    snprintf(bad, sizeof bad, "%s/no-such-dir/preferences", dir);
+
+    Prefs p;
+    prefs_init(&p);
+    CHECK(p.tips == 1 && p.remember_zoom == 1);
+    CHECK(p.arrange_zoom == 0 && p.autosave_minutes == 0 && p.nrecent == 0);
+
+    /* a missing or unnamed file is not an error: the defaults stand */
+    CHECK(!prefs_load(&p, path));
+    CHECK(!prefs_load(&p, NULL) && !prefs_load(&p, ""));
+    CHECK(p.tips == 1 && p.nrecent == 0);
+    CHECK(!prefs_save(&p, NULL) && !prefs_save(&p, ""));
+
+    /* a round trip keeps every setting, and recents stay newest first with spaces in the paths */
+    p.tips = 0;
+    p.remember_zoom = 1;
+    p.arrange_zoom = 0.08;
+    p.autosave_minutes = 10;
+    prefs_add_recent(&p, "/one/song one.mid");
+    prefs_add_recent(&p, "/two/song2.mid");
+    CHECK(prefs_save(&p, path));
+    Prefs q;
+    prefs_init(&q);
+    CHECK(prefs_load(&q, path) == 1);
+    CHECK(q.tips == 0 && q.remember_zoom == 1);
+    CHECK(q.arrange_zoom == 0.08 && q.autosave_minutes == 10);
+    CHECK(q.nrecent == 2 && strcmp(q.recent[0], "/two/song2.mid") == 0);
+    CHECK(strcmp(q.recent[1], "/one/song one.mid") == 0);
+
+    /* the zoom is only kept while it is being remembered */
+    q.remember_zoom = 0;
+    CHECK(prefs_save(&q, path));
+    prefs_init(&q);
+    CHECK(prefs_load(&q, path) && q.arrange_zoom == 0);
+
+    /* recents: an old one moves to the front, empty paths are ignored, the list is capped */
+    prefs_add_recent(&q, "/one/song one.mid");
+    CHECK(q.nrecent == 2 && strcmp(q.recent[0], "/one/song one.mid") == 0);
+    for (int i = 0; i < 8; i++) {
+        char name[64];
+        snprintf(name, sizeof name, "/song%d.mid", i);
+        prefs_add_recent(&q, name);
+    }
+    CHECK(q.nrecent == PREFS_MAX_RECENT && strcmp(q.recent[0], "/song7.mid") == 0);
+    prefs_add_recent(&q, "");
+    prefs_add_recent(&q, NULL);
+    CHECK(q.nrecent == PREFS_MAX_RECENT && strcmp(q.recent[0], "/song7.mid") == 0);
+
+    /* a hand-written file: unknown lines skipped, a blank one too, and what is missing keeps the defaults */
+    write_file(path, "tips 0\nunknown 5\n\narrange_zoom 0.16\nautosave 1\nrecent /a/b c.mid\nrecent \nremember_zoom 0\n");
+    prefs_init(&q);
+    CHECK(prefs_load(&q, path));
+    CHECK(q.tips == 0 && q.remember_zoom == 0);
+    CHECK(q.arrange_zoom == 0.16 && q.autosave_minutes == 2);        /* 1 minute becomes the book's 2 */
+    CHECK(q.nrecent == 1 && strcmp(q.recent[0], "/a/b c.mid") == 0);
+
+    /* numbers out of range are brought in, on loading and on saving */
+    write_file(path, "autosave 99\narrange_zoom -2\n");
+    prefs_init(&q);
+    CHECK(prefs_load(&q, path) && q.autosave_minutes == 30 && q.arrange_zoom == 0);
+    q.autosave_minutes = 99;
+    CHECK(prefs_save(&q, path));
+    prefs_init(&q);
+    CHECK(prefs_load(&q, path) && q.autosave_minutes == 30);
+
+    /* an unwritable place is not a crash */
+    CHECK(!prefs_save(&p, bad));
+    CHECK(!prefs_load(&p, bad));
+
+    remove(path);
+    rmdir(dir);
+    return finish();
+}

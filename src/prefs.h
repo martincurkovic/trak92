@@ -1,0 +1,28 @@
+/* Preferences that outlive a run: hover help, the Arrange zoom, auto save and the recent files.
+ *
+ * A plain text file, one setting per line, so it can be read and edited by hand. The app has no path of its
+ * own (tests pass none, so they never touch a real file): the platform layer picks one and hands it over.
+ * Loading only overwrites what the file has, so a missing or half-written file leaves the defaults. */
+#ifndef PREFS_H
+#define PREFS_H
+
+#define PREFS_MAX_RECENT 5
+#define PREFS_PATH_MAX 1024
+
+typedef struct {
+    int tips;                       /* hover help on */
+    int remember_zoom;              /* keep the Arrange zoom for next time */
+    double arrange_zoom;            /* pixels per tick, one of Arrange's steps; 0: the default */
+    int autosave_minutes;           /* 0 off, else 2-30 (the book's range) */
+    char recent[PREFS_MAX_RECENT][PREFS_PATH_MAX];   /* newest first */
+    int nrecent;
+} Prefs;
+
+void prefs_init(Prefs *p);
+/* 1 if the file was read; whatever it does not mention keeps what was there (so prefs_init first). */
+int  prefs_load(Prefs *p, const char *path);
+int  prefs_save(const Prefs *p, const char *path);          /* 1 on success */
+/* Newest first, one entry per file, empty paths ignored, at most PREFS_MAX_RECENT kept. */
+void prefs_add_recent(Prefs *p, const char *path);
+
+#endif

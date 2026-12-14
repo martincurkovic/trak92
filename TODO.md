@@ -10,10 +10,8 @@ reference only: describe what Cubase does, write our own code.
 
 ## Next up (suggested, in this order)
 
-1. **Auto save + recent files**, **preferences** (and make the Arrange zoom and tips-on/off part of them).
-   **S** each
-2. **Drum Map** and Drum Edit's info line / per-hit velocity. **M**
-3. Then the bigger ones: tempo and time-signature changes over time, punch in / out, Inspector play parameters.
+1. **Drum Map** and Drum Edit's info line / per-hit velocity. **M**
+2. Then the bigger ones: tempo and time-signature changes over time, punch in / out, Inspector play parameters.
 
 ## Suggested order (history)
 
@@ -47,6 +45,8 @@ reference only: describe what Cubase does, write our own code.
   the edge of Arrange or Key Edit scrolls the view
 - [x] A faint dotted bar grid behind the parts in Arrange
 - [x] The book's transport keys on the numeric keypad, and the last stop position on its 9
+- [x] A Preferences dialog (hover help, remembered Arrange zoom, auto save), a preferences file, a backup copy on
+  auto save, and the File menu's recent files
 
 ## Transport and recording
 
@@ -101,7 +101,7 @@ reference only: describe what Cubase does, write our own code.
 - [x] **Part resize and looping** by dragging the lower / upper right corner of a part (non-destructive; Unloop Parts).
 - [x] **Part mute** (Structure > Mute Parts; a muted part is still saved in a MIDI file, the mute itself is not).
 - [x] **Resizable editor windows** (grow box; each kind remembers its size) and **zoom in Arrange** (time, and track height).
-- [ ] Arrange zoom: remember it in a preference, add a zoom-to-fit and zoom with the mouse wheel. **S**
+- [ ] Arrange zoom: add a zoom-to-fit and zoom with the mouse wheel (it is remembered in the preferences now). **S**
 - [ ] **Move and copy tracks by dragging** in the list (there are menu commands). **S**
 - [ ] **Inspector** [4.1-4.2]: non-destructive *play parameters* per track and part. Each
   one applies at playback, never to the stored data:
@@ -160,8 +160,10 @@ reference only: describe what Cubase does, write our own code.
   choosing whether to split on loading, and keeping track names (format 0 has none).
 - [x] **Merge file into song** (File > Merge File...): tracks added below, scaled to this song's resolution.
 - [x] **Revert** to the last saved version.
-- [ ] **Auto save** and a recent-files list. **S**
-- [ ] **Preferences** ["Useful: the Preferences"]: default record mode, thru on / off, mouse speeder. **S**
+- [x] **Auto save** (a backup copy every 2-30 minutes, never the document) and a recent-files list in the File menu.
+- [x] **Preferences** ["Useful: the Preferences"]: a dialog for hover help, remembering the Arrange zoom and auto
+  save, kept in `~/Library/Application Support/Miditrak/preferences`. Still to do: default record mode, thru on / off,
+  mouse speeder. **S**
 - [ ] **Value entry the Mac way** [20.10]: double-click a value to type; click the
   top / bottom edge to raise / lower it (there is no right mouse button on a Mac). **S**
 - [ ] **About box with free events / parts** as the book describes [20.5], a nod to the

@@ -361,6 +361,15 @@ int arrange_zoom_time(Arrange *a, int delta) {
     return 1;
 }
 
+double arrange_zoom_value(const Arrange *a) { return ppt(a); }
+
+void arrange_restore_zoom(Arrange *a, double want) {
+    int at = 0;
+    for (int i = 1; i < NTIME_ZOOMS; i++)
+        if (fabs(TIME_ZOOMS[i] - want) < fabs(TIME_ZOOMS[at] - want)) at = i;
+    a->px_per_tick = TIME_ZOOMS[at];
+}
+
 int arrange_set_row_height(Arrange *a, int delta) {
     int at = 0;
     for (int i = 0; i < NROW_HEIGHTS; i++) if (ROW_HEIGHTS[i] == row_h(a)) at = i;

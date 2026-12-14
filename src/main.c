@@ -4,13 +4,14 @@
  *   miditrak --midi NAME                   send to the destination matching NAME
  *   miditrak --midi-in NAME                record from the source matching NAME
  *   miditrak --list-midi                   list MIDI destinations and sources, then exit
- *   miditrak --shot out.bmp [WxH] [N] [key] [drum] [list] [open] [save] [ask] [metro] [tall] [zoomin] [keyzoom] [hover=X,Y]
+ *   miditrak --shot out.bmp [WxH] [N] [key] [drum] [list] [open] [save] [ask] [metro] [prefs] [tall] [zoomin] [keyzoom] [hover=X,Y]
  *                                           render one frame to a BMP, no window: size, menu N open,
  *                                           windows opened first (editors, file dialogs, the unsaved-changes alert)
  *   miditrak --bench                       time drawing, presenting and live-resize steps */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #include <SDL.h>
 
@@ -42,6 +43,20 @@ static void redraw(void *ud, Fb *fb) { app_draw(ud, fb); }
 
 static void set_zoom(void *ud, int zoom) { screen_set_zoom(ud, zoom); }
 
+/* Make a directory and its parents (an existing one is fine): the preferences and the auto-save backup go
+ * under ~/Library/Application Support/Miditrak. */
+static void ensure_dir(const char *path) {
+    char buf[1024];
+    snprintf(buf, sizeof buf, "%s", path);
+    for (char *p = buf + 1; *p; p++) {
+        if (*p != '/') continue;
+        *p = 0;
+        mkdir(buf, 0755);
+        *p = '/';
+    }
+    mkdir(buf, 0755);
+}
+
 static int save_bmp(const Fb *fb, const char *path) {
     SDL_Surface *surf = SDL_CreateRGBSurfaceWithFormatFrom(fb->px, fb->w, fb->h, 32,
                                                            fb->w * 4, SDL_PIXELFORMAT_ARGB8888);
@@ -53,7 +68,7 @@ static int save_bmp(const Fb *fb, const char *path) {
 
 static int shot(const char *file, const char *path, int w, int h, int menu, int editors, int hover_x, int hover_y) {
     App app;
-    AppOptions opt = {file, NULL, NULL, 0};
+    AppOptions opt = {file, NULL, NULL, 0, NULL, NULL};
     if (!app_init(&app, &opt)) return 1;
     app.menubar.open = menu;
     app.mouse_x = 400;
@@ -70,6 +85,7 @@ static int shot(const char *file, const char *path, int w, int h, int menu, int 
     if (editors & 16) app_action(&app, A_SAVE_AS);
     if (editors & 32) { app_push_undo(&app); app_action(&app, A_QUIT); }
     if (editors & 256) app_action(&app, A_METRONOME_DIALOG);
+    if (editors & 1024) app_action(&app, A_PREFS);
     if (editors & 512) {                                   /* keyzoom: Key Edit one step in along time and in pitch */
         Panel *key = wm_find(&app.wm, PANEL_KEY);
         if (key) { wm_raise(&app.wm, key); app_action(&app, A_ZOOM_IN); app_action(&app, A_TALLER); }
@@ -93,7 +109,7 @@ static int bench(void) {
     if (SDL_Init(SDL_INIT_VIDEO) != 0) return 1;
     Screen screen;
     App app;
-    AppOptions opt = {NULL, NULL, NULL, 0};
+    AppOptions opt = {NULL, NULL, NULL, 0, NULL, NULL};
     if (!app_init(&app, &opt)) return 1;
     if (!screen_init(&screen, "Miditrak bench", 1)) return 1;
     screen.redraw = redraw;
@@ -129,7 +145,7 @@ static int bench(void) {
 }
 
 int main(int argc, char **argv) {
-    AppOptions opt = {NULL, NULL, NULL, 1};
+    AppOptions opt = {NULL, NULL, NULL, 1, NULL, NULL};
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--bench") == 0) return bench();
         if (strcmp(argv[i], "--list-midi") == 0) {
@@ -154,6 +170,7 @@ int main(int argc, char **argv) {
                 else if (strcmp(argv[j], "zoomin") == 0) editors |= 128;
                 else if (strcmp(argv[j], "metro") == 0) editors |= 256;
                 else if (strcmp(argv[j], "keyzoom") == 0) editors |= 512;
+                else if (strcmp(argv[j], "prefs") == 0) editors |= 1024;
                 else if (strncmp(argv[j], "hover=", 6) == 0) sscanf(argv[j] + 6, "%d,%d", &hx, &hy);
                 else menu = atoi(argv[j]);
             }
@@ -169,6 +186,20 @@ int main(int argc, char **argv) {
         fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
         return 1;
     }
+    /* Preferences and the auto-save backup live with the other per-user files; without a home
+     * directory both are simply off. */
+    char prefs_path[1024] = "", backup_path[1024] = "";
+    const char *home = getenv("HOME");
+    if (home && home[0]) {
+        char dir[1024];
+        snprintf(dir, sizeof dir, "%s/Library/Application Support/Miditrak", home);
+        ensure_dir(dir);
+        snprintf(prefs_path, sizeof prefs_path, "%s/preferences", dir);
+        snprintf(backup_path, sizeof backup_path, "%s/Backup.mid", dir);
+    }
+    opt.prefs_path = prefs_path[0] ? prefs_path : NULL;
+    opt.backup_path = backup_path[0] ? backup_path : NULL;
+
     Screen screen;
     App app;
     if (!app_init(&app, &opt)) return 1;

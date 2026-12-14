@@ -28,6 +28,31 @@ static void set_title(App *app, const char *path) {
     snprintf(app->title, sizeof app->title, "%s", slash ? slash + 1 : path);
 }
 
+#define FILE_FIXED 9         /* the File menu up to and including the rule after Revert; see sync_recent_menu */
+
+/* The File menu's recent files, from the preferences (newest first), with Quit at the end. Rebuilt rather
+ * than fixed slots, so the menu never shows empty rows. */
+static void sync_recent_menu(App *app) {
+    Menu *file = &app->menubar.menus[0];
+    file->n = FILE_FIXED;
+    if (app->prefs.nrecent > 0) {
+        menu_add_separator(file);
+        for (int i = 0; i < app->prefs.nrecent; i++) {
+            const char *path = app->prefs.recent[i], *slash = strrchr(path, '/');
+            snprintf(app->recent_label[i], sizeof app->recent_label[i], "Recent: %s", slash ? slash + 1 : path);
+            menu_add(file, app->recent_label[i], "", A_RECENT0 + i);
+        }
+    }
+    menu_add(file, "Quit", "Cmd Q", A_QUIT);
+}
+
+void app_save_prefs(App *app) {
+    if (!app->prefs_path[0]) return;
+    app->prefs.tips = app->tips.enabled;
+    app->prefs.arrange_zoom = app->prefs.remember_zoom ? arrange_zoom_value(&app->arrange) : 0;
+    prefs_save(&app->prefs, app->prefs_path);
+}
+
 int app_init(App *app, const AppOptions *options) {
     memset(app, 0, sizeof *app);
     app->running = 1;
@@ -36,6 +61,12 @@ int app_init(App *app, const AppOptions *options) {
     arrange_init(&app->arrange);
     wm_init(&app->wm);
     tips_init(&app->tips);
+    prefs_init(&app->prefs);
+    if (options->prefs_path) {
+        snprintf(app->prefs_path, sizeof app->prefs_path, "%s", options->prefs_path);
+        prefs_load(&app->prefs, app->prefs_path);
+    }
+    if (options->backup_path) snprintf(app->backup_path, sizeof app->backup_path, "%s", options->backup_path);
     app->canvas_w = 1024;
     app->canvas_h = 768;
     history_init(&app->history, 0);
@@ -105,7 +136,7 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(file, "Merge File...", "", A_MERGE);
     menu_add(file, "Revert", "", A_REVERT);
     menu_add_separator(file);
-    menu_add(file, "Quit", "Cmd Q", A_QUIT);
+    /* Quit, and the recent files before it, are put back by sync_recent_menu: the list changes while it runs. */
 
     Menu *edit = menubar_add(mb, "Edit");
     menu_add(edit, "Undo", "Cmd Z", A_UNDO);
@@ -143,6 +174,8 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(opt, "Zoom 1x", "Cmd 1", A_ZOOM1);
     menu_add(opt, "Zoom 2x", "Cmd 2", A_ZOOM2);
     menu_add(opt, "Zoom 3x", "Cmd 3", A_ZOOM3);
+    menu_add_separator(opt);
+    menu_add(opt, "Preferences...", "", A_PREFS);
 
     Menu *tr = menubar_add(mb, "Transport");
     menu_add(tr, "Cycle", "C", A_CYCLE);
@@ -200,12 +233,19 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(st, "Delete Parts", "Del", A_DELETE_PARTS);
     menu_add_separator(st);
     menu_add(st, "Solo Track", "S", A_SOLO);
+
+    sync_recent_menu(app);
+    app->tips.enabled = app->prefs.tips != 0;
+    if (app->prefs.remember_zoom && app->prefs.arrange_zoom > 0)
+        arrange_restore_zoom(&app->arrange, app->prefs.arrange_zoom);
+    app->last_autosave = clock_now();
     return 1;
 }
 
 static void stop(App *app, int rewind);
 
 void app_close(App *app) {
+    app_save_prefs(app);
     stop(app, 0);                                      /* a take in progress is kept, not lost */
     player_free(&app->player);
     wm_free(&app->wm);
@@ -284,6 +324,14 @@ void app_update(App *app) {
         else
             wm_autoscroll(&app->wm, app, app->mouse_x, app->mouse_y);
     }
+    /* Auto save writes a backup copy of a changed song, never the document itself. */
+    if (!app->recording && app->prefs.autosave_minutes >= 2 && app->backup_path[0] && app_dirty(app)) {
+        double now = clock_now();
+        if (now - app->last_autosave >= app->prefs.autosave_minutes * 60.0) {
+            const char *err = NULL;
+            if (smf_save(&app->song, app->backup_path, &err)) app->last_autosave = now;
+        }
+    }
 }
 
 int app_animating(const App *app) { return app->player.playing; }
@@ -291,6 +339,7 @@ int app_waiting_for_tip(const App *app) { return tips_waiting(&app->tips, clock_
 
 static void sync_menus(App *app) {
     MenuBar *mb = &app->menubar;
+    sync_recent_menu(app);                              /* the recent files come and go; Quit stays at the end */
     menubar_set_checked(mb, A_MODE_NEW, app->rec_mode == REC_NEW);
     menubar_set_checked(mb, A_MODE_MERGE, app->rec_mode == REC_MERGE);
     menubar_set_checked(mb, A_MODE_REPLACE, app->rec_mode == REC_REPLACE);
@@ -852,6 +901,13 @@ static void metronome_dialog(App *app) {
         app->prompt_kind = PK_METRONOME;
 }
 
+static void preferences_dialog(App *app) {
+    app->editing_tempo = 0;
+    app->menubar.open = -1;
+    wm_add(&app->wm, prefsdialog_new(app->canvas_w, app->canvas_h, app->tips.enabled,
+                                     app->prefs.remember_zoom, app->prefs.autosave_minutes));
+}
+
 static void apply_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) {
     int track = app->prompt_track, part = app->prompt_part;
     switch (app->prompt_kind) {
@@ -1105,7 +1161,9 @@ static void replace_song(App *app, Song *song, const char *path) {
     history_free(&app->history);
     history_init(&app->history, 0);
     app->saved_edits = app->history.edits;
+    double zoom = arrange_zoom_value(&app->arrange);    /* a new document does not change the zoom you work at */
     arrange_init(&app->arrange);
+    arrange_restore_zoom(&app->arrange, zoom);
     app->editing_tempo = 0;
     app->ncapture = 0;
     snprintf(app->path, sizeof app->path, "%s", path ? path : "");
@@ -1132,6 +1190,8 @@ static void perform(App *app, int then, const char *path) {
         const char *err = NULL;
         if (!smf_load(path, &song, &err)) { notice(app, "open", path, err); break; }
         replace_song(app, &song, path);
+        prefs_add_recent(&app->prefs, path);
+        app_save_prefs(app);
         break;
     }
     default: break;
@@ -1206,6 +1266,8 @@ static int save_to(App *app, const char *path) {
     if (path != app->path) snprintf(app->path, sizeof app->path, "%s", path);
     set_title(app, app->path);
     app->saved_edits = app->history.edits;
+    prefs_add_recent(&app->prefs, app->path);
+    app_save_prefs(app);
     return 1;
 }
 
@@ -1293,6 +1355,21 @@ static void pump(App *app) {
         if (answer > 0) apply_prompt(app, text);
         app->prompt_kind = PK_NONE;
     }
+    Panel *prefs = wm_find(&app->wm, PANEL_PREFS);
+    int prefs_answer = prefs ? prefsdialog_result(prefs) : 0;
+    if (prefs_answer) {
+        if (prefs_answer > 0) {
+            int tips = 1, remember = 1, minutes = 0;
+            prefsdialog_values(prefs, &tips, &remember, &minutes);
+            app->tips.enabled = tips != 0;
+            if (!app->tips.enabled) tips_dismiss(&app->tips);
+            app->prefs.remember_zoom = remember != 0;
+            app->prefs.autosave_minutes = minutes;
+            app->last_autosave = clock_now();               /* a fresh interval for a new setting */
+            app_save_prefs(app);
+        }
+        wm_remove(&app->wm, prefs);
+    }
     Panel *dialog = wm_find(&app->wm, PANEL_FILE);
     char path[1100];
     int result = dialog ? filedialog_result(dialog, path, sizeof path) : 0;
@@ -1375,7 +1452,7 @@ void app_action(App *app, int action) {
         int delta = action == A_ZOOM_IN ? 1 : -1;
         Panel *top = wm_top(&app->wm);
         if (top && top->kind == PANEL_KEY) keyedit_zoom(app, top, delta, 0);   /* the front view zooms */
-        else arrange_zoom_time(&app->arrange, delta);
+        else if (arrange_zoom_time(&app->arrange, delta) && app->prefs.remember_zoom) app_save_prefs(app);
         break;
     }
     case A_TALLER: case A_SHORTER: {
@@ -1404,7 +1481,9 @@ void app_action(App *app, int action) {
     case A_TIPS:
         app->tips.enabled = !app->tips.enabled;
         if (!app->tips.enabled) tips_dismiss(&app->tips);       /* a tip that is up goes with it */
+        app_save_prefs(app);
         break;
+    case A_PREFS: preferences_dialog(app); break;
     case A_STRENGTH_25: app->strength = 25; break;
     case A_STRENGTH_50: app->strength = 50; break;
     case A_STRENGTH_75: app->strength = 75; break;
@@ -1417,7 +1496,10 @@ void app_action(App *app, int action) {
         if (app->set_zoom) app->set_zoom(app->set_zoom_ud, action - A_ZOOM1 + 1);
         break;
     default:
-        if (action >= A_SNAP_DIV0 && action < A_SNAP_DIV0 + NOTE_VALUE_COUNT) app->snap.division = NOTE_DIVISIONS[action - A_SNAP_DIV0];
+        if (action >= A_RECENT0 && action < A_RECENT0 + PREFS_MAX_RECENT) {
+            int i = action - A_RECENT0;
+            if (i < app->prefs.nrecent) request(app, THEN_OPEN, app->prefs.recent[i]);
+        } else if (action >= A_SNAP_DIV0 && action < A_SNAP_DIV0 + NOTE_VALUE_COUNT) app->snap.division = NOTE_DIVISIONS[action - A_SNAP_DIV0];
         else if (action >= A_QUANT_DIV0 && action < A_QUANT_DIV0 + NOTE_VALUE_COUNT) app->quant.division = NOTE_DIVISIONS[action - A_QUANT_DIV0];
         break;
     }

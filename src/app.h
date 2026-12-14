@@ -15,6 +15,7 @@
 #include "core/quantize.h"
 #include "gfx.h"
 #include "menu.h"
+#include "prefs.h"
 #include "tips.h"
 #include "wm.h"
 
@@ -44,8 +45,11 @@ enum {
     A_NEW_TRACK, A_DELETE_TRACK, A_DUPLICATE_TRACK, A_TRACK_UP, A_TRACK_DOWN, A_RENAME_TRACK, A_TRACK_CHANNEL,
     A_NEW_PART, A_RENAME_PART, A_REPEAT, A_SPLIT, A_GLUE, A_DELETE_PARTS, A_SOLO,
     A_CLICK_BEEP, A_CLICK_MIDI, A_BEEP_PITCH, A_UNLOOP, A_TALLER, A_SHORTER, A_ZOOM_IN, A_ZOOM_OUT, A_PART_MUTE,
-    A_METRONOME_DIALOG, A_TIPS,
+    A_METRONOME_DIALOG, A_TIPS, A_PREFS,
 };
+
+/* The File menu's recent files: A_RECENT0 + i, up to PREFS_MAX_RECENT of them. */
+enum { A_RECENT0 = 170 };
 
 enum { MOD_CMD = 1, MOD_SHIFT = 2, MOD_ALT = 4 };
 
@@ -56,6 +60,8 @@ typedef struct {
     const char *midi_match;     /* send to the first destination matching this, or NULL: virtual port */
     const char *midi_in_match;  /* listen to the first source matching this, or NULL: virtual port */
     int open_midi;              /* 0 for headless runs and tests */
+    const char *prefs_path;     /* where preferences and recent files live, or NULL: neither is kept */
+    const char *backup_path;    /* where auto save writes, or NULL: no auto save */
 } AppOptions;
 
 typedef struct App {
@@ -110,6 +116,11 @@ typedef struct App {
     int left_loc, right_loc;    /* ticks; not part of the song file */
     int cue[CUE_POINTS];        /* cue points 1-9, in ticks, or -1 where unset; not saved either */
     int last_stop;              /* where playback last stopped, for the keypad's 9; not saved */
+    Prefs prefs;                /* what outlives a run: tips, zoom, auto save, recent files */
+    char prefs_path[PREFS_PATH_MAX];   /* empty: nothing is read or written */
+    char backup_path[PREFS_PATH_MAX];  /* empty: no auto save */
+    double last_autosave;       /* clock_now() of the last auto save (or of the start) */
+    char recent_label[PREFS_MAX_RECENT][96];   /* the File menu's recent items point at these */
     int precount;               /* bars of count-in before a recording starts: 0, 1, 2 or 4 */
     int record_loop_end;        /* the loop end if the take being recorded is going round a loop, else 0 */
     int mouse_x, mouse_y;
@@ -166,6 +177,10 @@ void app_open_list_edit(App *app);
 /* Type-in tempo: the text is parsed, clamped to 20..300 and applied (undoable).
  * Ignored while recording. Returns 1 if the tempo changed. */
 int  app_commit_tempo(App *app, const char *text);
+
+/* Write the preferences file: hover help, the Arrange zoom (when it is remembered), the auto-save
+ * interval and the recent files. Does nothing when the app was given no path (tests). */
+void app_save_prefs(App *app);
 
 /* The built-in four-bar song, so there is something to play. */
 void demo_song(Song *song);
