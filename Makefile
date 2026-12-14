@@ -9,12 +9,12 @@ CFLAGS  += -std=c11 -Wall -Wextra -Wpedantic -O2 -g
 SDL_CFLAGS := $(shell sdl2-config --cflags)
 SDL_LIBS   := $(shell sdl2-config --libs)
 BUILD := build
-# UNIVERSAL=1 (what `make app` does): arm64 and x86_64 in one binary for macOS 11 and later, against the official SDL2 framework
+# UNIVERSAL=1 (what `make app` does): arm64 and x86_64 in one binary for macOS 10.13 (Intel; Apple Silicon starts at 11) and later, against the official SDL2 framework
 # that tools/fetch_sdl.sh puts in build/sdl2 rather than Homebrew's (which is arm64 only, and built for the newest macOS).
 ifdef UNIVERSAL
 BUILD := build/universal
-CFLAGS  += -arch arm64 -arch x86_64 -mmacosx-version-min=11.0
-LDFLAGS += -arch arm64 -arch x86_64 -mmacosx-version-min=11.0 -Wl,-rpath,@executable_path/../Frameworks
+CFLAGS  += -arch arm64 -arch x86_64 -mmacosx-version-min=10.13
+LDFLAGS += -arch arm64 -arch x86_64 -mmacosx-version-min=10.13 -Wl,-rpath,@executable_path/../Frameworks
 SDL_CFLAGS := -Fbuild/sdl2 -Ibuild/sdl2/SDL2.framework/Headers
 SDL_LIBS   := -Fbuild/sdl2 -framework SDL2
 endif

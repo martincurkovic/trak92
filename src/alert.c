@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "app.h"          /* MOD_SHIFT */
 #include "chrome.h"
 #include "dialogs.h"
 #include "menu.h"
@@ -104,9 +105,13 @@ static void mouse_up(Panel *p, void *app, int x, int y) {
 }
 
 static int key_down(Panel *p, void *app, int key, int mods) {
-    (void)app; (void)mods;
+    (void)app;
     Alert *a = p->data;
-    if (key == SDLK_RETURN || key == SDLK_KP_ENTER) a->result = a->default_button;
+    /* Tab and the arrow keys move the highlighted button (the one Return presses); Space presses it too. */
+    int back = key == SDLK_LEFT || key == SDLK_UP || (key == SDLK_TAB && (mods & MOD_SHIFT));
+    int forward = key == SDLK_RIGHT || key == SDLK_DOWN || (key == SDLK_TAB && !(mods & MOD_SHIFT));
+    if (a->nbuttons > 1 && (back || forward)) a->default_button = (a->default_button + (back ? a->nbuttons - 1 : 1)) % a->nbuttons;
+    else if (key == SDLK_RETURN || key == SDLK_KP_ENTER || key == SDLK_SPACE) a->result = a->default_button;
     else if (key == SDLK_ESCAPE && a->cancel_button >= 0) a->result = a->cancel_button;
     return 1;                                            /* modal: nothing else gets keys */
 }

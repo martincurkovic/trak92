@@ -206,9 +206,9 @@ reference only: describe what Cubase does, write our own code.
 - [x] **Tooltips**, as above. Still to do: tips on the menu bar items and the file dialog's buttons; the toolbox
   buttons when they exist. Options > Hover Help turns them off and on.
 
-- [x] **A macOS app bundle**: `make app` (universal arm64 + x86_64, macOS 11+, official SDL2 inside, ad hoc signed, temporary icon).
-  Still to do: a real icon (drop a 1024x1024 `tools/icon.png`), a Developer ID signature and notarisation, a `.dmg`; optionally
-  macOS 10.13 on Intel (the older CoreMIDI calls).
+- [x] **A macOS app bundle**: `make app` (universal arm64 + x86_64, macOS 10.13+ on Intel and 11+ on Apple Silicon, official SDL2
+  inside, ad hoc signed, temporary icon; the older CoreMIDI calls are used where the newer ones do not exist). Still to do: a real
+  icon (drop a 1024x1024 `tools/icon.png`), a Developer ID signature and notarisation, a `.dmg`; trying it on a real 10.13-10.15 Mac.
 
 ## Out of scope
 

@@ -50,15 +50,18 @@ static void content_size(const Panel *p, int *w, int *h) {
     *h = c.h;
 }
 
-static int rows_in(const KeyEdit *k, int h) { return imax(1, (h - KEY_TOP - KEY_LANE_H - KEY_SCROLL) / row_h(k)); }
+/* The velocity lane's height: KEY_LANE_H until it is dragged (0 in a fresh panel means that), within what the window leaves. */
+#define LANE_MIN_H 28
+static int lane_h(const KeyEdit *k) { return k->lane_h > 0 ? k->lane_h : KEY_LANE_H; }
+static int rows_in(const KeyEdit *k, int h) { return imax(1, (h - KEY_TOP - lane_h(k) - KEY_SCROLL) / row_h(k)); }
 static int ticks_in(const KeyEdit *k, int w) { return imax(1, (int)((w - KEY_W - KEY_SCROLL) / ppt(k))); }
 
 /* The velocity lane: bars under the grid, one per note, at the note's start. */
-static Rect lane_rect(int w, int h) { return rect_make(KEY_W, h - KEY_SCROLL - KEY_LANE_H, w - KEY_W - KEY_SCROLL, KEY_LANE_H); }
-static int bar_px(int velocity) { return velocity * (KEY_LANE_H - 8) / 127; }
-static int velocity_at(int h, int y) {                       /* the velocity a click at y stands for */
+static Rect lane_rect(const KeyEdit *k, int w, int h) { return rect_make(KEY_W, h - KEY_SCROLL - lane_h(k), w - KEY_W - KEY_SCROLL, lane_h(k)); }
+static int bar_px(const KeyEdit *k, int velocity) { return velocity * (lane_h(k) - 8) / 127; }
+static int velocity_at(const KeyEdit *k, int h, int y) {                       /* the velocity a click at y stands for */
     int bottom = h - KEY_SCROLL - 2;
-    int v = (int)lround((double)(bottom - y) * 127 / (KEY_LANE_H - 8));
+    int v = (int)lround((double)(bottom - y) * 127 / (lane_h(k) - 8));
     return v < 1 ? 1 : v > 127 ? 127 : v;
 }
 
@@ -299,7 +302,7 @@ static void drag_resize(App *app, KeyEdit *k, int x) {
 static void drag_velocity(App *app, KeyEdit *k, int h, int y) {
     Part *part = part_of(app, k);
     if (!part || part->nnotes != k->norig) { end_drag(k); return; }
-    int delta = velocity_at(h, y) - k->orig[k->grab_note].velocity;
+    int delta = velocity_at(k, h, y) - k->orig[k->grab_note].velocity;
     int changed = 0;
     for (int i = 0; i < k->ndrag; i++) {
         int want = imax(1, imin(127, k->orig[k->drag_idx[i]].velocity + delta));
@@ -329,7 +332,7 @@ static void update_band(KeyEdit *k, const Part *part, int x, int y) {
 
 /* -- scroll bars ------------------------------------------------------------------- */
 
-static Rect vbar_rect(int w, int h) { return rect_make(w - KEY_SCROLL, KEY_TOP, KEY_SCROLL, h - KEY_TOP - KEY_LANE_H - KEY_SCROLL); }
+static Rect vbar_rect(const KeyEdit *k, int w, int h) { return rect_make(w - KEY_SCROLL, KEY_TOP, KEY_SCROLL, h - KEY_TOP - lane_h(k) - KEY_SCROLL); }
 
 static Rect hbar_rect(int w, int h) { return rect_make(KEY_W, h - KEY_SCROLL, w - KEY_W - KEY_SCROLL, KEY_SCROLL); }
 
@@ -343,7 +346,7 @@ static void scroll_press(Panel *p, App *app, KeyEdit *k, const Part *part, int x
     int w, h;
     content_size(p, &w, &h);
     int rows = rows_in(k, h), ppqn = app->song.ppqn, extent = extent_ticks(part, ppqn), view = ticks_in(k, w);
-    Rect vb = vbar_rect(w, h), hb = hbar_rect(w, h);
+    Rect vb = vbar_rect(k, w, h), hb = hbar_rect(w, h);
     if (rect_contains(vb, x, y)) {
         ScrollGeom g = chrome_vscroll_geom(vb, vbar_first(k, rows), imin(1.0, (double)rows / 128));
         switch (chrome_scroll_hit(g, vb, 1, x, y)) {
@@ -373,7 +376,7 @@ static void thumb_drag(Panel *p, App *app, KeyEdit *k, const Part *part, int x, 
     content_size(p, &w, &h);
     int rows = rows_in(k, h), ppqn = app->song.ppqn, extent = extent_ticks(part, ppqn), view = ticks_in(k, w);
     if (k->drag == KD_VTHUMB) {
-        Rect vb = vbar_rect(w, h);
+        Rect vb = vbar_rect(k, w, h);
         ScrollGeom g = chrome_vscroll_geom(vb, vbar_first(k, rows), imin(1.0, (double)rows / 128));
         int span = g.length - g.thumb_len, range = 127 - (rows - 1);
         double frac = span > 0 ? (double)(y - k->grab - g.start) / span : 0.0;
@@ -468,7 +471,7 @@ static void draw_info(App *app, KeyEdit *k, const Part *part, Pen *pen, int w) {
 
 /* The velocity lane: a bar per note at its start, the height its velocity. Selected notes are hollow. */
 static void draw_lane(App *app, KeyEdit *k, const Part *part, Pen *pen, int w, int h) {
-    Rect lane = lane_rect(w, h);
+    Rect lane = lane_rect(k, w, h);
     pen_fill(pen, 0, lane.y, w - KEY_SCROLL, lane.h, WHITE);
     pen_hline(pen, 0, lane.y, w - KEY_SCROLL, BLACK);
     pen_fill(pen, 0, lane.y + 1, KEY_W, lane.h - 1, FACE);
@@ -477,12 +480,12 @@ static void draw_lane(App *app, KeyEdit *k, const Part *part, Pen *pen, int w, i
     pen_text_small(pen, 4, lane.y + 14, "127", BLACK);
     static const int guides[] = {64, 127};                     /* dotted lines at half and full velocity */
     for (int g = 0; g < 2; g++)
-        for (int x = KEY_W + 2; x < w - KEY_SCROLL; x += 6) pen_pixel(pen, x, lane.y + lane.h - 2 - bar_px(guides[g]), BLACK);
+        for (int x = KEY_W + 2; x < w - KEY_SCROLL; x += 6) pen_pixel(pen, x, lane.y + lane.h - 2 - bar_px(k, guides[g]), BLACK);
     (void)app;
     for (int i = 0; i < part->nnotes; i++) {
         Rect r = keyedit_note_rect(k, &part->notes[i]);
         if (r.x < KEY_W || r.x + 3 >= w - KEY_SCROLL) continue;
-        int bh = imax(1, bar_px(part->notes[i].velocity)), by = lane.y + lane.h - 2 - bh;
+        int bh = imax(1, bar_px(k, part->notes[i].velocity)), by = lane.y + lane.h - 2 - bh;
         if (is_selected(k, i)) {
             pen_fill(pen, r.x, by, 3, bh, WHITE);
             pen_frame(pen, rect_make(r.x, by, 3, bh), BLACK);
@@ -569,6 +572,7 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
     Part *part = part_of(app, k);
     pen_fill(pen, 0, 0, content.w, content.h, WHITE);
     if (!part) return;
+    if (k->lane_h > 0) k->lane_h = imax(LANE_MIN_H, imin(k->lane_h, content.h - KEY_TOP - KEY_SCROLL - 3 * row_h(k)));   /* the window shrank under it */
     int w = content.w, h = content.h, rows = rows_in(k, h), view = ticks_in(k, w);
 
     if (!k->placed) {                                        /* first time: show the notes, whatever their pitch */
@@ -585,7 +589,7 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
     }
     clamp_view(k, part, app->song.ppqn, w, h);
 
-    int grid_h = h - KEY_SCROLL - KEY_LANE_H;
+    int grid_h = h - KEY_SCROLL - lane_h(k);
     for (int row = 0; row < rows + 1; row++) {
         int pitch = k->top_pitch - row;
         if (pitch < 0) break;
@@ -649,18 +653,18 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
                 tip_text(TIP_KEY_GRID));
         pen_tip(pen, rect_make(0, KEY_TOP, KEY_W, grid_h - KEY_TOP), tip_text(TIP_KEY_KEYBOARD));
         pen_tip(pen, rect_make(0, KEY_INFO_H, w, KEY_RULER_H), tip_text(TIP_KEY_RULER));
-        pen_tip(pen, lane_rect(w, h), tip_text(TIP_KEY_LANE));
-        pen_tip(pen, vbar_rect(w, h), tip_text(TIP_KEY_VSCROLL));
+        pen_tip(pen, lane_rect(k, w, h), tip_text(TIP_KEY_LANE));
+        pen_tip(pen, vbar_rect(k, w, h), tip_text(TIP_KEY_VSCROLL));
         pen_tip(pen, hbar_rect(w, h), tip_text(TIP_KEY_HSCROLL));
     }
     draw_lane(app, k, part, pen, w, h);
     draw_ruler(app, k, part, pen, w);
     draw_info(app, k, part, pen, w);
     int extent = extent_ticks(part, app->song.ppqn);
-    Rect vb = vbar_rect(w, h), hb = hbar_rect(w, h);
+    Rect vb = vbar_rect(k, w, h), hb = hbar_rect(w, h);
     chrome_vscrollbar(pen->fb, rect_make(pen->ox + vb.x, pen->oy + vb.y, vb.w, vb.h), vbar_first(k, rows), imin(1.0, (double)rows / 128));
     chrome_hscrollbar(pen->fb, rect_make(pen->ox + hb.x, pen->oy + hb.y, hb.w, hb.h), hbar_first(k, extent, view), (double)view / extent);
-    pen_fill(pen, w - KEY_SCROLL, h - KEY_SCROLL - KEY_LANE_H, KEY_SCROLL, KEY_LANE_H, FACE);     /* under the scroll bar, beside the lane */
+    pen_fill(pen, w - KEY_SCROLL, h - KEY_SCROLL - lane_h(k), KEY_SCROLL, lane_h(k), FACE);     /* under the scroll bar, beside the lane */
     pen_fill(pen, 0, h - KEY_SCROLL, KEY_W, KEY_SCROLL, FACE);
     pen_hline(pen, 0, h - KEY_SCROLL, KEY_W, BLACK);
     pen_fill(pen, w - KEY_SCROLL, h - KEY_SCROLL, KEY_SCROLL, KEY_SCROLL, FACE);
@@ -691,7 +695,7 @@ int keyedit_cursor(const Panel *p, const App *app, int x, int y) {
     if (!part) return ARR_CURSOR_ARROW;
     Rect c = chrome_content(p->rect);
     int lx = x - c.x, ly = y - c.y;
-    if (lx < KEY_W || ly < KEY_TOP || lx >= c.w - KEY_SCROLL || ly >= c.h - KEY_SCROLL - KEY_LANE_H) return ARR_CURSOR_ARROW;
+    if (lx < KEY_W || ly < KEY_TOP || lx >= c.w - KEY_SCROLL || ly >= c.h - KEY_SCROLL - lane_h(k)) return ARR_CURSOR_ARROW;
     int hit = note_under(k, part, lx, ly);
     return hit >= 0 && edge_at(k, part, hit, lx) ? ARR_CURSOR_TRIM : ARR_CURSOR_ARROW;
 }
@@ -706,7 +710,7 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
     int w, h;
     content_size(p, &w, &h);
     end_drag(k);
-    if (x < KEY_W && y >= KEY_TOP && y < h - KEY_SCROLL - KEY_LANE_H) {   /* a piano key: hear it for as long as it is held */
+    if (x < KEY_W && y >= KEY_TOP && y < h - KEY_SCROLL - lane_h(k)) {   /* a piano key: hear it for as long as it is held */
         k->drag = KD_PREVIEW;
         k->preview_pitch = pitch_at(k, y);
         app_preview_note(app, k->track, k->part, k->preview_pitch);
@@ -731,8 +735,12 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
     }
     k->edit_field = -1;                                        /* a click anywhere else abandons what was being typed */
     if (y < KEY_TOP) return 1;                                 /* the ruler only shows time: a press there does nothing */
-    if (rect_contains(vbar_rect(w, h), x, y) || rect_contains(hbar_rect(w, h), x, y)) { scroll_press(p, app, k, part, x, y); return 1; }
-    if (rect_contains(lane_rect(w, h), x, y)) {                /* the velocity lane: grab the bar(s) under the pointer */
+    if (rect_contains(vbar_rect(k, w, h), x, y) || rect_contains(hbar_rect(w, h), x, y)) { scroll_press(p, app, k, part, x, y); return 1; }
+    if (y >= h - KEY_SCROLL - lane_h(k) - 1 && y < h - KEY_SCROLL - lane_h(k) + 3 && x < w - KEY_SCROLL) {   /* the lane's top edge: drag it to resize */
+        k->drag = KD_LANE_SIZE;
+        return 1;
+    }
+    if (rect_contains(lane_rect(k, w, h), x, y)) {                /* the velocity lane: grab the bar(s) under the pointer */
         int *hits = malloc((size_t)(part->nnotes > 0 ? part->nnotes : 1) * sizeof *hits), nh = 0;
         if (!hits) return 1;
         for (int i = 0; i < part->nnotes; i++) {
@@ -756,7 +764,7 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
         free(hits);
         return 1;
     }
-    if (x < KEY_W || x >= w - KEY_SCROLL || y >= h - KEY_SCROLL - KEY_LANE_H) return 0;
+    if (x < KEY_W || x >= w - KEY_SCROLL || y >= h - KEY_SCROLL - lane_h(k)) return 0;
 
     /* Was this press the second of a double-click: close to the last plain click, soon after it, and on the same note (or both on
      * empty grid)? The first click chose or cleared the selection; the second draws a note, or deletes the one it is on. */
@@ -809,6 +817,12 @@ static void mouse_move(Panel *p, void *vapp, int x, int y) {
     case KD_MOVE: drag_move(app, k, x, y); break;
     case KD_RESIZE: drag_resize(app, k, x); break;
     case KD_TRIMSTART: drag_trim_start(app, k, x); break;
+    case KD_LANE_SIZE: {
+        int w, h;
+        content_size(p, &w, &h);
+        k->lane_h = imax(LANE_MIN_H, imin(h - KEY_SCROLL - y, h - KEY_TOP - KEY_SCROLL - 3 * row_h(k)));
+        break;
+    }
     case KD_PREVIEW: {                                         /* sliding over the keys plays each one */
         int pitch = imax(0, imin(127, pitch_at(k, y)));
         if (pitch != k->preview_pitch) { k->preview_pitch = pitch; app_preview_note(app, k->track, k->part, pitch); }
@@ -869,7 +883,7 @@ static int autoscroll(Panel *p, void *vapp, int x, int y) {
     if (k->drag != KD_MOVE && k->drag != KD_RESIZE && k->drag != KD_TRIMSTART && k->drag != KD_BAND) return 0;
     int w, h;
     content_size(p, &w, &h);
-    int left = KEY_W, right = w - KEY_SCROLL, top = KEY_TOP, bottom = h - KEY_SCROLL - KEY_LANE_H;
+    int left = KEY_W, right = w - KEY_SCROLL, top = KEY_TOP, bottom = h - KEY_SCROLL - lane_h(k);
     int moved = 0;
     if (x < left + EDGE_PX) {
         k->first_tick -= imax(1, (int)((EDGE_STEP + (left + EDGE_PX - x) / 2) / ppt(k)));

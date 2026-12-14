@@ -10,6 +10,12 @@
 #include <string.h>
 #include <time.h>
 
+/* The protocol (event list) API is macOS 11 and later; before that, the packet list one, which still works. See midiout_macos.c. */
+static int g_force_legacy;
+void midiin_force_legacy(int on) { g_force_legacy = on; }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+
 struct MidiIn {
     MIDIClientRef client;
     MIDIPortRef port;               /* port mode */
@@ -30,6 +36,36 @@ static double arrival_time(MIDITimeStamp stamp) {
     if (stamp == 0 || stamp > host) return now;
     double age = (double)(host - stamp) * (double)tb.numer / (double)tb.denom * 1e-9;
     return age < 1.0 ? now - age : now;          /* ignore absurd stamps */
+}
+
+/* The same for an old-style packet: its bytes hold whole channel messages (CoreMIDI does not send running status), and anything
+ * else (system messages, clock, sysex) is skipped. */
+static void deliver(MidiIn *m, double t, uint8_t status, uint8_t d1, uint8_t d2, int len) {
+    uint8_t msg[3] = {status, d1, d2};
+    inbox_push(m->inbox, t, msg, len);
+    SinkFn thru = atomic_load(&m->thru);
+    if (thru) thru(atomic_load(&m->thru_ud), msg, len);
+}
+
+static void handle_packets(MidiIn *m, const MIDIPacketList *list) {
+    const MIDIPacket *pk = &list->packet[0];
+    for (UInt32 i = 0; i < list->numPackets; i++) {
+        double t = arrival_time(pk->timeStamp);
+        for (UInt16 b = 0; b < pk->length;) {
+            uint8_t status = pk->data[b];
+            if (status < 0x80 || status >= 0xF0) { b++; continue; }
+            int two = (status & 0xF0) == 0xC0 || (status & 0xF0) == 0xD0, len = two ? 2 : 3;
+            if (b + len > pk->length) break;
+            deliver(m, t, status, (uint8_t)(pk->data[b + 1] & 0x7F), two ? 0 : (uint8_t)(pk->data[b + 2] & 0x7F), len);
+            b = (UInt16)(b + len);
+        }
+        pk = MIDIPacketNext(pk);
+    }
+}
+
+static void read_proc(const MIDIPacketList *list, void *refcon, void *src) {
+    (void)src;
+    handle_packets(refcon, list);
 }
 
 static void handle(MidiIn *m, const MIDIEventList *list) {
@@ -68,6 +104,24 @@ static void retry_pause(void) {
 
 static CFStringRef cfstr(const char *s) { return CFStringCreateWithCString(NULL, s, kCFStringEncodingUTF8); }
 
+static OSStatus create_destination(MidiIn *m, CFStringRef name) {
+    if (!g_force_legacy) {
+        if (__builtin_available(macOS 11.0, *))
+            return MIDIDestinationCreateWithProtocol(m->client, name, kMIDIProtocol_1_0, &m->endpoint,
+                       ^(const MIDIEventList *list, void *src) { (void)src; handle(m, list); });
+    }
+    return MIDIDestinationCreate(m->client, name, read_proc, m, &m->endpoint);
+}
+
+static OSStatus create_port(MidiIn *m, CFStringRef name) {
+    if (!g_force_legacy) {
+        if (__builtin_available(macOS 11.0, *))
+            return MIDIInputPortCreateWithProtocol(m->client, name, kMIDIProtocol_1_0, &m->port,
+                       ^(const MIDIEventList *list, void *src) { (void)src; handle(m, list); });
+    }
+    return MIDIInputPortCreate(m->client, name, read_proc, m, &m->port);
+}
+
 static MidiIn *alloc_in(Inbox *inbox) {
     MidiIn *m = calloc(1, sizeof *m);
     if (!m) return NULL;
@@ -85,10 +139,7 @@ MidiIn *midiin_open_virtual(const char *name, Inbox *inbox) {
     for (int attempt = 0; attempt < MIDI_RETRIES && b != noErr; attempt++) {
         if (attempt) retry_pause();
         OSStatus a = MIDIClientCreate(n, NULL, NULL, &m->client);
-        b = a == noErr
-            ? MIDIDestinationCreateWithProtocol(m->client, n, kMIDIProtocol_1_0, &m->endpoint,
-                  ^(const MIDIEventList *list, void *src) { (void)src; handle(m, list); })
-            : a;
+        b = a == noErr ? create_destination(m, n) : a;
         if (b != noErr && a == noErr) { MIDIClientDispose(m->client); m->client = 0; }
     }
     CFRelease(n);
@@ -148,10 +199,7 @@ MidiIn *midiin_open_port(const char *match, Inbox *inbox) {
     for (int attempt = 0; attempt < MIDI_RETRIES && b != noErr; attempt++) {
         if (attempt) retry_pause();
         OSStatus a = MIDIClientCreate(n1, NULL, NULL, &m->client);
-        b = a == noErr
-            ? MIDIInputPortCreateWithProtocol(m->client, n1, kMIDIProtocol_1_0, &m->port,
-                  ^(const MIDIEventList *list, void *src) { (void)src; handle(m, list); })
-            : a;
+        b = a == noErr ? create_port(m, n1) : a;
         if (b == noErr) b = MIDIPortConnectSource(m->port, source, NULL);
         if (b != noErr && a == noErr) { MIDIClientDispose(m->client); m->client = 0; }
     }
@@ -180,3 +228,5 @@ void midiin_close(MidiIn *m) {
     MIDIClientDispose(m->client);
     free(m);
 }
+
+#pragma clang diagnostic pop

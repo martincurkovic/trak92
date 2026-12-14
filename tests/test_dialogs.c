@@ -457,11 +457,34 @@ static void test_alert(void) {
     CHECK(fb_resize(&fb, 640, 480));
     wm_draw(&wm, NULL, &fb, rect_make(0, 20, 640, 460));
 
-    press(&wm, SDLK_SPACE, 0);                               /* unrelated keys are swallowed */
+    press(&wm, SDLK_a, 0);                                   /* unrelated keys are swallowed */
     press(&wm, SDLK_q, MOD_CMD);
     CHECK(alert_result(p) == -1);
     press(&wm, SDLK_RETURN, 0);
     CHECK(alert_result(p) == 2);                             /* Return: the default */
+    wm_free(&wm);
+
+    /* Tab and the arrows move the highlighted button, wrapping round; Return or Space then presses it */
+    p = wm_add(&wm, alert_new(640, 480, "t", "msg", 3, three, 2, 1));
+    press(&wm, SDLK_TAB, 0);                                 /* past the last: back to the first */
+    press(&wm, SDLK_RIGHT, 0);
+    press(&wm, SDLK_TAB, MOD_SHIFT);                         /* and back */
+    press(&wm, SDLK_LEFT, 0);                                /* before the first: the last */
+    CHECK(alert_result(p) == -1);
+    press(&wm, SDLK_LEFT, 0);
+    press(&wm, SDLK_SPACE, 0);
+    CHECK(alert_result(p) == 1);
+    wm_free(&wm);
+    p = wm_add(&wm, alert_new(640, 480, "t", "msg", 3, three, 2, 1));
+    press(&wm, SDLK_TAB, 0);
+    press(&wm, SDLK_RETURN, 0);
+    CHECK(alert_result(p) == 0);
+    wm_free(&wm);
+    p = wm_add(&wm, alert_new(640, 480, "t", "msg", 1, (const char *const[]){"OK"}, 0, -1));
+    press(&wm, SDLK_TAB, 0);                                 /* one button: nowhere to go */
+    CHECK(alert_result(p) == -1);
+    press(&wm, SDLK_RETURN, 0);
+    CHECK(alert_result(p) == 0);
     wm_free(&wm);
 
     p = wm_add(&wm, alert_new(640, 480, "t", "msg", 3, three, 2, 1));

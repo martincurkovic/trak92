@@ -19,6 +19,8 @@ void midiout_close(MidiOut *m);
 void midiout_print_destinations(void);
 /* The CoreMIDI status of the last open that failed (0 if none), for messages. */
 int  midiout_last_error(void);
+/* Use the packet-list CoreMIDI calls (what macOS 10.13 to 10.15 has) even where the newer ones exist: for tests. */
+void midiout_force_legacy(int on);
 
 /* A SinkFn (see scheduler.h) that sends to a MidiOut; pass the MidiOut as ud. */
 void midiout_sink(void *ud, const uint8_t *msg, int len);

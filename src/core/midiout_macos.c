@@ -9,6 +9,13 @@
 #include <string.h>
 #include <time.h>
 
+/* macOS 11 added the protocol (event list) API; before that there is only the packet list one, which still works. The newer one is
+ * used where it exists, the older one on macOS 10.13 to 10.15 (or when a test forces it, so that path is exercised on a new Mac). */
+static int g_force_legacy;
+void midiout_force_legacy(int on) { g_force_legacy = on; }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+
 struct MidiOut {
     MIDIClientRef client;
     MIDIEndpointRef source;         /* virtual mode */
@@ -34,6 +41,13 @@ static void retry_pause(void) {
 
 static CFStringRef cfstr(const char *s) { return CFStringCreateWithCString(NULL, s, kCFStringEncodingUTF8); }
 
+static OSStatus create_source(MidiOut *m, CFStringRef name) {
+    if (!g_force_legacy) {
+        if (__builtin_available(macOS 11.0, *)) return MIDISourceCreateWithProtocol(m->client, name, kMIDIProtocol_1_0, &m->source);
+    }
+    return MIDISourceCreate(m->client, name, &m->source);
+}
+
 MidiOut *midiout_open_virtual(const char *name) {
     MidiOut *m = calloc(1, sizeof *m);
     if (!m) return NULL;
@@ -42,7 +56,7 @@ MidiOut *midiout_open_virtual(const char *name) {
     for (int attempt = 0; attempt < MIDI_RETRIES && b != noErr; attempt++) {
         if (attempt) retry_pause();
         OSStatus a = MIDIClientCreate(n, NULL, NULL, &m->client);
-        b = a == noErr ? MIDISourceCreateWithProtocol(m->client, n, kMIDIProtocol_1_0, &m->source) : a;
+        b = a == noErr ? create_source(m, n) : a;
         if (b != noErr && a == noErr) { MIDIClientDispose(m->client); m->client = 0; }
     }
     CFRelease(n);
@@ -118,8 +132,22 @@ MidiOut *midiout_open_port(const char *match) {
     return m;
 }
 
+static void send_legacy(MidiOut *m, const uint8_t *msg, int len) {
+    Byte buffer[128];
+    MIDIPacketList *list = (MIDIPacketList *)buffer;
+    MIDIPacket *packet = MIDIPacketListInit(list);
+    packet = MIDIPacketListAdd(list, sizeof buffer, packet, 0, (ByteCount)len, msg);
+    if (!packet) return;
+    pthread_mutex_lock(&m->lock);
+    if (m->is_virtual) MIDIReceived(m->source, list);
+    else MIDISend(m->port, m->dest, list);
+    pthread_mutex_unlock(&m->lock);
+}
+
 void midiout_send(MidiOut *m, const uint8_t *msg, int len) {
     if (!m || len < 2 || len > 3) return;
+    if (g_force_legacy) { send_legacy(m, msg, len); return; }
+    if (__builtin_available(macOS 11.0, *)) {
     /* MIDI 1.0 channel voice message in a Universal MIDI Packet: type 2, group 0. */
     uint32_t word = 0x20000000u | ((uint32_t)msg[0] << 16) | ((uint32_t)msg[1] << 8) |
                     (len == 3 ? msg[2] : 0u);
@@ -133,6 +161,9 @@ void midiout_send(MidiOut *m, const uint8_t *msg, int len) {
     if (m->is_virtual) MIDIReceivedEventList(m->source, list);
     else MIDISendEventList(m->port, m->dest, list);
     pthread_mutex_unlock(&m->lock);
+    return;
+    }
+    send_legacy(m, msg, len);
 }
 
 void midiout_close(MidiOut *m) {
@@ -145,3 +176,5 @@ void midiout_close(MidiOut *m) {
 }
 
 void midiout_sink(void *ud, const uint8_t *msg, int len) { midiout_send(ud, msg, len); }
+
+#pragma clang diagnostic pop

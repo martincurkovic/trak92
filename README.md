@@ -32,7 +32,8 @@ Needs SDL2 (`brew install sdl2`) and the Xcode command-line tools.
                                               ... Key Edit one step in along time and in pitch
     ./build/miditrak --bench                 time draw / present / live-resize steps
     make app                                 build/Miditrak.app: a double-clickable universal bundle (arm64 + x86_64,
-                                              macOS 11+) with the official SDL2 inside it; fetches SDL on first use
+                                              macOS 10.13+ on Intel, 11+ on Apple Silicon) with the official
+                                              SDL2 inside it; fetches SDL on first use
 
 By default the app offers a virtual MIDI output called "Miditrak" (point a
 synth at it) and a virtual input called "Miditrak in". Do not route the
@@ -324,7 +325,8 @@ plays).
 - **Velocity lane:** under the grid, one bar per note at its start, as tall as its velocity (hollow when the note is
   selected). Click a bar to set its velocity at that height and drag up and down; the other selected notes change by
   the same amount, so a selection keeps its shape (nothing goes below 1 or above 127). Notes that start together (a
-  chord) share a bar position and are edited together. One press-and-drag is one undo step.
+  chord) share a bar position and are edited together. One press-and-drag is one undo step. Drag the strip's top edge
+  up or down to make the lane taller or shorter (the grid gives up or takes back the room; it is a view setting, not an edit).
 - **Typed values:** in the info strip, click Len, Pitch or Vel and type a number (digits, Backspace; Return applies,
   Esc or a click elsewhere gives up). It applies to every selected note; Pitch only when exactly one is selected.
   With nothing selected the Vel field reads "New Vel" and sets the velocity of the notes you draw (default 100).

@@ -131,6 +131,7 @@ int main(void) {
     for (int i = 4; i < g_rx_n; i++) if ((g_rx[i][0] & 0xF0) == 0xB0) controllers++;
     CHECK(controllers == 32);
 
+    player_free(&pl);
     song_free(&s);
     MIDIPortDispose(in);
     MIDIClientDispose(client);

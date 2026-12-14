@@ -45,7 +45,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>CFBundleVersion</key><string>$BUILD</string>
-    <key>LSMinimumSystemVersion</key><string>11.0</string>
+    <key>LSMinimumSystemVersion</key><string>10.13</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
     <key>CFBundleDocumentTypes</key>
@@ -70,5 +70,5 @@ codesign --force --sign - "$APP/Contents/Frameworks/SDL2.framework"
 codesign --force --sign - "$APP"
 codesign --verify --deep --strict "$APP"
 echo "built $APP ($VERSION, $BUILD)"
-echo "  archs: $(lipo -archs "$APP/Contents/MacOS/miditrak")   minimum macOS: $(vtool -show-build "$APP/Contents/MacOS/miditrak" | awk '/minos/ {print $2; exit}')"
+echo "  archs: $(lipo -archs "$APP/Contents/MacOS/miditrak")   minimum macOS: Intel $(otool -arch x86_64 -l "$APP/Contents/MacOS/miditrak" | awk '/LC_VERSION_MIN_MACOSX/ {f=1} f && /version/ {print $2; exit}'), Apple Silicon $(vtool -arch arm64 -show-build "$APP/Contents/MacOS/miditrak" | awk '/minos/ {print $2; exit}')"
 echo "  open $APP"

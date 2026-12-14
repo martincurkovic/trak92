@@ -34,20 +34,23 @@ static void thru_sink(void *ud, const uint8_t *msg, int len) {
     atomic_fetch_add(&g_thru, 1);
 }
 
-int main(void) {
-    if (!coremidi_works(20)) return 0;
+/* The whole loopback, once with the CoreMIDI calls of this macOS and once with the older packet-list ones (macOS 10.13 to 10.15). */
+static void run(int legacy_out, int legacy_in) {
+    midiout_force_legacy(legacy_out);
+    midiin_force_legacy(legacy_in);
+    atomic_store(&g_thru, 0);
     static Inbox q;
     inbox_init(&q);
     MidiOut *out = midiout_open_virtual("miditrak-test-in-src");
     CHECK(out != NULL);
-    if (!out) return finish();
+    if (!out) return;
     sleep_ms(50);
 
     CHECK(midiin_open_port("no-such-source-anywhere", &q) == NULL);
 
     MidiIn *in = midiin_open_port("miditrak-test-in-src", &q);
     CHECK(in != NULL);
-    if (!in) return finish();
+    if (!in) return;
     sleep_ms(50);
 
     /* bytes survive, 2- and 3-byte alike, in order */
@@ -97,5 +100,15 @@ int main(void) {
     }
     midiout_close(to_virtual);
     midiin_close(virt);
+}
+
+int main(void) {
+    if (!coremidi_works(20)) return 0;
+    run(0, 0);
+    run(1, 1);                                               /* the old calls at both ends */
+    run(1, 0);                                               /* and mixed: the two APIs share one MIDI server */
+    run(0, 1);
+    midiout_force_legacy(0);
+    midiin_force_legacy(0);
     return finish();
 }

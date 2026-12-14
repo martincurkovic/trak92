@@ -6717,6 +6717,62 @@ static void test_shorten_ghost_visible(void) {
     app_close(&app);
 }
 
+/* The velocity lane can be made taller or shorter by dragging its top edge; bars, clicks and the grid follow. */
+static void test_lane_resize(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    NoteSpec specs[] = {{480, 480, 60}, {1920, 240, 64}, {4000, 480, 67}};
+    Part *part = set_notes(&app, specs, 3);
+    app_open_key_edit(&app, 2, 0);
+    Panel *p = wm_find(&app.wm, PANEL_KEY);
+    KeyEdit *k = p->data;
+    app_draw(&app, &fb);
+    Rect c = chrome_content(p->rect);
+    int rows0 = (c.h - KEY_TOP - KEY_LANE_H - KEY_SCROLL) / k->row_h;
+    int edge = c.h - KEY_SCROLL - KEY_LANE_H + 1;                          /* just inside the lane's top edge */
+    int depth = app.history.npast;
+
+    kdown(&app, p, 200, edge);
+    CHECK(k->drag == KD_LANE_SIZE);
+    kmove(&app, p, 200, edge - 40);                                        /* up: taller */
+    kup(&app, p, 200, edge - 40);
+    CHECK(k->lane_h >= KEY_LANE_H + 38 && k->lane_h <= KEY_LANE_H + 42 && k->drag == KD_NONE);
+    CHECK(app.history.npast == depth);                                     /* a view change, not an edit */
+    app_draw(&app, &fb);
+    CHECK((c.h - KEY_TOP - k->lane_h - KEY_SCROLL) / k->row_h < rows0);    /* the grid gave the room up */
+
+    /* a bar's height follows the lane: clicking at the top of the taller lane sets about the top velocity */
+    int bx = keyedit_note_rect(k, &part->notes[0]).x + 1;
+    kdown(&app, p, bx, c.h - KEY_SCROLL - 2 - (k->lane_h - 8));
+    CHECK(part->notes[0].velocity >= 125 && k->drag == KD_VELOCITY);
+    kup(&app, p, bx, 0);
+    app_key(&app, SDLK_z, MOD_CMD);
+    part = &app.song.tracks[2].parts[0];
+
+    /* shorter, to a floor; and far too tall is held so the grid keeps some rows */
+    app_draw(&app, &fb);
+    edge = c.h - KEY_SCROLL - k->lane_h + 1;
+    kdown(&app, p, 200, edge);
+    kmove(&app, p, 200, c.h);
+    kup(&app, p, 200, c.h);
+    CHECK(k->lane_h == 28);
+    edge = c.h - KEY_SCROLL - k->lane_h + 1;
+    kdown(&app, p, 200, edge);
+    kmove(&app, p, 200, KEY_TOP);
+    kup(&app, p, 200, KEY_TOP);
+    CHECK(k->lane_h <= c.h - KEY_TOP - KEY_SCROLL - 3 * k->row_h && k->lane_h > 100);
+    app_draw(&app, &fb);                                                   /* drawn without trouble */
+
+    /* a smaller window pulls it in */
+    k->lane_h = 200;
+    p->rect.h = 180;
+    app_draw(&app, &fb);
+    CHECK(k->lane_h < 200);
+    fb_free(&fb);
+    app_close(&app);
+}
+
 static void test_part_look(void) {
     App app;
     Fb fb = {0};
@@ -7197,7 +7253,7 @@ int main(int argc, char **argv) {
     if (WANT("cue")) test_cue_points();
     if (WANT("solo")) test_live_mute_and_solo();
     if (WANT("kvel")) test_keyedit_velocity();
-    if (WANT("kview")) test_keyedit_view();
+    if (WANT("kview")) { test_keyedit_view(); test_lane_resize(); }
     if (WANT("ksel")) test_keyedit_selection_and_groups();
     if (WANT("kresize")) test_keyedit_resize_and_clipboard();
     if (WANT("dblclick")) { test_key_double_click(); test_key_trim_start(); test_arrange_new_and_trim(); test_arrange_drag_autoscroll(); }
