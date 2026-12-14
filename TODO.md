@@ -84,9 +84,9 @@ reference only: describe what Cubase does, write our own code.
   locator then bar 1, 1 / 2 locators (Shift sets), 3-8 cue points (Shift stores), 9 last stop, `/` cycle.
   The top-row digits stay the nine cue points. `(` / `)` are Shift+9/0 on a Mac keyboard, so rewind and
   fast forward remain on the transport buttons.
-- [x] **MIDI clock out + Song Position Pointer** (Options > MIDI Clock Out; Start / Continue / Stop too).
+- [x] **MIDI clock out + Song Position Pointer** (MIDI > Clock Out; Start / Continue / Stop too).
 - [ ] MIDI clock **in**, to follow another machine [chapter 17, "Synchronization"]. **L**
-- [x] Musical Typing: the letter keys as a piano (Options menu). Still to do: key-up length shown while recording.
+- [x] Musical Typing: the letter keys as a piano (MIDI menu). Still to do: key-up length shown while recording.
 - [x] **Tempo changes over time** ["The Master Track"]: the Master Track window lists them (add at the song position,
   edit, move, delete), the Tempo field follows the song position, all undoable and saved in the .mtk. Still to do: a
   graphical tempo curve, tempo markers on the Arrange ruler, the book's Master on/off switch. **S** / **M**
@@ -144,7 +144,7 @@ reference only: describe what Cubase does, write our own code.
 - [x] **Controller display** ["The Controller Display"]: the lane shows velocity, pitch bend, channel pressure or any controller, with a pop-up
   to choose, click / drag / pencil / slope / delete. Program change and moving an event in time are in too. Still to do: selecting several events at once.
 - [ ] **Toolbox**: pencil, eraser, scissors, glue, paintbrush (draw a run of notes). **M**
-- [ ] **Step input** from the keyboard: play a note, it is entered and the cursor advances. **M**
+- [x] **Step input** from the keyboard: play a note, it is entered and the position advances (MIDI > Step Input). Still to do: a Drum Edit version, entering a note length other than the Quantize value.
 - [ ] **Edit loop** and **realtime correction** (hear the loop while you edit). **M**
 - [x] **Auditioning**: hear a sound when you press a piano key or a drum name. **S**
 

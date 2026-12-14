@@ -73,7 +73,7 @@ enum { A_FPS24 = 240, A_FPS25, A_FPS30 };
 /* Transport > Markers. Rename and Delete act on the marker at the song position (click its tag in the ruler to go there). */
 /* The diamond menu at the left of the menu bar. */
 /* Options > Musical Typing: the letter keys play notes on the selected track (and record, when recording). */
-enum { A_TYPING = 280 };
+enum { A_TYPING = 280, A_STEP_INPUT };
 
 /* List Edit's pop-ups: A_LIST_SHOW0 + i flips the i-th kind of row (the LIST_ bits, in order: notes, controllers, bend, pressure, program, other);
  * A_LIST_INSERT0 + i adds an event of the i-th of controller, bend, pressure, program. */
@@ -108,6 +108,10 @@ typedef struct App {
     Wm wm;                      /* the floating editor windows over Arrange */
     int preview_track;          /* the track the sounding preview note belongs to, so its note-off goes to the same output */
     int preview_on, preview_pitch, preview_channel;   /* a note being auditioned from a keyboard or a drum name (see app_preview_note) */
+    int step_input;             /* Step Input is on: notes from the keyboard are entered at the song position instead of being played in */
+    int step_held;              /* the keys of the chord being entered that are still down */
+    int step_tick;              /* where that chord is being entered, on the song's timeline */
+    int step_track, step_part;  /* and into which part (the first note of a chord decides) */
     int typing;                 /* Musical Typing is on */
     int typing_octave, typing_velocity;   /* the octave A is the C of (C4 is middle C: note 60), and the velocity of what is typed */
     int typing_pitch[128];      /* per key (its ASCII code): the note it started, or -1, so a key up ends the right one even after an octave change */

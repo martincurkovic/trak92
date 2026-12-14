@@ -13,6 +13,7 @@
 #include "core/bars.h"
 #include "core/drummap.h"
 #include "core/drums.h"
+#include "core/editing.h"
 #include "core/eventlist.h"
 #include "core/mtk.h"
 #include "core/playparams.h"
@@ -304,15 +305,11 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(opt, "Record: Replace", "", A_MODE_REPLACE);
     menu_add_separator(opt);
     menu_add(opt, "Record Arm", "R", A_ARM);
-    menu_add(opt, "Musical Typing", "", A_TYPING);
     menu_add(opt, "Metronome", "M", A_METRO);
     menu_add(opt, "Metronome...", "", A_METRONOME_DIALOG);
     menu_add(opt, "Click: Beep", "", A_CLICK_BEEP);
     menu_add(opt, "Click: MIDI Note", "", A_CLICK_MIDI);
     menu_add(opt, "Beep Pitch...", "", A_BEEP_PITCH);
-    menu_add(opt, "MIDI Output...", "", A_MIDI_OUTPUT);
-    menu_add(opt, "MIDI Input...", "", A_MIDI_INPUT);
-    menu_add(opt, "MIDI Clock Out", "", A_CLOCK_OUT);
     menu_add_separator(opt);
     menu_add(opt, "Hover Help", "", A_TIPS);
     menu_add_separator(opt);
@@ -413,6 +410,14 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(drums, "Name Sound...", "", A_DRUM_NAME);
     menu_add(drums, "Standard Drum Map", "", A_DRUM_STANDARD);
 
+    Menu *midi = menubar_add(mb, "MIDI");                    /* the ports, the clock, and the keyboard as an instrument: Options no longer had room */
+    menu_add(midi, "Output...", "", A_MIDI_OUTPUT);
+    menu_add(midi, "Input...", "", A_MIDI_INPUT);
+    menu_add(midi, "Clock Out", "", A_CLOCK_OUT);
+    menu_add_separator(midi);
+    menu_add(midi, "Musical Typing", "", A_TYPING);
+    menu_add(midi, "Step Input", "", A_STEP_INPUT);
+
     Menu *recmode = menubar_add(mb, "Record Mode");          /* not in the bar: the pop-up from the Rec field of the info strip */
     if (recmode) {
         recmode->hidden = 1;
@@ -511,10 +516,71 @@ static void capture_push(App *app, Event e) {
 
 /* Everything the MIDI thread queued since last time. Anything that arrives while
  * we are not recording is simply discarded (thru already played it). */
+/* -- step input ------------------------------------------------------------------------------------------------------------------- */
+
+static void seek(App *app, double tick);
+static int primary_part(const App *app, PartRef *out);
+
+/* Where a step-entered note goes: the front Key Edit's part, else the selected part, else the selected track's part under the song
+ * position, else a new bar-long part on the selected track. Call after the undo step is pushed (it can add a part). 0 if there is nowhere. */
+static int step_target(App *app, int tick, int *track, int *part) {
+    Panel *top = wm_top(&app->wm);
+    if (top && top->kind == PANEL_KEY) {
+        const KeyEdit *k = top->data;
+        if (k->track >= 0 && k->track < app->song.ntracks && k->part >= 0 && k->part < app->song.tracks[k->track].nparts) {
+            *track = k->track; *part = k->part;
+            return 1;
+        }
+    }
+    PartRef ref;
+    if (primary_part(app, &ref)) { *track = ref.track; *part = ref.part; return 1; }
+    int t = app->arrange.selected;
+    if (t < 0 || t >= app->song.ntracks) t = app->song.ntracks > 0 ? 0 : -1;
+    if (t < 0) return 0;
+    Track *tr = &app->song.tracks[t];
+    for (int i = 0; i < tr->nparts; i++)
+        if (tick >= tr->parts[i].start && tick < tr->parts[i].start + tr->parts[i].length) { *track = t; *part = i; return 1; }
+    BarPos bp;
+    song_bar_at(&app->song, tick, &bp);
+    if (!track_add_part(tr, bp.bar_start, bp.bar_ticks, "Step")) return 0;
+    *track = t;
+    *part = tr->nparts - 1;
+    return 1;
+}
+
+static void step_message(App *app, const InMsg *m) {
+    int status = m->b[0] & 0xF0, step = app_quantize_ticks(app);
+    int off = status == 0x80 || (status == 0x90 && m->b[2] == 0);
+    if (off) {
+        if (app->step_held > 0 && --app->step_held == 0) seek(app, app->step_tick + step);     /* the chord is over: on to the next step */
+        return;
+    }
+    if (status != 0x90 || m->len < 3) return;
+    if (app->step_held == 0) {                                   /* the first note of a chord decides where it goes, and is one undo step */
+        if (!app_push_undo(app)) return;
+        app->step_tick = (int)app->player.playhead;
+        if (!step_target(app, app->step_tick, &app->step_track, &app->step_part)) { app_drop_undo(app); return; }
+    }
+    if (app->step_track >= app->song.ntracks || app->step_part >= app->song.tracks[app->step_track].nparts) return;
+    Track *tr = &app->song.tracks[app->step_track];
+    Part *part = &tr->parts[app->step_part];
+    if (app->step_tick < part->start) app->step_tick = part->start;       /* a part elsewhere: the chord goes at its start */
+    int rel = app->step_tick - part->start;
+    if (rel + step > part->length) {                                      /* past its end: the part grows to the bar that holds the note's end */
+        BarPos bp;
+        song_bar_at(&app->song, part->start + rel + step - 1, &bp);
+        part->length = bp.bar_start + bp.bar_ticks - part->start;
+    }
+    if (editing_insert_note(part, rel, m->b[1], step, m->b[2] < 1 ? 1 : m->b[2], tr->channel) >= 0) app->step_held++;
+}
+
 static void drain_input(App *app) {
     InMsg m;
     while (inbox_pop(&app->inbox, &m)) {
-        if (!app->recording) continue;
+        if (!app->recording) {
+            if (app->step_input && !app->player.playing) step_message(app, &m);
+            continue;
+        }
         int tick = (int)floor(player_tick_at(&app->player, &app->song, m.time));
         /* During a count-in a note a moment ahead of the beat is kept (it lands on the beat);
          * anything earlier than a beat before the start is just someone warming up. */
@@ -644,6 +710,7 @@ static void sync_menus(App *app) {
     menubar_set_checked(mb, A_SNAP_DOTTED, app->snap.dotted);
     menubar_set_checked(mb, A_SNAP_AUTO, app->snap_auto);
     menubar_set_checked(mb, A_TYPING, app->typing);
+    menubar_set_checked(mb, A_STEP_INPUT, app->step_input);
     menubar_set_checked(mb, A_CLOCK_OUT, app->prefs.clock_out);
     Panel *kp = wm_find(&app->wm, PANEL_KEY);
     Lane now = keyedit_lane(wm_top(&app->wm) && wm_top(&app->wm)->kind == PANEL_KEY ? wm_top(&app->wm) : kp);
@@ -2767,6 +2834,7 @@ void app_action(App *app, int action) {
                   "Not affiliated with Apple or Steinberg.");
         break;
     case A_TYPING: typing_set(app, !app->typing); break;
+    case A_STEP_INPUT: app->step_input = !app->step_input; app->step_held = 0; break;
     case A_LANE_VELOCITY: case A_LANE_BEND: case A_LANE_PRESSURE: case A_LANE_PROGRAM: {
         Panel *top = wm_top(&app->wm);
         if (top && top->kind == PANEL_KEY)
@@ -3044,6 +3112,11 @@ int app_key(App *app, int k, int mods) {
 
 static int handle_key(App *app, int key, int mods) {
     if (typing_key(app, key, mods)) return 1;
+    if (app->step_input && (key == SDLK_RIGHT || key == SDLK_LEFT) && !(mods & MOD_CMD) && !app->player.playing && !app->recording) {
+        if (wm_key_down(&app->wm, app, key, mods)) return 1;                       /* an editor with something selected takes the arrow */
+        seek(app, app->player.playhead + (key == SDLK_RIGHT ? 1 : -1) * app_quantize_ticks(app));      /* else: a rest forward, or a step back */
+        return 1;
+    }
     if (app->editing_tempo && !(mods & MOD_CMD)) { tempo_key(app, key); return 1; }
     if (key == SDLK_ESCAPE && app->menubar.open >= 0) {
         app->menubar.open = -1;

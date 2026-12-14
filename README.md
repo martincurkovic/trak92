@@ -39,8 +39,8 @@ By default the app offers a virtual MIDI output called "Miditrak" (point a
 synth at it) and a virtual input called "Miditrak in". Do not route the
 output back into the input: thru would feed back.
 
-**MIDI outputs and inputs.** *Options > MIDI Output...* chooses where Play goes (a list of the system's destinations, or the virtual
-"Miditrak" port) and *Options > MIDI Input...* where recording comes from; both are remembered in the preferences, and the old
+**MIDI outputs and inputs.** *MIDI > Output...* chooses where Play goes (a list of the system's destinations, or the virtual
+"Miditrak" port) and *MIDI > Input...* where recording comes from; both are remembered in the preferences, and the old
 choice stays if the new one cannot be opened. A command-line `--midi` / `--midi-in` still wins for that run. **Structure > Track
 Output...** makes the selected track play to an output of its own (or back to the default): each track can go to a different
 synth or interface, with the channel it already has. The choice is part of the song (saved in the .mtk by the output's name, undoable),
@@ -123,13 +123,19 @@ them does not mark the song as having unsaved changes), and a MIDI file has no p
 **About:** the diamond at the far left of the menu bar is a menu, as in System 7; its one item, About Miditrak..., names the
 program and its version (`MIDITRAK_VERSION` in `src/app.h`, which the app bundle reads too) and credits the typeface.
 
-**Musical Typing** (Options > Musical Typing) turns the letter keys into a piano: A W S E D F T G Y H U J K O L P are the notes from C (the
+**Musical Typing** (MIDI > Musical Typing) turns the letter keys into a piano: A W S E D F T G Y H U J K O L P are the notes from C (the
 white ones on the home row, the black ones above, as on a keyboard), Z and X move the octave down and up, C and V the velocity. The
 notes play on the selected track's output and go into a recording as if they came from a MIDI keyboard; Space and the digits still
 work, the other letters do nothing (so Q does not quantize), and Esc or the menu item ends it, letting go of what is held. The
 info strip shows `Keys C4 v100` while it is on.
 
-**MIDI clock out** (Options > MIDI Clock Out, off to begin with) makes Miditrak the master for gear that follows a clock: while the song
+**Step Input** (MIDI > Step Input) enters notes without playing in time: with the song stopped, each note you play on a MIDI keyboard (or the
+Musical Typing keys) is written at the song position, one Quantize value long, with the velocity you played; a chord, keys held together, goes
+in at one place and is one undo step, and the position moves on a step when the last key comes up. The left and right arrows step back
+and forward (a rest) when no editor has anything selected. It goes into the front Key Edit's part, else the selected part, else the
+selected track's part under the position, else a new bar-long part. A part grows by whole bars to hold what runs past its end.
+
+**MIDI clock out** (MIDI > Clock Out, off to begin with) makes Miditrak the master for gear that follows a clock: while the song
 plays it sends the timing clock (24 pulses a quarter note, through the tempo map), Start from the beginning, or Song Position and Continue
 from anywhere else (and again each time a cycle goes round), and Stop when you stop. It goes to the default output. Receiving a clock
 (following another sequencer) is not done.

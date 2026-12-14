@@ -3819,6 +3819,105 @@ static __attribute__((noinline)) void test_cue_points(void) {
     app_close(&app);
 }
 
+/* Step Input: notes from the keyboard are entered at the song position, a Quantize value long, and the position moves on. */
+static void push_midi(App *app, int status, int pitch, int velocity) {
+    uint8_t msg[3] = {(uint8_t)status, (uint8_t)pitch, (uint8_t)velocity};
+    CHECK(inbox_push(&app->inbox, clock_now(), msg, 3));
+    app_update(app);
+}
+
+static __attribute__((noinline)) void test_step_input(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    CHECK(!app.step_input && !menu_item(&app, A_STEP_INPUT)->checked);
+    Part *part = &app.song.tracks[1].parts[0];
+    int notes0 = part->nnotes, ch = app.song.tracks[1].channel;
+    app.arrange.selected = 1;
+    arrange_select(&app.arrange, &(PartRef){1, 0}, 1);
+    app.player.playhead = part->start;
+    push_midi(&app, 0x90, 60, 100);                                       /* off: nothing is entered */
+    push_midi(&app, 0x80, 60, 0);
+    CHECK(part->nnotes == notes0 && app.player.playhead == part->start);
+
+    app_action(&app, A_STEP_INPUT);
+    app_draw(&app, &fb);
+    CHECK(app.step_input && menu_item(&app, A_STEP_INPUT)->checked);
+    int step = app_quantize_ticks(&app), depth = app.history.npast, at = (int)app.player.playhead;
+    push_midi(&app, 0x90, 60, 100);
+    part = &app.song.tracks[1].parts[0];
+    CHECK(part->nnotes == notes0 + 1 && part->notes[notes0].tick == at - part->start && part->notes[notes0].length == step);
+    CHECK(part->notes[notes0].pitch == 60 && part->notes[notes0].velocity == 100 && part->notes[notes0].channel == ch);
+    CHECK((int)app.player.playhead == at);                                /* held: the position waits for the chord */
+    push_midi(&app, 0x90, 64, 80);                                        /* a chord: the same place */
+    part = &app.song.tracks[1].parts[0];
+    CHECK(part->nnotes == notes0 + 2 && part->notes[notes0 + 1].tick == part->notes[notes0].tick && part->notes[notes0 + 1].velocity == 80);
+    push_midi(&app, 0x80, 60, 0);
+    CHECK((int)app.player.playhead == at);
+    push_midi(&app, 0x90, 67, 0);                                         /* a note-on with velocity 0 is a note-off: the chord is over */
+    CHECK(app.song.tracks[1].parts[0].nnotes == notes0 + 2);              /* (it was not held, so it enters nothing) */
+    push_midi(&app, 0x80, 64, 0);
+    CHECK((int)app.player.playhead == at + step && app.history.npast == depth + 1);   /* the chord is one undo step */
+
+    push_midi(&app, 0x90, 62, 90);                                        /* the next chord */
+    push_midi(&app, 0x80, 62, 0);
+    part = &app.song.tracks[1].parts[0];
+    CHECK(part->nnotes == notes0 + 3 && part->notes[notes0 + 2].tick == at - part->start + step && (int)app.player.playhead == at + 2 * step);
+    CHECK(app.history.npast == depth + 2);
+
+    /* arrows: a rest, and a step back */
+    app_key(&app, SDLK_RIGHT, 0);
+    CHECK((int)app.player.playhead == at + 3 * step);
+    app_key(&app, SDLK_LEFT, 0);
+    app_key(&app, SDLK_LEFT, 0);
+    CHECK((int)app.player.playhead == at + step);
+
+    /* the typing keys enter notes too, through the same inbox */
+    app_action(&app, A_TYPING);
+    int n = app.song.tracks[1].parts[0].nnotes;
+    app_key(&app, SDLK_a, 0);
+    app_key_up(&app, SDLK_a);
+    app_update(&app);
+    CHECK(app.song.tracks[1].parts[0].nnotes == n + 1 && (int)app.player.playhead == at + 2 * step);
+    app_action(&app, A_TYPING);
+
+    /* past the end of the part it grows, by whole bars; with no part under the position a bar-long one is made */
+    part = &app.song.tracks[1].parts[0];
+    int end = part->start + part->length;
+    app.player.playhead = end - step;
+    push_midi(&app, 0x90, 70, 90); push_midi(&app, 0x80, 70, 0);
+    CHECK(app.song.tracks[1].parts[0].length == part->length);            /* fitted exactly: no growth */
+    push_midi(&app, 0x90, 71, 90); push_midi(&app, 0x80, 71, 0);
+    part = &app.song.tracks[1].parts[0];
+    CHECK(part->start + part->length > end && part->notes[part->nnotes - 1].tick + step <= part->length);
+    app_key(&app, SDLK_ESCAPE, 0);
+    arrange_select(&app.arrange, NULL, 0);
+    app.arrange.selected = 2;
+    int parts2 = app.song.tracks[2].nparts;
+    app.player.playhead = 5 * 1920;                                       /* a bar nothing covers */
+    push_midi(&app, 0x90, 50, 90); push_midi(&app, 0x80, 50, 0);
+    CHECK(app.song.tracks[2].nparts == parts2 + 1);
+    const Part *made = &app.song.tracks[2].parts[app.song.tracks[2].nparts - 1];
+    CHECK(made->start == 5 * 1920 && made->length == 1920 && made->nnotes == 1);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.song.tracks[2].nparts == parts2);                           /* the part and its note go in one step */
+
+    /* not while playing or recording, and switching off forgets a chord half entered */
+    app_key(&app, SDLK_SPACE, 0);
+    int before = app.song.tracks[1].parts[0].nnotes;
+    push_midi(&app, 0x90, 60, 100);
+    CHECK(app.song.tracks[1].parts[0].nnotes == before);
+    app_key(&app, SDLK_SPACE, 0);
+    app.arrange.selected = 1;
+    push_midi(&app, 0x90, 61, 100);
+    CHECK(app.step_held == 1);
+    app_action(&app, A_STEP_INPUT);
+    CHECK(!app.step_input && app.step_held == 0);
+    fb_free(&fb);
+    app_close(&app);
+}
+
 /* -- Key Edit: controller lanes ------------------------------------------------------------------- */
 
 static int lane_count(const Part *part, Lane lane) {
@@ -7927,7 +8026,7 @@ static __attribute__((noinline)) void test_about(void) {
     app_mouse_up(&app, 7, 8);
     CHECK(app.menubar.open == diamond);
     app_draw(&app, &fb);
-    CHECK(app.menubar.drop.x == 0 && app.menubar.n == 14);                    /* the pop-up menus (record mode, lane, List Edit's two) are among them, unseen */
+    CHECK(app.menubar.drop.x == 0 && app.menubar.n == 15);                    /* the pop-up menus (record mode, lane, List Edit's two) are among them, unseen */
     app_key(&app, SDLK_ESCAPE, 0);
     CHECK(app.menubar.open == -1);
 
@@ -8890,6 +8989,7 @@ int main(int argc, char **argv) {
     if (WANT("about")) test_about();
     if (WANT("typing")) test_musical_typing();
     if (WANT("lanes")) test_controller_lanes();
+    if (WANT("stepinput")) test_step_input();
     if (WANT("listkinds")) test_list_kinds();
     if (WANT("prefs")) test_preferences();
     if (WANT("mute")) test_mute_and_undo(&app, &fb);
