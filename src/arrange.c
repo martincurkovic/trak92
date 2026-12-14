@@ -525,6 +525,16 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         pen_tip(p, l.hbar, tip_text(TIP_ARR_HSCROLL));
     }
     Rect parts_area = rect_clip(c, rect_make(c.x + NAME_W + 1, c.y, view_w - NAME_W - 1, c.h));
+    /* A faint bar grid behind the parts: a dot every few pixels, at the bars the ruler labels, so the
+     * empty space reads as time without the grid competing with what is in the parts. */
+    fb_set_clip(fb, parts_area);
+    for (int bar = a->scroll_tick / bar_ticks / bar_step * bar_step; ; bar += bar_step) {
+        int x = x_of(a, bar * bar_ticks);
+        if (x >= view_w) break;
+        if (x <= NAME_W) continue;
+        for (int y = l.rows.y + 3; y < rect_bottom(l.rows); y += 6) pen_pixel(p, x, y, BLACK);
+    }
+    fb_set_clip(fb, c);
     int visible = a->visible_rows;
     for (int row = 0; row < visible; row++) {
         int i = a->first_track + row;

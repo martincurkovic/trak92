@@ -65,8 +65,9 @@ to copy instead. Dropping below the last track makes a new one, and nothing goes
 the first track. Up / Down choose the track and Left / Right the part (by start time) when no editor is
 open; Delete removes the selected parts. The list scrolls: the wheel (sideways too), the arrows, the
 page areas and the thumbs all work, a drag held at an edge of the parts area scrolls it, and while
-the song plays the view follows it. Double-click a track's name to rename it, or its channel to change
-it (every note on the track moves to that channel).
+the song plays the view follows it. A faint dotted line at each bar the ruler labels runs behind
+the parts, so empty stretches still read as bars. Double-click a track's name to rename it, or its
+channel to change it (every note on the track moves to that channel).
 
 | Command | Key | Notes |
 |---|---|---|

@@ -55,6 +55,8 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
   track list with A / M / C / Track / Chn columns ruled vertically, no row rules,
   selected (record) track drawn inverse, scroll bars on the right and bottom
   (drawn from real state, not interactive yet)
+- a faint dotted bar grid behind the parts, at the bars the ruler labels: lines are
+  drawn as a dot every 6 px so they never compete with the parts
 - Chn shows the channel the track's notes use ("Mix" if they differ); channels
   live on notes, `Track.channel` is only the default for an empty track
 - not done: a Chicago-style font (the 5x7 bitmap font was reviewed glyph by glyph

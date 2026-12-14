@@ -4347,6 +4347,24 @@ static void test_edge_scroll(void) {
     app_close(&app);
 }
 
+/* -- Arrange: the faint bar grid behind the parts ----------------------------------------------------- */
+
+static void test_arrange_bar_grid(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    Rect c = app.arrange.content;
+    int bar = (int)(app.song.ppqn * 4 * app.arrange.px_per_tick);        /* bar 1: one bar into the song */
+    int x = c.x + 170 + bar, y = c.y + 31 + 3 + 6 * 11;                   /* an empty row, four tracks down: a dot */
+    CHECK(fb.px[y * fb.w + x] == BLACK);                                  /* a dot on the bar line ... */
+    CHECK(fb.px[y * fb.w + x + 3] == WHITE);                              /* ... so it reads as faint, not a rule */
+    CHECK(fb.px[y * fb.w + x] == BLACK && fb.px[(y + 6) * fb.w + x] == BLACK);   /* the line is dotted down the page */
+    CHECK(fb.px[(c.y + 31 + 8) * fb.w + x] == WHITE);                     /* and behind a part: the part covers it */
+    fb_free(&fb);
+    app_close(&app);
+}
+
 /* -- part mute ---------------------------------------------------------------------------------------- */
 
 static void test_part_mute(void) {
@@ -4450,6 +4468,7 @@ int main(int argc, char **argv) {
     if (WANT("tzoom")) test_time_zoom();
     if (WANT("kzoom")) test_keyedit_zoom();
     if (WANT("edgescroll")) test_edge_scroll();
+    if (WANT("grid")) test_arrange_bar_grid();
     if (WANT("cycle")) test_locators_and_cycle();
     if (WANT("cyclerun")) test_cycle_playback();
     if (WANT("countin")) test_count_in_and_loop_recording();

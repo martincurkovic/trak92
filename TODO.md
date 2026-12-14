@@ -45,6 +45,7 @@ reference only: describe what Cubase does, write our own code.
   six fields, and the beep is told which beat is an accent instead of guessing from note 76
 - [x] Key Edit zoom along time and in pitch rows (the front view takes the View menu's zoom), and a drag held at
   the edge of Arrange or Key Edit scrolls the view
+- [x] A faint dotted bar grid behind the parts in Arrange
 
 ## Transport and recording
 
