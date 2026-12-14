@@ -140,6 +140,11 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
   `autoscroll` hook (`wm_autoscroll`), and Arrange has `arrange_autoscroll`. The drag is then recomputed with the
   pointer where it is, so the notes or parts keep up with the view; Arrange measures its drag offset in ticks under the
   pointer (`press_tick`) rather than pixels for the same reason.
+- **Transport keys are the book's numeric-keypad table**, on the keypad only, so the top-row digits remain the nine
+  cue points (an addition of ours): `*` records, Enter plays, 0 stops and then steps to the left locator and bar 1,
+  1 / 2 are the locators (Shift sets them), 3-8 are cue points 3-8, 9 is the last stop (`App.last_stop`, session state
+  like the cue points) and `/` is Cycle. `(` and `)` are not distinct keys on a Mac keyboard (Shift+9 and Shift+0, which
+  already store cue 9 and cue 0), so rewind and fast forward stay on the transport buttons.
 - **Resizable windows.** A panel sets `resizable` and a minimum size; the window manager draws the grow box over the
   panel's lower right corner and does the drag. Editors lay out from their content size every draw, so they need
   nothing else. The manager remembers the size per panel kind (the first 16 kinds), not per part.

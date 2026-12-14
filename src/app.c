@@ -459,6 +459,7 @@ static void play(App *app) {
 
 static void stop(App *app, int rewind) {
     double position = app->player.playing ? player_position(&app->player, &app->song) : app->player.playhead;
+    if (app->player.playing) app->last_stop = (int)position;      /* keypad 9 goes back here */
     player_stop(&app->player, &app->song, rewind);
     finish_recording(app, position);
 }
@@ -505,6 +506,33 @@ static void toggle_cycle(App *app) {
     if (app->recording) return;                          /* a take in progress keeps its shape */
     app->cycle = !app->cycle;
     restart_if_playing(app);
+}
+
+/* -- the numeric keypad, from the book's transport table --------------------- */
+
+/* Keypad *: begin a take here, or end one. It sets the record arm, so play() records. */
+static void toggle_record(App *app) {
+    if (app->recording) { stop(app, 0); return; }
+    app->armed = 1;
+    if (app->player.playing) restart_if_playing(app);
+    else play(app);
+}
+
+/* Keypad 0, like a tape machine's stop: stop; then to the left locator; then to bar 1. */
+static void stop_key(App *app) {
+    if (app->player.playing || app->recording) { stop(app, 0); return; }
+    if (app->left_loc > 0 && (int)app->player.playhead != app->left_loc) seek(app, app->left_loc);
+    else seek(app, 0);
+}
+
+/* Keypad 1-9: the locators, cue points 3-8 and the last stop. Shift saves (a locator, a cue point). */
+static void keypad_number(App *app, int n, int store) {
+    switch (n) {
+    case 1: app_action(app, store ? A_SET_LEFT : A_GOTO_LEFT); break;
+    case 2: app_action(app, store ? A_SET_RIGHT : A_GOTO_RIGHT); break;
+    case 9: if (!app->recording) seek(app, app->last_stop); break;
+    default: if (n >= 3 && n <= 8) cue_key(app, n - 1, store); break;
+    }
 }
 
 /* -- snap and quantize -------------------------------------------------------- */
@@ -1518,11 +1546,19 @@ static int handle_key(App *app, int key, int mods) {
         case SDLK_DELETE: case SDLK_BACKSPACE: app_action(app, A_DELETE_PARTS); return 1;
         default:
             if (key >= SDLK_1 && key <= SDLK_9) { cue_key(app, key - SDLK_1, (mods & MOD_SHIFT) != 0); return 1; }
-            if (key >= SDLK_KP_1 && key <= SDLK_KP_9) { cue_key(app, key - SDLK_KP_1, (mods & MOD_SHIFT) != 0); return 1; }
+            if (key >= SDLK_KP_1 && key <= SDLK_KP_9) {
+                keypad_number(app, key - SDLK_KP_1 + 1, (mods & MOD_SHIFT) != 0);      /* the book's keypad table */
+                return 1;
+            }
+            if (key == SDLK_KP_0) { stop_key(app); return 1; }
+            if (key == SDLK_0) { button(app, BTN_PLAY); return 1; }
             break;
         }
     }
     switch (key) {
+    case SDLK_KP_MULTIPLY: toggle_record(app); return 1;
+    case SDLK_RETURN: case SDLK_KP_ENTER: if (!app->player.playing) play(app); return 1;
+    case SDLK_KP_DIVIDE: case SDLK_SLASH: toggle_cycle(app); return 1;
     case SDLK_SPACE: button(app, BTN_PLAY); return 1;
     case SDLK_ESCAPE: stop(app, 0); return 1;
     case SDLK_HOME: stop(app, 1); return 1;

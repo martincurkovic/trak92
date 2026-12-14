@@ -10,8 +10,8 @@ reference only: describe what Cubase does, write our own code.
 
 ## Next up (suggested, in this order)
 
-1. **Transport keys** from the book's keypad table, **auto save + recent files**, **preferences** (and make the
-   Arrange zoom and tips-on/off part of them). **S** each
+1. **Auto save + recent files**, **preferences** (and make the Arrange zoom and tips-on/off part of them).
+   **S** each
 2. **Drum Map** and Drum Edit's info line / per-hit velocity. **M**
 3. Then the bigger ones: tempo and time-signature changes over time, punch in / out, Inspector play parameters.
 
@@ -46,6 +46,7 @@ reference only: describe what Cubase does, write our own code.
 - [x] Key Edit zoom along time and in pitch rows (the front view takes the View menu's zoom), and a drag held at
   the edge of Arrange or Key Edit scrolls the view
 - [x] A faint dotted bar grid behind the parts in Arrange
+- [x] The book's transport keys on the numeric keypad, and the last stop position on its 9
 
 ## Transport and recording
 
@@ -68,12 +69,14 @@ reference only: describe what Cubase does, write our own code.
 - [x] **Chase events** ["Chase Events"]: starting mid-song, the last program change, bank select, controllers,
   pitch bend and channel pressure are sent first. Still to do: a choice of which kinds to chase, and resetting
   controllers on stop. **S**
-- [x] **Cue points** ["Cue points"]: nine, stored with Shift+digit and jumped to with the digit. Still to do: saving them
-  with the song, and the book's "go to last stop position". **S**
+- [x] **Cue points** ["Cue points"]: nine, stored with Shift+digit and jumped to with the digit, plus the
+  keypad's 9 for the last stop position. Still to do: saving them with the song. **S**
 - [x] Click the ruler to move the song position.
 - [x] **Follow Song** while playing.
-- [ ] Transport keys as in the book's keypad table: Enter record, 0 / Space play, 1 / 2
-  rewind / fast forward, 3 / 9 left / right locator, `/` cycle, `*` record. **S**
+- [x] Transport keys on the numeric keypad, from the book's table: `*` record, Enter play, 0 stop then left
+  locator then bar 1, 1 / 2 locators (Shift sets), 3-8 cue points (Shift stores), 9 last stop, `/` cycle.
+  The top-row digits stay the nine cue points. `(` / `)` are Shift+9/0 on a Mac keyboard, so rewind and
+  fast forward remain on the transport buttons.
 - [ ] **MIDI clock out + Song Position Pointer**, then clock **in** to follow another
   machine [chapter 17, "Synchronization"]. **M** / **L**
 - [ ] Tempo changes over time: a graphical Master Track, insert tempo and time-signature

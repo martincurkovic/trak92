@@ -50,6 +50,13 @@ tip, so it can be read through and edited without touching any code (`test_tips`
 Cmd+Z / Shift+Cmd+Z undo/redo, Cmd+N/O/S/Shift+S new/open/save/save as,
 Cmd+1/2/3 zoom, Cmd+Q quit. Esc also closes a menu.
 
+**The numeric keypad** (with no editor in front) is the book's transport table: `*` begins a take where the song is,
+or ends one (it arms the track first); Enter plays; `0` stops, and pressed again goes to the left locator and then to
+bar 1; `1` / `2` go to the left / right locator, and Shift+`1` / `2` set them there; `3`-`8` go to cue points 3-8
+(Shift stores them); `9` goes to where the song last stopped; `/` turns Cycle on or off. The top-row digits keep all
+nine cue points. On a Mac keyboard `(` and `)` are not keys of their own (they are Shift+9 and Shift+0), so rewind
+and fast forward stay on the transport buttons.
+
 **Transport bar** (along the bottom): return to zero, back and forward one bar, stop, play,
 record-arm, Click (metronome). Click the tempo field and type a tempo (20-300);
 Return commits, Esc cancels; it is undoable. In Arrange, click `A` to arm a track,
@@ -125,8 +132,9 @@ not mark the song as changed and an undo does not touch it, and a change is hear
 the same notes. The beep has its own two pitches, so changing the MIDI click's notes leaves it alone.
 
 **Cue points:** with no editor open, Shift+1 to Shift+9 store the song position as cue point 1-9 and the plain digit
-(or keypad digit) jumps there, carrying on playing if the song is. They show as numbered flags at the foot of the
-ruler. Like the locators they belong to the session, not the file, and a new or opened document forgets them.
+jumps there, carrying on playing if the song is (the keypad's 3-8 do the same for cue points 3-8). They show as
+numbered flags at the foot of the ruler. Like the locators they belong to the session, not the file, and a new or
+opened document forgets them.
 
 **Recording:** arm with R or the red button (the A box picks the track), press Space,
 play, press Space again. Where the take goes is Options > Record:

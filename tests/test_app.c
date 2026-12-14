@@ -1089,6 +1089,98 @@ static void fresh_app(App *app, Fb *fb) {
     app_draw(app, fb);
 }
 
+/* -- the numeric keypad's transport keys ----------------------------------------------------------- */
+
+static void test_transport_keys(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+
+    /* Enter begins playback (and again just continues); keypad 0 stops */
+    app.player.playhead = 0;
+    app_key(&app, SDLK_KP_ENTER, 0);
+    CHECK(app.player.playing);
+    app_key(&app, SDLK_KP_ENTER, 0);
+    CHECK(app.player.playing);
+    app_key(&app, SDLK_KP_0, 0);
+    CHECK(!app.player.playing);
+
+    /* keypad 0, stopped: to the left locator, then to bar 1 */
+    app.left_loc = 240;
+    app.right_loc = 1440;
+    app.player.playhead = 700;
+    app_key(&app, SDLK_KP_0, 0);
+    CHECK((int)app.player.playhead == 240);
+    app_key(&app, SDLK_KP_0, 0);
+    CHECK(app.player.playhead == 0);
+
+    /* 1 / 2 go to the locators; Shift sets them there */
+    app.player.playhead = 1000;
+    app_key(&app, SDLK_KP_1, 0);
+    CHECK((int)app.player.playhead == 240);
+    app_key(&app, SDLK_KP_2, 0);
+    CHECK((int)app.player.playhead == 1440);
+    app.player.playhead = 700;
+    app_key(&app, SDLK_KP_1, MOD_SHIFT);
+    CHECK(app.left_loc == 700);
+    app.player.playhead = 2000;
+    app_key(&app, SDLK_KP_2, MOD_SHIFT);
+    CHECK(app.right_loc == 2000);
+
+    /* 3-8 are cue points 3-8, as they are on the top row; Shift stores them */
+    app.player.playhead = 1234;
+    app_key(&app, SDLK_KP_4, MOD_SHIFT);
+    CHECK(app.cue[3] == 1234);
+    app.player.playhead = 0;
+    app_key(&app, SDLK_KP_4, 0);
+    CHECK((int)app.player.playhead == 1234);
+    app.player.playhead = 4321;                                 /* the top row still has all nine */
+    app_key(&app, SDLK_1, MOD_SHIFT);
+    CHECK(app.cue[0] == 4321);
+    app.player.playhead = 0;
+    app_key(&app, SDLK_1, 0);
+    CHECK((int)app.player.playhead == 4321);
+
+    /* 9 is where the song last stopped */
+    app.player.playhead = 1000;
+    app_key(&app, SDLK_KP_ENTER, 0);
+    sleep_ms(60);
+    app_key(&app, SDLK_KP_0, 0);
+    int stopped_at = (int)app.player.playhead;
+    CHECK(!app.player.playing && stopped_at > 1000);
+    app_key(&app, SDLK_HOME, 0);
+    CHECK(app.player.playhead == 0);
+    app_key(&app, SDLK_KP_9, 0);
+    CHECK((int)app.player.playhead == stopped_at);
+
+    /* / turns Cycle on and off, with either slash key */
+    app.cycle = 0;
+    app_key(&app, SDLK_KP_DIVIDE, 0);
+    CHECK(app.cycle);
+    app_key(&app, SDLK_SLASH, 0);
+    CHECK(!app.cycle);
+
+    /* * starts a take at once and ends it; it leaves the track armed */
+    app.armed = 0;
+    app.player.playhead = 0;
+    app_key(&app, SDLK_KP_MULTIPLY, 0);
+    CHECK(app.armed && app.recording && app.player.playing);
+    app_key(&app, SDLK_KP_MULTIPLY, 0);
+    CHECK(!app.recording && !app.player.playing);
+    app.armed = 0;
+
+    /* the keypad's digits belong to Arrange: with an editor in front they do nothing */
+    app_open_key_edit(&app, 0, 0);
+    app.player.playhead = 0;
+    app.left_loc = 240;
+    app_key(&app, SDLK_KP_1, 0);
+    CHECK(app.player.playhead == 0);
+
+    fb_free(&fb);
+    app_close(&app);
+}
+
 static void test_key_edit(void) {
     App app;
     Fb fb = {0};
@@ -3066,12 +3158,12 @@ static void test_cue_points(void) {
     app.player.playhead = 1920;
     app_key(&app, SDLK_3, MOD_SHIFT);
     app.player.playhead = 5000;
-    app_key(&app, SDLK_KP_9, MOD_SHIFT);
+    app_key(&app, SDLK_9, MOD_SHIFT);
     CHECK(app.cue[2] == 1920 && app.cue[8] == 5000 && app.cue[0] == -1);
     app.player.playhead = 0;
     app_key(&app, SDLK_3, 0);
     CHECK(app.player.playhead == 1920);
-    app_key(&app, SDLK_KP_9, 0);
+    app_key(&app, SDLK_9, 0);
     CHECK(app.player.playhead == 5000);
     app_key(&app, SDLK_1, 0);                                        /* an unset cue point does nothing */
     CHECK(app.player.playhead == 5000 && app.history.npast == depth);
@@ -4435,6 +4527,7 @@ int main(int argc, char **argv) {
     CHECK(fb_resize(&fb, 1024, 768));
 
     if (WANT("transport")) test_transport(&app, &fb);
+    if (WANT("tkeys")) test_transport_keys();
     if (WANT("mute")) test_mute_and_undo(&app, &fb);
     if (WANT("selection")) test_selection_and_menus(&app, &fb);
 

@@ -109,6 +109,7 @@ typedef struct App {
     int cycle;                  /* loop between the locators */
     int left_loc, right_loc;    /* ticks; not part of the song file */
     int cue[CUE_POINTS];        /* cue points 1-9, in ticks, or -1 where unset; not saved either */
+    int last_stop;              /* where playback last stopped, for the keypad's 9; not saved */
     int precount;               /* bars of count-in before a recording starts: 0, 1, 2 or 4 */
     int record_loop_end;        /* the loop end if the take being recorded is going round a loop, else 0 */
     int mouse_x, mouse_y;
