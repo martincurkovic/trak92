@@ -33,7 +33,7 @@ void schedule_free(Schedule *s) {
     memset(s, 0, sizeof *s);
 }
 
-static int push(Schedule *s, double seconds, Event e) {
+static int push(Schedule *s, double seconds, Event e, int track) {
     if (s->n == s->cap) {
         int cap = s->cap ? s->cap * 2 : 256;
         Timed *p = realloc(s->items, (size_t)cap * sizeof *p);
@@ -41,45 +41,74 @@ static int push(Schedule *s, double seconds, Event e) {
         s->items = p;
         s->cap = cap;
     }
-    s->items[s->n] = (Timed){seconds, e, s->n};
+    s->items[s->n] = (Timed){seconds, e, s->n, track};
     s->n++;
     return 1;
 }
 
 int schedule_build(const Song *song, int start_tick, Schedule *out) {
-    memset(out, 0, sizeof *out);
-    Event *events;
-    int n;
-    if (!song_events_absolute(song, &events, &n)) return 0;
-    double origin = song_seconds_at(song, start_tick);
-    for (int i = 0; i < n; i++) {
-        if (events[i].tick < start_tick) continue;
-        if (!push(out, song_seconds_at(song, events[i].tick) - origin, events[i])) {
-            free(events);
-            schedule_free(out);
-            return 0;
+    return schedule_build_range(song, start_tick, -1, out);
+}
+
+static int is_note_on(const Event *e) { return e->len >= 3 && (e->b[0] & 0xF0) == 0x90 && e->b[2] > 0; }
+static int is_note_off(const Event *e) {
+    return e->len >= 2 && ((e->b[0] & 0xF0) == 0x80 || ((e->b[0] & 0xF0) == 0x90 && e->len >= 3 && e->b[2] == 0));
+}
+
+/* The latest state-setting message of each kind before `from_tick`, in the order they happened (so a bank
+ * select still comes before its program change). */
+static int add_chase(Schedule *out, const TaggedEvent *ev, int n, int from_tick) {
+    int last_cc[16][128], last_other[16][3];                     /* program change, pitch bend, channel pressure */
+    memset(last_cc, -1, sizeof last_cc);
+    memset(last_other, -1, sizeof last_other);
+    int end = 0;
+    for (int i = 0; i < n && ev[i].e.tick < from_tick; i++, end = i) {
+        const Event *e = &ev[i].e;
+        int ch = e->b[0] & 15;
+        switch (e->b[0] & 0xF0) {
+        case 0xB0: if (e->len >= 3 && e->b[1] < 120) last_cc[ch][e->b[1]] = i; break;     /* 120 and up: channel mode */
+        case 0xC0: last_other[ch][0] = i; break;
+        case 0xE0: last_other[ch][1] = i; break;
+        case 0xD0: last_other[ch][2] = i; break;
+        default: break;
         }
     }
-    free(events);
-    return 1;
+    if (end == 0) return 1;
+    char *keep = calloc((size_t)end, 1);
+    if (!keep) return 0;
+    for (int c = 0; c < 16; c++) {
+        for (int k = 0; k < 128; k++) if (last_cc[c][k] >= 0) keep[last_cc[c][k]] = 1;
+        for (int k = 0; k < 3; k++) if (last_other[c][k] >= 0) keep[last_other[c][k]] = 1;
+    }
+    int ok = 1;
+    for (int i = 0; i < end && ok; i++)
+        if (keep[i]) {
+            Event e = ev[i].e;
+            e.tick = from_tick;
+            ok = push(out, 0.0, e, ev[i].track);
+        }
+    free(keep);
+    return ok;
 }
 
 int schedule_build_range(const Song *song, int from_tick, int to_tick, Schedule *out) {
     memset(out, 0, sizeof *out);
-    Event *events;
+    TaggedEvent *events;
     int n;
-    if (!song_events_absolute(song, &events, &n)) return 0;
+    if (!song_events_tagged(song, 0, &events, &n)) return 0;
     double origin = song_seconds_at(song, from_tick);
-    int held[16][128];                        /* notes sounding inside the range */
+    int held[16][128], held_track[16][128];                    /* notes sounding inside the range, and whose */
     memset(held, 0, sizeof held);
+    memset(held_track, 0, sizeof held_track);
     int bounded = to_tick >= 0;
+    if (from_tick > 0 && !add_chase(out, events, n, from_tick)) goto fail;
     for (int i = 0; i < n; i++) {
-        const Event *e = &events[i];
+        const Event *e = &events[i].e;
         if (e->tick < from_tick) continue;
         if (bounded && e->tick >= to_tick) break;                 /* sorted by time */
-        if (!push(out, song_seconds_at(song, e->tick) - origin, *e)) goto fail;
-        if (e->len >= 3 && (e->b[0] & 0xF0) == 0x90 && e->b[2] > 0) held[e->b[0] & 15][e->b[1] & 127]++;
-        else if (e->len >= 2 && ((e->b[0] & 0xF0) == 0x80 || ((e->b[0] & 0xF0) == 0x90 && e->len >= 3 && e->b[2] == 0))) {
+        if (!push(out, song_seconds_at(song, e->tick) - origin, *e, events[i].track)) goto fail;
+        if (is_note_on(e)) { held[e->b[0] & 15][e->b[1] & 127]++; held_track[e->b[0] & 15][e->b[1] & 127] = events[i].track; }
+        else if (is_note_off(e)) {
             int *h = &held[e->b[0] & 15][e->b[1] & 127];
             if (*h > 0) (*h)--;
         }
@@ -90,7 +119,7 @@ int schedule_build_range(const Song *song, int from_tick, int to_tick, Schedule 
             for (int p = 0; p < 128; p++)
                 for (int k = 0; k < held[c][p]; k++) {
                     Event off = {to_tick, 3, {(uint8_t)(0x80 | c), (uint8_t)p, 0}};
-                    if (!push(out, end, off)) goto fail;
+                    if (!push(out, end, off, held_track[c][p])) goto fail;
                 }
     }
     free(events);
@@ -109,7 +138,7 @@ int schedule_add_precount(Schedule *s, const Song *song, int start_tick, int bar
     for (int i = 0; i < beats; i++) {
         int accent = i % 4 == 0;
         Event e = {start_tick, 3, {0x99, (uint8_t)(accent ? 76 : 77), (uint8_t)(accent ? 112 : 72)}};
-        if (!push(s, -(beats - i) * beat, e)) return 0;
+        if (!push(s, -(beats - i) * beat, e, -1)) return 0;
     }
     *pre_roll = beats * beat;
     return 1;
@@ -126,7 +155,7 @@ int schedule_add_clicks(Schedule *s, const Song *song, int start_tick, int end_t
         if (tick < start_tick) continue;
         int accent = tick % (ppqn * 4) == 0;
         Event e = {tick, 3, {0x99, (uint8_t)(accent ? 76 : 77), (uint8_t)(accent ? 112 : 72)}};
-        if (!push(s, song_seconds_at(song, tick) - origin, e)) return 0;
+        if (!push(s, song_seconds_at(song, tick) - origin, e, -1)) return 0;
     }
     return 1;
 }
@@ -169,6 +198,64 @@ static void realtime_policy(void) {
 }
 #endif
 
+/* -- silencing tracks while playing -------------------------------------------------- */
+
+#define HELD_PER_TRACK (16 * 128)
+
+/* d->held holds, per track, channel and pitch, the notes started and not yet ended; the same amount again
+ * after it counts notes whose start was skipped, so that their ending is skipped too. */
+static uint8_t *skipped_of(Dispatcher *d, uint8_t *held_entry) { return held_entry + (size_t)d->nmute * HELD_PER_TRACK; }
+
+/* Release everything a track has sounding. Its scheduled endings will then be skipped. */
+static void release_held(Dispatcher *d, int track) {
+    uint8_t *h = d->held + (size_t)track * HELD_PER_TRACK;
+    for (int ch = 0; ch < 16; ch++)
+        for (int pitch = 0; pitch < 128; pitch++) {
+            uint8_t *count = &h[ch * 128 + pitch];
+            if (!*count) continue;
+            uint8_t off[3] = {(uint8_t)(0x80 | ch), (uint8_t)pitch, 0};
+            d->sink(d->sink_ud, off, 3);
+            uint8_t *skip = skipped_of(d, count);
+            *skip = (uint8_t)(*skip + *count > 255 ? 255 : *skip + *count);
+            *count = 0;
+        }
+}
+
+/* Notice tracks silenced or restored since last time; a track that has just been silenced stops sounding. */
+static void sync_mutes(Dispatcher *d) {
+    for (int t = 0; t < d->nmute; t++) {
+        uint8_t now = atomic_load(&d->mute[t]);
+        if (now == d->seen[t]) continue;
+        d->seen[t] = now;
+        if (now) release_held(d, t);
+    }
+}
+
+/* Send one message, unless its track is silenced. A note-off is always let through for a note that was
+ * started, and a silenced track's note-on is never started. */
+static void send_item(Dispatcher *d, const Timed *it) {
+    int t = it->track;
+    if (t >= 0 && t < d->nmute) {
+        sync_mutes(d);
+        const Event *e = &it->msg;
+        uint8_t *h = d->held + (size_t)t * HELD_PER_TRACK + (e->b[0] & 15) * 128 + (e->b[1] & 127);
+        int on = e->len >= 3 && (e->b[0] & 0xF0) == 0x90 && e->b[2] > 0;
+        int off = (e->b[0] & 0xF0) == 0x80 || ((e->b[0] & 0xF0) == 0x90 && e->len >= 3 && e->b[2] == 0);
+        uint8_t *skip = skipped_of(d, h);
+        if (off) {
+            if (*h) (*h)--;
+            else if (*skip) { (*skip)--; return; }             /* its start was skipped: skip its end */
+            else if (d->seen[t]) return;                       /* silenced, and nothing of ours to end */
+        } else if (d->seen[t]) {
+            if (on && *skip < 255) (*skip)++;                  /* silenced: no new notes, no controllers */
+            return;
+        } else if (on && *h < 255) {
+            (*h)++;
+        }
+    }
+    d->sink(d->sink_ud, it->msg.b, it->msg.len);
+}
+
 /* Sleep until `due` (a clock_now value), spinning the last stretch. 0 if stopped first. */
 static int wait_until(Dispatcher *d, double due) {
     for (;;) {
@@ -177,7 +264,10 @@ static int wait_until(Dispatcher *d, double due) {
         if (now >= due - DISPATCH_EARLY) return 1;
         double wait = due - now - DISPATCH_EARLY - DISPATCH_SPIN;
         /* Sleep in short slices so stop is noticed within ~2 ms; inside the spin margin, just loop. */
-        if (wait > 0) sleep_seconds(wait < 0.002 ? wait : 0.002);
+        if (wait > 0) {
+            if (d->nmute) sync_mutes(d);                       /* a muted track's held notes end without waiting for its next event */
+            sleep_seconds(wait < 0.002 ? wait : 0.002);
+        }
     }
 }
 
@@ -185,7 +275,7 @@ static int wait_until(Dispatcher *d, double due) {
 static int run_pass(Dispatcher *d, const Timed *items, int count, double origin) {
     for (int i = 0; i < count; i++) {
         if (!wait_until(d, origin + items[i].seconds)) return 0;
-        d->sink(d->sink_ud, items[i].msg.b, items[i].msg.len);
+        send_item(d, &items[i]);
     }
     return 1;
 }
@@ -217,6 +307,31 @@ void dispatcher_init(Dispatcher *d, SinkFn sink, void *ud) {
 
 int dispatcher_running(Dispatcher *d) { return d->started && !atomic_load(&d->done); }
 
+void dispatcher_prepare_mutes(Dispatcher *d, const uint8_t *muted, int ntracks) {
+    if (d->started) return;
+    free((void *)d->mute); free(d->seen); free(d->held);
+    d->mute = NULL; d->seen = NULL; d->held = NULL; d->nmute = 0;
+    if (ntracks <= 0) return;
+    d->mute = calloc((size_t)ntracks, sizeof *d->mute);
+    d->seen = calloc((size_t)ntracks, 1);
+    d->held = calloc((size_t)ntracks, 2 * HELD_PER_TRACK);
+    if (!d->mute || !d->seen || !d->held) {
+        free((void *)d->mute); free(d->seen); free(d->held);
+        d->mute = NULL; d->seen = NULL; d->held = NULL;
+        return;                                                /* out of memory: nothing is silenced */
+    }
+    d->nmute = ntracks;
+    for (int t = 0; t < ntracks; t++) { atomic_init(&d->mute[t], muted ? muted[t] != 0 : 0); d->seen[t] = muted ? muted[t] != 0 : 0; }
+}
+
+void dispatcher_set_mute(Dispatcher *d, int track, int muted) {
+    if (track >= 0 && track < d->nmute) atomic_store(&d->mute[track], muted != 0);
+}
+
+int dispatcher_is_muted(const Dispatcher *d, int track) {
+    return track >= 0 && track < d->nmute && atomic_load(&d->mute[track]);
+}
+
 int dispatcher_start(Dispatcher *d, Schedule *schedule, double origin) {
     Schedule none = {0};
     return dispatcher_start_loop(d, schedule, &none, 0.0, 0.0, origin);
@@ -225,6 +340,8 @@ int dispatcher_start(Dispatcher *d, Schedule *schedule, double origin) {
 int dispatcher_start_loop(Dispatcher *d, Schedule *first, Schedule *loop,
                           double first_len, double loop_len, double origin) {
     if (d->started) return 0;                 /* join first */
+    if (d->held) memset(d->held, 0, (size_t)d->nmute * 2 * HELD_PER_TRACK);    /* a fresh play: nothing is sounding */
+    for (int t = 0; t < d->nmute; t++) d->seen[t] = atomic_load(&d->mute[t]);
     d->schedule = *first;
     d->loop = *loop;
     d->first_len = first_len;
@@ -245,6 +362,13 @@ int dispatcher_start_loop(Dispatcher *d, Schedule *first, Schedule *loop,
 }
 
 void dispatcher_stop(Dispatcher *d) { atomic_store(&d->stop_flag, 1); }
+
+void dispatcher_destroy(Dispatcher *d) {
+    dispatcher_stop(d);
+    dispatcher_join(d);
+    free((void *)d->mute); free(d->seen); free(d->held);
+    d->mute = NULL; d->seen = NULL; d->held = NULL; d->nmute = 0;
+}
 
 void dispatcher_join(Dispatcher *d) {
     if (!d->started) return;

@@ -39,6 +39,7 @@ typedef struct {
     char name[NAME_MAX_LEN];
     int channel;                 /* default for an empty track, 0-15 */
     int mute;
+    int solo;                    /* while any track is soloed, only the soloed ones sound */
     Part *parts; int nparts, cparts;
 } Track;
 
@@ -76,6 +77,12 @@ int part_messages(const Part *p, Event **out, int *n);
 /* Every playable message of unmuted tracks, in absolute ticks, stable-sorted by
  * time. Caller frees *out. */
 int song_events_absolute(const Song *s, Event **out, int *n);
+/* Whether a track sounds: not muted, and either nothing is soloed or it is. */
+int track_audible(const Song *s, int track);
+/* The same list with each message's track, and (audible_only = 0) the silenced tracks included: the
+ * transport applies mute and solo as it plays, so they can change without rebuilding the schedule. */
+typedef struct { Event e; int track; } TaggedEvent;
+int song_events_tagged(const Song *s, int audible_only, TaggedEvent **out, int *n);
 
 /* Tempo map: ticks <-> seconds honouring tempo changes. */
 double song_seconds_at(const Song *s, double tick);

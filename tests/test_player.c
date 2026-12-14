@@ -29,6 +29,13 @@ static Song one_note(void) {              /* one note, 0 .. 480 ticks = 0.5 s at
 
 static int near(double a, double b) { return fabs(a - b) < 1e-6; }
 
+/* Messages of one kind on any channel (0x90 for every note-on). */
+static int count_type(int type) {
+    int c = 0;
+    for (int i = 0; i < g_n; i++) if ((g_log[i][0] & 0xF0) == type) c++;
+    return c;
+}
+
 static int count_status(int status) {
     int c = 0;
     for (int i = 0; i < g_n; i++) if (g_log[i][0] == status) c++;
@@ -98,6 +105,7 @@ int main(void) {
     CHECK(count_status(0x99) >= 1);
     song_free(&quiet);
 
+    player_free(&p);
     song_free(&song);
 
     /* -- count-in ------------------------------------------------------------------------------ */
@@ -128,6 +136,7 @@ int main(void) {
     player_stop(&q, &ci, 0);
     CHECK(q.playhead == 0.0 && count_status(0x90) == 0);
     q.precount_bars = 0;
+    player_free(&q);
     song_free(&ci);
 
     /* -- cycle ------------------------------------------------------------------------------- */
@@ -190,5 +199,96 @@ int main(void) {
     CHECK(player_counting_in(&c) && count_status(0x90) == 0);
     player_stop(&c, &cy, 1);
     song_free(&cy);
+    player_free(&c);
+
+    /* -- chase: starting mid-song first sends the state the synth should be in --------------------- */
+    Song chase;
+    song_init(&chase, 480);
+    chase.tempos[0].bpm = 600.0;                                  /* 4800 ticks a second */
+    Track *ct2 = song_add_track(&chase, "t", 0);
+    Part *cp2 = track_add_part(ct2, 0, 6000, "p");
+    part_add_event(cp2, (Event){0, 3, {0xB0, 7, 100}});           /* volume, set before the start we play from */
+    part_add_event(cp2, (Event){300, 3, {0xB0, 7, 80}});          /* ... and changed */
+    part_add_event(cp2, (Event){400, 3, {0xB0, 64, 127}});        /* sustain pedal down */
+    part_add_note(cp2, (Note){1200, 240, 60, 90, 0});             /* 0.25 s into the song */
+    Player cq;
+    player_init(&cq, log_sink, NULL);
+    cq.playhead = 1000;
+    g_n = 0;
+    CHECK(player_play(&cq, &chase, 0));
+    sleep_ms(120);
+    player_stop(&cq, &chase, 0);
+    CHECK(g_n >= 3 && g_log[0][0] == 0xB0 && g_log[1][0] == 0xB0);
+    int vol = -1, pedal = -1, first_note = -1;
+    for (int i = 0; i < g_n; i++) {
+        if (g_log[i][0] == 0xB0 && g_log[i][1] == 7 && vol < 0) vol = g_log[i][2];
+        if (g_log[i][0] == 0xB0 && g_log[i][1] == 64 && pedal < 0) pedal = g_log[i][2];
+        if (g_log[i][0] == 0x90 && first_note < 0) first_note = i;
+    }
+    CHECK(vol == 80 && pedal == 127);                              /* the latest values, not the first */
+    CHECK(first_note >= 2 || first_note < 0);                      /* both chased controllers came before any note */
+    cq.playhead = 0;                                               /* from the start there is nothing before it */
+    g_n = 0;
+    CHECK(player_play(&cq, &chase, 0));
+    sleep_ms(30);
+    player_stop(&cq, &chase, 0);
+    int ccs_before_note = 0;
+    for (int i = 0; i < g_n && g_log[i][0] != 0x90; i++) if (g_log[i][0] == 0xB0 && g_log[i][1] != 123 && g_log[i][1] != 120) ccs_before_note++;
+    CHECK(ccs_before_note <= 2);                                   /* just the events that really sit at the start: no chase */
+    player_free(&cq);
+    song_free(&chase);
+
+    /* -- mute and solo while playing --------------------------------------------------------------- */
+    Song duo;
+    song_init(&duo, 480);
+    duo.tempos[0].bpm = 120.0;
+    part_add_note(track_add_part(song_add_track(&duo, "a", 0), 0, 9600, "p"), (Note){0, 9000, 60, 90, 0});
+    part_add_note(track_add_part(song_add_track(&duo, "b", 1), 0, 9600, "p"), (Note){0, 9000, 64, 90, 1});
+    part_add_note(track_add_part(song_add_track(&duo, "c", 2), 0, 9600, "p"), (Note){0, 9000, 67, 90, 2});
+    Player mp;
+    player_init(&mp, log_sink, NULL);
+    g_n = 0;
+    CHECK(player_play(&mp, &duo, 0));
+    sleep_ms(60);
+    CHECK(count_type(0x90) == 3 && count_type(0x80) == 0);
+    double started = mp.origin;
+    duo.tracks[1].mute = 1;
+    player_apply_mutes(&mp, &duo);
+    sleep_ms(40);
+    CHECK(player_track_silenced(&mp, 1) && !player_track_silenced(&mp, 0));
+    int off64 = 0;
+    for (int i = 0; i < g_n; i++) if ((g_log[i][0] & 0xF0) == 0x80 && g_log[i][1] == 64) off64++;
+    CHECK(off64 == 1 && count_type(0x80) == 1);                  /* only the silenced track's note was ended */
+    CHECK(mp.playing && mp.origin == started);                     /* nothing was restarted */
+    duo.tracks[2].solo = 1;                                        /* solo c: a is silenced too (b already is) */
+    player_apply_mutes(&mp, &duo);
+    sleep_ms(40);
+    CHECK(player_track_silenced(&mp, 0) && player_track_silenced(&mp, 1) && !player_track_silenced(&mp, 2));
+    CHECK(count_type(0x80) == 2);
+    duo.tracks[2].solo = 0;
+    duo.tracks[1].mute = 0;
+    player_apply_mutes(&mp, &duo);
+    CHECK(!player_track_silenced(&mp, 0) && !player_track_silenced(&mp, 1) && !player_track_silenced(&mp, 2));
+    player_stop(&mp, &duo, 1);
+    player_apply_mutes(&mp, &duo);                                  /* while stopped: harmless */
+
+    /* playing with a track muted from the start */
+    duo.tracks[0].mute = 1;
+    g_n = 0;
+    mp.playhead = 0;
+    CHECK(player_play(&mp, &duo, 0));
+    sleep_ms(40);
+    CHECK(count_type(0x90) == 2 && player_track_silenced(&mp, 0));
+    player_stop(&mp, &duo, 1);
+    for (int t = 0; t < 3; t++) duo.tracks[t].mute = 1;             /* a fully muted song still plays (silently) */
+    mp.playhead = 0;
+    g_n = 0;
+    CHECK(player_play(&mp, &duo, 0));
+    sleep_ms(30);
+    CHECK(count_type(0x90) == 0);
+    player_stop(&mp, &duo, 1);
+    player_free(&mp);
+    song_free(&duo);
+
     return finish();
 }

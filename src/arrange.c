@@ -451,7 +451,8 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         p_frame(p, mute, ink);
         if (t->mute) p_fillr(p, rect_inflate(mute, -1, -1), ink);
 
-        note_glyph(p, COL_C + 5, y + 3, ink);
+        if (t->solo) p_text(p, COL_C + 4, y + 4, "S", ink, 1);   /* a soloed track shows an S where the note glyph is */
+        else note_glyph(p, COL_C + 5, y + 3, ink);
         char label[NAME_MAX_LEN + 8], chn[8];
         snprintf(label, sizeof label, "%02d  %s", i + 1, t->name);
         fb_set_clip(fb, rect_clip(c, rect_make(c.x + COL_NAME, c.y, COL_CHN - COL_NAME - 3, c.h)));
@@ -466,7 +467,7 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
             Rect block = part_rect(a, &l, part, i);
             if (rect_right(block) < NAME_W || block.x >= view_w) continue;
             p_fillr(p, block, WHITE);
-            if (t->mute) p_dither(p, rect_inflate(block, -1, -1));
+            if (!track_audible(song, i)) p_dither(p, rect_inflate(block, -1, -1));    /* muted, or not soloed while another is */
             p_frame(p, block, BLACK);
             if (arrange_is_selected(a, i, j)) p_frame(p, rect_inflate(block, -1, -1), BLACK);
             p_text(p, block.x + 4, block.y + 2, part->name, BLACK, 1);

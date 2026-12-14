@@ -14,8 +14,7 @@ reference only: describe what Cubase does, write our own code.
 2. ~~Snap value + the quantize family~~ (done; Analytic / Match / Groove remain).
 3. ~~Track and part handling in Arrange~~ (done; merge, the toolbox, part resize and the Inspector remain).
 4. ~~Key Edit completeness~~ (done: scrolling, multi-select, resize, clipboard; velocity / controller display remain).
-5. Chase events and live mute/solo, the correctness items that make playback from the
-   middle of a song sound right.
+5. ~~Chase events and live mute/solo~~ (done).
 
 ## Done
 
@@ -28,6 +27,7 @@ reference only: describe what Cubase does, write our own code.
   Quantize; Delete Doubles
 - [x] Key Edit: scrolling, multi-note selection, group move, resize, note clipboard, info strip
 - [x] Arrange: tracks and parts (select, drag, copy, repeat, split, glue, clipboard), scrolling
+- [x] Chase events; mute and solo that change live while playing
 - [x] Count-in (Off / 1 / 2 / 4 bars), left/right locators, cycle playback and cycle recording
   (one take covering the loop), click-the-ruler to move the song position
 
@@ -44,12 +44,13 @@ reference only: describe what Cubase does, write our own code.
   - [ ] *Punch cycle*: playing something replaces from that point to the right locator. **M**
 - [ ] **Punch in / out** [2.12.6]: manual (press record while playing, again to punch
   out) then automatic between the locators. **M**
-- [ ] **Solo** and **recording mutes** ["Mute and Solo", "Recording mutes"]. **S**
-- [ ] **Mutes and edits take effect live** while playing. Today they apply from the next
-  play. Needs the schedule rebuilt around held notes without cutting them. **M**
-- [ ] **Chase events** ["Chase Events"]: starting mid-song, first send the last
-  program change, bank select, volume, pan, pitch bend and sustain so the synth is in
-  the right state. **M**
+- [x] **Solo**, and mute and solo that take effect **live** while playing ["Mute and Solo"]. Still to do:
+  **recording mutes** (a track muted for the take being recorded) and saved mute configurations. **S**
+- [ ] **Edits take effect live** while playing (notes, parts and tracks are still heard from the next play).
+  Needs the schedule rebuilt around held notes without cutting them. **M**
+- [x] **Chase events** ["Chase Events"]: starting mid-song, the last program change, bank select, controllers,
+  pitch bend and channel pressure are sent first. Still to do: a choice of which kinds to chase, and resetting
+  controllers on stop. **S**
 - [ ] **Cue points** ["Cue points"]: store and jump to song positions. **S**
 - [x] Click the ruler to move the song position.
 - [x] **Follow Song** while playing.

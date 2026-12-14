@@ -19,14 +19,20 @@
 /* Seconds early to send. 0: C has no interpreter overhead to absorb. */
 #define DISPATCH_EARLY 0.0
 
-typedef struct { double seconds; Event msg; int seq; } Timed;
+/* track: the song track a message comes from, or -1 for the click, which no mute silences. */
+typedef struct { double seconds; Event msg; int seq; int track; } Timed;
 typedef struct { Timed *items; int n, cap; } Schedule;
 
 /* Messages from start_tick on, in seconds relative to start_tick. 1 on success. */
 int  schedule_build(const Song *song, int start_tick, Schedule *out);
 /* Messages in [from_tick, to_tick), in seconds relative to from_tick. to_tick < 0: no end.
  * With an end, every note still sounding at it gets a note-off there, so a loop never
- * leaves a note hanging. */
+ * leaves a note hanging. Every track is included, silenced ones too (see dispatcher_prepare_mutes).
+ *
+ * Starting after the beginning of the song, the state a synth should be in is sent first, at time
+ * zero ("chase"): for each channel, the latest program change, pitch bend and channel pressure before
+ * from_tick, and the latest value of each controller (bank select, volume, pan, sustain ...) except the
+ * channel-mode messages. Notes are never chased. */
 int  schedule_build_range(const Song *song, int from_tick, int to_tick, Schedule *out);
 /* A count-in: `bars` bars of click (accent on each bar's first beat) ending at start_tick, at
  * the tempo in force there. The clicks have negative seconds; *pre_roll is their length. */
@@ -47,6 +53,10 @@ typedef struct Dispatcher {
     void *sink_ud;
     Schedule schedule;
     Schedule loop;            /* repeated after `schedule`, if loop_len > 0 */
+    atomic_uchar *mute;       /* per track, set from the UI thread */
+    uint8_t *seen;            /* the dispatcher's own copy of mute[], to notice changes */
+    uint8_t *held;            /* per track, channel and pitch: notes it has started and not yet ended */
+    int nmute;
     double first_len, loop_len;
     double origin;
     pthread_t thread;
@@ -58,12 +68,20 @@ typedef struct Dispatcher {
 void dispatcher_init(Dispatcher *d, SinkFn sink, void *ud);
 /* Takes ownership of *schedule (it is zeroed). origin is a clock_now() value. */
 int  dispatcher_start(Dispatcher *d, Schedule *schedule, double origin);
+/* Before starting: which tracks are silenced (muted[t] != 0), copied. Messages tagged with a silenced track
+ * are not sent, and a note a track was sounding when it is silenced is released at once. Without this
+ * call nothing is silenced. */
+void dispatcher_prepare_mutes(Dispatcher *d, const uint8_t *muted, int ntracks);
+/* While playing: silence or restore one track. Safe from any thread. */
+void dispatcher_set_mute(Dispatcher *d, int track, int muted);
+int  dispatcher_is_muted(const Dispatcher *d, int track);
 /* Play `first` from origin; then, first_len seconds in, play `loop` over and over, each
  * pass loop_len seconds after the last, until stopped. Both are taken over. loop_len <= 0
  * means no loop. Passes are timed from the origin, not from each other, so they do not drift. */
 int  dispatcher_start_loop(Dispatcher *d, Schedule *first, Schedule *loop,
                            double first_len, double loop_len, double origin);
 void dispatcher_stop(Dispatcher *d);   /* ask the thread to stop; does not wait */
+void dispatcher_destroy(Dispatcher *d);   /* stop, wait, and release everything it owns */
 void dispatcher_join(Dispatcher *d);   /* wait for the thread and free its schedule */
 int  dispatcher_running(Dispatcher *d);
 

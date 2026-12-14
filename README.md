@@ -43,7 +43,10 @@ Cmd+1/2/3 zoom, Cmd+Q quit. Esc also closes a menu.
 **Transport bar** (along the bottom): return to zero, back and forward one bar, stop, play,
 record-arm, Click (metronome). Click the tempo field and type a tempo (20-300);
 Return commits, Esc cancels; it is undoable. In Arrange, click `A` to arm a track,
-`M` to mute it (mute takes effect on the next play), double-click a part to open Key Edit.
+`M` to mute it, double-click a part to open Key Edit. Mute and solo (the S key, or Structure > Solo Track, on the
+selected track) take effect at once while the song plays: a silenced track stops sounding immediately, nothing
+restarts, and a restored one plays from its next event. While anything is soloed only the soloed tracks sound,
+and a muted track stays silent even if soloed. Muted parts are dimmed, and a soloed track shows an S.
 
 **Arrange: tracks and parts.** Click a part to select it (double-click opens Key Edit); Shift-click adds
 or removes one; drag across empty space for a rubber band that picks every part it touches (Shift keeps
@@ -210,8 +213,13 @@ plays).
   redo. No dirty flag to forget to set at each of the places that edit the song.
 - `Arrange` never edits the song. A click comes back as an `ArrangeEvent` and the
   app acts on it, so undo lives in exactly one place.
-- Mute changes take effect on the next play: rebuilding
-  a running schedule would cut every other track's held notes.
+- Mute and solo are applied by the dispatcher thread as it plays, not baked into the schedule. The
+  schedule holds every track's messages, each tagged with its track; a per-track flag (set from the UI
+  thread) says which are silenced, and the dispatcher releases a track's sounding notes the moment it is
+  silenced. So they change instantly with nothing rebuilt, and nothing else's held notes are cut.
+- Playing from the middle of a song, a "chase" sends the state the synth should be in first: the latest
+  program change, pitch bend, channel pressure and each controller before the start (bank select before its
+  program), never notes. It is part of the schedule, so every loop pass and every locator jump gets it.
 - SMF input is untrusted: every read is bounds-checked, and test_smf.c feeds the
   reader 20,000 corrupted files under AddressSanitizer.
 
@@ -241,8 +249,8 @@ thru and a metronome, Key / Drum / List Edit, file dialogs, snapshot undo. Open 
 the dialog or `./build/mseq file.mid`.
 
 Known limits:
-- An edit made while the song is playing is heard from the next play (the running
-  schedule was built from the old song; rebuilding it would cut held notes).
+- Mute and solo are live, but any other edit made while the song is playing (notes, parts, tracks) is heard from
+  the next play: the running schedule was built from the old song.
 - Key Edit cannot zoom; there is no velocity editing yet (new notes are velocity 100), and a drag does not scroll the
   view at its edges.
 - Arrange cannot zoom, and the wheel does not scroll List Edit. Dragging a part does not scroll the view

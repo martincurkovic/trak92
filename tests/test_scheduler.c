@@ -1,6 +1,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 
 #include "check.h"
@@ -87,7 +88,7 @@ static void test_jitter(void) {
     Schedule sc = {0};
     sc.items = malloc(COUNT * sizeof *sc.items);
     sc.n = sc.cap = COUNT;
-    for (int i = 0; i < COUNT; i++) sc.items[i] = (Timed){i * 0.001, {0, 3, {0x90, 60, 100}}, i};
+    for (int i = 0; i < COUNT; i++) sc.items[i] = (Timed){i * 0.001, {0, 3, {0x90, 60, 100}}, i, -1};
 
     Dispatcher d;
     dispatcher_init(&d, stamp_sink, NULL);
@@ -124,7 +125,7 @@ static void test_stop(void) {
     Schedule sc = {0};
     sc.items = malloc(sizeof *sc.items);
     sc.n = sc.cap = 1;
-    sc.items[0] = (Timed){5.0, {0, 3, {0x90, 60, 100}}, 0};
+    sc.items[0] = (Timed){5.0, {0, 3, {0x90, 60, 100}}, 0, -1};
     Dispatcher d;
     dispatcher_init(&d, count_sink, NULL);
     g_sent = 0;
@@ -141,7 +142,7 @@ static void test_stop(void) {
     Schedule again = {0};
     again.items = malloc(sizeof *again.items);
     again.n = again.cap = 1;
-    again.items[0] = (Timed){0.0, {0, 3, {0x90, 60, 100}}, 0};
+    again.items[0] = (Timed){0.0, {0, 3, {0x90, 60, 100}}, 0, -1};
     CHECK(dispatcher_start(&d, &again, clock_now()));
     dispatcher_join(&d);
     CHECK(g_sent == 1);
@@ -225,7 +226,7 @@ static Schedule make_pitches(const double *seconds, const uint8_t *pitches, int 
     Schedule sc = {0};
     sc.items = malloc((size_t)n * sizeof *sc.items);
     sc.n = sc.cap = n;
-    for (int i = 0; i < n; i++) sc.items[i] = (Timed){seconds[i], {0, 3, {0x90, pitches[i], 100}}, i};
+    for (int i = 0; i < n; i++) sc.items[i] = (Timed){seconds[i], {0, 3, {0x90, pitches[i], 100}}, i, -1};
     return sc;
 }
 
@@ -286,7 +287,233 @@ static void test_loop(void) {
     CHECK(g_logged == 1 && g_what[0] == 1);
 }
 
+/* -- chase events ------------------------------------------------------------------------ */
+
+static void test_chase(void) {
+    Song s;
+    song_init(&s, 480);
+    s.tempos[0].bpm = 120.0;                                  /* 480 ticks = 0.5 s */
+    Track *a = song_add_track(&s, "a", 0), *b = song_add_track(&s, "b", 1);
+    Part *p = track_add_part(a, 0, 8000, "p");
+    part_add_event(p, (Event){0, 3, {0xB0, 0, 5}});           /* bank select, then program change, on channel 1 */
+    part_add_event(p, (Event){0, 2, {0xC0, 11, 0}});
+    part_add_event(p, (Event){100, 3, {0xB0, 7, 100}});       /* volume: set, then changed */
+    part_add_event(p, (Event){900, 3, {0xB0, 7, 64}});
+    part_add_event(p, (Event){200, 3, {0xB0, 64, 127}});      /* sustain down */
+    part_add_event(p, (Event){300, 3, {0xE0, 0, 70}});        /* pitch bend, twice */
+    part_add_event(p, (Event){950, 3, {0xE0, 1, 72}});
+    part_add_event(p, (Event){400, 2, {0xD0, 33, 0}});        /* channel pressure */
+    part_add_event(p, (Event){500, 3, {0xA0, 60, 50}});       /* poly pressure: never chased */
+    part_add_event(p, (Event){600, 3, {0xB0, 123, 0}});       /* all notes off: channel mode, never chased */
+    part_add_event(p, (Event){1500, 3, {0xB0, 10, 20}});      /* after the start: not chased, just played */
+    part_add_note(p, (Note){100, 2000, 60, 90, 0});           /* a note sounding at the start: not chased */
+    Part *q = track_add_part(b, 0, 8000, "q");
+    part_add_event(q, (Event){50, 3, {0xB1, 7, 90}});         /* the other track, channel 2 */
+    part_add_event(q, (Event){1000, 3, {0xB1, 7, 91}});       /* a later value than anything on track a, but only for channel 2 */
+
+    Schedule sc;
+    CHECK(schedule_build_range(&s, 0, -1, &sc));
+    int chased = 0;
+    for (int i = 0; i < sc.n; i++) if (sc.items[i].seconds == 0.0 && (sc.items[i].msg.b[0] & 0xF0) != 0x90) chased++;
+    schedule_free(&sc);                                       /* from the very start there is nothing to chase */
+    CHECK(chased <= 2);                                       /* (the two events that really sit at tick 0) */
+
+    CHECK(schedule_build_range(&s, 1000, -1, &sc));
+    /* the latest of each kind before tick 1000, in the order they happened, all at time zero */
+    int n0 = 7;                                               /* bank select, program, volume, sustain, bend, pressure, channel 2 volume */
+    CHECK(sc.n > n0 && sc.items[n0].msg.b[0] == 0xB1 && sc.items[n0].msg.b[2] == 91 && sc.items[n0].seconds == 0.0);   /* then the song: its own event at tick 1000 */
+    const Timed *t = sc.items;
+    CHECK(t[0].msg.b[0] == 0xB0 && t[0].msg.b[1] == 0 && t[0].msg.b[2] == 5);       /* bank select first ... */
+    CHECK(t[1].msg.b[0] == 0xC0 && t[1].msg.b[1] == 11);                               /* ... then its program change */
+    int vol0 = -1, sustain = 0, bend = -1, pressure = -1, vol1 = -1, mode = 0, poly = 0;
+    for (int i = 0; i < n0; i++) {
+        const Event *e = &t[i].msg;
+        if (e->b[0] == 0xB0 && e->b[1] == 7) vol0 = e->b[2];
+        if (e->b[0] == 0xB0 && e->b[1] == 64) sustain = e->b[2];
+        if (e->b[0] == 0xE0) bend = e->b[2];
+        if (e->b[0] == 0xD0) pressure = e->b[1];
+        if (e->b[0] == 0xB1 && e->b[1] == 7) vol1 = e->b[2];
+        if (e->b[0] == 0xB0 && e->b[1] == 123) mode = 1;
+        if ((e->b[0] & 0xF0) == 0xA0) poly = 1;
+    }
+    CHECK(vol0 == 64 && sustain == 127 && bend == 72 && pressure == 33 && vol1 == 90);   /* the latest before tick 1000 */
+    CHECK(!mode && !poly);
+    CHECK(t[0].track == 0 && t[n0 - 1].track >= 0);                                    /* tagged with the track they came from */
+    for (int i = 0; i < n0; i++) CHECK(t[i].msg.tick == 1000);
+    int note_on_chased = 0;
+    for (int i = 0; i < n0; i++) if ((t[i].msg.b[0] & 0xF0) == 0x90) note_on_chased = 1;
+    CHECK(!note_on_chased);                                   /* a held note is not restarted */
+    schedule_free(&sc);
+
+    /* a range that starts mid-song chases too, so does each loop pass; with start at 1: nothing came before */
+    CHECK(schedule_build_range(&s, 1000, 3000, &sc));
+    CHECK(sc.n > 0 && sc.items[0].seconds == 0.0);
+    schedule_free(&sc);
+    CHECK(schedule_build_range(&s, 1, -1, &sc));
+    int first_is_chase = sc.items[0].msg.b[0] == 0xB0 && sc.items[0].msg.b[1] == 0 && sc.items[0].seconds == 0.0;
+    CHECK(first_is_chase);                                    /* the bank select at tick 0 is "before" tick 1 */
+    schedule_free(&sc);
+
+    /* chase follows the tempo map: item times are measured from the start */
+    song_add_tempo(&s, 500, 60.0);
+    CHECK(schedule_build_range(&s, 1000, -1, &sc));
+    CHECK(near(sc.items[0].seconds, 0.0));
+    schedule_free(&sc);
+    song_free(&s);
+
+    /* nothing to chase in a song without such messages */
+    Song plain = make_song(120.0);
+    CHECK(schedule_build_range(&plain, 480, -1, &sc) && sc.n == 2);
+    schedule_free(&sc);
+    song_free(&plain);
+}
+
+static void test_tags_and_solo(void) {
+    Song s;
+    song_init(&s, 480);
+    Track *a = song_add_track(&s, "a", 0), *b = song_add_track(&s, "b", 1), *c = song_add_track(&s, "c", 2);
+    part_add_note(track_add_part(a, 0, 960, "p"), (Note){0, 100, 60, 90, 0});
+    part_add_note(track_add_part(b, 0, 960, "p"), (Note){0, 100, 64, 90, 1});
+    part_add_note(track_add_part(c, 0, 960, "p"), (Note){0, 100, 67, 90, 2});
+    Schedule sc;
+    CHECK(schedule_build_range(&s, 0, -1, &sc) && sc.n == 6);
+    int per_track[3] = {0, 0, 0};
+    for (int i = 0; i < sc.n; i++) per_track[sc.items[i].track]++;
+    CHECK(per_track[0] == 2 && per_track[1] == 2 && per_track[2] == 2);                 /* each message knows its track */
+    s.tracks[1].mute = 1;                                    /* a muted track is still in the schedule: the dispatcher silences it */
+    schedule_free(&sc);
+    CHECK(schedule_build_range(&s, 0, -1, &sc) && sc.n == 6);
+    schedule_free(&sc);
+    CHECK(track_audible(&s, 0) && !track_audible(&s, 1) && track_audible(&s, 2));
+    s.tracks[2].solo = 1;                                    /* solo: only the soloed one sounds */
+    CHECK(!track_audible(&s, 0) && !track_audible(&s, 1) && track_audible(&s, 2));
+    s.tracks[1].solo = 1;                                    /* a muted track stays silent even when soloed */
+    CHECK(!track_audible(&s, 1) && track_audible(&s, 2));
+    s.tracks[2].mute = 1;
+    CHECK(!track_audible(&s, 1) && !track_audible(&s, 2) && !track_audible(&s, 0));
+    CHECK(!track_audible(&s, -1) && !track_audible(&s, 3));
+    Event *ev;
+    int n;
+    CHECK(song_events_absolute(&s, &ev, &n) && n == 0);       /* the audible-only list agrees */
+    free(ev);
+    s.tracks[2].mute = 0;
+    CHECK(song_events_absolute(&s, &ev, &n) && n == 2 && ev[0].b[1] == 67);
+    free(ev);
+    TaggedEvent *tev;
+    CHECK(song_events_tagged(&s, 1, &tev, &n) && n == 2 && tev[0].track == 2);
+    free(tev);
+    CHECK(song_events_tagged(&s, 0, &tev, &n) && n == 6);
+    free(tev);
+    song_free(&s);
+}
+
+/* -- silencing tracks while playing ----------------------------------------------------------- */
+
+#define MLOG 64
+static double m_when[MLOG];
+static uint8_t m_msg[MLOG][3];
+static int m_n;
+static void mlog_sink(void *ud, const uint8_t *msg, int len) {
+    (void)ud;
+    if (m_n < MLOG && len == 3) { m_when[m_n] = clock_now(); memcpy(m_msg[m_n], msg, 3); m_n++; }
+}
+static Schedule timed_events(const double *secs, const uint8_t (*msgs)[3], const int *tracks, int n) {
+    Schedule sc = {0};
+    sc.items = malloc((size_t)n * sizeof *sc.items);
+    sc.n = sc.cap = n;
+    for (int i = 0; i < n; i++) sc.items[i] = (Timed){secs[i], {0, 3, {msgs[i][0], msgs[i][1], msgs[i][2]}}, i, tracks[i]};
+    return sc;
+}
+static int count_msg(int status, int data1) {
+    int c = 0;
+    for (int i = 0; i < m_n; i++) if (m_msg[i][0] == status && m_msg[i][1] == data1) c++;
+    return c;
+}
+
+static void test_live_mute(void) {
+    /* track 0 plays 60 (0.00-0.30 s) and 62 (0.35-0.40 s); track 1 plays 70 (0.05-0.40 s); a click at 0.38 s (no track) */
+    double secs[] = {0.00, 0.05, 0.30, 0.35, 0.38, 0.40, 0.40};
+    uint8_t msgs[][3] = {{0x90, 60, 100}, {0x90, 70, 100}, {0x80, 60, 0}, {0x90, 62, 100}, {0x99, 76, 100}, {0x80, 62, 0}, {0x80, 70, 0}};
+    int tracks[] = {0, 1, 0, 0, -1, 0, 1};
+    Dispatcher d;
+    dispatcher_init(&d, mlog_sink, NULL);
+
+    /* with no mutes prepared, everything plays */
+    m_n = 0;
+    Schedule sc = timed_events(secs, (const uint8_t (*)[3])msgs, tracks, 7);
+    CHECK(dispatcher_start(&d, &sc, clock_now() + 0.01));
+    sleep_ms(520);
+    dispatcher_join(&d);
+    CHECK(m_n == 7);
+
+    /* a track silenced from the start never sounds; the click is not a track and always does */
+    dispatcher_prepare_mutes(&d, (uint8_t[]){0, 1}, 2);
+    CHECK(dispatcher_is_muted(&d, 1) && !dispatcher_is_muted(&d, 0));
+    m_n = 0;
+    sc = timed_events(secs, (const uint8_t (*)[3])msgs, tracks, 7);
+    CHECK(dispatcher_start(&d, &sc, clock_now() + 0.01));
+    sleep_ms(520);
+    dispatcher_join(&d);
+    CHECK(count_msg(0x90, 70) == 0 && count_msg(0x80, 70) == 0);   /* nothing from track 1, no stray off either */
+    CHECK(count_msg(0x90, 60) == 1 && count_msg(0x80, 60) == 1 && count_msg(0x99, 76) == 1);
+    CHECK(m_n == 5);
+
+    /* silencing a track in mid-note releases the note at once; its later events are skipped; restoring it plays on */
+    dispatcher_prepare_mutes(&d, (uint8_t[]){0, 0}, 2);
+    m_n = 0;
+    sc = timed_events(secs, (const uint8_t (*)[3])msgs, tracks, 7);
+    double origin = clock_now() + 0.01;
+    CHECK(dispatcher_start(&d, &sc, origin));
+    sleep_ms(120);                                           /* 70 is sounding (since 0.05 s); 60 too */
+    CHECK(count_msg(0x90, 70) == 1 && count_msg(0x80, 70) == 0);
+    double before = clock_now();
+    dispatcher_set_mute(&d, 1, 1);
+    sleep_ms(30);
+    CHECK(count_msg(0x80, 70) == 1);                         /* released well before its scheduled end at 0.40 s */
+    int released_at = -1;
+    for (int i = 0; i < m_n; i++) if (m_msg[i][0] == 0x80 && m_msg[i][1] == 70) released_at = i;
+    CHECK(released_at >= 0 && m_when[released_at] - before < 0.03 && m_when[released_at] < origin + 0.3);
+    sleep_ms(120);
+    dispatcher_set_mute(&d, 0, 1);                           /* track 0's note 60 ended at 0.30; 62 is yet to come: silenced */
+    sleep_ms(300);
+    dispatcher_join(&d);
+    CHECK(count_msg(0x80, 70) == 1);                         /* the scheduled off at 0.40 s did not repeat it */
+    CHECK(count_msg(0x90, 62) == 0 && count_msg(0x80, 62) == 0);
+    CHECK(count_msg(0x99, 76) == 1);
+
+    /* restoring a track lets its next events through, but it does not re-trigger what it already skipped */
+    dispatcher_prepare_mutes(&d, (uint8_t[]){1, 0}, 2);
+    m_n = 0;
+    sc = timed_events(secs, (const uint8_t (*)[3])msgs, tracks, 7);
+    CHECK(dispatcher_start(&d, &sc, clock_now() + 0.01));
+    sleep_ms(100);
+    dispatcher_set_mute(&d, 0, 0);                           /* unmuted at ~0.1 s: 60 (0.00) was skipped, so its off at 0.30 too */
+    sleep_ms(420);
+    dispatcher_join(&d);
+    CHECK(count_msg(0x90, 60) == 0 && count_msg(0x80, 60) == 0);
+    CHECK(count_msg(0x90, 62) == 1 && count_msg(0x80, 62) == 1);
+    CHECK(count_msg(0x90, 70) == 1 && count_msg(0x80, 70) == 1);
+
+    /* out-of-range tracks and calls with nothing prepared are harmless */
+    dispatcher_set_mute(&d, 99, 1);
+    dispatcher_set_mute(&d, -1, 1);
+    CHECK(!dispatcher_is_muted(&d, 99) && !dispatcher_is_muted(&d, -1));
+    dispatcher_prepare_mutes(&d, NULL, 0);
+    dispatcher_set_mute(&d, 0, 1);
+    CHECK(!dispatcher_is_muted(&d, 0));
+    m_n = 0;
+    sc = timed_events(secs, (const uint8_t (*)[3])msgs, tracks, 7);
+    CHECK(dispatcher_start(&d, &sc, clock_now() + 0.01));
+    sleep_ms(520);
+    dispatcher_join(&d);
+    CHECK(m_n == 7);
+    dispatcher_destroy(&d);
+}
+
 int main(void) {
+    test_chase();
+    test_tags_and_solo();
+    test_live_mute();
     test_range_and_precount();
     test_loop();
     test_schedule();

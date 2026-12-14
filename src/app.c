@@ -170,6 +170,8 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(st, "Split at Song Position", "Cmd B", A_SPLIT);
     menu_add(st, "Glue Parts", "Cmd J", A_GLUE);
     menu_add(st, "Delete Parts", "Del", A_DELETE_PARTS);
+    menu_add_separator(st);
+    menu_add(st, "Solo Track", "S", A_SOLO);
     return 1;
 }
 
@@ -177,6 +179,7 @@ static void stop(App *app, int rewind);
 
 void app_close(App *app) {
     stop(app, 0);                                      /* a take in progress is kept, not lost */
+    player_free(&app->player);
     wm_free(&app->wm);
     midiin_close(app->midi_in);                        /* before the inbox and the output go away */
     app->midi_in = NULL;
@@ -281,6 +284,8 @@ static void sync_menus(App *app) {
     menubar_set_disabled(mb, A_TRACK_UP, tracks == 0 || sel <= 0);
     menubar_set_disabled(mb, A_TRACK_DOWN, tracks == 0 || sel >= tracks - 1);
     menubar_set_disabled(mb, A_NEW_PART, tracks == 0);
+    menubar_set_disabled(mb, A_SOLO, tracks == 0);
+    menubar_set_checked(mb, A_SOLO, sel >= 0 && sel < tracks && app->song.tracks[sel].solo);
     menubar_set_disabled(mb, A_UNDO, !history_can_undo(&app->history));
     menubar_set_disabled(mb, A_REDO, !history_can_redo(&app->history));
 }
@@ -790,9 +795,14 @@ static void tempo_key(App *app, int key) {
 static void toggle_mute(App *app, int track) {
     if (track < 0 || track >= app->song.ntracks) return;
     if (!history_push(&app->history, &app->song)) return;
-    /* Takes effect on the next play: the running schedule was built from the old
-     * state, and rebuilding it mid-song would cut every other track's held notes. */
     app->song.tracks[track].mute = !app->song.tracks[track].mute;
+    player_apply_mutes(&app->player, &app->song);              /* heard at once, without restarting anything */
+}
+
+static void toggle_solo(App *app, int track) {
+    if (track < 0 || track >= app->song.ntracks || !history_push(&app->history, &app->song)) return;
+    app->song.tracks[track].solo = !app->song.tracks[track].solo;
+    player_apply_mutes(&app->player, &app->song);
 }
 
 static void button(App *app, int which) {
@@ -1042,6 +1052,7 @@ void app_action(App *app, int action) {
     }
     case A_GOTO_LEFT: if (!app->recording) seek(app, app->left_loc); break;
     case A_GOTO_RIGHT: if (!app->recording) seek(app, app->right_loc); break;
+    case A_SOLO: toggle_solo(app, app->arrange.selected); break;
     case A_CUT: case A_COPY: case A_PASTE: case A_SELECT_ALL: {
         Panel *top = wm_top(&app->wm);
         if (top && top->kind == PANEL_KEY) {                 /* in Key Edit the Edit commands are about notes */
@@ -1220,6 +1231,7 @@ static int handle_key(App *app, int key, int mods) {
     case SDLK_r: app_action(app, A_ARM); return 1;
     case SDLK_m: app_action(app, A_METRO); return 1;
     case SDLK_c: app_action(app, A_CYCLE); return 1;
+    case SDLK_s: app_action(app, A_SOLO); return 1;
     case SDLK_q: app_action(app, A_OVER_QUANTIZE); return 1;
     case SDLK_w: app_action(app, A_NOTE_ON_QUANTIZE); return 1;
     case SDLK_e: app_action(app, A_ITERATIVE_QUANTIZE); return 1;

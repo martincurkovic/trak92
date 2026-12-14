@@ -34,6 +34,11 @@ typedef struct Player {
 } Player;
 
 void player_init(Player *p, SinkFn sink, void *ud);
+void player_free(Player *p);                 /* stops and releases the dispatcher */
+/* Make the playing song's mute and solo state the transport's: a track silenced now stops sounding at once,
+ * without restarting anything, and one restored plays from its next event. No effect while stopped. */
+void player_apply_mutes(Player *p, const Song *song);
+int  player_track_silenced(const Player *p, int track);
 /* Start from the playhead (from loop_start if cycling and the playhead is outside the loop),
  * after precount_bars of click. Returns 0 if there was nothing to play, unless allow_empty
  * (recording into an empty song). */

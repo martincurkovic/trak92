@@ -1,6 +1,7 @@
 #include "player.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 void player_init(Player *p, SinkFn sink, void *ud) {
@@ -9,6 +10,15 @@ void player_init(Player *p, SinkFn sink, void *ud) {
     p->sink_ud = ud;
     dispatcher_init(&p->disp, sink, ud);
 }
+
+void player_free(Player *p) { dispatcher_destroy(&p->disp); }
+
+void player_apply_mutes(Player *p, const Song *song) {
+    if (!p->playing) return;
+    for (int t = 0; t < song->ntracks; t++) dispatcher_set_mute(&p->disp, t, !track_audible(song, t));
+}
+
+int player_track_silenced(const Player *p, int track) { return dispatcher_is_muted(&p->disp, track); }
 
 void player_panic(Player *p) {
     for (int channel = 0; channel < 16; channel++) {
@@ -44,6 +54,7 @@ int player_play(Player *p, const Song *song, int allow_empty) {
     if (minimum > horizon) horizon = minimum;
 
     Schedule first, loop = {0};
+    uint8_t *silenced = NULL;
     if (!schedule_build_range(song, p->start_tick, p->looping ? p->loop_end : -1, &first)) return 0;
     if (p->metronome && !schedule_add_clicks(&first, song, p->start_tick, p->looping ? p->loop_end : horizon)) goto fail;
     int content = first.n;                                   /* the click counts: it makes an empty song playable */
@@ -68,11 +79,18 @@ int player_play(Player *p, const Song *song, int allow_empty) {
         p->loop_seconds = song_seconds_at(song, p->loop_end) - p->loop_origin;
         first_len = p->pre_roll + p->first_seconds;
     }
+    silenced = malloc((size_t)(song->ntracks > 0 ? song->ntracks : 1));
+    if (!silenced) goto fail;
+    for (int t = 0; t < song->ntracks; t++) silenced[t] = !track_audible(song, t);
+    dispatcher_prepare_mutes(&p->disp, silenced, song->ntracks);
+    free(silenced);
+    silenced = NULL;
     p->origin = clock_now();
     if (!dispatcher_start_loop(&p->disp, &first, &loop, first_len, p->looping ? p->loop_seconds : 0.0, p->origin)) goto fail;
     p->playing = 1;
     return 1;
 fail:
+    free(silenced);
     schedule_free(&first);
     schedule_free(&loop);
     return 0;

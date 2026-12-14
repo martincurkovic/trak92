@@ -202,7 +202,7 @@ int part_messages(const Part *p, Event **out, int *n) {
     return 1;
 }
 
-typedef struct { int tick, seq; Event e; } AbsItem;
+typedef struct { int tick, seq, track; Event e; } AbsItem;
 
 static int cmp_abs(const void *a, const void *b) {
     const AbsItem *x = a, *y = b;
@@ -210,12 +210,19 @@ static int cmp_abs(const void *a, const void *b) {
     return x->seq < y->seq ? -1 : (x->seq > y->seq);
 }
 
-int song_events_absolute(const Song *s, Event **out, int *n) {
+int track_audible(const Song *s, int track) {
+    if (track < 0 || track >= s->ntracks || s->tracks[track].mute) return 0;
+    for (int i = 0; i < s->ntracks; i++)
+        if (s->tracks[i].solo) return s->tracks[track].solo;
+    return 1;
+}
+
+int song_events_tagged(const Song *s, int audible_only, TaggedEvent **out, int *n) {
     *out = NULL;
     *n = 0;
     int total = 0;
     for (int i = 0; i < s->ntracks; i++) {
-        if (s->tracks[i].mute) continue;
+        if (audible_only && !track_audible(s, i)) continue;
         for (int j = 0; j < s->tracks[i].nparts; j++) {
             const Part *p = &s->tracks[i].parts[j];
             total += p->nevents + 2 * p->nnotes;
@@ -226,7 +233,7 @@ int song_events_absolute(const Song *s, Event **out, int *n) {
     if (!items) return 0;
     int k = 0;
     for (int i = 0; i < s->ntracks; i++) {
-        if (s->tracks[i].mute) continue;
+        if (audible_only && !track_audible(s, i)) continue;
         for (int j = 0; j < s->tracks[i].nparts; j++) {
             const Part *p = &s->tracks[i].parts[j];
             Event *msgs;
@@ -235,6 +242,7 @@ int song_events_absolute(const Song *s, Event **out, int *n) {
             for (int m = 0; m < count; m++, k++) {
                 items[k].tick = p->start + msgs[m].tick;
                 items[k].seq = k;
+                items[k].track = i;
                 items[k].e = msgs[m];
                 items[k].e.tick = items[k].tick;
             }
@@ -242,12 +250,25 @@ int song_events_absolute(const Song *s, Event **out, int *n) {
         }
     }
     qsort(items, (size_t)k, sizeof *items, cmp_abs);
-    Event *res = malloc((size_t)k * sizeof *res);
+    TaggedEvent *res = malloc((size_t)(k > 0 ? k : 1) * sizeof *res);
     if (!res) { free(items); return 0; }
-    for (int i = 0; i < k; i++) res[i] = items[i].e;
+    for (int i = 0; i < k; i++) res[i] = (TaggedEvent){items[i].e, items[i].track};
     free(items);
     *out = res;
     *n = k;
+    return 1;
+}
+
+int song_events_absolute(const Song *s, Event **out, int *n) {
+    TaggedEvent *tagged;
+    *out = NULL;
+    if (!song_events_tagged(s, 1, &tagged, n)) return 0;
+    if (*n == 0) { free(tagged); return 1; }
+    Event *res = malloc((size_t)*n * sizeof *res);
+    if (!res) { free(tagged); *n = 0; return 0; }
+    for (int i = 0; i < *n; i++) res[i] = tagged[i].e;
+    free(tagged);
+    *out = res;
     return 1;
 }
 

@@ -2749,6 +2749,75 @@ static void test_keyedit_resize_and_clipboard(void) {
     app_close(&app);
 }
 
+/* -- mute and solo while playing ---------------------------------------------------------------- */
+
+static void test_live_mute_and_solo(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    int depth = app.history.npast;
+
+    /* a mute clicked while the song plays is heard at once: nothing restarts, the track is silenced */
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.player.playing);
+    double origin = app.player.origin;
+    click_mute(&app, 1);
+    CHECK(app.song.tracks[1].mute && player_track_silenced(&app.player, 1) && !player_track_silenced(&app.player, 0));
+    CHECK(app.player.playing && app.player.origin == origin && app.history.npast == depth + 1);
+    click_mute(&app, 1);
+    CHECK(!player_track_silenced(&app.player, 1) && app.player.origin == origin);
+
+    /* solo: the key S on the selected track; only soloed tracks sound; a second solo adds to them */
+    app.arrange.selected = 2;
+    app_key(&app, SDLK_s, 0);
+    CHECK(app.song.tracks[2].solo && app.player.origin == origin);
+    CHECK(player_track_silenced(&app.player, 0) && player_track_silenced(&app.player, 1) &&
+          !player_track_silenced(&app.player, 2) && player_track_silenced(&app.player, 3));
+    app.arrange.selected = 0;
+    app_key(&app, SDLK_s, 0);
+    CHECK(!player_track_silenced(&app.player, 0) && !player_track_silenced(&app.player, 2) && player_track_silenced(&app.player, 1));
+    app_draw(&app, &fb);                                               /* the S marker and the dimmed parts draw */
+    click_mute(&app, 0);                                               /* a muted track stays silent even when soloed */
+    CHECK(player_track_silenced(&app.player, 0));
+    click_mute(&app, 0);
+    app_key(&app, SDLK_s, 0);
+    app.arrange.selected = 2;
+    app_key(&app, SDLK_s, 0);                                          /* both un-soloed: everything sounds again */
+    CHECK(!app.song.tracks[0].solo && !app.song.tracks[2].solo);
+    for (int t = 0; t < 4; t++) CHECK(!player_track_silenced(&app.player, t));
+    app_key(&app, SDLK_SPACE, 0);
+
+    /* the menu: a check mark on the selected track, Solo dimmed with no tracks, undo and redo restore it */
+    app.arrange.selected = 1;
+    app_key(&app, SDLK_s, 0);
+    app_draw(&app, &fb);
+    Menu *st = &app.menubar.menus[7];
+    int solo_item = st->n - 1;
+    CHECK(st->items[solo_item].action == A_SOLO && st->items[solo_item].checked);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(!app.song.tracks[1].solo);
+    app_key(&app, SDLK_z, MOD_CMD | MOD_SHIFT);
+    CHECK(app.song.tracks[1].solo);
+    app_action(&app, A_SOLO);
+    CHECK(!app.song.tracks[1].solo);
+
+    /* a soloed track can be copied and keeps nothing odd: solo is not part of a duplicate, nor saved */
+    app_action(&app, A_SOLO);
+    app_action(&app, A_DUPLICATE_TRACK);
+    CHECK(!app.song.tracks[2].solo && app.song.tracks[1].solo);
+
+    /* playing from the middle with a muted track: the song plays and the mute holds from the first note */
+    app.song.tracks[1].solo = 0;
+    app.song.tracks[0].mute = 1;
+    app.player.playhead = 3840;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.player.playing && player_track_silenced(&app.player, 0) && !player_track_silenced(&app.player, 1));
+    app_key(&app, SDLK_SPACE, 0);
+
+    fb_free(&fb);
+    app_close(&app);
+}
+
 int main(int argc, char **argv) {
     const char *only = argc > 1 ? argv[1] : NULL;     /* e.g. `test_app files,e2e` to run part of it */
 #define WANT(name) (!only || strstr(only, name))
@@ -2767,6 +2836,7 @@ int main(int argc, char **argv) {
     if (WANT("dimmed")) test_dimmed_items();
     if (WANT("robust")) test_robust_drawing();
     if (WANT("files")) test_files();
+    if (WANT("solo")) test_live_mute_and_solo();
     if (WANT("kview")) test_keyedit_view();
     if (WANT("ksel")) test_keyedit_selection_and_groups();
     if (WANT("kresize")) test_keyedit_resize_and_clipboard();
