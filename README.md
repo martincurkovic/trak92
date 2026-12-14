@@ -108,6 +108,13 @@ Return answers the heavy-outlined button, Esc cancels. Cmd+Up goes to the enclos
 Cmd+Down enters the selected one. Open: type a letter to jump to a file, Backspace goes up a
 folder. Save As: type the name (".mid" is added if you leave it off); choosing an existing
 file asks before replacing. Folders and .mid/.midi files are listed; the wheel scrolls.
+**Format 0:** many MIDI files (and most hardware players) keep everything in a single track. Opening one that uses
+several channels gives a track per channel ("Channel 3"; "Drums" for channel 10) so you can work on them separately.
+File > Export Format 0... does the reverse: it saves a copy with the tempo map and every track merged, in time
+order, into one track. It asks before replacing a file like Save As does, but it is a copy: the document keeps its
+name and its unsaved-changes state. (Format 1 files are read as they are, whatever channels a track mixes; mute and
+track boundaries are not stored in format 0.)
+
 Anything that would throw away unsaved changes (New, Open, Quit, a file dropped on the
 window) asks first: Save / Don't Save / Cancel. A dialog is modal: the menu bar, Arrange and
 every key but the dialog's are out of reach. Undoing back to the saved state still counts

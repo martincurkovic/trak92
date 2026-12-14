@@ -92,6 +92,7 @@ int app_init(App *app, const AppOptions *options) {
     menu_add_separator(file);
     menu_add(file, "Save", "Cmd S", A_SAVE);
     menu_add(file, "Save As...", "Shift Cmd S", A_SAVE_AS);
+    menu_add(file, "Export Format 0...", "", A_EXPORT0);
     menu_add_separator(file);
     menu_add(file, "Quit", "Cmd Q", A_QUIT);
 
@@ -877,6 +878,7 @@ static void show_file_dialog(App *app, int mode, const char *dir, const char *na
 }
 
 static void show_save_as(App *app) {
+    app->exporting = 0;
     char dir[1024];
     default_dir(app, dir, sizeof dir);
     show_file_dialog(app, FILE_SAVE, dir, app->path[0] ? base_name(app->path) : "Untitled.mid");
@@ -937,6 +939,26 @@ static void request(App *app, int then, const char *path) {
     ask(app, ASK_UNSAVED, message, 3, labels, 2, 1);
 }
 
+/* A copy as a format 0 file. The document, its name and whether it is "changed" are untouched. */
+static int export_to(App *app, const char *path) {
+    const char *err = NULL;
+    app->exporting = 0;
+    if (!smf_save_format0(&app->song, path, &err)) { notice(app, "export", path, err); return 0; }
+    return 1;
+}
+
+static void show_export(App *app) {
+    char dir[1024], name[300];
+    default_dir(app, dir, sizeof dir);
+    snprintf(name, sizeof name, "%s", app->path[0] ? base_name(app->path) : "Untitled.mid");
+    char *dot = strrchr(name, '.');
+    if (dot && filedialog_is_midi_name(dot) ) *dot = 0;
+    size_t len = strlen(name);
+    snprintf(name + len, sizeof name - len, " (format 0).mid");
+    show_file_dialog(app, FILE_SAVE, dir, name);
+    app->exporting = 1;                                       /* after show_file_dialog: it does not reset it */
+}
+
 static int save_to(App *app, const char *path) {
     const char *err = NULL;
     if (!smf_save(&app->song, path, &err)) { notice(app, "save", path, err); return 0; }
@@ -967,7 +989,9 @@ static void answered(App *app, int kind, int button) {
         else save(app);                                                                                       /* Save */
         break;
     case ASK_OVERWRITE:
-        if (button == 1) {
+        if (button == 1 && app->exporting) {
+            export_to(app, app->save_path);
+        } else if (button == 1) {
             if (save_to(app, app->save_path)) saved(app);
             else app->then = THEN_NONE;
         } else {                                       /* back to the dialog, not out of the whole thing */
@@ -993,6 +1017,7 @@ static void chosen(App *app, int mode, const char *path) {
         ask(app, ASK_OVERWRITE, message, 2, labels, 0, 0);
         return;
     }
+    if (app->exporting) { export_to(app, path); return; }
     if (save_to(app, path)) saved(app);
     else app->then = THEN_NONE;
 }
@@ -1020,7 +1045,7 @@ static void pump(App *app) {
     int result = dialog ? filedialog_result(dialog, path, sizeof path) : 0;
     if (result) {
         wm_remove(&app->wm, dialog);
-        if (result < 0) app->then = THEN_NONE;         /* cancelling Save As abandons the open/quit it was part of */
+        if (result < 0) { app->then = THEN_NONE; app->exporting = 0; }   /* cancelling Save As abandons the open/quit it was part of */
         else chosen(app, app->file_mode, path);
     }
 }
@@ -1043,6 +1068,7 @@ void app_action(App *app, int action) {
     }
     case A_SAVE: save(app); break;
     case A_SAVE_AS: show_save_as(app); break;
+    case A_EXPORT0: show_export(app); break;
     case A_KEY_EDIT: { int t, p; selected_part(app, &t, &p); app_open_key_edit(app, t, p); break; }
     case A_DRUM_EDIT: { int t, p; selected_part(app, &t, &p); app_open_drum_edit(app, t, p); break; }
     case A_LIST_EDIT: app_open_list_edit(app); break;

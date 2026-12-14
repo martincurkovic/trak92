@@ -133,8 +133,8 @@ reference only: describe what Cubase does, write our own code.
 
 ## Files and housekeeping ["Data Management"]
 
-- [ ] **SMF format 0 import** that splits one track by channel into tracks; **export as
-  format 0** ["Standard MIDI Files"]. **S**
+- [x] **SMF format 0 import** (split by channel) and **export as format 0** ["Standard MIDI Files"]. Still to do:
+  choosing whether to split on loading, and keeping track names (format 0 has none).
 - [ ] **Merge file into song** (load without replacing). **S**
 - [ ] **Auto save** and a recent-files list; **Revert**. **S**
 - [ ] **Preferences** ["Useful: the Preferences"]: default record mode, thru on / off, mouse speeder. **S**

@@ -154,13 +154,17 @@ static void test_fuzz(void) {
     Part *p = track_add_part(t, 0, 960, "Bass");
     for (int i = 0; i < 20; i++) part_add_note(p, (Note){i * 40, 30, (uint8_t)(36 + i), 100, 1});
     song_add_tempo(&base, 960, 140.0);
-    size_t size;
-    uint8_t *good = smf_write(&base, &size);
+    size_t size0;
+    size_t size1;
+    uint8_t *good1 = smf_write(&base, &size1);
+    uint8_t *good0 = smf_write_format0(&base, &size0);               /* the splitting reader gets fuzzed too */
     song_free(&base);
 
     uint32_t seed = 12345;
     int parsed = 0, rejected = 0;
     for (int round = 0; round < 20000; round++) {
+        uint8_t *good = round % 2 ? good0 : good1;
+        size_t size = round % 2 ? size0 : size1;
         size_t n = size;
         uint8_t *buf = malloc(size);
         memcpy(buf, good, size);
@@ -182,7 +186,166 @@ static void test_fuzz(void) {
     }
     CHECK(parsed > 0 && rejected > 0);
     printf("  fuzz: %d parsed, %d rejected, no crash\n", parsed, rejected);
-    free(good);
+    free(good1);
+    free(good0);
+}
+
+/* -- format 0: reading splits by channel, writing merges ------------------------------------------ */
+
+static const Track *find_track(const Song *s, const char *name) {
+    for (int i = 0; i < s->ntracks; i++) if (strcmp(s->tracks[i].name, name) == 0) return &s->tracks[i];
+    return NULL;
+}
+
+static int has_note(const Track *t, int tick, int length, int pitch, int channel) {
+    for (int p = 0; p < t->nparts; p++)
+        for (int i = 0; i < t->parts[p].nnotes; i++) {
+            const Note *n = &t->parts[p].notes[i];
+            if (t->parts[p].start + n->tick == tick && n->length == length && n->pitch == pitch && n->channel == channel) return 1;
+        }
+    return 0;
+}
+
+static void test_format0_read(void) {
+    static const uint8_t body[] = {
+        0x00, 0xFF, 0x51, 0x03, 0x07, 0xA1, 0x20,                     /* tempo: 120 bpm */
+        0x00, 0xFF, 0x03, 0x04, 'S', 'o', 'n', 'g',                   /* the track's name */
+        0x00, 0x90, 0x3C, 0x64,                                       /* ch 1: note on 60 */
+        0x00, 0xB1, 0x07, 0x50,                                       /* ch 2: volume 80 */
+        0x00, 0x91, 0x40, 0x5A,                                       /* ch 2: note on 64 */
+        0x83, 0x60, 0x80, 0x3C, 0x00,                                 /* 480 later: ch 1 off */
+        0x00, 0x81, 0x40, 0x00,                                       /* ch 2 off */
+        0x00, 0x99, 0x24, 0x7F,                                       /* ch 10: note on 36 */
+        0x60, 0x89, 0x24, 0x00,                                       /* 96 later: off */
+        0x00, 0xFF, 0x2F, 0x00};
+    size_t size;
+    uint8_t *f = file_with(body, sizeof body, &size);
+    Song s;
+    const char *err = NULL;
+    CHECK(smf_read(f, size, &s, &err));
+    CHECK(s.ntracks == 3 && s.ntempos == 1 && s.tempos[0].bpm > 119.9 && s.tempos[0].bpm < 120.1);
+    CHECK(strcmp(s.tracks[0].name, "Channel 1") == 0 && strcmp(s.tracks[1].name, "Channel 2") == 0 && strcmp(s.tracks[2].name, "Drums") == 0);
+    CHECK(s.tracks[0].channel == 0 && s.tracks[1].channel == 1 && s.tracks[2].channel == 9);
+    CHECK(has_note(&s.tracks[0], 0, 480, 60, 0) && has_note(&s.tracks[1], 0, 480, 64, 1) && has_note(&s.tracks[2], 480, 96, 36, 9));
+    CHECK(s.tracks[0].parts[0].nnotes == 1 && s.tracks[0].parts[0].nevents == 0);
+    CHECK(s.tracks[1].parts[0].nnotes == 1 && s.tracks[1].parts[0].nevents == 1 && s.tracks[1].parts[0].events[0].b[0] == 0xB1);
+    CHECK(s.tracks[0].nparts == 1 && s.tracks[0].parts[0].start == 0 && s.tracks[0].parts[0].length >= 480);
+    song_free(&s);
+
+    /* the same bytes in a format 1 file are one track: only format 0 is split */
+    f[9] = 1;
+    CHECK(smf_read(f, size, &s, &err) && s.ntracks == 1 && strcmp(s.tracks[0].name, "Song") == 0);
+    CHECK(s.tracks[0].parts[0].nnotes == 3);
+    song_free(&s);
+    free(f);
+
+    /* one channel in use: a single track, named after the file's track, not split */
+    static const uint8_t one[] = {
+        0x00, 0xFF, 0x03, 0x04, 'S', 'o', 'l', 'o',
+        0x00, 0x93, 0x3C, 0x64, 0x60, 0x83, 0x3C, 0x00,
+        0x00, 0xFF, 0x2F, 0x00};
+    f = file_with(one, sizeof one, &size);
+    CHECK(smf_read(f, size, &s, &err) && s.ntracks == 1 && strcmp(s.tracks[0].name, "Solo") == 0 && has_note(&s.tracks[0], 0, 96, 60, 3));
+    song_free(&s);
+    free(f);
+
+    /* a track with only tempo and text has no notes: no tracks at all */
+    static const uint8_t conductor[] = {0x00, 0xFF, 0x51, 0x03, 0x07, 0xA1, 0x20, 0x00, 0xFF, 0x2F, 0x00};
+    f = file_with(conductor, sizeof conductor, &size);
+    CHECK(smf_read(f, size, &s, &err) && s.ntracks == 0 && s.ntempos == 1);
+    song_free(&s);
+    free(f);
+
+    /* a note held to the end of the file, on a split track, still gets an end */
+    static const uint8_t held[] = {
+        0x00, 0x90, 0x3C, 0x64, 0x00, 0x91, 0x40, 0x64, 0x81, 0x00, 0xB0, 0x07, 0x40,
+        0x00, 0xFF, 0x2F, 0x00};
+    f = file_with(held, sizeof held, &size);
+    CHECK(smf_read(f, size, &s, &err) && s.ntracks == 2 && has_note(&s.tracks[0], 0, 128, 60, 0) && has_note(&s.tracks[1], 0, 128, 64, 1));
+    song_free(&s);
+    free(f);
+}
+
+static void test_format0_write(void) {
+    Song s;
+    song_init(&s, 480);
+    s.tempos[0].bpm = 100.0;
+    song_add_tempo(&s, 960, 140.0);
+    Track *a = song_add_track(&s, "Piano", 0), *b = song_add_track(&s, "Bass", 1), *c = song_add_track(&s, "Muted", 2);
+    Part *pa = track_add_part(a, 0, 3000, "p");
+    part_add_note(pa, (Note){0, 480, 60, 100, 0});
+    part_add_note(pa, (Note){960, 240, 64, 90, 0});
+    part_add_event(pa, (Event){100, 3, {0xB0, 7, 99}});
+    Part *pb = track_add_part(b, 480, 3000, "p");
+    part_add_note(pb, (Note){0, 480, 36, 110, 1});
+    part_add_note(pb, (Note){0, 480, 43, 110, 1});               /* a chord, and it starts with a tempo change elsewhere */
+    part_add_note(track_add_part(c, 0, 960, "p"), (Note){0, 100, 70, 80, 2});
+    c->mute = 1;                                                  /* mute is not stored: the track is written anyway */
+
+    size_t size;
+    uint8_t *f = smf_write_format0(&s, &size);
+    CHECK(f && size > 22 && memcmp(f, "MThd", 4) == 0);
+    CHECK(f[8] == 0 && f[9] == 0 && f[10] == 0 && f[11] == 1);   /* format 0, one track */
+    CHECK(f[12] == 0x01 && f[13] == 0xE0);                        /* 480 ticks per quarter */
+    CHECK(memcmp(f + 14, "MTrk", 4) == 0);
+    size_t track_len = ((size_t)f[18] << 24) | (f[19] << 16) | (f[20] << 8) | f[21];
+    CHECK(22 + track_len == size);                                /* exactly one track chunk */
+
+    Song back;
+    const char *err = NULL;
+    CHECK(smf_read(f, size, &back, &err));
+    CHECK(back.ntracks == 3);                                     /* split by channel again */
+    CHECK(back.ntempos == 2 && back.tempos[0].bpm > 99.9 && back.tempos[0].bpm < 100.1 && back.tempos[1].tick == 960 &&
+          back.tempos[1].bpm > 139.9 && back.tempos[1].bpm < 140.1);
+    const Track *t0 = find_track(&back, "Channel 1"), *t1 = find_track(&back, "Channel 2"), *t2 = find_track(&back, "Channel 3");
+    CHECK(t0 && t1 && t2);
+    CHECK(t0 && has_note(t0, 0, 480, 60, 0) && has_note(t0, 960, 240, 64, 0));
+    CHECK(t1 && has_note(t1, 480, 480, 36, 1) && has_note(t1, 480, 480, 43, 1));              /* part start folded into the ticks */
+    CHECK(t2 && has_note(t2, 0, 100, 70, 2) && !back.tracks[0].mute && !back.tracks[2].mute);
+    CHECK(t0 && t0->parts[0].nevents == 1 && t0->parts[0].events[0].tick == 100 && t0->parts[0].events[0].b[2] == 99);
+    song_free(&back);
+    free(f);
+
+    /* two tracks on the same channel come back as one: format 0 has no track boundaries */
+    b->channel = 0;
+    for (int i = 0; i < pb->nnotes; i++) pb->notes[i].channel = 0;
+    f = smf_write_format0(&s, &size);
+    CHECK(smf_read(f, size, &back, &err) && back.ntracks == 2);
+    const Track *both = find_track(&back, "Channel 1");
+    CHECK(both && has_note(both, 0, 480, 60, 0) && has_note(both, 480, 480, 36, 0));
+    song_free(&back);
+    free(f);
+    song_free(&s);
+
+    /* an empty song, and a tempo that sits at the same tick as a note: the tempo goes first */
+    Song empty;
+    song_init(&empty, 96);
+    f = smf_write_format0(&empty, &size);
+    CHECK(f && smf_read(f, size, &back, &err) && back.ntracks == 0 && back.ppqn == 96 && back.ntempos == 1);
+    song_free(&back);
+    free(f);
+    song_free(&empty);
+    Song tied;
+    song_init(&tied, 480);
+    song_add_tempo(&tied, 480, 60.0);
+    part_add_note(track_add_part(song_add_track(&tied, "t", 0), 0, 960, "p"), (Note){480, 100, 60, 90, 0});
+    f = smf_write_format0(&tied, &size);
+    CHECK(smf_read(f, size, &back, &err) && back.ntempos == 2 && back.tempos[1].tick == 480 && back.tracks[0].parts[0].notes[0].tick == 480);
+    CHECK(song_seconds_at(&back, 480) == song_seconds_at(&tied, 480));
+    song_free(&back);
+    free(f);
+    song_free(&tied);
+
+    /* to a file, atomically; the same failures as smf_save */
+    Song m = make_song();
+    const char *path = "build/test_smf_format0.mid";
+    CHECK(smf_save_format0(&m, path, &err));
+    Song loaded;
+    CHECK(smf_load(path, &loaded, &err) && loaded.ntracks == 1 && loaded.tracks[0].parts[0].nnotes == 2);
+    song_free(&loaded);
+    remove(path);
+    CHECK(!smf_save_format0(&m, "build/no/such/dir/x.mid", &err) && err);
+    song_free(&m);
 }
 
 static void test_files(void) {
@@ -205,6 +368,8 @@ int main(void) {
     test_note_off_without_note_on();
     test_running_status_and_held_notes();
     test_rejects_bad_files();
+    test_format0_read();
+    test_format0_write();
     test_fuzz();
     test_files();
     return finish();

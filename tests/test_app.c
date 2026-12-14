@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -525,6 +526,95 @@ static void test_files(void) {
     fresh_in_files(&app, &fb, "one.mid");
     app_action(&app, A_QUIT);
     CHECK(!app.running && modal_kind(&app) == 0);             /* clean: straight out */
+    app_close(&app);
+
+    fb_free(&fb);
+    remove_files_dir();
+}
+
+/* The format number in a file's header, or -1. */
+static int file_format(const char *name) {
+    char path[400];
+    in_dir(path, sizeof path, name);
+    FILE *f = fopen(path, "rb");
+    if (!f) return -1;
+    unsigned char h[14];
+    size_t got = fread(h, 1, sizeof h, f);
+    fclose(f);
+    return got == sizeof h ? (h[8] << 8) | h[9] : -1;
+}
+
+static void test_export_format0(void) {
+    make_files_dir();
+    write_song("one.mid", 4);
+    App app;
+    Fb fb = {0};
+    fresh_in_files(&app, &fb, NULL);
+
+    /* File > Export Format 0 opens a save dialog with a suggested name; the document is untouched by it */
+    CHECK(strcmp(app.menubar.menus[0].items[4].label, "Save As...") == 0 && strcmp(app.menubar.menus[0].items[5].label, "Export Format 0...") == 0);
+    app_action(&app, A_EXPORT0);
+    CHECK(modal_kind(&app) == PANEL_FILE && app.exporting);
+    CHECK(strcmp(filedialog_name(wm_find(&app.wm, PANEL_FILE)), "Untitled (format 0).mid") == 0);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == 0 && !app.exporting && file_exists("Untitled (format 0).mid"));
+    CHECK(file_format("Untitled (format 0).mid") == 0);
+    CHECK(app.path[0] == 0 && strcmp(app.title, "Untitled") == 0 && !app_dirty(&app));
+    Song back;
+    const char *err = NULL;
+    char path[400];
+    in_dir(path, sizeof path, "Untitled (format 0).mid");
+    CHECK(smf_load(path, &back, &err) && back.ntracks == 4);        /* the four channels the demo uses, split again */
+    song_free(&back);
+
+    /* an existing file asks first; Cancel returns to the dialog (still an export), Replace exports */
+    app_action(&app, A_EXPORT0);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == PANEL_ALERT);
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(modal_kind(&app) == PANEL_FILE && app.exporting);
+    app_key(&app, SDLK_RETURN, 0);
+    app_draw(&app, &fb);
+    answer_alert(&app, 1);                                           /* Replace */
+    CHECK(modal_kind(&app) == 0 && !app.exporting && app.path[0] == 0);
+
+    /* cancelling the dialog ends the export: a Save As after it is an ordinary one, in format 1 */
+    app_action(&app, A_EXPORT0);
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(modal_kind(&app) == 0 && !app.exporting);
+    app_action(&app, A_SAVE_AS);
+    CHECK(!app.exporting);
+    for (int i = 0; i < 30; i++) app_key(&app, SDLK_BACKSPACE, 0);
+    type(&app, "plain");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(file_format("plain.mid") == 1 && strcmp(app.title, "plain.mid") == 0);
+
+    /* with a file open, the name follows it; unsaved changes stay unsaved (an export is a copy) */
+    app_close(&app);
+    fresh_in_files(&app, &fb, "one.mid");
+    edit_something(&app);
+    app_action(&app, A_EXPORT0);
+    CHECK(strcmp(filedialog_name(wm_find(&app.wm, PANEL_FILE)), "one (format 0).mid") == 0);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(file_exists("one (format 0).mid") && app_dirty(&app) && strcmp(app.title, "one.mid") == 0);
+    CHECK(file_format("one.mid") == 1);                                /* the original is not touched */
+
+    /* a failed export says so (here: the name is a folder, which cannot be replaced), and leaves nothing behind */
+    char blocked[400];
+    in_dir(blocked, sizeof blocked, "blocked.mid");
+    CHECK(mkdir(blocked, 0755) == 0);
+    app_action(&app, A_EXPORT0);
+    for (int i = 0; i < 40; i++) app_key(&app, SDLK_BACKSPACE, 0);
+    type(&app, "blocked");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == PANEL_ALERT);                          /* "already exists" */
+    app_draw(&app, &fb);
+    answer_alert(&app, 1);
+    CHECK(modal_kind(&app) == PANEL_ALERT && !app.exporting);        /* "Could not export" */
+    app_draw(&app, &fb);
+    answer_alert(&app, 0);
+    CHECK(modal_kind(&app) == 0 && !file_exists("blocked.mid.tmp"));
+    rmdir(blocked);
     app_close(&app);
 
     fb_free(&fb);
@@ -3134,6 +3224,7 @@ int main(int argc, char **argv) {
     if (WANT("dimmed")) test_dimmed_items();
     if (WANT("robust")) test_robust_drawing();
     if (WANT("files")) test_files();
+    if (WANT("export")) test_export_format0();
     if (WANT("cue")) test_cue_points();
     if (WANT("solo")) test_live_mute_and_solo();
     if (WANT("kvel")) test_keyedit_velocity();
