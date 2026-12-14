@@ -8,11 +8,24 @@ two, **L** a week.
 Tick a box when the feature works *and* has a test. Keep the handbook as a behavioural
 reference only: describe what Cubase does, write our own code.
 
-## Suggested order
+## Next up (suggested, in this order)
+
+1. **The Metronome dialog**: a typed dialog for the MIDI click's channel, accent and other-beat notes and velocities
+   (the prompt dialog only has two fields: make it take up to six). The click is currently fixed at channel 10, notes
+   76 / 77, velocities 112 / 72 (`schedule_add_clicks`, `schedule_add_precount`), and `beep_click_sink` decides "accent"
+   by note 76, so the dispatcher should hand the beep a canonical accent / normal message instead. **S**
+2. **Key Edit zoom** (time and pitch rows), the same stepped way as Arrange's, and scrolling when a drag reaches the
+   edge of a view (Arrange and Key Edit). **S**
+3. **Transport keys** from the book's keypad table, **auto save + recent files**, **preferences** (and make the
+   Arrange zoom and tips-on/off part of them). **S** each
+4. **Drum Map** and Drum Edit's info line / per-hit velocity. **M**
+5. Then the bigger ones: tempo and time-signature changes over time, punch in / out, Inspector play parameters.
+
+## Suggested order (history)
 
 1. ~~Count-in, locators and cycle recording~~ (done; Mix cycle and Punch cycle remain).
 2. ~~Snap value + the quantize family~~ (done; Analytic / Match / Groove remain).
-3. ~~Track and part handling in Arrange~~ (done; merge, the toolbox, part resize and the Inspector remain).
+3. ~~Track and part handling in Arrange~~ (done, including resize, looping and part mute; merge, the toolbox and the Inspector remain).
 4. ~~Key Edit completeness~~ (done: scrolling, multi-select, resize, clipboard; velocity / controller display remain).
 5. ~~Chase events and live mute/solo~~ (done).
 
@@ -29,6 +42,9 @@ reference only: describe what Cubase does, write our own code.
 - [x] Arrange: tracks and parts (select, drag, copy, repeat, split, glue, clipboard), scrolling
 - [x] Chase events; mute and solo that change live while playing
 - [x] Hover help (tooltips) on the controls of Arrange, Key, Drum and List Edit
+- [x] Metronome beep through SDL audio (and the MIDI click, independently); bold enabled menu items
+- [x] Part resize and looping (drag the lower / upper right corner), Unloop Parts, Mute Parts
+- [x] Resizable Key / Drum / List Edit windows; Arrange zoom along time and in track height
 - [x] Count-in (Off / 1 / 2 / 4 bars), left/right locators, cycle playback and cycle recording
   (one take covering the loop), click-the-ruler to move the song position
 
