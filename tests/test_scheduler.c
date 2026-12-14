@@ -510,7 +510,75 @@ static void test_live_mute(void) {
     dispatcher_destroy(&d);
 }
 
+/* -- the click: MIDI, beep or both ------------------------------------------------------------------------ */
+
+static int g_clicks_midi, g_clicks_beep;
+static void click_midi_sink(void *ud, const uint8_t *msg, int len) { (void)ud; (void)msg; (void)len; g_clicks_midi++; }
+static void click_beep_sink(void *ud, const uint8_t *msg, int len) { (void)ud; (void)msg; (void)len; g_clicks_beep++; }
+
+static void test_click_routing(void) {
+    /* eight clicks (no track) and two notes of track 0, 20 ms apart */
+    double secs[10];
+    uint8_t msgs[10][3];
+    int tracks[10];
+    for (int i = 0; i < 8; i++) { secs[i] = i * 0.02; msgs[i][0] = 0x99; msgs[i][1] = i % 4 ? 77 : 76; msgs[i][2] = 100; tracks[i] = -1; }
+    secs[8] = 0.0; msgs[8][0] = 0x90; msgs[8][1] = 60; msgs[8][2] = 100; tracks[8] = 0;
+    secs[9] = 0.15; msgs[9][0] = 0x80; msgs[9][1] = 60; msgs[9][2] = 0; tracks[9] = 0;
+
+    Dispatcher d;
+    dispatcher_init(&d, click_midi_sink, NULL);
+    dispatcher_set_click(&d, click_beep_sink, NULL);
+    struct { int midi, beep, want_midi, want_beep; } cases[] = {
+        {1, 0, 8 + 2, 0},            /* the default: everything to MIDI, nothing to the beep */
+        {0, 1, 2, 8},                /* beep only: the notes still go to MIDI */
+        {1, 1, 8 + 2, 8},            /* both */
+        {0, 0, 2, 0}};               /* neither: the click is silent, the music is not */
+    for (int c = 0; c < 4; c++) {
+        dispatcher_set_click_mode(&d, cases[c].midi, cases[c].beep);
+        g_clicks_midi = g_clicks_beep = 0;
+        Schedule sc = timed_events(secs, (const uint8_t (*)[3])msgs, tracks, 10);
+        CHECK(dispatcher_start(&d, &sc, clock_now() + 0.01));
+        sleep_ms(260);
+        dispatcher_join(&d);
+        CHECK(g_clicks_midi == cases[c].want_midi && g_clicks_beep == cases[c].want_beep);
+    }
+
+    /* the mode can change while it plays: first half to MIDI, second half to the beep */
+    dispatcher_set_click_mode(&d, 1, 0);
+    g_clicks_midi = g_clicks_beep = 0;
+    Schedule sc = timed_events(secs, (const uint8_t (*)[3])msgs, tracks, 10);
+    CHECK(dispatcher_start(&d, &sc, clock_now() + 0.01));
+    sleep_ms(80);                                                  /* clicks at 0, 20, 40, 60 ms have gone to MIDI */
+    dispatcher_set_click_mode(&d, 0, 1);
+    sleep_ms(200);
+    dispatcher_join(&d);
+    CHECK(g_clicks_beep >= 2 && g_clicks_beep <= 6 && g_clicks_midi >= 2 + 2 && g_clicks_midi + g_clicks_beep == 8 + 2);
+
+    /* a mute does not silence the click (it has no track), and no beep sink set means nothing is lost or crashes */
+    dispatcher_prepare_mutes(&d, (uint8_t[]){1}, 1);
+    dispatcher_set_click_mode(&d, 1, 1);
+    g_clicks_midi = g_clicks_beep = 0;
+    sc = timed_events(secs, (const uint8_t (*)[3])msgs, tracks, 10);
+    CHECK(dispatcher_start(&d, &sc, clock_now() + 0.01));
+    sleep_ms(260);
+    dispatcher_join(&d);
+    CHECK(g_clicks_midi == 8 && g_clicks_beep == 8);               /* track 0's notes are muted; the clicks are not */
+    dispatcher_destroy(&d);
+
+    Dispatcher bare;
+    dispatcher_init(&bare, click_midi_sink, NULL);
+    dispatcher_set_click_mode(&bare, 0, 1);                         /* beep asked for, but no sink was ever set */
+    g_clicks_midi = 0;
+    sc = timed_events(secs, (const uint8_t (*)[3])msgs, tracks, 10);
+    CHECK(dispatcher_start(&bare, &sc, clock_now() + 0.01));
+    sleep_ms(260);
+    dispatcher_join(&bare);
+    CHECK(g_clicks_midi == 2);
+    dispatcher_destroy(&bare);
+}
+
 int main(void) {
+    test_click_routing();
     test_chase();
     test_tags_and_solo();
     test_live_mute();

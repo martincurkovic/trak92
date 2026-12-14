@@ -43,6 +43,7 @@ enum {
     A_CUT = 140, A_COPY, A_PASTE, A_SELECT_ALL,
     A_NEW_TRACK, A_DELETE_TRACK, A_DUPLICATE_TRACK, A_TRACK_UP, A_TRACK_DOWN, A_RENAME_TRACK, A_TRACK_CHANNEL,
     A_NEW_PART, A_RENAME_PART, A_REPEAT, A_SPLIT, A_GLUE, A_DELETE_PARTS, A_SOLO,
+    A_CLICK_BEEP, A_CLICK_MIDI, A_BEEP_PITCH,
 };
 
 enum { MOD_CMD = 1, MOD_SHIFT = 2, MOD_ALT = 4 };
@@ -60,6 +61,12 @@ typedef struct App {
     MenuBar menubar;
     Arrange arrange;
     Wm wm;                      /* the floating editor windows over Arrange */
+    int click_midi, click_beep; /* the metronome sounds as a MIDI note, as a beep, or both */
+    int beep_accent_hz, beep_normal_hz;   /* the beep's pitch on the first beat of a bar, and on the others */
+    SinkFn beep_sink;           /* the platform's beep, or NULL: set by app_set_beep */
+    void (*beep_pitch)(void *ud, int accent_hz, int normal_hz);
+    void *beep_ud;
+    int beep_failed;            /* the platform tried and could not open an audio device */
     Tips tips;                  /* hover help: regions are registered as things are drawn */
     int canvas_w, canvas_h;     /* last drawn size, so new windows open where they fit */
     Song song;
@@ -132,6 +139,12 @@ int  app_dirty(const App *app);
 void app_open_file(App *app, const char *path);
 
 /* The two grids, in ticks of this song. */
+/* The platform layer (main.c) owns the audio device and hands the app a way to beep, like set_zoom: `sink`
+ * receives the click messages (note 76 is the accent), `set_pitches` the pitches. The beep then replaces the MIDI
+ * click by default. app_beep_failed says the device could not be opened: Beep is dimmed and the MIDI click stays. */
+void app_set_beep(App *app, SinkFn sink, void (*set_pitches)(void *ud, int accent_hz, int normal_hz), void *ud);
+void app_beep_failed(App *app);
+
 int  app_snap_ticks(const App *app);
 int  app_quantize_ticks(const App *app);
 

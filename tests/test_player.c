@@ -27,6 +27,14 @@ static Song one_note(void) {              /* one note, 0 .. 480 ticks = 0.5 s at
     return s;
 }
 
+static int g_beeps_total;
+static void beep_counter(void *ud, const uint8_t *msg, int len) {
+    int *accents = ud;
+    (void)len;
+    g_beeps_total++;
+    if (msg[1] == 76) (*accents)++;
+}
+
 static int near(double a, double b) { return fabs(a - b) < 1e-6; }
 
 /* Messages of one kind on any channel (0x90 for every note-on). */
@@ -289,6 +297,38 @@ int main(void) {
     player_stop(&mp, &duo, 1);
     player_free(&mp);
     song_free(&duo);
+
+    /* -- where the click goes ----------------------------------------------------------------------- */
+    Song click_song;
+    song_init(&click_song, 480);
+    click_song.tempos[0].bpm = 600.0;                              /* a beat is 0.1 s */
+    int accents = 0;
+    Player clicker;
+    player_init(&clicker, log_sink, NULL);
+    player_set_click(&clicker, beep_counter, &accents);
+    clicker.metronome = 1;
+    g_n = 0;
+    g_beeps_total = 0;
+    CHECK(player_play(&clicker, &click_song, 0));                       /* by default the click goes to MIDI only */
+    sleep_ms(30);
+    player_stop(&clicker, &click_song, 1);
+    CHECK(count_status(0x99) >= 1 && g_beeps_total == 0);
+    player_set_click_mode(&clicker, 0, 1);                              /* beep only */
+    g_n = 0;
+    CHECK(player_play(&clicker, &click_song, 0));
+    sleep_ms(30);
+    player_stop(&clicker, &click_song, 1);
+    CHECK(count_status(0x99) == 0 && g_beeps_total >= 1 && accents >= 1);     /* the first click is the accent */
+    player_set_click_mode(&clicker, 1, 1);                              /* both; and the count-in is routed the same way */
+    g_beeps_total = 0;
+    g_n = 0;
+    clicker.precount_bars = 1;
+    CHECK(player_play(&clicker, &click_song, 1));
+    sleep_ms(130);
+    CHECK(player_counting_in(&clicker) && count_status(0x99) >= 2 && g_beeps_total == count_status(0x99));
+    player_stop(&clicker, &click_song, 1);
+    player_free(&clicker);
+    song_free(&click_song);
 
     return finish();
 }

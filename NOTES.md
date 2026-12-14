@@ -25,7 +25,10 @@ and `TODO.md` for what is next.
   hand-drawn into a software framebuffer.
 - **Engine/UI split:** `src/core/` must not include SDL or UI headers. MIDI
   reaches the engine only through a `SinkFn`.
-- **Out of scope (probably forever):** audio, VST, notation, MTC.
+- **Out of scope (probably forever):** audio recording and processing, VST, notation, MTC. The one sound the program
+  makes itself is the metronome's beep, through SDL audio (portable, so it adds nothing platform-specific); a General
+  MIDI synth for monitoring is not built: on macOS it would be Apple's own, elsewhere it would need a soundfont engine,
+  so it is left for a decision about cross-platform support.
 - **Linux / ThinkPad support is parked, not dropped.** Nothing in the engine
   prevents it, but the only MIDI backend is CoreMIDI. The original target was old
   ThinkPads (X200/T400 era: 2-4 GB RAM, GMA graphics, 1024x768 panels), which is why
@@ -77,7 +80,9 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
   `src/tips.def` (an X-macro list, so an ID and its text are one line and cannot drift apart).
 - **Disabled text is a solid grey, not a 1-bit dither.** A checkerboard drops half the pixels of a 5x7 glyph and is
   unreadable; `fb_text_dim` blends the ink toward whatever background is already on screen, so it reads on white
-  and on the window grey alike (`test_gfx` checks the contrast).
+  and on the window grey alike (`test_gfx` checks the contrast). Enabled menu items are bold (`fb_text_bold`: the glyphs
+  twice, one pixel apart) so the two states differ by weight as well as tone; a lighter grey alone was distinct
+  only by becoming too faint (about 2.3:1 contrast).
 - **Notes are first class**, not derived from events. Events hold raw bytes for
   controllers and everything else. `part_messages` merges both at playback and
   save time.

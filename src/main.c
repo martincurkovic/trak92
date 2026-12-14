@@ -15,6 +15,7 @@
 #include <SDL.h>
 
 #include "app.h"
+#include "beep.h"
 #include "core/scheduler.h"
 #include "screen.h"
 
@@ -33,6 +34,8 @@ static int key_repeats(int sym) {
     default: return 0;
     }
 }
+
+static void beep_pitches(void *ud, int accent_hz, int normal_hz) { beep_set_pitches(ud, accent_hz, normal_hz); }
 
 static void redraw(void *ud, Fb *fb) { app_draw(ud, fb); }
 
@@ -164,6 +167,14 @@ int main(int argc, char **argv) {
     app.set_zoom_ud = &screen;
     app.zoom = screen.zoom;
 
+    /* The metronome's own sound. No audio device (or no sound card) is not an error: the MIDI click stays. */
+    Beep *beep = beep_open();
+    if (beep) app_set_beep(&app, beep_click_sink, beep_pitches, beep);
+    else {
+        fprintf(stderr, "no audio output (%s): the beep is unavailable, the click is sent as a MIDI note\n", SDL_GetError());
+        app_beep_failed(&app);
+    }
+
     while (app.running) {
         SDL_Event e;
         int dirty = 0;
@@ -223,7 +234,8 @@ int main(int argc, char **argv) {
     }
 
     screen_close(&screen);
-    app_close(&app);
+    app_close(&app);                                      /* the dispatcher thread is gone before the beep is */
+    beep_close(beep);
     SDL_Quit();
     return 0;
 }

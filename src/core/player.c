@@ -13,6 +13,9 @@ void player_init(Player *p, SinkFn sink, void *ud) {
 
 void player_free(Player *p) { dispatcher_destroy(&p->disp); }
 
+void player_set_click(Player *p, SinkFn beep, void *ud) { dispatcher_set_click(&p->disp, beep, ud); }
+void player_set_click_mode(Player *p, int midi, int beep) { dispatcher_set_click_mode(&p->disp, midi, beep); }
+
 void player_apply_mutes(Player *p, const Song *song) {
     if (!p->playing) return;
     for (int t = 0; t < song->ntracks; t++) dispatcher_set_mute(&p->disp, t, !track_audible(song, t));

@@ -118,7 +118,7 @@ void menubar_draw_drop(MenuBar *m, Fb *fb, int mouse_x, int mouse_y) {
         if (it->disabled) {
             fb_text_dim(fb, tx, row.y + 4, it->label, ink);
         } else {
-            fb_text(fb, tx, row.y + 4, it->label, ink, 1);
+            fb_text_bold(fb, tx, row.y + 4, it->label, ink);      /* bold against the grey of a disabled item */
         }
         if (it->shortcut[0]) {
             int sx = rect_right(row) - text_width(it->shortcut, 1) - 10;

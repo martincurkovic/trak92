@@ -35,6 +35,9 @@ typedef struct Player {
 
 void player_init(Player *p, SinkFn sink, void *ud);
 void player_free(Player *p);                 /* stops and releases the dispatcher */
+/* Where the click goes: the beep sink is set once, which of MIDI and beep are used can change at any time. */
+void player_set_click(Player *p, SinkFn beep, void *ud);
+void player_set_click_mode(Player *p, int midi, int beep);
 /* Make the playing song's mute and solo state the transport's: a track silenced now stops sounding at once,
  * without restarting anything, and one restored plays from its next event. No effect while stopped. */
 void player_apply_mutes(Player *p, const Song *song);

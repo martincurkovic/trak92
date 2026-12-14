@@ -50,6 +50,9 @@ void fb_text(Fb *f, int x, int y, const char *s, uint32_t c, int scale);
 /* Disabled text: `c` blended DIM_PERCENT of the way toward the background already on screen at (x, y), so it is a
  * solid grey that reads on white and on the window grey alike. */
 #define DIM_PERCENT 38
+/* Bold: the glyphs drawn twice, one pixel apart (so one pixel wider overall). Enabled menu items use it, to stand
+ * clear of the dimmed ones. */
+void fb_text_bold(Fb *f, int x, int y, const char *s, uint32_t c);
 void fb_text_dim(Fb *f, int x, int y, const char *s, uint32_t c);
 
 /* font.c */

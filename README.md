@@ -86,6 +86,15 @@ dispatcher repeats the pass by itself, so the loop does not stutter and cannot d
 outside the loop jumps to its left end; starting inside it plays on and then wraps. A note held
 across the loop end is released at it. The Transport menu also has Go to Left / Right Locator.
 
+**The click (metronome).** Cubase's Metronome box had a Beep and a MIDIclick, and so does this. The **Beep** is a short
+synthesised tone through the computer's speakers, so the metronome (and the count-in) is audible with nothing else set
+up; it uses SDL's audio, so it works the same wherever SDL does, and nothing else in the program makes sound. **Click: MIDI
+Note** sends the click as a note on channel 10 (76 on the first beat of a bar, 77 on the others) to whatever you have
+connected, for a drum machine or a synth you can set the volume of. They are independent switches in the Options menu: use
+either, both or neither. The beep is on by default (the MIDI click is, if no audio device can be opened), and **Beep
+Pitch...** sets its pitch for the first beat and for the others (100-8000 Hz) and plays one to hear it. The beep goes
+through a small audio buffer, so it can arrive a few milliseconds after a MIDI click.
+
 **Cue points:** with no editor open, Shift+1 to Shift+9 store the song position as cue point 1-9 and the plain digit
 (or keypad digit) jumps there, carrying on playing if the song is. They show as numbered flags at the foot of the
 ruler. Like the locators they belong to the session, not the file, and a new or opened document forgets them.
@@ -206,6 +215,8 @@ plays).
     src/font.c       the font, one ASCII-art line per glyph
     src/screen.c     SDL window, texture, zoom, live-resize repaint
     src/menu.c       menu bar and pull-downs
+    src/beep.c       the metronome's beep: SDL audio device (needs SDL; the only audio in the program)
+    src/beepvoice.c  the beep's synthesis: pure, tested without a sound card
     src/tips.c       hover help: regions registered while drawing, shown after the pointer rests
     src/tips.def     every tooltip's text, one line each (tip_text.c / tip_text.h turn it into a table and IDs)
     src/chrome.c     window frame, title bar, scroll bars, and the Pen (draw relative to a window)

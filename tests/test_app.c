@@ -1,6 +1,7 @@
 /* The app layer end to end, without a window: draw it, click what it drew, and
  * check the engine did the right thing. */
 #include <SDL_keycode.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -3599,6 +3600,130 @@ static void test_tooltip_timing(void) {
     app_close(&app);
 }
 
+/* -- the metronome's beep ---------------------------------------------------------------------------- */
+
+static int g_fake_beeps, g_fake_accents, g_fake_accent_hz, g_fake_normal_hz, g_fake_pitch_calls;
+static void fake_beep(void *ud, const uint8_t *msg, int len) {
+    (void)ud; (void)len;
+    g_fake_beeps++;
+    if (msg[1] == 76) g_fake_accents++;
+}
+static void fake_pitches(void *ud, int accent_hz, int normal_hz) {
+    (void)ud;
+    g_fake_accent_hz = accent_hz;
+    g_fake_normal_hz = normal_hz;
+    g_fake_pitch_calls++;
+}
+static int click_to_midi(App *app) { return atomic_load(&app->player.disp.click_midi); }
+static int click_to_beep(App *app) { return atomic_load(&app->player.disp.click_beep); }
+
+static void test_beep_settings(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+
+    /* with no platform beep the click is the MIDI one, as before */
+    CHECK(app.click_beep && app.click_midi && app.beep_accent_hz == 1500 && app.beep_normal_hz == 1000);
+    CHECK(click_to_midi(&app) && !click_to_beep(&app));             /* (a beep with nowhere to go is not "on") */
+    app_draw(&app, &fb);
+    Menu *opt = &app.menubar.menus[3];
+    int item_beep = -1, item_midi = -1, item_pitch = -1;
+    for (int i = 0; i < opt->n; i++) {
+        if (opt->items[i].action == A_CLICK_BEEP) item_beep = i;
+        if (opt->items[i].action == A_CLICK_MIDI) item_midi = i;
+        if (opt->items[i].action == A_BEEP_PITCH) item_pitch = i;
+    }
+    CHECK(item_beep > 0 && item_midi > 0 && item_pitch > 0);
+    CHECK(strcmp(opt->items[item_beep].label, "Click: Beep") == 0 && strcmp(opt->items[item_midi].label, "Click: MIDI Note") == 0);
+
+    /* the platform provides a beep: it replaces the MIDI click by default, and gets the pitches */
+    g_fake_pitch_calls = 0;
+    app_set_beep(&app, fake_beep, fake_pitches, NULL);
+    CHECK(app.click_beep && !app.click_midi && !app.beep_failed);
+    CHECK(click_to_beep(&app) && !click_to_midi(&app));
+    CHECK(g_fake_pitch_calls == 1 && g_fake_accent_hz == 1500 && g_fake_normal_hz == 1000);
+    app_draw(&app, &fb);
+    CHECK(opt->items[item_beep].checked && !opt->items[item_midi].checked && !opt->items[item_beep].disabled);
+
+    /* playing with the metronome on: the beep gets it, first an accent */
+    app.metronome = 1;
+    app.player.metronome = 1;
+    g_fake_beeps = g_fake_accents = 0;
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    sleep_ms(60);
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(g_fake_beeps >= 1 && g_fake_accents >= 1);
+
+    /* the count-in is heard too, before the song starts */
+    app.metronome = 0;
+    app.player.metronome = 0;
+    app.armed = 1;
+    app.precount = 1;
+    app.song.tempos[0].bpm = 600.0;
+    g_fake_beeps = 0;
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    sleep_ms(120);
+    CHECK(player_counting_in(&app.player) && g_fake_beeps >= 2);
+    app_key(&app, SDLK_SPACE, 0);
+    app.armed = 0;
+    app.precount = 0;
+
+    /* the two switches are independent, and either way off silences only the click */
+    app_action(&app, A_CLICK_MIDI);
+    CHECK(app.click_midi && click_to_midi(&app) && click_to_beep(&app));
+    app_action(&app, A_CLICK_BEEP);
+    CHECK(!app.click_beep && click_to_midi(&app) && !click_to_beep(&app));
+    app_action(&app, A_CLICK_MIDI);
+    CHECK(!click_to_midi(&app) && !click_to_beep(&app));
+    app.metronome = 1;
+    app.player.metronome = 1;
+    g_fake_beeps = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    sleep_ms(40);
+    CHECK(app.player.playing && g_fake_beeps == 0);                 /* playing goes on, silently clicking */
+    app_key(&app, SDLK_SPACE, 0);
+    app_action(&app, A_CLICK_BEEP);
+    CHECK(click_to_beep(&app));
+
+    /* the pitch dialog: two fields, clamped, applied to the beep, and one beep to hear it */
+    app_action(&app, A_BEEP_PITCH);
+    CHECK(modal_kind(&app) == PANEL_PROMPT);
+    g_fake_beeps = 0;
+    type(&app, "2000");
+    app_key(&app, SDLK_TAB, 0);
+    type(&app, "700");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.beep_accent_hz == 2000 && app.beep_normal_hz == 700 && g_fake_accent_hz == 2000 && g_fake_normal_hz == 700);
+    CHECK(g_fake_beeps == 1);
+    app_action(&app, A_BEEP_PITCH);
+    type(&app, "20");
+    app_key(&app, SDLK_TAB, 0);
+    type(&app, "9999");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.beep_accent_hz == 100 && app.beep_normal_hz == 8000);
+    app_action(&app, A_BEEP_PITCH);
+    type(&app, "5");
+    app_key(&app, SDLK_ESCAPE, 0);                                  /* Esc changes nothing */
+    CHECK(app.beep_accent_hz == 100 && g_fake_accent_hz == 100);
+
+    /* no audio device after all: Beep and its pitch are dimmed, the MIDI click takes over, nothing opens */
+    app_beep_failed(&app);
+    app_draw(&app, &fb);
+    CHECK(app.beep_failed && !app.click_beep && app.click_midi && click_to_midi(&app) && !click_to_beep(&app));
+    CHECK(opt->items[item_beep].disabled && opt->items[item_pitch].disabled && !opt->items[item_beep].checked);
+    app_action(&app, A_CLICK_BEEP);
+    CHECK(!app.click_beep && !click_to_beep(&app));
+    app_action(&app, A_BEEP_PITCH);
+    CHECK(modal_kind(&app) == 0);
+    app_action(&app, A_CLICK_MIDI);                                 /* the MIDI click can still be switched off */
+    CHECK(!click_to_midi(&app));
+
+    fb_free(&fb);
+    app_close(&app);
+}
+
 int main(int argc, char **argv) {
     const char *only = argc > 1 ? argv[1] : NULL;     /* e.g. `test_app files,e2e` to run part of it */
 #define WANT(name) (!only || strstr(only, name))
@@ -3633,6 +3758,7 @@ int main(int argc, char **argv) {
     if (WANT("quantize")) test_quantize();
     if (WANT("equant")) test_edit_quantize();
     if (WANT("tips")) { test_tooltips(); test_tooltip_timing(); }
+    if (WANT("beep")) test_beep_settings();
     if (WANT("cycle")) test_locators_and_cycle();
     if (WANT("cyclerun")) test_cycle_playback();
     if (WANT("countin")) test_count_in_and_loop_recording();

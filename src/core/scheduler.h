@@ -53,6 +53,9 @@ typedef struct Dispatcher {
     void *sink_ud;
     Schedule schedule;
     Schedule loop;            /* repeated after `schedule`, if loop_len > 0 */
+    SinkFn click_sink;        /* where the beep goes (messages with no track: the metronome and the count-in) */
+    void *click_ud;
+    atomic_int click_midi, click_beep;   /* which of the two the click is sent to; set from the UI thread */
     atomic_uchar *mute;       /* per track, set from the UI thread */
     uint8_t *seen;            /* the dispatcher's own copy of mute[], to notice changes */
     uint8_t *held;            /* per track, channel and pitch: notes it has started and not yet ended */
@@ -80,6 +83,10 @@ int  dispatcher_is_muted(const Dispatcher *d, int track);
  * means no loop. Passes are timed from the origin, not from each other, so they do not drift. */
 int  dispatcher_start_loop(Dispatcher *d, Schedule *first, Schedule *loop,
                            double first_len, double loop_len, double origin);
+/* The click (metronome and count-in messages, which belong to no track) goes to the MIDI sink, to a second "beep"
+ * sink, or to both: set the second sink once, and which are used any time, even while playing. Initially MIDI only. */
+void dispatcher_set_click(Dispatcher *d, SinkFn beep, void *ud);
+void dispatcher_set_click_mode(Dispatcher *d, int midi, int beep);
 void dispatcher_stop(Dispatcher *d);   /* ask the thread to stop; does not wait */
 void dispatcher_destroy(Dispatcher *d);   /* stop, wait, and release everything it owns */
 void dispatcher_join(Dispatcher *d);   /* wait for the thread and free its schedule */

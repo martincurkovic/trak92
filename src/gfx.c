@@ -142,6 +142,11 @@ void fb_text(Fb *f, int x, int y, const char *s, uint32_t c, int scale) {
     for (; *s; s++, x += FONT_ADVANCE * scale) glyph(f, x, y, (unsigned char)*s, c, scale);
 }
 
+void fb_text_bold(Fb *f, int x, int y, const char *s, uint32_t c) {
+    fb_text(f, x, y, s, c, 1);
+    fb_text(f, x + 1, y, s, c, 1);
+}
+
 /* Ink moved part of the way toward the background: a solid mid-tone, which stays legible at this size.
  * (A checkerboard, the classic 1-bit "grey", leaves half of each 5x7 glyph's pixels out and cannot be read.) */
 static uint32_t toward(uint32_t ink, uint32_t background, int percent) {

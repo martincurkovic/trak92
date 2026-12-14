@@ -34,8 +34,9 @@ reference only: describe what Cubase does, write our own code.
 
 ## Transport and recording
 
+- [x] **Metronome beep** (SDL audio, first-beat and other-beat pitch) alongside the MIDI click.
 - [x] **Count-in (Precount)** [2.6]. Still to do: the book's Metronome dialog (click while
-  playing / recording / count-in only, a choice of click sound or note). **S**
+  playing / recording / count-in only, the MIDI click's channel, notes and velocities as typed values). **S**
 - [x] **Left and right locators** ["The locators"], shown in the transport bar and on the
   ruler. Still to do: type a position into the fields; locator combinations saved and recalled. **S**
 - [x] **Cycle mode** [3.2]: playback loops between the locators, with no stutter.

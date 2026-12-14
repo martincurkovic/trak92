@@ -18,7 +18,7 @@ _Static_assert(ARR_MOD_SHIFT == MOD_SHIFT && ARR_MOD_ALT == MOD_ALT, "Arrange re
 _Static_assert(REC_NEW == OD_NEW && REC_MERGE == OD_MERGE && REC_REPLACE == OD_REPLACE,
                "the UI's record modes and the engine's must agree");
 
-enum { PK_NONE, PK_TRACK_NAME, PK_PART_NAME, PK_CHANNEL, PK_REPEAT, PK_QUANTIZE };      /* what a prompt is asking */
+enum { PK_NONE, PK_TRACK_NAME, PK_PART_NAME, PK_CHANNEL, PK_REPEAT, PK_QUANTIZE, PK_BEEP };      /* what a prompt is asking */
 
 static void set_title(App *app, const char *path) {
     if (!path || !path[0]) { snprintf(app->title, sizeof app->title, "Untitled"); return; }
@@ -55,6 +55,10 @@ int app_init(App *app, const AppOptions *options) {
     app->snap = app->quant = (NoteValue){16, 0, 0};
     app->strength = 50;
     app->new_velocity = 100;
+    app->click_beep = 1;
+    app->click_midi = 1;                                    /* until the platform offers a beep, the click is the MIDI one */
+    app->beep_accent_hz = 1500;
+    app->beep_normal_hz = 1000;
     app->dont_quantize = 0;
 
     if (options->open_midi) {
@@ -121,6 +125,9 @@ int app_init(App *app, const AppOptions *options) {
     menu_add_separator(opt);
     menu_add(opt, "Record Arm", "R", A_ARM);
     menu_add(opt, "Metronome", "M", A_METRO);
+    menu_add(opt, "Click: Beep", "", A_CLICK_BEEP);
+    menu_add(opt, "Click: MIDI Note", "", A_CLICK_MIDI);
+    menu_add(opt, "Beep Pitch...", "", A_BEEP_PITCH);
     menu_add_separator(opt);
     menu_add(opt, "Zoom 1x", "Cmd 1", A_ZOOM1);
     menu_add(opt, "Zoom 2x", "Cmd 2", A_ZOOM2);
@@ -228,6 +235,30 @@ static void drain_input(App *app) {
     }
 }
 
+/* Tell the transport where the click goes. The beep only counts when the platform provided one. */
+static void apply_click(App *app) {
+    player_set_click_mode(&app->player, app->click_midi, app->click_beep && app->beep_sink != NULL);
+}
+
+void app_set_beep(App *app, SinkFn sink, void (*set_pitches)(void *ud, int accent_hz, int normal_hz), void *ud) {
+    app->beep_sink = sink;
+    app->beep_pitch = set_pitches;
+    app->beep_ud = ud;
+    app->beep_failed = 0;
+    app->click_midi = 0;                                    /* a beep you can hear without routing anything replaces it */
+    player_set_click(&app->player, sink, ud);
+    if (set_pitches) set_pitches(ud, app->beep_accent_hz, app->beep_normal_hz);
+    apply_click(app);
+}
+
+void app_beep_failed(App *app) {
+    app->beep_failed = 1;
+    app->beep_sink = NULL;
+    app->click_beep = 0;
+    app->click_midi = 1;                                    /* keep a click somewhere: the MIDI one */
+    apply_click(app);
+}
+
 void app_update(App *app) {
     drain_input(app);
     /* While recording, keep going past the end of the song: that is how an empty
@@ -245,6 +276,10 @@ static void sync_menus(App *app) {
     menubar_set_checked(mb, A_MODE_REPLACE, app->rec_mode == REC_REPLACE);
     menubar_set_checked(mb, A_ARM, app->armed);
     menubar_set_checked(mb, A_METRO, app->metronome);
+    menubar_set_checked(mb, A_CLICK_BEEP, app->click_beep && !app->beep_failed);
+    menubar_set_checked(mb, A_CLICK_MIDI, app->click_midi);
+    menubar_set_disabled(mb, A_CLICK_BEEP, app->beep_failed);
+    menubar_set_disabled(mb, A_BEEP_PITCH, app->beep_failed);
     menubar_set_checked(mb, A_CYCLE, app->cycle);
     menubar_set_checked(mb, A_COUNT_OFF, app->precount == 0);
     menubar_set_checked(mb, A_COUNT_1, app->precount == 1);
@@ -695,6 +730,19 @@ static void edit_quantize(App *app) {
         app->prompt_kind = PK_QUANTIZE;
 }
 
+static void beep_pitch_dialog(App *app) {
+    if (app->beep_failed) return;
+    char accent[8], normal[8];
+    snprintf(accent, sizeof accent, "%d", app->beep_accent_hz);
+    snprintf(normal, sizeof normal, "%d", app->beep_normal_hz);
+    app->editing_tempo = 0;
+    app->menubar.open = -1;
+    if (wm_add(&app->wm, prompt2_new(app->canvas_w, app->canvas_h, "Beep Pitch",
+                                     "First beat of a bar (Hz, 100-8000):", accent, 4,
+                                     "Other beats (Hz, 100-8000):", normal, 4)))
+        app->prompt_kind = PK_BEEP;
+}
+
 static void apply_prompt(App *app, const char *text, const char *text2) {
     int track = app->prompt_track, part = app->prompt_part;
     switch (app->prompt_kind) {
@@ -713,6 +761,17 @@ static void apply_prompt(App *app, const char *text, const char *text2) {
         if (channel > 16) channel = 16;
         if (track < 0 || track >= app->song.ntracks || app->song.tracks[track].channel == channel - 1 || !begin_edit(app)) break;
         arr_set_track_channel(&app->song.tracks[track], channel - 1);
+        break;
+    }
+    case PK_BEEP: {
+        int accent = atoi(text), normal = atoi(text2);
+        app->beep_accent_hz = accent < 100 ? 100 : accent > 8000 ? 8000 : accent;
+        app->beep_normal_hz = normal < 100 ? 100 : normal > 8000 ? 8000 : normal;
+        if (app->beep_pitch) app->beep_pitch(app->beep_ud, app->beep_accent_hz, app->beep_normal_hz);
+        if (app->beep_sink) {                               /* let the new pitch be heard: one of each, as a bar starts */
+            const uint8_t high[3] = {0x99, 76, 112};
+            app->beep_sink(app->beep_ud, high, 3);
+        }
         break;
     }
     case PK_QUANTIZE: {
@@ -1196,6 +1255,9 @@ void app_action(App *app, int action) {
     case A_QUANT_TRIPLET: toggle_modifier(&app->quant, 1); break;
     case A_QUANT_DOTTED: toggle_modifier(&app->quant, 0); break;
     case A_EDIT_QUANTIZE: edit_quantize(app); break;
+    case A_CLICK_BEEP: if (!app->beep_failed) { app->click_beep = !app->click_beep; apply_click(app); } break;
+    case A_CLICK_MIDI: app->click_midi = !app->click_midi; apply_click(app); break;
+    case A_BEEP_PITCH: beep_pitch_dialog(app); break;
     case A_STRENGTH_25: app->strength = 25; break;
     case A_STRENGTH_50: app->strength = 50; break;
     case A_STRENGTH_75: app->strength = 75; break;

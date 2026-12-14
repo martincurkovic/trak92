@@ -235,6 +235,11 @@ static void sync_mutes(Dispatcher *d) {
  * started, and a silenced track's note-on is never started. */
 static void send_item(Dispatcher *d, const Timed *it) {
     int t = it->track;
+    if (t < 0) {                                              /* the click: no track, so no mute applies; MIDI, beep or both */
+        if (atomic_load(&d->click_midi)) d->sink(d->sink_ud, it->msg.b, it->msg.len);
+        if (atomic_load(&d->click_beep) && d->click_sink) d->click_sink(d->click_ud, it->msg.b, it->msg.len);
+        return;
+    }
     if (t >= 0 && t < d->nmute) {
         sync_mutes(d);
         const Event *e = &it->msg;
@@ -303,6 +308,18 @@ void dispatcher_init(Dispatcher *d, SinkFn sink, void *ud) {
     d->sink_ud = ud;
     atomic_init(&d->stop_flag, 0);
     atomic_init(&d->done, 1);
+    atomic_init(&d->click_midi, 1);
+    atomic_init(&d->click_beep, 0);
+}
+
+void dispatcher_set_click(Dispatcher *d, SinkFn beep, void *ud) {
+    d->click_sink = beep;
+    d->click_ud = ud;
+}
+
+void dispatcher_set_click_mode(Dispatcher *d, int midi, int beep) {
+    atomic_store(&d->click_midi, midi != 0);
+    atomic_store(&d->click_beep, beep != 0);
 }
 
 int dispatcher_running(Dispatcher *d) { return d->started && !atomic_load(&d->done); }

@@ -21,7 +21,7 @@ CORE_ALL := src/core/model.c src/core/smf.c src/core/scheduler.c src/core/histor
             src/core/midiout_macos.c src/core/midiin_macos.c
 APP_SRC := src/main.c src/app.c src/demo.c src/arrange.c src/menu.c src/screen.c src/gfx.c src/font.c \
            src/chrome.c src/wm.c src/keyedit.c src/drumedit.c src/listedit.c \
-           src/alert.c src/filedialog.c src/prompt.c src/tips.c src/tip_text.c \
+           src/alert.c src/filedialog.c src/prompt.c src/tips.c src/tip_text.c src/beep.c src/beepvoice.c \
            src/geometry.c $(CORE_ALL)
 APP_OBJ := $(APP_SRC:src/%.c=$(BUILD)/%.o)
 
@@ -44,9 +44,14 @@ CORE_SRC := src/core/model.c src/core/smf.c src/core/scheduler.c src/core/histor
 TESTS := $(BUILD)/test_geometry $(BUILD)/test_gfx $(BUILD)/test_model $(BUILD)/test_smf \
          $(BUILD)/test_scheduler $(BUILD)/test_history $(BUILD)/test_player $(BUILD)/test_midiout \
          $(BUILD)/test_app $(BUILD)/test_recording $(BUILD)/test_overdub $(BUILD)/test_inbox \
-         $(BUILD)/test_midiin $(BUILD)/test_editing $(BUILD)/test_wm $(BUILD)/test_dialogs $(BUILD)/test_quantize $(BUILD)/test_arrangement $(BUILD)/test_tips
+         $(BUILD)/test_midiin $(BUILD)/test_editing $(BUILD)/test_wm $(BUILD)/test_dialogs $(BUILD)/test_quantize $(BUILD)/test_arrangement $(BUILD)/test_tips $(BUILD)/test_beepvoice $(BUILD)/test_beep
 $(BUILD)/test_model $(BUILD)/test_smf $(BUILD)/test_scheduler $(BUILD)/test_history $(BUILD)/test_player $(BUILD)/test_recording $(BUILD)/test_overdub $(BUILD)/test_inbox $(BUILD)/test_editing $(BUILD)/test_quantize $(BUILD)/test_arrangement: $(BUILD)/test_%: tests/test_%.c $(CORE_SRC) $(wildcard src/core/*.h tests/check.h) | $(BUILD)
 	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc -o $@ $< $(CORE_SRC)
+$(BUILD)/test_beepvoice: tests/test_beepvoice.c src/beepvoice.c $(wildcard src/beep.h tests/check.h) | $(BUILD)
+	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc -o $@ tests/test_beepvoice.c src/beepvoice.c -lm
+# The audio device needs libSDL2, which cannot be linked into an AddressSanitizer binary (see above): UBSan only.
+$(BUILD)/test_beep: tests/test_beep.c src/beep.c src/beepvoice.c $(wildcard src/beep.h tests/check.h) | $(BUILD)
+	$(CC) $(CFLAGS) -fsanitize=undefined -Isrc $(SDL_CFLAGS) -o $@ tests/test_beep.c src/beep.c src/beepvoice.c $(SDL_LIBS) -lm
 $(BUILD)/test_tips: tests/test_tips.c src/tips.c src/tip_text.c src/gfx.c src/font.c $(wildcard src/*.h src/*.def tests/check.h) | $(BUILD)
 	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc -o $@ tests/test_tips.c src/tips.c src/tip_text.c src/gfx.c src/font.c
 $(BUILD)/test_wm: tests/test_wm.c src/wm.c src/chrome.c src/tips.c src/gfx.c src/font.c $(wildcard src/*.h tests/check.h) | $(BUILD)
