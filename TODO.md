@@ -206,6 +206,9 @@ reference only: describe what Cubase does, write our own code.
 - [x] **Tooltips**, as above. Still to do: tips on the menu bar items and the file dialog's buttons; the toolbox
   buttons when they exist. Options > Hover Help turns them off and on.
 
+- [x] **A macOS app bundle** for this machine: `make app` (ad hoc signed, temporary icon). Still to do: a real icon
+  (drop a 1024x1024 `tools/icon.png`), a Developer ID signature and notarisation, a `.dmg`.
+
 ## Out of scope
 
 Chosen not to build, because they do not fit a MIDI-only, no-notation, simple tool:

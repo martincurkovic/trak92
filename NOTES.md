@@ -302,3 +302,11 @@ within the part by the same amount: what is before the new start is cut (a note 
 loses data, and it is undoable like everything else; the right end only hides. Looped parts are made real first. Dragging a part
 to the edge of the Arrange window scrolls it, and while parts are being dragged the scroll range includes where they would land
 and one row below the last track (they are not in the song until dropped, so the song's own length would otherwise stop it). That range is a high-water mark for the drag (`drag_reach`), not the part's current end: if it followed the pointer back, pulling a part back would shrink the range, clamp the view and move the part under the pointer to where it began. Edge-scroll speed stops growing 40 px past the edge.
+
+**The app bundle** (`make app`, `tools/make_app.sh`) copies the binary and SDL into `build/Miditrak.app`, repoints the binary at
+`@executable_path/../Frameworks`, writes `Info.plist` (bundle id `org.miditrak.Miditrak`, document types for .mtk and .mid, which
+reach the app as SDL drop-file events), makes an `.icns` from `tools/icon.png` (a temporary one drawn by `tools/gen_icon.py` while there
+is none) and signs it ad hoc, which runs on the machine that built it. Homebrew's SDL2 is sdl2-compat, which opens SDL3 at run time
+from `libSDL3.dylib` beside itself, so both libraries go in `Frameworks` (checked: a copied bundle loads both from inside itself).
+Not done: a Developer ID signature with the hardened runtime and notarisation (`xcrun notarytool`), which handing it to anyone else
+needs; a real icon; a `.dmg`. `CFBundleVersion` is the git description, the version string comes from `VERSION=` in the environment.

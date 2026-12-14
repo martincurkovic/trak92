@@ -88,7 +88,11 @@ $(BUILD)/test_gfx: tests/test_gfx.c src/gfx.c src/font.c src/font_small.c | $(BU
 test: $(TESTS)
 	@for t in $(TESTS); do echo "== $$t"; ./$$t || exit 1; done
 
+# A double-clickable build/Miditrak.app with SDL inside it (see tools/make_app.sh).
+app: all
+	tools/make_app.sh
+
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all test clean
+.PHONY: all test clean app
