@@ -112,11 +112,11 @@ other). The Left and Right fields show them, and flags and a bar mark
 them on the ruler. Cycle (the button, C, or Transport > Cycle) loops between them: the
 dispatcher repeats the pass by itself, so the loop does not stutter and cannot drift. Starting
 outside the loop jumps to its left end; starting inside it plays on and then wraps. A note held
-across the loop end is released at it. The Transport menu also has Go to Left / Right Locator.
+across the loop end is released at it. The Transport menu also has Go to Left / Right Locator, **Play from Last Start** (back to where playing last began, and on from there; handy after you have moved the song position) and **Play from Selection** (from the start of the selected part, the earliest if several, or the part in the front editor). Space and Return still play from where the song is.
 
-**Zoom and window size.** View > **Zoom In / Zoom Out** (Cmd+] / Cmd+[) changes how much time Arrange shows (five steps out, down to 32 times the
+**Zoom and window size.** View > **Zoom In / Zoom Out** (Cmd+ + / Cmd+ -) changes how much time Arrange shows (five steps out, down to 32 times the
 default stretch of time, and three in), and
-**Taller Tracks / Shorter Tracks** (Cmd+= / Cmd+-) changes the height of the tracks. A bigger track makes the zones at a part's
+**Taller Tracks / Shorter Tracks** (Shift+Cmd+ + / Shift+Cmd+ -) changes the height of the tracks. A bigger track makes the zones at a part's
 end bigger too, which helps when you are looping or resizing. With Key Edit in front the same two commands zoom
 *its* time axis and its pitch rows (the piano keys get taller), so what you edit is what zooms. All of them step
 through a few fixed sizes, keep what is in the middle of the view there, and stop (and dim) at the ends. Each
@@ -302,7 +302,14 @@ Drum Edit, or otherwise the selected part in Arrange (every part of the track if
 | Delete Doubles | | of notes with the same pitch, channel and start, keep the longest |
 
 **Edit Quantize...** (Quantize menu) types the Iterative strength (0-100 %, not only the 25/50/75/100 presets) and
-"Don't Quantize": notes already within that many ticks of a line are left alone. Tab moves between the two fields.
+"Don't Quantize": notes already within that many ticks of a line are left alone, and the **Swing** amount. Tab moves
+between the fields.
+
+**Swing** (Quantize > Swing: Off, 58 or 66 %, or any value from 50 to 74 in Edit Quantize) makes Over, Note-On and
+Iterative Quantize also push every second step of the Quantize value later: the notes on the 2nd, 4th... lines of the grid move
+to Swing % of the way through their pair of steps, so 50 is straight and 66 is a triplet feel (1/8 Quantize, 66 %, gives the
+classic shuffle). It edits the notes (it is part of the same undo step, and quantizing again does not push them further), is not
+saved in the song, and does nothing to notes that did not land exactly on an odd line.
 None of them change note lengths. Each is one undo step (Cmd+Z is also the book's "Undo Quantize"), and
 does nothing, and leaves no undo step, if no note would move.
 
@@ -312,6 +319,7 @@ scrolls in both directions (wheel, sideways wheel, arrows, page areas, thumbs; t
 plays).
 - View > Zoom In / Zoom Out and Taller / Shorter Tracks zoom this window when it is in front: more or less time
   across, and taller or shorter pitch rows. A drag held at an edge of the grid scrolls it, in time and in pitch.
+- Notes that touch (four 16ths in a row) are drawn with a one-pixel gap of grid between them, so each one can be seen.
 - Double-click empty grid to draw a note; it is made when you let go of the second click, so dragging from empty grid
   draws a rubber band instead, which selects every note it touches (Shift keeps what was selected). Double-click a note,
   on its body or either end, to delete it.
@@ -321,7 +329,7 @@ plays).
   the left end moves the start with the end staying put. With several selected they all change by the same amount. Each is
   one undo step.
 - Click a piano key, or slide over the keys, to hear it for as long as the button is held (on the channel the part's notes use;
-  through the drum map on a Drum Track), and the same for a sound's name in Drum Edit. The held key turns grey (its note name stays
+  through the drum map on a Drum Track), and the same for a sound's name in Drum Edit (the held name goes grey too). The held key turns grey (its note name stays
   readable), so you can see it sounding.
 - Arrows transpose (Shift: an octave) and nudge the whole selection; Delete removes it.
 - Cmd+C / X / V copy, cut and paste notes (pasted at the song position, spaced as they were, and left selected).
@@ -331,7 +339,7 @@ plays).
   The white stretch is the region that plays; a flag marks its start and another its end, and past the end the ruler
   goes grey. For a looped part the editor shows one pass of the pattern, so the white stretch ends at the loop point,
   marked with a repeat sign (a double bar with two dots). It only shows time: pressing on it does nothing.
-- **Velocity lane:** under the grid, one bar per note at its start, as tall as its velocity (hollow when the note is
+- **Velocity lane:** under the grid, one bar per note at its start, as tall as its velocity (grey in an outline when the note is
   selected). Click a bar to set its velocity at that height and drag up and down; the other selected notes change by
   the same amount, so a selection keeps its shape (nothing goes below 1 or above 127). Notes that start together (a
   chord) share a bar position and are edited together. One press-and-drag is one undo step. Hold **Alt** and drag along the lane to draw
@@ -343,13 +351,13 @@ plays).
   Esc or a click elsewhere gives up). It applies to every selected note; Pitch only when exactly one is selected.
   With nothing selected the Vel field reads "New Vel" and sets the velocity of the notes you draw (default 100).
 
-**The drum map and Drum Tracks** (the handbook's chapter 11.5). **Structure > Drum Track** marks the selected track (a
+**The drum map and Drum Tracks** (the handbook's chapter 11.5). **Drums > Drum Track** marks the selected track (a
 **D** in the track list's C column) as a Drum Track, and its parts play through the song's *drum map*: a list of
 sounds, each with an **input note** (the pitch the track's notes are stored with, and the sound's row in Drum Edit), an
 **output note** and **channel** (what is actually sent; the channel may be "as recorded"), and a **name**. So a kit can
 be moved to another instrument by changing the output notes alone, and the recorded notes are never touched. A sound's
 row shows where it goes (`>62 ch3`) when that is not where it was recorded. In Drum Edit, double-click a sound's name,
-or use **Structure > Drum Sound...**, to set its three numbers, and **Name Sound...** to name it; a new Drum Track starts
+or use **Drums > Drum Sound...**, to set its three numbers, and **Name Sound...** to name it; a new Drum Track starts
 with the standard General MIDI kit, which **Standard Drum Map** puts back. Changing a sound's *input* note moves the
 notes that used it on every Drum Track, so none are orphaned; two sounds cannot share an input note. Switching Drum
 Track off asks whether the parts should keep the notes they were recorded with (**In Notes**) or the notes the map
@@ -362,7 +370,7 @@ keyboard, per-sound quantize, the book's four fixed levels per sound, reordering
 | Editor | How |
 |---|---|
 | Key Edit | described above |
-| Drum Edit (Cmd+D) | click a cell to toggle a hit; arrows move the cursor, Space/Return toggles. One row per drum sound, one column per step; the core kit is always shown, or on a Drum Track the sounds of the drum map. The info line shows the sound, the position and the velocity of the hit at the cursor (click the velocity to type one); a hit's block is as tall as its velocity |
+| Drum Edit (Cmd+D) | click a cell to move the cursor there, double-click it to add or remove a hit (as in Key Edit); arrows move the cursor, Space/Return toggles. One row per drum sound, one column per step; the core kit is always shown, or on a Drum Track the sounds of the drum map. The info line shows the sound, the position and the velocity of the hit at the cursor (click the velocity to type one); a hit's block is as tall as its velocity |
 | List Edit (Cmd+L) | arrows move, a digit starts editing the column (Return commits, Esc cancels), Delete removes the row, - / + nudge it one grid step |
 
 ## Layout
@@ -420,7 +428,7 @@ keyboard, per-sound quantize, the book's four fixed levels per sound, reordering
 
 - The canvas is window / zoom logical pixels, drawn at an exact integer multiple
   with nearest-neighbour, so pixels are crisp squares on Retina too.
-- Window minimum size = 320x240 x zoom, so zoom is never silently lowered.
+- Window minimum size = 640x400 x zoom (the transport bar needs about 930 to show every field; below that the last fields drop off the right), so zoom is never silently lowered.
 - No vsync. We draw only when something changed, so there is no loop to pace, and
   with vsync each step of a window drag waited a whole refresh.
 - macOS freezes the main loop during an edge drag; an SDL event watch repaints

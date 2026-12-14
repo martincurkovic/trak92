@@ -525,7 +525,7 @@ static void draw_info(App *app, KeyEdit *k, const Part *part, Pen *pen, int w) {
 #undef FIELD
 }
 
-/* The velocity lane: a bar per note at its start, the height its velocity. Selected notes are hollow. */
+/* The velocity lane: a bar per note at its start, the height its velocity. Selected notes are grey in an outline. */
 static void draw_lane(App *app, KeyEdit *k, const Part *part, Pen *pen, int w, int h) {
     Rect lane = lane_rect(k, w, h);
     pen_fill(pen, 0, lane.y, w - KEY_SCROLL, lane.h, WHITE);
@@ -542,7 +542,7 @@ static void draw_lane(App *app, KeyEdit *k, const Part *part, Pen *pen, int w, i
         if (r.x < KEY_W || r.x + 3 >= w - KEY_SCROLL) continue;
         int bh = imax(1, bar_px(k, part->notes[i].velocity)), by = lane.y + lane.h - 2 - bh;
         if (is_selected(k, i)) {
-            pen_fill(pen, r.x, by, 3, bh, WHITE);
+            pen_fill(pen, r.x, by, 3, bh, FACE);
             pen_frame(pen, rect_make(r.x, by, 3, bh), BLACK);
         } else {
             pen_fill(pen, r.x, by, 3, bh, BLACK);
@@ -717,10 +717,10 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
         if (rect_right(r) < KEY_W || r.x >= grid_w || r.y < KEY_TOP || r.y + r.h > grid_h) continue;
         if (r.x < KEY_W) { r.w -= KEY_W - r.x; r.x = KEY_W; }
         if (rect_right(r) > grid_w) r.w = grid_w - r.x;
-        if (is_selected(k, i)) {
-            pen_fillr(pen, r, WHITE);
+        if (r.w > 2) r.w -= 1;                       /* a pixel of the grid between notes that touch, so each can be told from the next */
+        if (is_selected(k, i)) {                     /* selected: grey in a black outline, so it reads against the black ones */
+            pen_fillr(pen, r, FACE);
             pen_frame(pen, r, BLACK);
-            pen_frame(pen, rect_inflate(r, -2, -2), BLACK);
         } else {
             pen_fillr(pen, r, BLACK);
         }

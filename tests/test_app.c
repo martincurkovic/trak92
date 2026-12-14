@@ -13,6 +13,7 @@
 #include "app.h"
 #include "check.h"
 #include "coremidi_probe.h"
+#include "geometry.h"
 #include "chrome.h"
 #include "core/editing.h"
 #include "core/eventlist.h"
@@ -1670,15 +1671,17 @@ static void test_drum_edit(void) {
     CHECK(has36 && has46 && nrows >= 16);                              /* the core kit, even when the part is sparse */
     for (int i = 1; i < nrows; i++) CHECK(rows[i] > rows[i - 1]);      /* ascending */
 
-    /* click a cell: a hit appears, click again: it goes */
+    /* a click only moves the cursor; a double-click makes a hit appear, another one removes it */
     Rect content = chrome_content(p->rect);
     Rect cell = drumedit_cell(d, part, content.w, row46, 2);
     int before = part->nnotes;
     click_panel(&app, p, cell.x + cell.w / 2, cell.y + cell.h / 2);
+    CHECK(part->nnotes == before && d->sel_row == row46 && d->sel_step == 2 && !history_can_undo(&app.history));
+    click_panel(&app, p, cell.x + cell.w / 2, cell.y + cell.h / 2);
     CHECK(part->nnotes == before + 1);
     CHECK(part->notes[before].pitch == 46 && part->notes[before].tick == 2 * d->step_ticks &&
           part->notes[before].channel == 9 && part->notes[before].length == d->step_ticks);
-    click_panel(&app, p, cell.x + cell.w / 2, cell.y + cell.h / 2);
+    dclick_panel(&app, p, cell.x + cell.w / 2, cell.y + cell.h / 2);
     CHECK(part->nnotes == before);
     app_key(&app, SDLK_z, MOD_CMD);                                   /* undo the removal: the hit is back */
     CHECK(app.song.tracks[3].parts[0].nnotes == before + 1);
@@ -2301,6 +2304,80 @@ static void test_snap(void) {
     free(rows);
     app_key(&app, SDLK_EQUALS, 0);
     CHECK(eventlist_note(&app.song, &row) != NULL && eventlist_note(&app.song, &row)->tick == tick + 240);
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* Swing (Quantize menu): Q, W and E then push every second step later; Off by default; set from the menu or Edit Quantize. */
+static void test_swing(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    CHECK(app.swing == 50 && menu_item(&app, A_SWING0)->checked);
+    for (int m = 0; m < app.menubar.n; m++) {                            /* every menu opens inside the smallest window */
+        app.menubar.open = m;
+        app_draw(&app, &fb);
+        CHECK(rect_bottom(app.menubar.drop) <= MIN_CANVAS_H);
+    }
+    app.menubar.open = -1;
+    {                                                                    /* and inside it sideways, at the narrowest */
+        Fb narrow = {0};
+        fb_resize(&narrow, MIN_CANVAS_W, MIN_CANVAS_H);
+        for (int m = 0; m < app.menubar.n; m++) {
+            app.menubar.open = m;
+            app_draw(&app, &narrow);
+            CHECK(app.menubar.drop.x >= 0 && rect_right(app.menubar.drop) + 1 <= narrow.w);
+        }
+        app.menubar.open = -1;
+        fb_free(&narrow);
+    }
+    CHECK(strcmp(menu_item(&app, A_SWING0)->label, "Swing: Off") == 0 && strcmp(menu_item(&app, A_SWING0 + 2)->label, "Swing: 66%") == 0);
+    for (int m = 0; m < app.menubar.n; m++)                              /* every item of every menu has its words (a menu keeps pointers) */
+        for (int i = 0; i < app.menubar.menus[m].n; i++) {
+            const MenuItem *it = &app.menubar.menus[m].items[i];
+            CHECK(it->separator || (it->label && it->label[0] && (unsigned char)it->label[0] >= 32 && (unsigned char)it->label[0] < 127));
+        }
+    int t[] = {5, 123, 244, 361};
+    int pitches[] = {60, 62, 64, 65};
+    set_bass(&app, t, pitches, 4);
+    app_key(&app, SDLK_w, 0);
+    CHECK(ticks_are(bass_part(&app), (int[]){0, 120, 240, 360}, 4));          /* straight to begin with */
+    app_key(&app, SDLK_z, MOD_CMD);
+
+    app_action(&app, A_SWING0 + 2);                                          /* 66% */
+    app_draw(&app, &fb);
+    CHECK(app.swing == 66 && menu_item(&app, A_SWING0 + 2)->checked && !menu_item(&app, A_SWING0)->checked);
+    app_key(&app, SDLK_w, 0);
+    CHECK(ticks_are(bass_part(&app), (int[]){0, 158, 240, 398}, 4));
+    app_key(&app, SDLK_w, 0);                                                /* again: it holds still, no empty undo step */
+    int depth = app.history.npast;
+    CHECK(ticks_are(bass_part(&app), (int[]){0, 158, 240, 398}, 4));
+    app_key(&app, SDLK_q, 0);
+    CHECK(ticks_are(bass_part(&app), (int[]){0, 158, 240, 398}, 4) && app.history.npast == depth);
+    app_key(&app, SDLK_z, MOD_CMD);                                          /* one undo takes the quantize and its swing together */
+    CHECK(ticks_are(bass_part(&app), t, 4));
+
+    /* Edit Quantize has a Swing field: out-of-range values are brought in, Cancel changes nothing */
+    app_action(&app, A_EDIT_QUANTIZE);
+    CHECK(wm_modal(&app.wm));
+    app_key(&app, SDLK_TAB, 0);
+    app_key(&app, SDLK_TAB, 0);
+    type(&app, "99");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.swing == SWING_MAX);
+    app_action(&app, A_EDIT_QUANTIZE);
+    app_key(&app, SDLK_TAB, 0);
+    app_key(&app, SDLK_TAB, 0);
+    type(&app, "10");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.swing == SWING_MIN);
+    app_action(&app, A_EDIT_QUANTIZE);
+    app_key(&app, SDLK_TAB, 0);
+    app_key(&app, SDLK_TAB, 0);
+    type(&app, "62");
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(app.swing == SWING_MIN && !wm_modal(&app.wm));
     fb_free(&fb);
     app_close(&app);
 }
@@ -3601,14 +3678,14 @@ static void test_keyedit_velocity(void) {
     int bx[4];
     for (int i = 0; i < 4; i++) bx[i] = keyedit_note_rect(k, &part->notes[i]).x + 1;
 
-    /* the lane draws a bar per note: solid black while unselected, hollow while selected */
+    /* the lane draws a bar per note: solid black while unselected, grey in an outline while selected */
     int lane_bottom = c.h - KEY_SCROLL - 3;
     CHECK(fb.px[(c.y + lane_bottom) * fb.w + c.x + bx[0]] == BLACK);
     {
         int only[] = {0};
         select_notes(&app, p, only, 1);
         app_draw(&app, &fb);
-        CHECK(fb.px[(c.y + lane_bottom - 10) * fb.w + c.x + bx[0]] == WHITE);        /* the middle of the hollow bar */
+        CHECK(fb.px[(c.y + lane_bottom - 10) * fb.w + c.x + bx[0]] == FACE);        /* the middle of the selected bar */
     }
     app_key(&app, SDLK_ESCAPE, 0);
 
@@ -5080,9 +5157,19 @@ static void test_preview_notes(void) {
     int rows[128], n = drumedit_rows(&app.song, 3, &app.song.tracks[3].parts[0], rows);
     CHECK(n > 0);
     g_nsent = 0;
+    uint32_t idle_label = fb.px[(dc.y + DRUM_HEADER_H + 2) * fb.w + dc.x + DRUM_LABEL_W - 40];
+    CHECK(idle_label == WHITE && fb.px[(dc.y + DRUM_INFO_H - 2) * fb.w + dc.x + DRUM_LABEL_W] != BLACK);        /* the divider does not cut the info line */
     app_mouse_down(&app, dc.x + 20, dc.y + DRUM_HEADER_H + 4);
     CHECK(g_nsent == 1 && (g_sent[0][0] & 0xF0) == 0x90 && g_sent[0][1] == rows[d->first_row]);
+    app_draw(&app, &fb);
+    CHECK(fb.px[(dc.y + DRUM_HEADER_H + 2) * fb.w + dc.x + DRUM_LABEL_W - 40] == FACE);        /* the held sound goes grey... */
+    int label_ink = 0;
+    for (int yy = DRUM_HEADER_H + 4; yy < DRUM_HEADER_H + 14; yy++)
+        for (int xx = 6; xx < 100; xx++) if (fb.px[(dc.y + yy) * fb.w + dc.x + xx] == BLACK) label_ink++;
+    CHECK(label_ink > 20);                                                                      /* ...and its name stays readable */
     app_mouse_up(&app, dc.x + 20, dc.y + DRUM_HEADER_H + 4);
+    app_draw(&app, &fb);
+    CHECK(fb.px[(dc.y + DRUM_HEADER_H + 2) * fb.w + dc.x + DRUM_LABEL_W - 40] == WHITE);
     CHECK(g_nsent == 2 && (g_sent[1][0] & 0xF0) == 0x80 && g_sent[1][1] == rows[d->first_row]);
     d->last_label_row = 0;                                               /* not the second click of a double */
     app.song.tracks[3].drum = 1;                                         /* with a map that re-aims the sound */
@@ -5868,7 +5955,7 @@ static void test_drum_map(void) {
     Rect content = chrome_content(p->rect);
     Rect cell = drumedit_cell(d, &app.song.tracks[3].parts[0], content.w, 5, 3);
     int before = app.song.tracks[3].parts[0].nnotes;
-    click_panel(&app, p, cell.x + cell.w / 2, cell.y + cell.h / 2);
+    dclick_panel(&app, p, cell.x + cell.w / 2, cell.y + cell.h / 2);
     CHECK(app.song.tracks[3].parts[0].nnotes == before + 1 && app.song.tracks[3].parts[0].notes[before].velocity == 77);
     app_key(&app, SDLK_z, MOD_CMD);
 
@@ -6183,11 +6270,15 @@ static void test_track_height(void) {
     app_draw(&app, &fb);
     CHECK(app.arrange.row_h == 16 && view->items[shorter].disabled && !view->items[taller].disabled);
 
-    /* the keyboard: Cmd + and Cmd - */
+    /* the keyboard: Shift Cmd + and Shift Cmd - (without Shift they zoom time) */
     int rows_at_16 = app.arrange.visible_rows;
-    app_key(&app, SDLK_EQUALS, MOD_CMD);
+    app_key(&app, SDLK_EQUALS, MOD_CMD | MOD_SHIFT);
     CHECK(app.arrange.row_h == 24);
-    app_key(&app, SDLK_MINUS, MOD_CMD);
+    app_key(&app, SDLK_MINUS, MOD_CMD | MOD_SHIFT);
+    CHECK(app.arrange.row_h == 16);
+    app_key(&app, SDLK_PLUS, MOD_CMD | MOD_SHIFT);
+    CHECK(app.arrange.row_h == 24);
+    app_key(&app, SDLK_KP_MINUS, MOD_CMD | MOD_SHIFT);
     CHECK(app.arrange.row_h == 16);
     app_action(&app, A_TALLER);
     app_action(&app, A_TALLER);                                           /* 32 */
@@ -6266,11 +6357,16 @@ static void test_time_zoom(void) {
     CHECK(app.arrange.px_per_tick == 0.00125 && view->items[zout].disabled && !view->items[zin].disabled);
     CHECK(app.arrange.view_ticks > 4 * ticks_at_default);
     CHECK(app.arrange.scroll_tick >= 0);
+    app_action(&app, A_ZOOM_IN);                                          /* one step in from the limit: Zoom Out is available again */
+    app_draw(&app, &fb);
+    CHECK(app.arrange.px_per_tick == 0.0025 && !view->items[zout].disabled && !view->items[zin].disabled);
+    app_action(&app, A_ZOOM_OUT);
+    app_draw(&app, &fb);
 
-    /* the keyboard: Cmd ] and Cmd [ */
-    app_key(&app, SDLK_RIGHTBRACKET, MOD_CMD);
+    /* the keyboard: Cmd + and Cmd - zoom time (Shift makes them the height, below) */
+    app_key(&app, SDLK_EQUALS, MOD_CMD);
     CHECK(app.arrange.px_per_tick == 0.0025);
-    app_key(&app, SDLK_LEFTBRACKET, MOD_CMD);
+    app_key(&app, SDLK_MINUS, MOD_CMD);
     CHECK(app.arrange.px_per_tick == 0.00125);
     app_key(&app, SDLK_LEFTBRACKET, 0);                                   /* without Cmd it is still "set left locator" */
     CHECK(app.arrange.px_per_tick == 0.00125);
@@ -7027,6 +7123,88 @@ static void test_midi_lamps(void) {
     app_close(&app);
 }
 
+/* Transport > Play from Last Start and Play from Selection. */
+static void test_play_options(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    CHECK(app.last_start < 0 && menu_item(&app, A_PLAY_LAST_START)->disabled);      /* nothing has played yet */
+    CHECK(menu_item(&app, A_PLAY_SELECTION)->disabled);                             /* and nothing is selected */
+    app_action(&app, A_PLAY_LAST_START);
+    app_action(&app, A_PLAY_SELECTION);
+    CHECK(!app.player.playing);
+
+    /* Play from Last Start: where playing began, whatever has moved since */
+    app.player.playhead = 1500;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.player.playing && app.last_start == 1500);
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(!app.player.playing);
+    app.player.playhead = 7000;
+    app_draw(&app, &fb);
+    CHECK(!menu_item(&app, A_PLAY_LAST_START)->disabled);
+    app_action(&app, A_PLAY_LAST_START);
+    CHECK(app.player.playing && app.player.start_tick == 1500);
+    app_action(&app, A_PLAY_LAST_START);                                            /* while playing: it goes back and carries on */
+    CHECK(app.player.playing && app.player.start_tick == 1500);
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(!app.player.playing);
+
+    /* Play from Selection: the earliest selected part's start (Arrange), or the part open in the front editor */
+    track_add_part(&app.song.tracks[1], 5000, 960, "later");
+    track_add_part(&app.song.tracks[2], 3000, 960, "earlier");
+    app_draw(&app, &fb);
+    arrange_select(&app.arrange, (PartRef[]){{1, 1}, {2, 1}}, 2);
+    app_draw(&app, &fb);
+    CHECK(!menu_item(&app, A_PLAY_SELECTION)->disabled);
+    app_action(&app, A_PLAY_SELECTION);
+    CHECK(app.player.playing && app.player.start_tick == 3000);
+    app_key(&app, SDLK_SPACE, 0);
+    app_open_key_edit(&app, 1, 1);                                                  /* the front editor's part wins */
+    app_draw(&app, &fb);
+    app_action(&app, A_PLAY_SELECTION);
+    CHECK(app.player.playing && app.player.start_tick == 5000);
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(!app.player.playing);
+
+    /* not while recording */
+    app.recording = 1;
+    app_action(&app, A_PLAY_SELECTION);
+    app_action(&app, A_PLAY_LAST_START);
+    CHECK(!app.player.playing);
+    app.recording = 0;
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* Notes that touch (four 16ths in a row) are drawn with a gap, so each can be seen. */
+static void test_adjacent_notes(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    NoteSpec specs[] = {{0, 120, 60}, {120, 120, 60}, {240, 120, 60}, {360, 120, 60}};
+    Part *part = set_notes(&app, specs, 4);
+    app_open_key_edit(&app, 2, 0);
+    Panel *p = wm_find(&app.wm, PANEL_KEY);
+    KeyEdit *k = p->data;
+    k->first_tick = 0;
+    app_draw(&app, &fb);
+    Rect c = chrome_content(p->rect);
+    for (int i = 0; i < 4; i++) {
+        Rect r = keyedit_note_rect(k, &part->notes[i]);
+        int solid = 0, gap_black = 0;
+        for (int y = r.y; y < r.y + r.h; y++) {
+            if (fb.px[(c.y + y) * fb.w + c.x + r.x + r.w - 3] == BLACK) solid++;                 /* inside the note */
+            if (fb.px[(c.y + y) * fb.w + c.x + r.x + r.w - 1] == BLACK) gap_black++;             /* its last column */
+        }
+        CHECK(solid == r.h);
+        CHECK(gap_black < r.h);                                                                  /* the pixel before the next note is not ink */
+    }
+    fb_free(&fb);
+    app_close(&app);
+}
+
 static void test_part_look(void) {
     App app;
     Fb fb = {0};
@@ -7492,6 +7670,7 @@ int main(int argc, char **argv) {
 
     if (WANT("transport")) test_transport(&app, &fb);
     if (WANT("tkeys")) test_transport_keys();
+    if (WANT("playopts")) test_play_options();
     if (WANT("prefs")) test_preferences();
     if (WANT("mute")) test_mute_and_undo(&app, &fb);
     if (WANT("selection")) test_selection_and_menus(&app, &fb);
@@ -7516,7 +7695,7 @@ int main(int argc, char **argv) {
     if (WANT("arrscroll")) test_arrange_scrolling();
     if (WANT("arrtracks")) test_tracks_and_parts();
     if (WANT("snap")) { test_snap(); test_auto_snap(); }
-    if (WANT("quantize")) test_quantize();
+    if (WANT("quantize")) { test_quantize(); test_swing(); }
     if (WANT("equant")) test_edit_quantize();
     if (WANT("tips")) { test_tooltips(); test_tooltip_timing(); }
     if (WANT("beep")) test_beep_settings();
@@ -7537,7 +7716,7 @@ int main(int argc, char **argv) {
     if (WANT("kzoom")) test_keyedit_zoom();
     if (WANT("edgescroll")) test_edge_scroll();
     if (WANT("grid")) test_arrange_bar_grid();
-    if (WANT("look")) { test_part_look(); test_part_shadow_and_dashes(); test_loop_handle_floor(); test_part_inversion(); test_part_name_clipped(); test_shorten_ghost_visible(); }
+    if (WANT("look")) { test_part_look(); test_part_shadow_and_dashes(); test_loop_handle_floor(); test_part_inversion(); test_part_name_clipped(); test_shorten_ghost_visible(); test_adjacent_notes(); }
     if (WANT("cursor")) test_part_cursor();
     if (WANT("cycle")) { test_locators_and_cycle(); test_locator_flags(); }
     if (WANT("cyclerun")) test_cycle_playback();

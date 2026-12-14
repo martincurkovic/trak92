@@ -8,7 +8,7 @@
 
 #define MENU_BAR_H 20
 #define MENU_MAX_ITEMS 40
-#define MENU_MAX 8
+#define MENU_MAX 10
 
 typedef struct {
     const char *label;
@@ -36,6 +36,7 @@ typedef struct {
 
 void menubar_init(MenuBar *m);
 Menu *menubar_add(MenuBar *m, const char *title);
+/* The label and shortcut are not copied: pass strings that outlive the menu (literals, or static tables). */
 void menu_add(Menu *menu, const char *label, const char *shortcut, int action);
 void menu_add_separator(Menu *menu);
 /* Set the check/disabled state of every item bound to `action`. */

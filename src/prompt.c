@@ -13,7 +13,7 @@
 #include "menu.h"
 
 #define WIDTH 340
-#define WIDE 440                     /* more than two fields need room for two columns */
+#define WIDE 480                     /* more than two fields need room for two columns */
 #define HEIGHT 112
 #define FIELD_STEP 40                /* the extra height of another row */
 #define BUTTON_W 76
@@ -62,7 +62,12 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
         const Field *fd = &pr->field[i];
         Rect f = field_rect(content.w, pr->nfields, i);
         if (text_width(fd->label, 1) <= f.w + 8) pen_text(pen, f.x, f.y - 15, fd->label, BLACK, 1);
-        else pen_text_small(pen, f.x, f.y - 12, fd->label, BLACK);                  /* too long for its column: the small face, never cut off */
+        else {                                                                      /* too long for its column: the small face, and cut at the column if even that is too wide */
+            char shown[160];
+            snprintf(shown, sizeof shown, "%s", fd->label);
+            for (size_t n = strlen(shown); n > 0 && text_width_small(shown) > f.w + 8; ) shown[--n] = 0;
+            pen_text_small(pen, f.x, f.y - 12, shown, BLACK);
+        }
         pen_fillr(pen, f, WHITE);
         pen_frame(pen, f, BLACK);
         if (i == pr->focus && pr->nfields > 1) pen_frame(pen, rect_inflate(f, -2, -2), BLACK);    /* which one is typed into */

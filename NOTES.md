@@ -19,7 +19,7 @@ and `TODO.md` for what is next.
   deciding factor (Cubase on the ST used fixed full-screen pages).
 - **Logical resolution:** the canvas is window / zoom logical pixels, anchored
   top-left, drawn at an exact integer multiple with nearest-neighbour. The window
-  minimum is 320x240 x zoom, so zoom is never silently lowered. Rules live in the
+  minimum is 640x400 x zoom, so zoom is never silently lowered. Rules live in the
   pure `geometry.c`.
 - **Widget kit** lives in the repo (`chrome.c`, `wm.c`, `menu.c`); everything is
   hand-drawn into a software framebuffer.
@@ -141,7 +141,7 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
 - **Zoom is in steps, per view, and the View menu follows the front window.** Arrange's time zoom (`px_per_tick`) and
   track height (`row_h`) are one of a few fixed values, so nothing is ever drawn at a fractional size and the ruler labels
   stay readable (it labels every 2nd, 4th... bar when bars get narrow); Key Edit's time zoom and pitch row height are the
-  same kind of stepped list (`keyedit_zoom`), keeping the middle tick or pitch in place. Cmd+] / Cmd+[ and Cmd+= / Cmd+-
+  same kind of stepped list (`keyedit_zoom`), keeping the middle tick or pitch in place. Cmd+ + / Cmd+ - (time) and Shift+Cmd+ + / Shift+Cmd+ - (height)
   act on whichever view is in front, and each editor window starts at the defaults. Window zoom (`Zoom 1x..3x`) is
   separate: it scales everything, including text.
 - **Holding a drag at an edge scrolls that view.** While a mouse button is down the main loop wakes every 60 ms

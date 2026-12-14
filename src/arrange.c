@@ -402,6 +402,12 @@ void arrange_step_part(Arrange *a, const Song *song, int delta) {
 
 /* -- the whole window ----------------------------------------------------- */
 
+int arrange_can_zoom_time(const Arrange *a, int delta) {
+    int at = 0;
+    for (int i = 0; i < NTIME_ZOOMS; i++) if (TIME_ZOOMS[i] <= ppt(a) * 1.001) at = i;
+    return delta < 0 ? at > 0 : at < NTIME_ZOOMS - 1;
+}
+
 int arrange_zoom_time(Arrange *a, int delta) {
     int at = 0;
     for (int i = 0; i < NTIME_ZOOMS; i++) if (TIME_ZOOMS[i] <= ppt(a) * 1.001) at = i;

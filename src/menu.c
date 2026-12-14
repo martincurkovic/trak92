@@ -96,6 +96,8 @@ void menubar_draw_drop(MenuBar *m, Fb *fb, int mouse_x, int mouse_y) {
         if (it->checked) has_checks = 1;
     }
     Rect box = rect_make(m->title[m->open].x, MENU_BAR_H, widest, height);
+    if (box.x + box.w + 1 > fb->w) box.x = fb->w - box.w - 1;        /* a menu near the right edge slides left rather than run off */
+    if (box.x < 0) box.x = 0;
     m->drop = box;
 
     fb_fill(fb, rect_make(box.x + 1, box.y + 1, box.w, box.h), BLACK);   /* drop shadow */

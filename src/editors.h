@@ -105,6 +105,9 @@ typedef struct {
     Rect vel_field;              /* the velocity in the info line, which a click edits (panel-local; empty if none) */
     int last_label_row;          /* a click on a sound's name, for the double-click that edits the sound */
     double last_label_time;
+    int held_row;                /* the sound name being held to hear it (row + 1; 0: none): drawn grey */
+    int last_cell_row, last_cell_step;   /* the same for a cell (row + 1; 0: none), whose double-click toggles the hit */
+    double last_cell_time;
 } DrumEdit;
 
 /* The sound rows, as the input notes they stand for. On a Drum Track with a drum map: the map's sounds in its

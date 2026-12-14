@@ -145,13 +145,14 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
         pen_text_small(pen, DRUM_LABEL_W + step * sw + 2, DRUM_INFO_H + 5, n, BLACK);
     }
     draw_info(app, d, part, pen, w, rows, nrows);
-    pen_vline(pen, DRUM_LABEL_W, 0, h, BLACK);
+    pen_vline(pen, DRUM_LABEL_W, DRUM_INFO_H, h - DRUM_INFO_H, BLACK);           /* below the info line, not through its text */
 
     for (int pos = 0; pos < visible; pos++) {
         int y = DRUM_HEADER_H + pos * DRUM_ROW_H;
         pen_hline(pen, 0, y + DRUM_ROW_H - 1, w, BLACK);
         int index = d->first_row + pos;
         if (index >= nrows) continue;
+        if (d->held_row == index + 1 && app->preview_on) pen_fill(pen, 0, y, DRUM_LABEL_W, DRUM_ROW_H - 1, FACE);      /* the sound being held: grey, its name still readable */
         char buf[16], label[48];
         snprintf(label, sizeof label, "%d  %s", rows[index], drumedit_sound_name(&app->song, d->track, rows[index], buf, sizeof buf));
         pen_text(pen, 6, y + 4, label, BLACK, 1);
@@ -217,7 +218,8 @@ static void toggle(App *app, DrumEdit *d) {
 }
 
 static void mouse_up(Panel *p, void *vapp, int x, int y) {
-    (void)p; (void)x; (void)y;
+    (void)x; (void)y;
+    ((DrumEdit *)p->data)->held_row = 0;
     app_preview_stop(vapp);
 }
 
@@ -245,6 +247,7 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
         if (row >= nrows) return 0;
         d->sel_row = row;
         app_preview_note(app, d->track, d->part, rows[row]);        /* hear the sound while the name is held */
+        d->held_row = row + 1;
         double now = clock_now();
         if (d->last_label_row == row + 1 && now - d->last_label_time < 0.4) {
             d->last_label_row = 0;
@@ -259,7 +262,16 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
     if (step >= steps || row >= nrows) return 0;
     d->sel_row = row;
     d->sel_step = step;
-    toggle(app, d);
+    /* A click moves the cursor to the cell; a double-click on it adds or removes the hit, as in Key Edit. */
+    double now = clock_now();
+    if (d->last_cell_row == row + 1 && d->last_cell_step == step && now - d->last_cell_time < 0.4) {
+        d->last_cell_row = 0;
+        toggle(app, d);
+    } else {
+        d->last_cell_row = row + 1;                         /* +1: zero-initialised state must not mean "row 0" */
+        d->last_cell_step = step;
+        d->last_cell_time = now;
+    }
     return 1;
 }
 

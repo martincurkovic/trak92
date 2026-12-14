@@ -138,6 +138,8 @@ int  arrange_set_row_height(Arrange *a, int delta);
 /* Zoom in (delta > 0) or out (delta < 0) along time by one step, keeping what is in the middle of the view there.
  * Returns 1 if the zoom changed. */
 int  arrange_zoom_time(Arrange *a, int delta);
+/* 1 if a step that way exists (for dimming the menu). */
+int  arrange_can_zoom_time(const Arrange *a, int delta);
 /* The current time zoom in pixels per tick, and setting it to the step nearest `ppt` (for preferences). */
 double arrange_zoom_value(const Arrange *a);
 void   arrange_restore_zoom(Arrange *a, double ppt);

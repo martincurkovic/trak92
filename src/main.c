@@ -4,7 +4,7 @@
  *   miditrak --midi NAME                   send to the destination matching NAME
  *   miditrak --midi-in NAME                record from the source matching NAME
  *   miditrak --list-midi                   list MIDI destinations and sources, then exit
- *   miditrak --shot out.bmp [WxH] [N] [key] [drum] [list] [open] [save] [ask] [metro] [prefs] [master] [punch] [inspector] [tempo] [sig] [position] [partinfo] [drumsound] [tall] [zoomin] [zoomout] [autosnap] [selpart] [keyzoom] [hover=X,Y]
+ *   miditrak --shot out.bmp [WxH] [N] [key] [drum] [list] [open] [save] [ask] [metro] [prefs] [master] [punch] [inspector] [tempo] [sig] [position] [partinfo] [drumsound] [tall] [zoomin] [zoomout] [autosnap] [selpart] [quantize] [keyzoom] [hover=X,Y]
  *                                           render one frame to a BMP, no window: size, menu N open,
  *                                           windows opened first (editors, file dialogs, the unsaved-changes alert)
  *   miditrak --bench                       time drawing, presenting and live-resize steps */
@@ -87,6 +87,7 @@ static int shot(const char *file, const char *path, int w, int h, int menu, int 
     if (editors & 2097152) { app_action(&app, A_SNAP_AUTO); app_action(&app, A_ZOOM_IN); app_action(&app, A_ZOOM_IN); app_draw(&app, &fb); }   /* autosnap: Auto, zoomed in twice */
     if (editors & 128) { app_action(&app, A_ZOOM_IN); app_draw(&app, &fb); }            /* zoomin: twice as wide */
     if (editors & 1) app_open_key_edit(&app, app.arrange.selected, 0);
+    if (editors & 1 && (editors & 1048576)) { Panel *kp = wm_find(&app.wm, PANEL_KEY); if (kp) keyedit_select_all(&app, kp); }     /* key + selpart: every note selected */
     if (editors & 2) app_open_drum_edit(&app, app.song.ntracks > 3 ? 3 : 0, 0);
     if (editors & 4) app_open_list_edit(&app);
     if (editors & 8) app_action(&app, A_OPEN);
@@ -96,6 +97,7 @@ static int shot(const char *file, const char *path, int w, int h, int menu, int 
     if (editors & 1024) app_action(&app, A_PREFS);
     if (editors & 2048) app_open_master(&app);
     if (editors & 8192) { app.arrange.selected_part = 0; app_open_inspector(&app); }
+    if (editors & 4194304) app_action(&app, A_EDIT_QUANTIZE);
     if (editors & 16384) app_tempo_prompt(&app, -1);                                     /* the prompts and Part Info, to check their text fits */
     if (editors & 32768) app_signature_prompt(&app, -1);
     if (editors & 65536) { arrange_select(&app.arrange, &(PartRef){0, 0}, 1); app_action(&app, A_PART_POSITION); }
@@ -194,6 +196,7 @@ int main(int argc, char **argv) {
                 else if (strcmp(argv[j], "autosnap") == 0) editors |= 2097152;
                 else if (strcmp(argv[j], "selpart") == 0) editors |= 1048576;
                 else if (strcmp(argv[j], "tempo") == 0) editors |= 16384;
+                else if (strcmp(argv[j], "quantize") == 0) editors |= 4194304;
                 else if (strcmp(argv[j], "sig") == 0) editors |= 32768;
                 else if (strcmp(argv[j], "position") == 0) editors |= 65536;
                 else if (strcmp(argv[j], "partinfo") == 0) editors |= 131072;

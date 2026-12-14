@@ -20,6 +20,10 @@
 #include "editors.h"
 
 _Static_assert(ARR_MOD_SHIFT == MOD_SHIFT && ARR_MOD_ALT == MOD_ALT, "Arrange reads the app's modifier bits");
+/* The Swing menu's choices (percent; 50 is straight). Edit Quantize takes any value from SWING_MIN to SWING_MAX. */
+#define SWING_PRESET_COUNT 3                  /* few: the Quantize menu must still fit the smallest window */
+static const int SWING_PRESETS[SWING_PRESET_COUNT] = {50, 58, 66};
+
 _Static_assert(REC_NEW == OD_NEW && REC_MERGE == OD_MERGE && REC_REPLACE == OD_REPLACE,
                "the UI's record modes and the engine's must agree");
 
@@ -116,6 +120,8 @@ int app_init(App *app, const AppOptions *options) {
     apply_marks(app, &marks);
     app->snap = app->quant = (NoteValue){16, 0, 0};
     app->strength = 50;
+    app->last_start = -1;
+    app->swing = SWING_MIN;
     app->new_velocity = 100;
     app->click_beep = 1;
     app->click_midi = 1;                                    /* until the platform offers a beep, the click is the MIDI one */
@@ -184,10 +190,10 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(view, "Master Track", "Cmd M", A_MASTER);
     menu_add(view, "Inspector", "", A_INSPECTOR);
     menu_add_separator(view);
-    menu_add(view, "Zoom In", "Cmd ]", A_ZOOM_IN);
-    menu_add(view, "Zoom Out", "Cmd [", A_ZOOM_OUT);
-    menu_add(view, "Taller Tracks", "Cmd +", A_TALLER);
-    menu_add(view, "Shorter Tracks", "Cmd -", A_SHORTER);
+    menu_add(view, "Zoom In", "Cmd +", A_ZOOM_IN);
+    menu_add(view, "Zoom Out", "Cmd -", A_ZOOM_OUT);
+    menu_add(view, "Taller Tracks", "Shift Cmd +", A_TALLER);
+    menu_add(view, "Shorter Tracks", "Shift Cmd -", A_SHORTER);
 
     Menu *opt = menubar_add(mb, "Options");
     menu_add(opt, "Record: New Part", "", A_MODE_NEW);
@@ -227,6 +233,9 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(tr, "Add Signature Change...", "", A_SIG_ADD);
     menu_add(tr, "Edit Change...", "", A_MASTER_EDIT);
     menu_add(tr, "Delete Change", "", A_MASTER_DELETE);
+    menu_add_separator(tr);
+    menu_add(tr, "Play from Last Start", "", A_PLAY_LAST_START);
+    menu_add(tr, "Play from Selection", "", A_PLAY_SELECTION);
 
     static const char *const snap_names[NOTE_VALUE_COUNT] = {"1/1", "1/2", "1/4", "1/8", "1/16", "1/32", "1/64"};
     static const char *const quant_names[NOTE_VALUE_COUNT] = {"Value: 1/1", "Value: 1/2", "Value: 1/4", "Value: 1/8",
@@ -253,6 +262,10 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(quant, "Strength: 50%", "", A_STRENGTH_50);
     menu_add(quant, "Strength: 75%", "", A_STRENGTH_75);
     menu_add(quant, "Strength: 100%", "", A_STRENGTH_100);
+    menu_add_separator(quant);
+    static const char *const swing_names[SWING_PRESET_COUNT] = {                  /* a menu keeps the pointer: these must outlive this function */
+        "Swing: Off", "Swing: 58%", "Swing: 66%"};
+    for (int i = 0; i < SWING_PRESET_COUNT; i++) menu_add(quant, swing_names[i], "", A_SWING0 + i);
     menu_add(quant, "Edit Quantize...", "", A_EDIT_QUANTIZE);
 
     Menu *st = menubar_add(mb, "Structure");
@@ -278,10 +291,12 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(st, "Solo Track", "S", A_SOLO);
     menu_add_separator(st);
     menu_add(st, "Freeze Play Parameters", "", A_FREEZE_PLAY);
-    menu_add(st, "Drum Track", "", A_DRUM_TRACK);
-    menu_add(st, "Drum Sound...", "", A_DRUM_SOUND);
-    menu_add(st, "Name Sound...", "", A_DRUM_NAME);
-    menu_add(st, "Standard Drum Map", "", A_DRUM_STANDARD);
+
+    Menu *drums = menubar_add(mb, "Drums");                  /* its own menu: Structure alone no longer fits the smallest window */
+    menu_add(drums, "Drum Track", "", A_DRUM_TRACK);
+    menu_add(drums, "Drum Sound...", "", A_DRUM_SOUND);
+    menu_add(drums, "Name Sound...", "", A_DRUM_NAME);
+    menu_add(drums, "Standard Drum Map", "", A_DRUM_STANDARD);
 
     sync_recent_menu(app);
     app->tips.enabled = app->prefs.tips != 0;
@@ -420,6 +435,8 @@ int app_midi_in_lit(const App *app) { return clock_now() < app->midi_in_until; }
 int app_animating(const App *app) { return app->player.playing || app_midi_out_lit(app) || app_midi_in_lit(app); }
 int app_waiting_for_tip(const App *app) { return tips_waiting(&app->tips, clock_now()); }
 
+static int selection_start(const App *app);
+
 static void sync_menus(App *app) {
     MenuBar *mb = &app->menubar;
     sync_recent_menu(app);                              /* the recent files come and go; Quit stays at the end */
@@ -452,6 +469,7 @@ static void sync_menus(App *app) {
     menubar_set_checked(mb, A_SNAP_AUTO, app->snap_auto);
     menubar_set_checked(mb, A_QUANT_TRIPLET, app->quant.triplet);
     menubar_set_checked(mb, A_QUANT_DOTTED, app->quant.dotted);
+    for (int i = 0; i < SWING_PRESET_COUNT; i++) menubar_set_checked(mb, A_SWING0 + i, app->swing == SWING_PRESETS[i]);
     menubar_set_checked(mb, A_STRENGTH_25, app->strength == 25);
     menubar_set_checked(mb, A_STRENGTH_50, app->strength == 50);
     menubar_set_checked(mb, A_STRENGTH_75, app->strength == 75);
@@ -488,8 +506,10 @@ static void sync_menus(App *app) {
     for (int i = 0; i < nsel; i++) nmuted += app->song.tracks[refs[i].track].parts[refs[i].part].mute != 0;
     menubar_set_disabled(mb, A_PART_MUTE, nsel == 0);
     menubar_set_checked(mb, A_PART_MUTE, nsel > 0 && nmuted == nsel);
-    menubar_set_disabled(mb, A_ZOOM_IN, in_notes ? !keyedit_can_zoom(front, 1, 0) : app->arrange.px_per_tick >= 0.32);
-    menubar_set_disabled(mb, A_ZOOM_OUT, in_notes ? !keyedit_can_zoom(front, -1, 0) : app->arrange.px_per_tick <= 0.005);
+    menubar_set_disabled(mb, A_PLAY_LAST_START, app->recording || app->last_start < 0);
+    menubar_set_disabled(mb, A_PLAY_SELECTION, app->recording || selection_start(app) < 0);
+    menubar_set_disabled(mb, A_ZOOM_IN, in_notes ? !keyedit_can_zoom(front, 1, 0) : !arrange_can_zoom_time(&app->arrange, 1));
+    menubar_set_disabled(mb, A_ZOOM_OUT, in_notes ? !keyedit_can_zoom(front, -1, 0) : !arrange_can_zoom_time(&app->arrange, -1));
     menubar_set_disabled(mb, A_TALLER, in_notes ? !keyedit_can_zoom(front, 1, 1) : app->arrange.row_h >= 64);
     menubar_set_disabled(mb, A_SHORTER, in_notes ? !keyedit_can_zoom(front, -1, 1) : app->arrange.row_h <= 16);
     menubar_set_disabled(mb, A_RENAME_PART, nsel == 0);
@@ -648,6 +668,7 @@ static void play(App *app) {
     if (app->armed && punching && app->punch_in) app->player.playhead = app->left_loc;
     /* An armed song may be empty: recording into silence is the whole point. */
     int started = player_play(&app->player, &app->song, app->armed);
+    if (started) app->last_start = (int)app->player.start_tick;
     if (started && app->armed) begin_recording(app);
     else if (started && punching && app->punch_in && app->player.start_tick < app->left_loc)
         begin_punch(app, app->left_loc, app->punch_out ? app->right_loc : 0);
@@ -666,6 +687,33 @@ static void seek(App *app, double tick) {
     if (was_playing) stop(app, 0);
     app->player.playhead = tick < 0 ? 0 : tick;
     if (was_playing) play(app);
+}
+
+/* Play from a given place, whether or not the song is going now (a song that is playing is stopped first and restarted there). */
+static void play_from(App *app, int tick) {
+    if (app->recording || tick < 0) return;
+    if (app->player.playing) stop(app, 0);
+    app->player.playhead = tick;
+    play(app);
+}
+
+/* Where the selection begins: the front Key Edit's part, or else the earliest selected part in Arrange; -1 if there is none. */
+static int selection_start(const App *app) {
+    const Panel *top = wm_top(&app->wm);
+    if (top && (top->kind == PANEL_KEY || top->kind == PANEL_DRUM)) {
+        int track = top->kind == PANEL_KEY ? ((const KeyEdit *)top->data)->track : ((const DrumEdit *)top->data)->track;
+        int part = top->kind == PANEL_KEY ? ((const KeyEdit *)top->data)->part : ((const DrumEdit *)top->data)->part;
+        if (track >= 0 && track < app->song.ntracks && part >= 0 && part < app->song.tracks[track].nparts)
+            return app->song.tracks[track].parts[part].start;
+        return -1;
+    }
+    PartRef refs[ARR_MAX_SEL + 1];
+    int n = arrange_selection(&app->arrange, &app->song, refs, ARR_MAX_SEL + 1), at = -1;
+    for (int i = 0; i < n; i++) {
+        int start = app->song.tracks[refs[i].track].parts[refs[i].part].start;
+        if (at < 0 || start < at) at = start;
+    }
+    return at;
 }
 
 /* -- locators, cycle, count-in ---------------------------------------------- */
@@ -819,6 +867,11 @@ static void quantize(App *app, int action) {
             Part *part = &app->song.tracks[targets[i].track].parts[targets[i].part];
             const int *only = targets[i].nnotes > 0 ? targets[i].notes : NULL;
             int n = targets[i].nnotes;
+            /* With Swing on, a note can be moved to its line and back out again: count what really changed, not the moves. */
+            int swung = app->swing > SWING_MIN && (action == A_OVER_QUANTIZE || action == A_NOTE_ON_QUANTIZE || action == A_ITERATIVE_QUANTIZE);
+            int *before = swung && part->nnotes > 0 ? malloc((size_t)part->nnotes * sizeof *before) : NULL;
+            if (before) for (int j = 0; j < part->nnotes; j++) before[j] = part->notes[j].tick;
+            int moves = changed;
             switch (action) {
             case A_OVER_QUANTIZE: changed += quantize_over(part, grid, chord, only, n); break;
             case A_NOTE_ON_QUANTIZE: changed += quantize_note_on(part, grid, only, n); break;
@@ -826,6 +879,12 @@ static void quantize(App *app, int action) {
             case A_DELETE_DOUBLES: changed += quantize_delete_doubles(part); break;
             default: break;
             }
+            if (swung) {
+                quantize_swing(part, grid, app->swing, only, n);                             /* then every second step later */
+                changed = moves;
+                if (before) for (int j = 0; j < part->nnotes; j++) if (part->notes[j].tick != before[j]) changed++;
+            }
+            free(before);
         }
     }
     for (int i = 0; i < ntargets; i++) free(targets[i].notes);
@@ -1064,14 +1123,18 @@ static void repeat_parts(App *app) {
 }
 
 static void edit_quantize(App *app) {
-    char strength[8], dont[8];
+    char strength[8], dont[8], swing[8];
     snprintf(strength, sizeof strength, "%d", app->strength);
     snprintf(dont, sizeof dont, "%d", app->dont_quantize);
+    snprintf(swing, sizeof swing, "%d", app->swing);
     app->editing_tempo = 0;
     app->menubar.open = -1;
-    if (wm_add(&app->wm, prompt2_new(app->canvas_w, app->canvas_h, "Edit Quantize",
-                                     "Iterative strength, 0-100 (percent of the way to the line):", strength, 3,
-                                     "Don't Quantize: leave notes this close to a line (ticks):", dont, 4)))
+    const PromptField fields[] = {
+        {"Strength, 0-100 (%):", strength, 3},
+        {"Skip notes within (ticks):", dont, 4},
+        {"Swing, 50-74 (66: triplet feel):", swing, 2},
+    };
+    if (wm_add(&app->wm, prompt_fields_new(app->canvas_w, app->canvas_h, "Edit Quantize", fields, 3, 1)))
         app->prompt_kind = PK_QUANTIZE;
 }
 
@@ -1164,11 +1227,14 @@ static void apply_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEX
         break;
     }
     case PK_QUANTIZE: {
-        int strength = atoi(text[0]), dont = atoi(text[1]);
+        int strength = atoi(text[0]), dont = atoi(text[1]), swing = atoi(text[2]);
         if (strength < 0) strength = 0;
         if (strength > 100) strength = 100;
         if (dont < 0) dont = 0;
         if (dont > app->song.ppqn * 4) dont = app->song.ppqn * 4;     /* more than a bar means "never quantize" */
+        if (swing < SWING_MIN) swing = SWING_MIN;
+        if (swing > SWING_MAX) swing = SWING_MAX;
+        app->swing = swing;
         app->strength = strength;                                    /* settings, not song data: no undo step */
         app->dont_quantize = dont;
         break;
@@ -2170,6 +2236,8 @@ void app_action(App *app, int action) {
         break;
     }
     case A_GOTO_LEFT: if (!app->recording) seek(app, app->left_loc); break;
+    case A_PLAY_LAST_START: play_from(app, app->last_start); break;
+    case A_PLAY_SELECTION: { int at = selection_start(app); if (at >= 0) play_from(app, at); break; }
     case A_GOTO_RIGHT: if (!app->recording) seek(app, app->right_loc); break;
     case A_SOLO: toggle_solo(app, app->arrange.selected); break;
     case A_DRUM_TRACK: toggle_drum_track(app); break;
@@ -2259,6 +2327,7 @@ void app_action(App *app, int action) {
             int i = action - A_RECENT0;
             if (i < app->prefs.nrecent) request(app, THEN_OPEN, app->prefs.recent[i]);
         } else if (action >= A_SNAP_DIV0 && action < A_SNAP_DIV0 + NOTE_VALUE_COUNT) { app->snap.division = NOTE_DIVISIONS[action - A_SNAP_DIV0]; app->snap_auto = 0; }
+        else if (action >= A_SWING0 && action < A_SWING0 + SWING_PRESET_COUNT) app->swing = SWING_PRESETS[action - A_SWING0];
         else if (action >= A_QUANT_DIV0 && action < A_QUANT_DIV0 + NOTE_VALUE_COUNT) app->quant.division = NOTE_DIVISIONS[action - A_QUANT_DIV0];
         break;
     }
@@ -2383,10 +2452,9 @@ static int handle_key(App *app, int key, int mods) {
         case SDLK_l: app_action(app, A_LIST_EDIT); return 1;
         case SDLK_m: app_action(app, A_MASTER); return 1;
         case SDLK_i: app_action(app, A_PART_INFO); return 1;
-        case SDLK_EQUALS: case SDLK_PLUS: case SDLK_KP_PLUS: app_action(app, A_TALLER); return 1;
-        case SDLK_MINUS: case SDLK_KP_MINUS: app_action(app, A_SHORTER); return 1;
-        case SDLK_RIGHTBRACKET: app_action(app, A_ZOOM_IN); return 1;
-        case SDLK_LEFTBRACKET: app_action(app, A_ZOOM_OUT); return 1;
+        /* + and - zoom along time (and across a Key Edit); with Shift they change the height (of the tracks, or of Key Edit's rows) */
+        case SDLK_EQUALS: case SDLK_PLUS: case SDLK_KP_PLUS: app_action(app, (mods & MOD_SHIFT) ? A_TALLER : A_ZOOM_IN); return 1;
+        case SDLK_MINUS: case SDLK_KP_MINUS: app_action(app, (mods & MOD_SHIFT) ? A_SHORTER : A_ZOOM_OUT); return 1;
         case SDLK_q: app_action(app, A_QUIT); return 1;
         case SDLK_s: app_action(app, (mods & MOD_SHIFT) ? A_SAVE_AS : A_SAVE); return 1;
         case SDLK_z: app_action(app, (mods & MOD_SHIFT) ? A_REDO : A_UNDO); return 1;
