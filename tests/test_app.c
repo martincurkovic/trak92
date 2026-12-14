@@ -3895,6 +3895,32 @@ static __attribute__((noinline)) void test_controller_lanes(void) {
     part = &app.song.tracks[1].parts[0];
     CHECK(lane_count(part, mod) == 1);
 
+    /* dragging a bar sideways moves it by whole steps; it takes its value from the pointer as it goes */
+    depth = app.history.npast;
+    kdown(&app, p, ctrl_test_x(k, t1), ctrl_test_y(p, k, mod, 50));
+    kmove(&app, p, ctrl_test_x(k, 7 * snap), ctrl_test_y(p, k, mod, 50));
+    kup(&app, p, ctrl_test_x(k, 7 * snap), ctrl_test_y(p, k, mod, 50));
+    part = &app.song.tracks[1].parts[0];
+    e = lane_event_at(part, mod, 7 * snap);
+    CHECK(e && !lane_event_at(part, mod, t1) && lane_count(part, mod) == 1 && abs(lane_value(e) - 50) <= 4 && app.history.npast == depth + 1);
+    kdown(&app, p, ctrl_test_x(k, 7 * snap), ctrl_test_y(p, k, mod, 50));              /* and back */
+    kmove(&app, p, ctrl_test_x(k, t1), ctrl_test_y(p, k, mod, 50));
+    kup(&app, p, ctrl_test_x(k, t1), ctrl_test_y(p, k, mod, 50));
+    part = &app.song.tracks[1].parts[0];
+    CHECK(lane_event_at(part, mod, t1) && !lane_event_at(part, mod, 7 * snap) && lane_count(part, mod) == 1);
+    kdown(&app, p, ctrl_test_x(k, 0), ctrl_test_y(p, k, mod, 30));                     /* a second, to move the first onto: it stays put */
+    kup(&app, p, ctrl_test_x(k, 0), ctrl_test_y(p, k, mod, 30));
+    part = &app.song.tracks[1].parts[0];
+    CHECK(lane_count(part, mod) == 2);
+    kdown(&app, p, ctrl_test_x(k, t1), ctrl_test_y(p, k, mod, 50));
+    kmove(&app, p, ctrl_test_x(k, 0), ctrl_test_y(p, k, mod, 50));
+    kup(&app, p, ctrl_test_x(k, 0), ctrl_test_y(p, k, mod, 50));
+    part = &app.song.tracks[1].parts[0];
+    CHECK(lane_count(part, mod) == 2 && lane_event_at(part, mod, t1) && lane_event_at(part, mod, 0));
+    app_key(&app, SDLK_z, MOD_CMD);                                                    /* tidy: the refused move left no step, so this removes the second */
+    part = &app.song.tracks[1].parts[0];
+    CHECK(lane_count(part, mod) == 1 && lane_event_at(part, mod, t1) && !lane_event_at(part, mod, 0));
+
     /* Alt: the pencil sets an event on every step the pointer crosses, with the height of the line it travelled */
     depth = app.history.npast;
     app.mods = MOD_ALT;
@@ -3961,6 +3987,16 @@ static __attribute__((noinline)) void test_controller_lanes(void) {
     /* pressure, and any controller by number through the prompt */
     app_action(&app, A_LANE_PRESSURE);
     CHECK(keyedit_lane(p).kind == LANE_PRESSURE);
+    app_action(&app, A_LANE_PROGRAM);
+    CHECK(keyedit_lane(p).kind == LANE_PROGRAM);
+    app_draw(&app, &fb);
+    CHECK(menu_item(&app, A_LANE_PROGRAM)->checked && !menu_item(&app, A_LANE_PRESSURE)->checked);
+    kdown(&app, p, ctrl_test_x(k, 10 * snap), ctrl_test_y(p, k, (Lane){LANE_PROGRAM, 0}, 40));
+    kup(&app, p, ctrl_test_x(k, 10 * snap), ctrl_test_y(p, k, (Lane){LANE_PROGRAM, 0}, 40));
+    part = &app.song.tracks[1].parts[0];
+    e = lane_event_at(part, (Lane){LANE_PROGRAM, 0}, 10 * snap);
+    CHECK(e && e->len == 2 && (e->b[0] & 0xF0) == 0xC0 && abs(lane_value(e) - 40) <= 4);
+    app_action(&app, A_LANE_PRESSURE);
     app_action(&app, A_LANE_OTHER);
     CHECK(wm_modal(&app.wm));
     app_key(&app, SDLK_2, 0); app_key(&app, SDLK_1, 0);

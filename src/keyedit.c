@@ -414,18 +414,23 @@ static void ctrl_apply(App *app, KeyEdit *k, const int *ticks, const int *vals, 
 }
 
 /* The grabbed event takes the value under the pointer. */
-static void drag_ctrl(App *app, KeyEdit *k, int h, int y) {
+static void drag_ctrl(App *app, KeyEdit *k, int h, int x, int y) {
     Part *part = part_of(app, k);
     if (!part || k->ctrl_idx < 0 || k->ctrl_idx >= part->nevents || !lane_matches(k->lane, &part->events[k->ctrl_idx])) { end_drag(k); return; }
     int v = ctrl_at(k, h, y);
-    if (lane_value(&part->events[k->ctrl_idx]) == v) return;
+    /* The event goes where the pointer has taken it along the time axis, a whole number of steps from where it was picked up, unless
+     * another event of the lane is already on that step (it would be a double) or it would leave the part. */
+    int snap = imax(1, app_snap_for_zoom(app, ppt(k)));
+    int tick = k->grab_tick + editing_snap(tick_at(k, x) - tick_at(k, k->press_x), snap);
+    if (tick < 0 || tick >= part->length || (tick != part->events[k->ctrl_idx].tick && lane_find(part, k->lane, tick, 0) >= 0)) tick = part->events[k->ctrl_idx].tick;
+    if (lane_value(&part->events[k->ctrl_idx]) == v && part->events[k->ctrl_idx].tick == tick) return;
     if (!k->drag_pushed) {
         if (!app_push_undo(app)) return;
         k->drag_pushed = 1;
         part = part_of(app, k);
     }
     Event *e = &part->events[k->ctrl_idx];
-    *e = lane_event(k->lane, e->b[0] & 0x0F, e->tick, v);
+    *e = lane_event(k->lane, e->b[0] & 0x0F, tick, v);
 }
 
 /* Freehand: every snap step the pointer crossed since it last moved gets the value under the line it travelled. */
@@ -504,10 +509,12 @@ static void ctrl_press(App *app, KeyEdit *k, int h, int x, int y) {
     }
     k->lane_sel = best;
     k->ctrl_idx = best;
+    k->press_x = x;
+    k->grab_tick = part->events[best].tick;                              /* where the event began, so a drag moves it by whole steps */
     int pushed = k->drag_pushed;
     k->drag = KD_CTRL;
     k->drag_pushed = pushed;
-    drag_ctrl(app, k, h, y);                                             /* a click sets the height at once */
+    drag_ctrl(app, k, h, x, y);                                             /* a click sets the height at once */
 }
 
 static void update_band(KeyEdit *k, const Part *part, int x, int y) {
@@ -1138,7 +1145,7 @@ static void mouse_move(Panel *p, void *vapp, int x, int y) {
         break;
     }
     case KD_VELOCITY: { int w, h; content_size(p, &w, &h); drag_velocity(app, k, h, y); break; }
-    case KD_CTRL: { int w, h; content_size(p, &w, &h); drag_ctrl(app, k, h, y); break; }
+    case KD_CTRL: { int w, h; content_size(p, &w, &h); drag_ctrl(app, k, h, x, y); break; }
     case KD_CTRL_PENCIL: { int w, h; content_size(p, &w, &h); ctrl_pencil(app, k, h, x, y); break; }
     case KD_CTRL_SLOPE: { int w, h; content_size(p, &w, &h); ctrl_slope(app, k, h, x, y); break; }
     case KD_PENDING:

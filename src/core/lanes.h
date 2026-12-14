@@ -2,14 +2,14 @@
  * under the grid). Pure: a Part in, a Part changed. Everything lives in Part.events as raw channel-voice bytes, so playback, the
  * .mtk and SMF need nothing new.
  *
- * A Lane names one kind: velocity (the notes' own, not stored as events), a continuous controller by number, pitch bend, or
- * channel pressure. Events of the kind on any channel belong to the lane; a new one takes the channel it is given. */
+ * A Lane names one kind: velocity (the notes' own, not stored as events), a continuous controller by number, pitch bend,
+ * channel pressure, or program change. Events of the kind on any channel belong to the lane; a new one takes the channel it is given. */
 #ifndef CORE_LANES_H
 #define CORE_LANES_H
 
 #include "model.h"
 
-typedef enum { LANE_VELOCITY, LANE_CONTROLLER, LANE_BEND, LANE_PRESSURE } LaneKind;
+typedef enum { LANE_VELOCITY, LANE_CONTROLLER, LANE_BEND, LANE_PRESSURE, LANE_PROGRAM } LaneKind;
 typedef struct { LaneKind kind; int cc; } Lane;       /* cc: the controller number (0-127), for LANE_CONTROLLER only */
 
 #define BEND_CENTER 8192

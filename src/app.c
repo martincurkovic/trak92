@@ -424,17 +424,19 @@ int app_init(App *app, const AppOptions *options) {
     Menu *lane = menubar_add(mb, "Lane");                    /* not in the bar: the pop-up from the label of Key Edit's lane */
     if (lane) {
         lane->hidden = 1;
-        static char names[3 + LANE_NAMED][24];
+        static char names[4 + LANE_NAMED][24];
         lane_long_name((Lane){LANE_VELOCITY, 0}, names[0], sizeof names[0]);
         lane_long_name((Lane){LANE_BEND, 0}, names[1], sizeof names[1]);
         lane_long_name((Lane){LANE_PRESSURE, 0}, names[2], sizeof names[2]);
         menu_add(lane, names[0], "", A_LANE_VELOCITY);
         menu_add(lane, names[1], "", A_LANE_BEND);
         menu_add(lane, names[2], "", A_LANE_PRESSURE);
+        lane_long_name((Lane){LANE_PROGRAM, 0}, names[3], sizeof names[3]);
+        menu_add(lane, names[3], "", A_LANE_PROGRAM);
         menu_add_separator(lane);
         for (int i = 0; i < LANE_NAMED; i++) {
-            lane_long_name((Lane){LANE_CONTROLLER, LANE_CCS[i]}, names[3 + i], sizeof names[3 + i]);
-            menu_add(lane, names[3 + i], "", A_LANE_CC0 + i);
+            lane_long_name((Lane){LANE_CONTROLLER, LANE_CCS[i]}, names[4 + i], sizeof names[4 + i]);
+            menu_add(lane, names[4 + i], "", A_LANE_CC0 + i);
         }
         menu_add(lane, "Other Controller...", "", A_LANE_OTHER);
     }
@@ -650,6 +652,7 @@ static void sync_menus(App *app) {
     menubar_set_checked(mb, A_LANE_VELOCITY, now.kind == LANE_VELOCITY);
     menubar_set_checked(mb, A_LANE_BEND, now.kind == LANE_BEND);
     menubar_set_checked(mb, A_LANE_PRESSURE, now.kind == LANE_PRESSURE);
+    menubar_set_checked(mb, A_LANE_PROGRAM, now.kind == LANE_PROGRAM);
     for (int i = 0; i < LANE_NAMED; i++) menubar_set_checked(mb, A_LANE_CC0 + i, now.kind == LANE_CONTROLLER && now.cc == LANE_CCS[i]);
     int named = 0;
     for (int i = 0; i < LANE_NAMED; i++) if (now.cc == LANE_CCS[i]) named = 1;
@@ -2764,10 +2767,11 @@ void app_action(App *app, int action) {
                   "Not affiliated with Apple or Steinberg.");
         break;
     case A_TYPING: typing_set(app, !app->typing); break;
-    case A_LANE_VELOCITY: case A_LANE_BEND: case A_LANE_PRESSURE: {
+    case A_LANE_VELOCITY: case A_LANE_BEND: case A_LANE_PRESSURE: case A_LANE_PROGRAM: {
         Panel *top = wm_top(&app->wm);
         if (top && top->kind == PANEL_KEY)
-            keyedit_set_lane(top, action == A_LANE_BEND ? (Lane){LANE_BEND, 0} : action == A_LANE_PRESSURE ? (Lane){LANE_PRESSURE, 0} : (Lane){LANE_VELOCITY, 0});
+            keyedit_set_lane(top, action == A_LANE_BEND ? (Lane){LANE_BEND, 0} : action == A_LANE_PRESSURE ? (Lane){LANE_PRESSURE, 0} :
+                                  action == A_LANE_PROGRAM ? (Lane){LANE_PROGRAM, 0} : (Lane){LANE_VELOCITY, 0});
         break;
     }
     case A_LANE_OTHER: {

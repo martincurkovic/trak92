@@ -81,7 +81,7 @@ enum { A_LIST_SHOW0 = 320, A_LIST_SHOW_LAST = A_LIST_SHOW0 + 5, A_LIST_INSERT0 =
 
 /* Key Edit's lane pop-up: what the lane under the grid shows. A_LANE_CC0 + i is the i-th of the named controllers (see LANE_CCS in
  * app.c), A_LANE_OTHER asks for a controller number. */
-enum { A_LANE_VELOCITY = 300, A_LANE_BEND, A_LANE_PRESSURE, A_LANE_CC0, A_LANE_CC_LAST = A_LANE_CC0 + 7, A_LANE_OTHER };
+enum { A_LANE_VELOCITY = 300, A_LANE_BEND, A_LANE_PRESSURE, A_LANE_CC0, A_LANE_CC_LAST = A_LANE_CC0 + 7, A_LANE_OTHER, A_LANE_PROGRAM };
 
 enum { A_ABOUT = 260, A_MIDI_OUTPUT, A_MIDI_INPUT, A_TRACK_OUTPUT, A_TRACK_SWING, A_TRACK_DELAY, A_ZOOM_FIT, A_CLOCK_OUT };
 

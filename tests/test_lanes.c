@@ -18,6 +18,8 @@ static void test_events(void) {
 
     Event e = lane_event(cc, 3, 480, 99);
     CHECK(e.tick == 480 && e.len == 3 && e.b[0] == 0xB3 && e.b[1] == 1 && e.b[2] == 99);
+    CHECK(lane_event((Lane){LANE_PROGRAM, 0}, 4, 0, 33).len == 2 && lane_event((Lane){LANE_PROGRAM, 0}, 4, 0, 33).b[0] == 0xC4);
+    CHECK(lane_matches((Lane){LANE_PROGRAM, 0}, &(Event){0, 2, {0xC1, 9, 0}}) && lane_value(&(Event){0, 2, {0xC1, 9, 0}}) == 9);
     CHECK(lane_matches(cc, &e) && lane_value(&e) == 99 && !lane_matches((Lane){LANE_CONTROLLER, 7}, &e) && !lane_matches(bend, &e));
     e = lane_event(cc, 3, 0, 500);                                                  /* held within range */
     CHECK(lane_value(&e) == 127);

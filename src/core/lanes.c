@@ -14,6 +14,7 @@ int lane_matches(Lane l, const Event *e) {
     case LANE_CONTROLLER: return status == 0xB0 && e->len == 3 && e->b[1] == l.cc;
     case LANE_BEND: return status == 0xE0 && e->len == 3;
     case LANE_PRESSURE: return status == 0xD0 && e->len >= 2;
+    case LANE_PROGRAM: return status == 0xC0 && e->len >= 2;
     default: return 0;
     }
 }
@@ -21,7 +22,7 @@ int lane_matches(Lane l, const Event *e) {
 int lane_value(const Event *e) {
     switch (e->b[0] & 0xF0) {
     case 0xE0: return ((e->b[2] & 0x7F) << 7) | (e->b[1] & 0x7F);
-    case 0xD0: return e->b[1] & 0x7F;
+    case 0xD0: case 0xC0: return e->b[1] & 0x7F;
     default: return e->b[2] & 0x7F;
     }
 }
@@ -32,6 +33,7 @@ Event lane_event(Lane l, int channel, int tick, int value) {
     switch (l.kind) {
     case LANE_BEND: e.b[0] = (uint8_t)(0xE0 | ch); e.b[1] = (uint8_t)(v & 0x7F); e.b[2] = (uint8_t)(v >> 7); break;
     case LANE_PRESSURE: e.len = 2; e.b[0] = (uint8_t)(0xD0 | ch); e.b[1] = (uint8_t)v; break;
+    case LANE_PROGRAM: e.len = 2; e.b[0] = (uint8_t)(0xC0 | ch); e.b[1] = (uint8_t)v; break;
     default: e.b[0] = (uint8_t)(0xB0 | ch); e.b[1] = (uint8_t)clampi(l.cc, 0, 127); e.b[2] = (uint8_t)v; break;
     }
     return e;
@@ -47,6 +49,7 @@ void lane_name(Lane l, char *out, size_t size) {
     case LANE_VELOCITY: snprintf(out, size, "Vel"); return;
     case LANE_BEND: snprintf(out, size, "Bend"); return;
     case LANE_PRESSURE: snprintf(out, size, "Press"); return;
+    case LANE_PROGRAM: snprintf(out, size, "Prog"); return;
     default: break;
     }
     for (size_t i = 0; i < sizeof KNOWN / sizeof *KNOWN; i++)
@@ -59,6 +62,7 @@ void lane_long_name(Lane l, char *out, size_t size) {
     case LANE_VELOCITY: snprintf(out, size, "Velocity"); return;
     case LANE_BEND: snprintf(out, size, "Pitch Bend"); return;
     case LANE_PRESSURE: snprintf(out, size, "Channel Pressure"); return;
+    case LANE_PROGRAM: snprintf(out, size, "Program Change"); return;
     default: break;
     }
     for (size_t i = 0; i < sizeof KNOWN / sizeof *KNOWN; i++)
