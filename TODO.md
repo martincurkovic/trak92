@@ -10,8 +10,7 @@ reference only: describe what Cubase does, write our own code.
 
 ## Next up (suggested, in this order)
 
-1. Program change / bank select / volume at part starts (the rest of the Inspector), then Part Info. Drum step input fits
-   with Key Edit's.
+1. Part Info (exclude event types from a part's playback, edit its start and length). Drum step input fits with Key Edit's.
 
 ## Suggested order (history)
 
@@ -119,7 +118,8 @@ reference only: describe what Cubase does, write our own code.
   exported MIDI file), never to the stored data: Transpose, Velocity (offset), Compression (%), Length (%) and Delay
   (ticks; notes can't leave the part), typed in a floating Inspector window that follows the Arrange selection, saved
   in the .mtk, and **Freeze Play Parameters** (Structure menu) to bake them in.
-  - [ ] Program change / bank select / volume sent at the start of each part **S**
+  - [x] Bank select / program change / volume sent at the start of each part (the track's as a default, a part's own
+    winning; heard as entered; written into the part by Freeze).
   - [ ] The Inspector as a pane beside the track list as in the book, a mark in Arrange on tracks and parts that have
     parameters, and changes heard live while the song plays (now it carries on from where it is). **S** / **M**
 - [ ] **Part Info** [4.2.8]: exclude event types (aftertouch, controllers...) from a

@@ -1318,8 +1318,17 @@ static int param_edit_fn(Song *s, const void *arg) {
     return playparam_set(set, e->which, e->value, s->ppqn);          /* 0, so no undo step, when nothing changes */
 }
 
+/* Bank, Program and Volume are heard as they are chosen (the book: so a patch can be picked by ear): what the part (or track)
+ * sends at its start goes to the output at once. */
+static void audition_patch(App *app, int track, int part) {
+    if (!app->player.sink) return;
+    Event ev[64];
+    int n = song_patch_events(&app->song, track, part, ev, 64);
+    for (int i = 0; i < n; i++) app->player.sink(app->player.sink_ud, ev[i].b, ev[i].len);
+}
+
 void app_set_play_param(App *app, int track, int part, int which, int value) {
-    edit_map(app, param_edit_fn, &(ParamEdit){track, part, which, value});
+    if (edit_map(app, param_edit_fn, &(ParamEdit){track, part, which, value}) && which >= PP_BANK) audition_patch(app, track, part);
 }
 
 /* Freeze Play Parameters: what the selected parts play, with their parameters and their track's, becomes what they hold. With

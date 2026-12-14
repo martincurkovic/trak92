@@ -79,6 +79,9 @@ static void write_play(Buf *b, const char *tag, const PlayParams *p) {
     put_i32(b, p->compression);
     put_i32(b, p->length);
     put_i32(b, p->delay);
+    put_i32(b, p->bank);
+    put_i32(b, p->program);
+    put_i32(b, p->volume);
     end(b, at);
 }
 
@@ -221,14 +224,15 @@ static int read_name(const Span *body, size_t *pos, char out[NAME_MAX_LEN]) {
 
 static int in_ticks(int v) { return v >= 0 && v <= TICK_LIMIT; }
 
-/* Play parameters: five numbers, each in the range the program allows. A shorter list (an older file) leaves the rest off. */
+/* Play parameters: each number in the range the program allows. A shorter list (an older file) leaves the rest off. */
 static int read_play(Span body, int ppqn, PlayParams *out, const char **err) {
     int v[PP_COUNT] = {0};
     for (int i = 0; i < PP_COUNT && body.n >= (size_t)(4 * (i + 1)); i++) {
         v[i] = rd_i32(body.p + 4 * i);
-        if (playparam_clamp(i, v[i], ppqn) != v[i]) FAIL("a play parameter is out of range");
+        if (!playparam_stored_ok(i, v[i], ppqn)) FAIL("a play parameter is out of range");
     }
-    *out = (PlayParams){v[PP_TRANSPOSE], v[PP_VELOCITY], v[PP_COMPRESSION], v[PP_LENGTH], v[PP_DELAY]};
+    *out = (PlayParams){v[PP_TRANSPOSE], v[PP_VELOCITY], v[PP_COMPRESSION], v[PP_LENGTH], v[PP_DELAY],
+                        v[PP_BANK], v[PP_PROGRAM], v[PP_VOLUME]};
     return 1;
 }
 

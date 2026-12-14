@@ -4930,7 +4930,16 @@ static void click_cell(App *app, Panel *p, int row, int col) {
     click_panel(app, p, c.x + 6, c.y + 4);
 }
 
+/* What would go to the instrument: the output sink, as the transport and the audition use it. */
+static uint8_t g_sent[64][3];
+static int g_sent_len[64], g_nsent;
+static void capture_sink(void *ud, const uint8_t *msg, int len) {
+    (void)ud;
+    if (g_nsent < 64) { memcpy(g_sent[g_nsent], msg, (size_t)len); g_sent_len[g_nsent++] = len; }
+}
+
 static void test_inspector(void) {
+    TaggedEvent *ev_for_patch;
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -5052,6 +5061,62 @@ static void test_inspector(void) {
     /* hover help */
     Rect cc = chrome_content(p->rect), cell = inspector_cell(PP_LENGTH, INSP_TRACK);
     CHECK(has(tip_at(&app, &fb, cc.x + cell.x + 10, cc.y + cell.y + 5), "Return"));
+
+    /* Bank, Program and Volume: the rows below the others. Entering one is heard at once, on the channel the notes use */
+    app.player.sink = capture_sink;
+    click_part(&app, 1, 0);
+    app_draw(&app, &fb);
+    int bass_channel = app.song.tracks[1].parts[0].notes[0].channel;
+    depth = app.history.npast;
+    g_nsent = 0;
+    click_cell(&app, p, PP_PROGRAM, INSP_TRACK);
+    type(&app, "25");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[1].play.program == 25 && playparam_get(&app.song.tracks[1].play, PP_PROGRAM) == 25 && app.history.npast == depth + 1);
+    CHECK(g_nsent == 1 && g_sent_len[0] == 2 && g_sent[0][0] == (0xC0 | bass_channel) && g_sent[0][1] == 24);       /* program 25 is sent as 24 */
+    g_nsent = 0;
+    click_cell(&app, p, PP_VOLUME, INSP_TRACK);
+    type(&app, "0");                                                                                                  /* 0 is a real volume, not off */
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(playparam_get(&app.song.tracks[1].play, PP_VOLUME) == 0 && app.song.tracks[1].play.volume == 1);
+    CHECK(g_nsent == 2 && g_sent[1][0] == (0xB0 | bass_channel) && g_sent[1][1] == 7 && g_sent[1][2] == 0);          /* the program again, then the volume */
+    g_nsent = 0;
+    click_cell(&app, p, PP_BANK, INSP_TRACK);
+    type(&app, "300");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(playparam_get(&app.song.tracks[1].play, PP_BANK) == 300 && g_nsent == 4);        /* bank MSB, bank LSB, program, volume */
+    CHECK(g_sent[0][1] == 0 && g_sent[0][2] == 2 && g_sent[1][1] == 32 && g_sent[1][2] == 44 && g_sent[2][0] == (0xC0 | bass_channel));
+    /* the part's own program wins over the track's; the others still come from the track */
+    g_nsent = 0;
+    click_cell(&app, p, PP_PROGRAM, INSP_PART);
+    type(&app, "3");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[1].parts[0].play.program == 3 && g_nsent == 4 && g_sent[2][0] == (0xC0 | bass_channel) && g_sent[2][1] == 2);
+    Event *m;
+    int nm;
+    CHECK(song_part_messages(&app.song, 1, 0, &m, &nm) && m[0].tick == 0 && m[2].b[1] == 2);                         /* and that is what the part plays */
+    free(m);
+    CHECK(song_events_tagged(&app.song, 0, &ev_for_patch, &nm));
+    int program_changes = 0;
+    for (int i = 0; i < nm; i++) program_changes += ev_for_patch[i].track == 1 && (ev_for_patch[i].e.b[0] & 0xF0) == 0xC0;
+    CHECK(program_changes == 1);
+    free(ev_for_patch);
+    /* the same value, a transform, or Off: nothing is sent for the first two; Off sends what is left */
+    g_nsent = 0;
+    click_cell(&app, p, PP_PROGRAM, INSP_PART);
+    type(&app, "3");
+    app_key(&app, SDLK_RETURN, 0);
+    app_set_play_param(&app, 1, -1, PP_TRANSPOSE, 4);
+    CHECK(g_nsent == 0);
+    click_cell(&app, p, PP_PROGRAM, INSP_PART);
+    app_key(&app, SDLK_ESCAPE, 0);
+    app_key(&app, SDLK_DELETE, 0);                                                                                    /* Off: the track's program again */
+    CHECK(app.song.tracks[1].parts[0].play.program == 0 && playparam_get(&app.song.tracks[1].parts[0].play, PP_PROGRAM) == -1);
+    CHECK(g_nsent == 4 && g_sent[2][1] == 24);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.song.tracks[1].parts[0].play.program == 3);
+    app_set_play_param(&app, 1, -1, PP_TRANSPOSE, 0);
+    app.player.sink = midiout_sink;
 
     /* a change while the song plays carries on from where it is; recording leaves them alone */
     click_part(&app, 1, 0);
@@ -5190,6 +5255,23 @@ static void test_freeze_play(void) {
     CHECK(playparams_neutral(&app.song.tracks[2].play));
     CHECK(track_triples(&app, 2, trip_after, 400) == nt_before && memcmp(trip_before, trip_after, (size_t)nt_before * sizeof *trip_before) == 0);
     app_set_play_param(&app, 2, -1, PP_TRANSPOSE, -3);                          /* something left to protect from the next step */
+
+    /* a program or volume alone is enough to freeze: it is written into the part as ordinary events at its start */
+    app_set_play_param(&app, 3, -1, PP_PROGRAM, 7);
+    app_set_play_param(&app, 3, 0, PP_VOLUME, 90);
+    arrange_select_none(&app.arrange);
+    app.arrange.selected = 3;
+    app.arrange.selected_part = -1;
+    app_draw(&app, &fb);
+    CHECK(!menu_item(&app, A_FREEZE_PLAY)->disabled);
+    int events_before = app.song.tracks[3].parts[0].nevents;
+    app_action(&app, A_FREEZE_PLAY);
+    CHECK(playparams_neutral(&app.song.tracks[3].play) && playparams_neutral(&app.song.tracks[3].parts[0].play));
+    CHECK(app.song.tracks[3].parts[0].nevents == events_before + 2);
+    CHECK(app.song.tracks[3].parts[0].events[0].b[0] == (0xC0 | app.song.tracks[3].parts[0].notes[0].channel) && app.song.tracks[3].parts[0].events[0].b[1] == 6);
+    CHECK(app.song.tracks[3].parts[0].events[1].b[1] == 7 && app.song.tracks[3].parts[0].events[1].b[2] == 90);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.song.tracks[3].play.program == 7 && app.song.tracks[3].parts[0].play.volume == 91 && app.song.tracks[3].parts[0].nevents == events_before);
 
     /* recording blocks it */
     app.recording = 1;

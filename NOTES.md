@@ -263,3 +263,20 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
   would apply it twice, and the track's set goes off only when every part is frozen in the same command. The Inspector is a floating
   panel that follows the Arrange selection; it reports typed values to `app_set_play_param`, which goes through the same
   `edit_map` wrapper as tempo and signature changes (one undo step, restart from the song position if playing).
+- **Bank, Program and Volume are three more play parameters, stored as "sent plus one".** They live in the same `PlayParams`
+  (so the track/part pair, the undo, the Inspector rows, Freeze and the `TPLY` / `PPLY` chunks come for free; the chunks just grew
+  three trailing numbers, the append-only rule, and an older five-number list leaves them off) but their zero must mean "off" while
+  0 is a real bank, program (as sent) and volume, so each is kept as the number sent plus one and `playparam_get` / `_set` convert,
+  with -1 as off in the Inspector's numbers (`playparam_off`). Program is shown from 1, as instruments number them. The messages are
+  built in one place, `song_patch_events` (bank MSB and LSB on controllers 0 and 32, program change, controller 7, in that order,
+  once for each channel the part's notes or events use, else the track's channel): for each of the three the part's value if it has
+  one, else the track's. `song_part_messages` puts them first in the part's messages, at its tick 0, after the parameters have
+  done their work (so Delay does not move them and nothing precedes them), even for a part with no notes: that is what makes a blank
+  part a patch change. Because they are ordinary events in the stream, chase from the middle of a song needs no new code (it
+  already takes the latest program change and each controller below 120 before the start, in stream order, so bank comes before
+  program), a muted part sends nothing, a looped part sends once, and the exported MIDI file carries them. Entering a value in the
+  Inspector also sends what the part (or track) sends, straight to the output sink (`audition_patch`), because the point of choosing
+  a program is hearing it. Freeze (`bake_patch`) writes the part's effective values in as events at its start; with a subset frozen it
+  writes only the parts' own and leaves the track's in force, which sends the track's default first and the baked value after it, so
+  the part's own wins there too. The drum map does not touch these (they are not note messages), so a Drum Track's patch goes out on
+  the channel its notes are recorded on, not on the output channel its map may send them to.

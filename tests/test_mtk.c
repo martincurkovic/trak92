@@ -10,6 +10,14 @@
 #include "core/playparams.h"
 #include "core/smf.h"
 
+/* A set with only the five transforms (the rest off), for tests that do not care about the patch. */
+static PlayParams pp5(int transpose, int velocity, int compression, int length, int delay) {
+    PlayParams p;
+    memset(&p, 0, sizeof p);
+    p.transpose = transpose; p.velocity = velocity; p.compression = compression; p.length = length; p.delay = delay;
+    return p;
+}
+
 /* A song that uses everything the format has to carry, including what an SMF cannot. */
 static Song make_song(void) {
     Song s;
@@ -21,8 +29,12 @@ static Song make_song(void) {
     Part *p = track_add_part(a, 960, 7680, "Verse");
     p->loop_len = 1920;
     p->mute = 1;
-    p->play = (PlayParams){-5, 20, 150, 50, -96};
-    a->play = (PlayParams){7, 0, 0, 200, 240};
+    p->play = pp5(-5, 20, 150, 50, -96);
+    p->play.program = 41;
+    p->play.volume = 1;                                          /* volume 0: a real value, stored as 1 */
+    a->play = pp5(7, 0, 0, 200, 240);
+    a->play.bank = 16384;
+    a->play.program = 128;
     part_add_note(p, (Note){0, 480, 60, 100, 3});
     part_add_note(p, (Note){480, 240, 67, 1, 3});
     part_add_event(p, (Event){100, 3, {0xB3, 7, 99}});
@@ -115,6 +127,8 @@ static void test_roundtrip(void) {
     CHECK(back.nsigs == 3 && back.sigs[0].bar == 0 && back.sigs[1].bar == 4 && back.sigs[1].num == 3 && back.sigs[2].den == 8);
     CHECK(back.tracks[0].play.transpose == 7 && back.tracks[0].play.length == 200 && back.tracks[0].play.delay == 240);   /* play parameters */
     CHECK(back.tracks[0].parts[0].play.transpose == -5 && back.tracks[0].parts[0].play.velocity == 20 && back.tracks[0].parts[0].play.delay == -96);
+    CHECK(back.tracks[0].parts[0].play.program == 41 && back.tracks[0].parts[0].play.volume == 1 && back.tracks[0].parts[0].play.bank == 0);
+    CHECK(back.tracks[0].play.bank == 16384 && back.tracks[0].play.program == 128 && back.tracks[0].play.volume == 0);
     CHECK(playparams_neutral(&back.tracks[1].play) && playparams_neutral(&back.tracks[0].parts[1].play));
     CHECK(back.tracks[1].drum == 1 && back.tracks[0].drum == 0);               /* the Drum Track flag and the map */
     CHECK(back.drum_map.n == 3 && back.drum_map.sound[0].in == 36 && back.drum_map.sound[0].out == 60 && back.drum_map.sound[0].channel == 9);
@@ -341,23 +355,28 @@ static void test_rejects_bad_values(void) {
 
     /* play parameters: each number must be what the program allows; an older, shorter list leaves the rest off */
     {
-        static const struct { int v[5]; } bad[] = {{{97, 0, 0, 0, 0}}, {{-97, 0, 0, 0, 0}}, {{0, 128, 0, 0, 0}}, {{0, -128, 0, 0, 0}},
-                                                     {{0, 0, 401, 0, 0}}, {{0, 0, -1, 0, 0}}, {{0, 0, 0, 401, 0}}, {{0, 0, 0, 0, 7681}}, {{0, 0, 0, 0, -7681}}};
+        static const struct { int v[8]; } bad[] = {{{97, 0, 0, 0, 0, 0, 0, 0}}, {{-97, 0, 0, 0, 0, 0, 0, 0}}, {{0, 128, 0, 0, 0, 0, 0, 0}},
+                                                     {{0, -128, 0, 0, 0, 0, 0, 0}}, {{0, 0, 401, 0, 0, 0, 0, 0}}, {{0, 0, -1, 0, 0, 0, 0, 0}},
+                                                     {{0, 0, 0, 401, 0, 0, 0, 0}}, {{0, 0, 0, 0, 7681, 0, 0, 0}}, {{0, 0, 0, 0, -7681, 0, 0, 0}},
+                                                     {{0, 0, 0, 0, 0, 16385, 0, 0}}, {{0, 0, 0, 0, 0, -1, 0, 0}}, {{0, 0, 0, 0, 0, 0, 129, 0}},
+                                                     {{0, 0, 0, 0, 0, 0, -1, 0}}, {{0, 0, 0, 0, 0, 0, 0, 129}}, {{0, 0, 0, 0, 0, 0, 0, -1}}};
         for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
-            uint8_t body[20];
-            for (int k = 0; k < 5; k++) be32(body + 4 * k, (uint32_t)bad[i].v[k]);
-            CHECK(!part_with("PPLY", body, 20, &err));
-            uint8_t trak[40];
-            size_t tn = chunk(trak, "TPLY", body, 20);
+            uint8_t body[32];
+            for (int k = 0; k < 8; k++) be32(body + 4 * k, (uint32_t)bad[i].v[k]);
+            CHECK(!part_with("PPLY", body, 32, &err));
+            uint8_t trak[48];
+            size_t tn = chunk(trak, "TPLY", body, 32);
             r.n = 0; raw_song(&r, 480); raw_chunk(&r, "TRAK", trak, tn);
             CHECK(!raw_reads(&r, &back, &err) && strstr(err, "play parameter"));
         }
-        uint8_t ok[20] = {0};
+        uint8_t ok[32] = {0};
         be32(ok, (uint32_t)96); be32(ok + 4, (uint32_t)-127); be32(ok + 8, 400); be32(ok + 12, 1); be32(ok + 16, (uint32_t)(480 * 16));
-        CHECK(part_with("PPLY", ok, 20, &err));                                              /* every limit is allowed */
+        be32(ok + 20, 16384); be32(ok + 24, 128); be32(ok + 28, 128);
+        CHECK(part_with("PPLY", ok, 32, &err));                                              /* every limit is allowed */
+        CHECK(part_with("PPLY", ok, 20, &err));                                              /* and an older list of five is too */
         uint8_t shorter[8];
         be32(shorter, (uint32_t)12); be32(shorter + 4, (uint32_t)-30);                    /* only transpose and velocity */
-        uint8_t trak[40];
+        uint8_t trak[48];
         size_t tn = chunk(trak, "TPLY", shorter, 8);
         r.n = 0; raw_song(&r, 480); raw_chunk(&r, "TRAK", trak, tn);
         size_t psize;
@@ -522,8 +541,9 @@ static void check_invariants(const Song *s) {
         int ns = 0;
         sets[ns++] = &s->tracks[t].play;
         for (int q = 0; q < s->tracks[t].nparts && ns < 65; q++) sets[ns++] = &s->tracks[t].parts[q].play;
+        _Static_assert(sizeof(PlayParams) == PP_COUNT * sizeof(int), "the stored numbers are the parameters in order");
         for (int q = 0; q < ns; q++)
-            for (int w = 0; w < PP_COUNT; w++) CHECK(playparam_clamp(w, playparam_get(sets[q], w), s->ppqn) == playparam_get(sets[q], w));
+            for (int w = 0; w < PP_COUNT; w++) CHECK(playparam_stored_ok(w, ((const int *)sets[q])[w], s->ppqn));
     }
     CHECK(s->nsigs >= 0 && s->nsigs <= SIG_MAX && (s->nsigs == 0 || s->sigs[0].bar == 0));
     for (int i = 0; i < s->nsigs; i++) {

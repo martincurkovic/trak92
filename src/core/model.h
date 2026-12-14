@@ -31,7 +31,12 @@ typedef struct {
 /* The Inspector's play parameters (the handbook's chapter 4.2): a track and a part each have a set, and they change what is
  * played, never what is stored. 0 is always "off", so a zeroed set does nothing. compression and length are percent
  * (0 off, else 1-400: 50 halves, 200 doubles); transpose is semitones, velocity an offset, delay is ticks. */
-typedef struct { int transpose, velocity, compression, length, delay; } PlayParams;
+typedef struct {
+    int transpose, velocity, compression, length, delay;
+    /* What a part sends when it starts (the Inspector's Bank, Program and Volume): stored as the number sent plus one, so
+     * that 0 is off like the others. A part's own value, if it has one, wins over its track's; see playparams.h. */
+    int bank, program, volume;
+} PlayParams;
 /* A track's set and a part's set together: transpose, velocity and delay add, the percentages multiply. Neutral values:
  * 0, 0, 100, 100, 0. */
 typedef struct { int transpose, velocity, compression, length, delay; } PlayEffect;

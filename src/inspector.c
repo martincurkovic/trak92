@@ -34,7 +34,10 @@ static const PlayParams *params_of(const App *app, int track, int part, int col)
 
 /* How a value reads: 0 is "Off" for the percentages, a sign shows on the others. */
 static void value_text(int which, int value, char *out, size_t size) {
-    if (which == PP_COMPRESSION || which == PP_LENGTH) {
+    if (which >= PP_BANK) {                                 /* bank, program, volume: -1 is off, 0 is a real value */
+        if (value < 0) snprintf(out, size, "Off");
+        else snprintf(out, size, "%d", value);
+    } else if (which == PP_COMPRESSION || which == PP_LENGTH) {
         if (value == 0) snprintf(out, size, "Off");
         else snprintf(out, size, "%d%%", value);
     } else if (which == PP_DELAY || value == 0) {
@@ -88,7 +91,7 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
             pen_text(pen, c.x + 6, c.y + 3, text, BLACK, 1);
         }
     }
-    pen_text_small(pen, INSP_LABEL_X, INSP_HEADER_H + PP_COUNT * INSP_ROW_H + 2, "Type a number, Return applies. 0 is Off.", BLACK);
+    pen_text_small(pen, INSP_LABEL_X, INSP_HEADER_H + PP_COUNT * INSP_ROW_H + 2, "Type a number, Return applies. Delete: Off.", BLACK);
 }
 
 static void begin_edit_cell(App *app, Inspector *in, int track, int part) {
@@ -157,7 +160,7 @@ static int key_down(Panel *p, void *vapp, int key, int mods) {
     case SDLK_LEFT: case SDLK_RIGHT: case SDLK_TAB: if (part >= 0) in->col = 1 - in->col; return 1;
     case SDLK_RETURN: case SDLK_KP_ENTER: begin_edit_cell(app, in, track, part); return 1;
     case SDLK_DELETE: case SDLK_BACKSPACE:                  /* back to off */
-        app_set_play_param(app, track, in->col == INSP_PART ? part : -1, in->row, 0);
+        app_set_play_param(app, track, in->col == INSP_PART ? part : -1, in->row, playparam_off(in->row));
         return 1;
     default:
         if (digit >= 0 || minus) {

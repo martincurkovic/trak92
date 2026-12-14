@@ -153,7 +153,18 @@ play parameters of its own. **Structure > Freeze Play Parameters** makes them pe
 selected, the whole selected track) are rewritten as what they play, with loops written out and anything they would not
 play dropped, and the parameters are turned off; it sounds exactly the same. Freezing some parts of a track bakes in only
 their own parameters and leaves the track's set in force for all of them (it turns off only when every part of the track is
-frozen together). Not yet: the book's Program Change, Bank Select and Volume at the start of each part.
+frozen together).
+
+Below those five, the Inspector has **Bank**, **Program** and **Volume**: what a part sends to the instrument as it starts, so
+a part (even an empty one) can change the patch and the level. The track's values are the default for all its parts, and a
+part's own value for any one of the three replaces the track's for that part (a part can override just the volume). They are
+sent at the part's very first tick, ahead of everything else there and not delayed by Delay: Bank Select (two controllers,
+0 and 32, the bank number split into its two halves, 0-16383), then Program Change (numbered 1-128 as instruments show them),
+then Volume (controller 7, 0-127), on every channel the part's notes use (the track's channel for a part with no notes yet).
+Start the song in the middle of a part and the program, bank and volume it should be in are sent first, as for any controller.
+Entering a value sends it at once, so you can hear the patch as you pick it. Unlike the others, 0 is a real value here, so
+Delete turns one Off. A saved MIDI file holds them as ordinary events, and Freeze Play Parameters writes them into the part
+as events (a part keeps the track's if only some parts are frozen, with its own after them, so its own wins).
 
 **Tempo and time signature changes.** A song can change tempo and time signature as it goes. **View > Master Track**
 (Cmd+M) lists the changes in time order, one row each: its position (bar.beat.tick), what it is (Tempo or Signature) and

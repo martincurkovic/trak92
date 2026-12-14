@@ -14,7 +14,8 @@
  *           left out when the map is empty. Input notes are unique.
  *   TRAK    one per track, in order:
  *     TINF    u8 channel, u8 flags (1 mute, 2 solo, 4 Drum Track), u8 name length, name
- *     TPLY    the track's play parameters: i32 transpose, velocity, compression, length, delay (left out when all off)
+ *     TPLY    the track's play parameters: i32 transpose, velocity, compression, length, delay, bank, program, volume (left out when
+ *             all off; the last three are the number sent plus one, 0 being off; an older, shorter list leaves the rest off)
  *     PART    one per part, in order:
  *       PINF    i32 start, i32 length, i32 loop_len, u8 flags (1 mute), u8 name length, name
  *       PPLY    the part's play parameters, as TPLY

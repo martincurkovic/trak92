@@ -1,6 +1,7 @@
 #include "model.h"
 
 #include "drummap.h"
+#include "playparams.h"
 
 #include <limits.h>
 #include <stdlib.h>
@@ -302,7 +303,20 @@ int song_part_messages(const Song *s, int track, int part, Event **out, int *n) 
     const Track *t = &s->tracks[track];
     PlayEffect fx;
     play_effect(&t->play, &t->parts[part].play, &fx);
-    return part_messages_fx(&t->parts[part], &fx, out, n);
+    if (!part_messages_fx(&t->parts[part], &fx, out, n)) return 0;
+    Event patch[64];
+    int np = song_patch_events(s, track, part, patch, 64);
+    if (np == 0) return 1;
+    /* Bank, program and volume go first, ahead of everything else at the part's start (not delayed: they set the instrument
+     * up). Even a part with no notes sends them: that is how a blank part changes the patch. */
+    Event *all = malloc((size_t)(np + *n) * sizeof *all);
+    if (!all) { free(*out); *out = NULL; *n = 0; return 0; }
+    memcpy(all, patch, (size_t)np * sizeof *all);
+    if (*n) memcpy(all + np, *out, (size_t)*n * sizeof *all);
+    free(*out);
+    *out = all;
+    *n += np;
+    return 1;
 }
 
 int part_messages_fx(const Part *p, const PlayEffect *fx, Event **out, int *n) {

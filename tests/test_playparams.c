@@ -7,7 +7,16 @@
 #include "core/drummap.h"
 #include "core/mtk.h"
 #include "core/playparams.h"
+#include "core/scheduler.h"
 #include "core/smf.h"
+
+/* A set with only the five transforms (the rest off), for tests that do not care about the patch. */
+static PlayParams pp5(int transpose, int velocity, int compression, int length, int delay) {
+    PlayParams p;
+    memset(&p, 0, sizeof p);
+    p.transpose = transpose; p.velocity = velocity; p.compression = compression; p.length = length; p.delay = delay;
+    return p;
+}
 
 static Part make_part(int length) {
     Part p;
@@ -138,7 +147,8 @@ static void test_loops_and_combining(void) {
     part_free(&p);
 
     /* a track's set and a part's: transpose, velocity and delay add; compression and length multiply */
-    PlayParams track = {2, 10, 50, 0, 10}, part = {3, -4, 200, 50, 5};
+    PlayParams track = pp5(2, 10, 50, 0, 10);
+    PlayParams part = pp5(3, -4, 200, 50, 5);
     PlayEffect e;
     play_effect(&track, &part, &e);
     CHECK(e.transpose == 5 && e.velocity == 6 && e.compression == 100 && e.length == 50 && e.delay == 15);
@@ -147,7 +157,8 @@ static void test_loops_and_combining(void) {
     PlayParams zero = {0};
     play_effect(&zero, &zero, &e);
     CHECK(e.compression == 100 && e.length == 100);                                      /* zero is "off", not zero percent */
-    PlayParams slight = {0, 0, 1, 1, 0}, again = {0, 0, 1, 1, 0};
+    PlayParams slight = pp5(0, 0, 1, 1, 0);
+    PlayParams again = pp5(0, 0, 1, 1, 0);
     play_effect(&slight, &again, &e);
     CHECK(e.compression == 1 && e.length == 1);                                          /* never below 1 percent */
 }
@@ -168,6 +179,175 @@ static void test_bookkeeping(void) {
     CHECK(!playparams_neutral(&p));
     p = (PlayParams){0};
     CHECK(playparams_neutral(&p));
+}
+
+/* The bank, program and volume a part sends at its start. */
+static void test_patch_values(void) {
+    PlayParams p = {0};
+    CHECK(playparam_off(PP_TRANSPOSE) == 0 && playparam_off(PP_DELAY) == 0 && playparam_off(PP_BANK) == -1 &&
+          playparam_off(PP_PROGRAM) == -1 && playparam_off(PP_VOLUME) == -1);
+    CHECK(strcmp(playparam_name(PP_BANK), "Bank") == 0 && strcmp(playparam_name(PP_PROGRAM), "Program") == 0 && strcmp(playparam_name(PP_VOLUME), "Volume") == 0);
+    CHECK(PP_COUNT == 8 && playparam_get(&p, PP_BANK) == -1 && playparam_get(&p, PP_PROGRAM) == -1 && playparam_get(&p, PP_VOLUME) == -1);   /* off */
+    CHECK(playparam_set(&p, PP_VOLUME, 0, 480) && playparam_get(&p, PP_VOLUME) == 0 && p.volume == 1 && !playparams_neutral(&p));     /* 0 is a real volume */
+    CHECK(!playparam_set(&p, PP_VOLUME, 0, 480));
+    CHECK(playparam_set(&p, PP_VOLUME, 500, 480) && playparam_get(&p, PP_VOLUME) == 127);
+    CHECK(playparam_set(&p, PP_VOLUME, -1, 480) && playparam_get(&p, PP_VOLUME) == -1 && p.volume == 0);
+    CHECK(playparam_set(&p, PP_PROGRAM, 1, 480) && p.program == 1 && playparam_get(&p, PP_PROGRAM) == 1);                    /* shown from 1 */
+    CHECK(playparam_set(&p, PP_PROGRAM, 0, 480) == 0 && p.program == 1);                                                      /* 0 is brought up to 1 */
+    CHECK(playparam_set(&p, PP_PROGRAM, 999, 480) && playparam_get(&p, PP_PROGRAM) == 128 && p.program == 128);
+    CHECK(playparam_set(&p, PP_PROGRAM, -9, 480) && p.program == 0);
+    CHECK(playparam_set(&p, PP_BANK, 0, 480) && p.bank == 1 && playparam_get(&p, PP_BANK) == 0);
+    CHECK(playparam_set(&p, PP_BANK, 99999, 480) && playparam_get(&p, PP_BANK) == 16383 && p.bank == 16384);
+    CHECK(playparam_set(&p, PP_BANK, -50, 480) && p.bank == 0 && playparams_neutral(&p));
+    CHECK(playparam_stored_ok(PP_BANK, 16384, 480) && !playparam_stored_ok(PP_BANK, 16385, 480) && !playparam_stored_ok(PP_BANK, -1, 480));
+    CHECK(playparam_stored_ok(PP_PROGRAM, 128, 480) && !playparam_stored_ok(PP_PROGRAM, 129, 480));
+    CHECK(playparam_stored_ok(PP_VOLUME, 128, 480) && !playparam_stored_ok(PP_VOLUME, 129, 480) && !playparam_stored_ok(PP_VOLUME, -1, 480));
+    CHECK(playparam_stored_ok(PP_TRANSPOSE, -96, 480) && !playparam_stored_ok(PP_TRANSPOSE, 97, 480) && playparam_stored_ok(PP_COMPRESSION, 0, 480));
+}
+
+static Song patch_song(void) {
+    Song s;
+    song_init(&s, 480);
+    Track *a = song_add_track(&s, "A", 2);
+    Part *p0 = track_add_part(a, 0, 1920, "first");
+    part_add_note(p0, (Note){0, 480, 60, 100, 2});
+    part_add_note(p0, (Note){480, 480, 62, 100, 2});
+    Part *p1 = track_add_part(a, 1920, 1920, "second");
+    part_add_note(p1, (Note){0, 480, 64, 100, 5});                         /* a different channel */
+    part_add_note(p1, (Note){480, 480, 65, 100, 7});
+    track_add_part(a, 3840, 960, "blank");                                  /* no notes at all */
+    return s;
+}
+
+static int count_status(const Event *m, int n, int status) {
+    int k = 0;
+    for (int i = 0; i < n; i++) k += (m[i].b[0] & 0xF0) == status;
+    return k;
+}
+
+static void test_patch_messages(void) {
+    Song s = patch_song();
+    Event ev[64];
+    CHECK(song_patch_events(&s, 0, 0, ev, 64) == 0 && song_patch_events(&s, 9, 0, ev, 64) == 0);                    /* nothing set */
+
+    /* the track's values are every part's default: bank MSB, bank LSB, program, volume, in that order, on the part's channel */
+    playparam_set(&s.tracks[0].play, PP_BANK, 300, 480);                    /* 300 = 2 * 128 + 44 */
+    playparam_set(&s.tracks[0].play, PP_PROGRAM, 25, 480);
+    playparam_set(&s.tracks[0].play, PP_VOLUME, 100, 480);
+    int n = song_patch_events(&s, 0, 0, ev, 64);
+    CHECK(n == 4);
+    CHECK(ev[0].len == 3 && ev[0].b[0] == 0xB2 && ev[0].b[1] == 0 && ev[0].b[2] == 2);
+    CHECK(ev[1].len == 3 && ev[1].b[0] == 0xB2 && ev[1].b[1] == 32 && ev[1].b[2] == 44);
+    CHECK(ev[2].len == 2 && ev[2].b[0] == 0xC2 && ev[2].b[1] == 24);                                                 /* program 25 is sent as 24 */
+    CHECK(ev[3].len == 3 && ev[3].b[0] == 0xB2 && ev[3].b[1] == 7 && ev[3].b[2] == 100);
+    for (int i = 0; i < n; i++) CHECK(ev[i].tick == 0);
+
+    /* a part with notes on two channels sends to each (lowest first) */
+    n = song_patch_events(&s, 0, 1, ev, 64);
+    CHECK(n == 8 && ev[0].b[0] == 0xB5 && ev[3].b[0] == 0xB5 && ev[4].b[0] == 0xB7 && ev[6].b[0] == 0xC7);
+    /* one with no notes: the track's channel */
+    n = song_patch_events(&s, 0, 2, ev, 64);
+    CHECK(n == 4 && ev[0].b[0] == 0xB2);                                                                             /* the track's channel 3 */
+    s.tracks[0].channel = 9;
+    n = song_patch_events(&s, 0, 2, ev, 64);
+    CHECK(n == 4 && ev[0].b[0] == 0xB9 && ev[2].b[0] == 0xC9);
+    /* the track's own, from no part: every channel its parts use */
+    n = song_patch_events(&s, 0, -1, ev, 64);
+    CHECK(n == 12);
+
+    /* a part overrides one value and not the others; a bank alone sends only its two controllers */
+    playparam_set(&s.tracks[0].parts[0].play, PP_PROGRAM, 1, 480);
+    playparam_set(&s.tracks[0].parts[0].play, PP_VOLUME, 0, 480);
+    n = song_patch_events(&s, 0, 0, ev, 64);
+    CHECK(n == 4 && ev[2].b[0] == 0xC2 && ev[2].b[1] == 0 && ev[3].b[2] == 0 && ev[1].b[2] == 44);                  /* program 1, volume 0, the track's bank */
+    song_free(&s);
+    s = patch_song();
+    playparam_set(&s.tracks[0].parts[0].play, PP_BANK, 16383, 480);
+    n = song_patch_events(&s, 0, 0, ev, 64);
+    CHECK(n == 2 && ev[0].b[2] == 127 && ev[1].b[2] == 127);
+    playparam_set(&s.tracks[0].parts[0].play, PP_BANK, -1, 480);
+    playparam_set(&s.tracks[0].parts[0].play, PP_PROGRAM, 128, 480);
+    n = song_patch_events(&s, 0, 0, ev, 64);
+    CHECK(n == 1 && ev[0].len == 2 && ev[0].b[1] == 127);
+    CHECK(song_patch_events(&s, 0, 0, ev, 0) == 0);                                                                  /* no room: nothing written */
+    song_free(&s);
+}
+
+static void test_patch_in_the_stream(void) {
+    Song s = patch_song();
+    playparam_set(&s.tracks[0].play, PP_PROGRAM, 10, 480);
+    playparam_set(&s.tracks[0].parts[1].play, PP_PROGRAM, 20, 480);
+    playparam_set(&s.tracks[0].parts[1].play, PP_VOLUME, 64, 480);
+    s.tracks[0].play.delay = 100;                                        /* delay moves the notes, not the patch */
+
+    Event *m;
+    int n;
+    CHECK(song_part_messages(&s, 0, 0, &m, &n));
+    CHECK(m[0].b[0] == 0xC2 && m[0].b[1] == 9 && m[0].tick == 0);                                     /* first, at the part's start */
+    int first_note = -1;
+    for (int i = 0; i < n; i++) if ((m[i].b[0] & 0xF0) == 0x90) { first_note = m[i].tick; break; }
+    CHECK(first_note == 100 && count_status(m, n, 0xC0) == 1);
+    free(m);
+
+    CHECK(song_part_messages(&s, 0, 1, &m, &n));                                                     /* a program and volume of its own, on two channels */
+    CHECK(count_status(m, n, 0xC0) == 2 && m[0].b[0] == 0xC5 && m[0].b[1] == 19 && m[1].b[0] == 0xB5 && m[1].b[2] == 64);
+    free(m);
+
+    CHECK(song_part_messages(&s, 0, 2, &m, &n));                                                     /* a part with nothing in it still sends */
+    CHECK(n == 1 && m[0].b[0] == 0xC2 && m[0].b[1] == 9);
+    free(m);
+
+    /* looped: once, at the part's start, not on every pass */
+    s.tracks[0].parts[0].loop_len = 480;
+    CHECK(song_part_messages(&s, 0, 0, &m, &n));
+    CHECK(count_status(m, n, 0xC0) == 1 && count_status(m, n, 0x90) == 4);
+    free(m);
+
+    /* in what the song plays, with the right times, and from a start part-way through (chase) */
+    TaggedEvent *tagged;
+    CHECK(song_events_tagged(&s, 0, &tagged, &n));
+    int pcs = 0, at_second = 0;
+    for (int i = 0; i < n; i++) if ((tagged[i].e.b[0] & 0xF0) == 0xC0) { pcs++; at_second += tagged[i].e.tick == 1920; }
+    CHECK(pcs == 1 + 2 + 1 && at_second == 2);
+    free(tagged);
+    Schedule sc = {0};
+    CHECK(schedule_build(&s, 2400, &sc));                                                            /* inside the second part */
+    int c5 = 0, v5 = 0, c2 = 0;
+    for (int i = 0; i < sc.n; i++) {
+        const Event *e = &sc.items[i].msg;
+        if (sc.items[i].seconds > 0.0001) break;
+        if (e->b[0] == 0xC5 && e->b[1] == 19) c5++;
+        if (e->b[0] == 0xB5 && e->b[1] == 7 && e->b[2] == 64) v5++;
+        if (e->b[0] == 0xC2) c2++;
+    }
+    CHECK(c5 == 1 && v5 == 1 && c2 == 1);                                                            /* the latest of each, before the first note */
+    schedule_free(&sc);
+
+    /* a muted part sends nothing, as it plays nothing */
+    s.tracks[0].parts[1].mute = 1;
+    CHECK(song_events_tagged(&s, 0, &tagged, &n));
+    pcs = 0;
+    for (int i = 0; i < n; i++) pcs += (tagged[i].e.b[0] & 0xF0) == 0xC0 && tagged[i].e.tick == 1920;
+    CHECK(pcs == 0);
+    free(tagged);
+    s.tracks[0].parts[1].mute = 0;
+
+    /* a MIDI file holds them */
+    size_t size;
+    uint8_t *data = smf_write(&s, &size);
+    Song back;
+    const char *err;
+    CHECK(data && smf_read(data, size, &back, &err));
+    int pcs_back = 0, vols = 0;
+    for (int i = 0; i < back.tracks[0].parts[0].nevents; i++) {
+        const Event *e = &back.tracks[0].parts[0].events[i];
+        pcs_back += (e->b[0] & 0xF0) == 0xC0;
+        vols += (e->b[0] & 0xF0) == 0xB0 && e->b[1] == 7;
+    }
+    CHECK(pcs_back == 4 && vols == 2);
+    song_free(&back);
+    free(data);
+    song_free(&s);
 }
 
 static int same_messages(const Event *a, int na, const Event *b, int nb) {
@@ -194,8 +374,8 @@ static Song make_song(void) {
 
 static void test_song_level(void) {
     Song s = make_song();
-    s.tracks[0].play = (PlayParams){2, 5, 0, 50, 24};
-    s.tracks[0].parts[1].play = (PlayParams){1, 0, 50, 0, 0};
+    s.tracks[0].play = pp5(2, 5, 0, 50, 24);
+    s.tracks[0].parts[1].play = pp5(1, 0, 50, 0, 0);
     Event *m;
     int n;
     CHECK(song_part_messages(&s, 0, 0, &m, &n));
@@ -263,9 +443,9 @@ static void test_song_level(void) {
 
 static void test_freeze(void) {
     Song s = make_song();
-    s.tracks[0].play = (PlayParams){2, 5, 0, 50, 24};
-    s.tracks[0].parts[0].play = (PlayParams){1, -3, 0, 0, 10};
-    s.tracks[0].parts[1].play = (PlayParams){-2, 0, 80, 0, 0};
+    s.tracks[0].play = pp5(2, 5, 0, 50, 24);
+    s.tracks[0].parts[0].play = pp5(1, -3, 0, 0, 10);
+    s.tracks[0].parts[1].play = pp5(-2, 0, 80, 0, 0);
     Event *before[2], *after[2];
     int nbefore[2], nafter[2];
     for (int i = 0; i < 2; i++) CHECK(song_part_messages(&s, 0, i, &before[i], &nbefore[i]));
@@ -287,9 +467,9 @@ static void test_freeze(void) {
     /* only some parts: they take their own parameters, and the track's stay for everyone */
     song_free(&s);
     s = make_song();
-    s.tracks[0].play = (PlayParams){2, 0, 0, 0, 0};
-    s.tracks[0].parts[0].play = (PlayParams){1, 5, 0, 0, 0};
-    s.tracks[0].parts[1].play = (PlayParams){0, 0, 0, 50, 0};
+    s.tracks[0].play = pp5(2, 0, 0, 0, 0);
+    s.tracks[0].parts[0].play = pp5(1, 5, 0, 0, 0);
+    s.tracks[0].parts[1].play = pp5(0, 0, 0, 50, 0);
     for (int i = 0; i < 2; i++) CHECK(song_part_messages(&s, 0, i, &before[i], &nbefore[i]));
     int only[] = {0};
     CHECK(playparams_freeze(&s, 0, only, 1) == 1);
@@ -322,10 +502,57 @@ static void test_freeze(void) {
     song_free(&s);
 }
 
+static void test_freeze_patch(void) {
+    Song s = patch_song();
+    playparam_set(&s.tracks[0].play, PP_PROGRAM, 10, 480);
+    playparam_set(&s.tracks[0].play, PP_VOLUME, 90, 480);
+    playparam_set(&s.tracks[0].parts[1].play, PP_PROGRAM, 20, 480);
+    playparam_set(&s.tracks[0].parts[1].play, PP_BANK, 5, 480);
+    Event *before[3], *after[3];
+    int nbefore[3], nafter[3];
+    for (int i = 0; i < 3; i++) CHECK(song_part_messages(&s, 0, i, &before[i], &nbefore[i]));
+
+    /* every part: what each sends is the same, but now it is in the part, and the settings are off */
+    CHECK(playparams_freeze(&s, 0, NULL, 0) == 4);                        /* three parts and the track's set */
+    CHECK(playparams_neutral(&s.tracks[0].play) && playparams_neutral(&s.tracks[0].parts[1].play));
+    for (int i = 0; i < 3; i++) {
+        CHECK(song_part_messages(&s, 0, i, &after[i], &nafter[i]));
+        CHECK(same_messages(before[i], nbefore[i], after[i], nafter[i]));
+        free(after[i]);
+        free(before[i]);
+    }
+    CHECK(s.tracks[0].parts[2].nevents == 2 && s.tracks[0].parts[2].events[0].b[0] == 0xC2 && s.tracks[0].parts[2].events[0].b[1] == 9);   /* the blank part holds its program and volume */
+    CHECK(s.tracks[0].parts[1].events[0].b[0] == 0xB5 && s.tracks[0].parts[1].events[0].b[2] == 0);                                       /* its bank first */
+    song_free(&s);
+
+    /* only some: the part's own are baked, the track's stay and still apply to all; the result is the same */
+    s = patch_song();
+    playparam_set(&s.tracks[0].play, PP_PROGRAM, 10, 480);
+    playparam_set(&s.tracks[0].play, PP_VOLUME, 90, 480);
+    playparam_set(&s.tracks[0].parts[1].play, PP_PROGRAM, 20, 480);
+    for (int i = 0; i < 3; i++) CHECK(song_part_messages(&s, 0, i, &before[i], &nbefore[i]));
+    int only[] = {1};
+    CHECK(playparams_freeze(&s, 0, only, 1) == 1);
+    CHECK(s.tracks[0].play.program == 10 && playparams_neutral(&s.tracks[0].parts[1].play));
+    for (int i = 0; i < 3; i++) {
+        CHECK(song_part_messages(&s, 0, i, &after[i], &nafter[i]));
+        free(after[i]);
+    }
+    /* part 1 now sends the track's program (10) first and then its own baked one (20), so the last program it sends is 20 */
+    CHECK(song_part_messages(&s, 0, 1, &after[1], &nafter[1]));
+    int last_program = -1;
+    for (int i = 0; i < nafter[1]; i++) if ((after[1][i].b[0] & 0xF0) == 0xC0 && after[1][i].b[0] == 0xC5) last_program = after[1][i].b[1];
+    CHECK(last_program == 19);
+    free(after[1]);
+    for (int i = 0; i < 3; i++) free(before[i]);
+    song_free(&s);
+}
+
 static void test_file(void) {
     Song s = make_song();
-    s.tracks[0].play = (PlayParams){-7, 12, 150, 75, -48};
-    s.tracks[0].parts[1].play = (PlayParams){96, -127, 400, 1, 7680};
+    s.tracks[0].play = pp5(-7, 12, 150, 75, -48);
+    s.tracks[0].parts[1].play = (PlayParams){96, -127, 400, 1, 7680, 16384, 128, 128};
+    s.tracks[0].play.bank = 1; s.tracks[0].play.program = 25; s.tracks[0].play.volume = 101;
     size_t size;
     uint8_t *data = mtk_write(&s, NULL, &size);
     Song back;
@@ -343,8 +570,12 @@ int main(void) {
     test_each_parameter();
     test_loops_and_combining();
     test_bookkeeping();
+    test_patch_values();
+    test_patch_messages();
+    test_patch_in_the_stream();
     test_song_level();
     test_freeze();
+    test_freeze_patch();
     test_file();
     return finish();
 }
