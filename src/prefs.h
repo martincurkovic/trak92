@@ -12,6 +12,8 @@
 typedef struct {
     int tips;                       /* hover help on */
     int remember_zoom;              /* keep the Arrange zoom for next time */
+    int play_last;                  /* Play starts where playback last began (see app.c: play_pressed) */
+    int play_selection;             /* Play starts at the selected part, when there is one */
     int reverse_scroll;             /* the wheel and trackpad scroll the other way (for "natural" scrolling) */
     double arrange_zoom;            /* pixels per tick, one of Arrange's steps; 0: the default */
     int autosave_minutes;           /* 0 off, else 2-30 (the book's range) */

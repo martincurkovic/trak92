@@ -100,6 +100,8 @@ typedef struct {
                                          DRAG_TRIMSTART: how much later the starts would be */
     int ruler_dragged;
     Rect band;                        /* DRAG_BAND, in canvas coordinates */
+    int band_tick;                    /* where the band began in time ... */
+    double band_row;                  /* ... and in tracks (a fraction through a row), so scrolling carries it along */
     PartRef base[ARR_MAX_SEL]; int nbase;        /* what was selected before a Shift-band began */
     int grab;                         /* DRAG_*THUMB: pixels from the thumb's start to the press */
 } Arrange;

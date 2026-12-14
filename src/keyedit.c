@@ -375,8 +375,11 @@ static void drag_slope(App *app, KeyEdit *k, int h, int x, int y) {
 }
 
 static void update_band(KeyEdit *k, const Part *part, int x, int y) {
-    int x0 = imin(k->press_x, x), y0 = imin(k->press_y, y);
-    k->band = rect_make(x0, y0, imax(1, abs(x - k->press_x)), imax(1, abs(y - k->press_y)));
+    /* The corner where the press was is held in ticks and pitch, not pixels, so a view scrolling at the edge carries it along. */
+    int ax = KEY_W + (int)lround((k->band_tick - k->first_tick) * ppt(k));
+    int ay = KEY_TOP + (int)lround((k->top_pitch - k->band_pitch) * row_h(k));
+    int x0 = imin(ax, x), y0 = imin(ay, y);
+    k->band = rect_make(x0, y0, imax(1, abs(x - ax)), imax(1, abs(y - ay)));
     clear_selection(k);
     for (int i = 0; i < part->nnotes; i++) {
         Rect r = keyedit_note_rect(k, &part->notes[i]);
@@ -726,7 +729,15 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
         }
     }
 
-    if (k->drag == KD_BAND) pen_frame(pen, k->band, BLACK);
+    if (k->drag == KD_BAND) {                                       /* drawn only where the grid is, though it may start outside it */
+        Rect shown = rect_clip(k->band, rect_make(KEY_W, KEY_TOP, grid_w - KEY_W, grid_h - KEY_TOP));
+        if (shown.w > 0 && shown.h > 0) {
+            pen_hline(pen, shown.x, shown.y, shown.w, BLACK);
+            pen_hline(pen, shown.x, rect_bottom(shown) - 1, shown.w, BLACK);
+            pen_vline(pen, shown.x, shown.y, shown.h, BLACK);
+            pen_vline(pen, rect_right(shown) - 1, shown.y, shown.h, BLACK);
+        }
+    }
 
     /* A dotted column reads on top of both black notes and the white grid. */
     int x = KEY_W + (int)floor(((int)app->player.playhead - part->start - k->first_tick) * ppt(k));
@@ -890,6 +901,8 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
     k->drag = KD_PENDING;
     k->press_x = x;
     k->press_y = y;
+    k->band_tick = k->first_tick + (x - KEY_W) / ppt(k);
+    k->band_pitch = k->top_pitch - (double)(y - KEY_TOP) / row_h(k);
     k->base_selected = shift;
     if (shift) {
         if (flags_grow(&k->base, &k->cbase, part->nnotes))

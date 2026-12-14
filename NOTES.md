@@ -331,3 +331,9 @@ do nothing extra. `app_animating` is true while a lamp is lit so it is repainted
 the main loop wakes every 40 ms (it repaints only on activity, or every half second as before) so the lamp comes on with the message.
 Messages sent to a sink the app was not given by the platform (tests' capture sinks) are not counted.
 
+**Rubber bands** (Arrange's and Key Edit's) hold the corner where the press began as a place in the music (a tick, and a track or
+pitch with a fraction), not as pixels, and turn it into pixels each time (`band_tick` / `band_row`, `band_tick` / `band_pitch`).
+That is what lets the view scroll under a band at the edge of a window: with the corner in pixels it stayed on the screen while the
+music moved, so what had been swept (and was now off the edge) fell out of the selection. The band is drawn clipped to the grid
+but selects against the unclipped rectangle.
+

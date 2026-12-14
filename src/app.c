@@ -697,6 +697,17 @@ static void play_from(App *app, int tick) {
     play(app);
 }
 
+/* The Play button, Space and Return: from where the song is, unless Preferences says Play starts from the selection or from the last
+ * start position (the selection first, when there is one). Recording takes its own start, so these do not apply to it. */
+static void play_pressed(App *app) {
+    if (!app->armed && !app->recording) {
+        int at = app->prefs.play_selection ? selection_start(app) : -1;
+        if (at < 0 && app->prefs.play_last) at = app->last_start;
+        if (at >= 0) app->player.playhead = at;
+    }
+    play(app);
+}
+
 /* Where the selection begins: the front Key Edit's part, or else the earliest selected part in Arrange; -1 if there is none. */
 static int selection_start(const App *app) {
     const Panel *top = wm_top(&app->wm);
@@ -1177,7 +1188,8 @@ static void preferences_dialog(App *app) {
     app->editing_tempo = 0;
     app->menubar.open = -1;
     wm_add(&app->wm, prefsdialog_new(app->canvas_w, app->canvas_h, app->tips.enabled,
-                                     app->prefs.remember_zoom, app->prefs.reverse_scroll, app->prefs.autosave_minutes));
+                                     app->prefs.remember_zoom, app->prefs.reverse_scroll, app->prefs.play_last, app->prefs.play_selection,
+                                     app->prefs.autosave_minutes));
 }
 
 static void apply_drum_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]);
@@ -1709,7 +1721,7 @@ static void button(App *app, int which) {
     case BTN_REWIND: seek(app, app->player.playhead - before.bar_ticks); break;
     case BTN_FORWARD: seek(app, app->player.playhead + here.bar_ticks); break;
     case BTN_STOP: stop(app, 0); break;
-    case BTN_PLAY: if (app->player.playing) stop(app, 0); else play(app); break;
+    case BTN_PLAY: if (app->player.playing) stop(app, 0); else play_pressed(app); break;
     case BTN_RECORD: record_button(app); break;
     case BTN_PUNCH_IN: case BTN_PUNCH_OUT: toggle_punch(app, which); break;
     case BTN_CLICK: app->metronome = !app->metronome; app->player.metronome = app->metronome; break;
@@ -2139,12 +2151,14 @@ static void pump(App *app) {
     int prefs_answer = prefs ? prefsdialog_result(prefs) : 0;
     if (prefs_answer) {
         if (prefs_answer > 0) {
-            int tips = 1, remember = 1, reverse = 0, minutes = 0;
-            prefsdialog_values(prefs, &tips, &remember, &reverse, &minutes);
+            int tips = 1, remember = 1, reverse = 0, play_last = 0, play_selection = 0, minutes = 0;
+            prefsdialog_values(prefs, &tips, &remember, &reverse, &play_last, &play_selection, &minutes);
             app->tips.enabled = tips != 0;
             if (!app->tips.enabled) tips_dismiss(&app->tips);
             app->prefs.remember_zoom = remember != 0;
             app->prefs.reverse_scroll = reverse != 0;
+            app->prefs.play_last = play_last != 0;
+            app->prefs.play_selection = play_selection != 0;
             app->prefs.autosave_minutes = minutes;
             app->last_autosave = clock_now();               /* a fresh interval for a new setting */
             app_save_prefs(app);
@@ -2493,7 +2507,7 @@ static int handle_key(App *app, int key, int mods) {
     }
     switch (key) {
     case SDLK_KP_MULTIPLY: toggle_record(app); return 1;
-    case SDLK_RETURN: case SDLK_KP_ENTER: if (!app->player.playing) play(app); return 1;
+    case SDLK_RETURN: case SDLK_KP_ENTER: if (!app->player.playing) play_pressed(app); return 1;
     case SDLK_KP_DIVIDE: case SDLK_SLASH: toggle_cycle(app); return 1;
     case SDLK_SPACE: button(app, BTN_PLAY); return 1;
     case SDLK_ESCAPE: stop(app, 0); return 1;

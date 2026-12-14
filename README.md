@@ -273,7 +273,10 @@ every key but the dialog's are out of reach. Undoing back to the saved state sti
 as changed (the safe way to be wrong).
 
 **Preferences...** (Options) has these settings: **Hover Help** on or off, **Remember the Arrange zoom**, **Reverse the
-scroll direction** (the wheel and trackpad scroll the other way, in Arrange and in the editors) and
+scroll direction** (the wheel and trackpad scroll the other way, in Arrange and in the editors), **Play starts from the last start
+position** and **Play starts from the selection** (they change what the Play button, Space and Return do: back to where playing
+last began, or to the start of the selected part, which wins when both are on and something is selected; recording is not
+affected) and
 **Auto save** every 2-30 minutes (0 turns it off). They are kept in a plain text file,
 `~/Library/Application Support/Miditrak/preferences`, together with the recent-file list; with no home directory
 none of it is written. **Auto save** writes a backup copy of a song with unsaved changes to the same folder

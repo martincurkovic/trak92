@@ -1303,6 +1303,8 @@ static void test_preferences(void) {
     app_mouse_down(&app, c.x + 16, c.y + 22 + 26 + 6);
     app_mouse_up(&app, c.x + 16, c.y + 22 + 26 + 6);
     app_key(&app, SDLK_TAB, 0);                               /* reverse scroll */
+    app_key(&app, SDLK_TAB, 0);                               /* play from the last start */
+    app_key(&app, SDLK_TAB, 0);                               /* play from the selection */
     app_key(&app, SDLK_TAB, 0);                               /* the minutes field */
     app_key(&app, SDLK_5, 0);
     app_key(&app, SDLK_RETURN, 0);
@@ -7168,6 +7170,34 @@ static void test_play_options(void) {
     app_key(&app, SDLK_SPACE, 0);
     CHECK(!app.player.playing);
 
+    /* The Preferences switches change what the Play button, Space and Return do: from the song position unless asked otherwise */
+    while (wm_top(&app.wm)) wm_remove(&app.wm, wm_top(&app.wm));
+    arrange_select_none(&app.arrange);
+    app.prefs.play_last = 1;
+    app.player.playhead = 4000;
+    app_key(&app, SDLK_SPACE, 0);                                                   /* last start: the 5000 of the last play */
+    CHECK(app.player.playing && app.player.start_tick == 5000);
+    app_key(&app, SDLK_SPACE, 0);
+    app.player.playhead = 4000;
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.player.playing && app.player.start_tick == 5000);
+    app_key(&app, SDLK_SPACE, 0);
+    app.prefs.play_selection = 1;
+    app.player.playhead = 4000;
+    app_key(&app, SDLK_SPACE, 0);                                                   /* nothing selected: still the last start */
+    CHECK(app.player.playing && app.player.start_tick == 5000);
+    app_key(&app, SDLK_SPACE, 0);
+    arrange_select(&app.arrange, &(PartRef){2, 1}, 1);
+    app.player.playhead = 4000;
+    app_key(&app, SDLK_SPACE, 0);                                                   /* a selection wins */
+    CHECK(app.player.playing && app.player.start_tick == 3000);
+    app_key(&app, SDLK_SPACE, 0);
+    app.prefs.play_last = app.prefs.play_selection = 0;
+    app.player.playhead = 4000;
+    app_key(&app, SDLK_SPACE, 0);                                                   /* both off: from the song position, as ever */
+    CHECK(app.player.playing && app.player.start_tick == 4000);
+    app_key(&app, SDLK_SPACE, 0);
+
     /* not while recording */
     app.recording = 1;
     app_action(&app, A_PLAY_SELECTION);
@@ -7201,6 +7231,57 @@ static void test_adjacent_notes(void) {
         CHECK(solid == r.h);
         CHECK(gap_black < r.h);                                                                  /* the pixel before the next note is not ink */
     }
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* A rubber band keeps its starting corner in the music, not on the screen: while the view scrolls at an edge it stays where it began. */
+static void test_band_survives_scrolling(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    NoteSpec specs[] = {{100, 120, 60}, {3000, 120, 60}, {5000, 120, 60}, {60000, 120, 60}};
+    Part *part = set_notes(&app, specs, 4);
+    app_open_key_edit(&app, 2, 0);
+    Panel *p = wm_find(&app.wm, PANEL_KEY);
+    KeyEdit *k = p->data;
+    k->first_tick = 0;
+    app_draw(&app, &fb);
+    Rect c = chrome_content(p->rect);
+    Rect r = keyedit_note_rect(k, &part->notes[0]);
+    int right = c.w - KEY_SCROLL - 2;
+
+    kdown(&app, p, KEY_W + 1, r.y - 2);                                    /* from empty grid at the very start, just above the notes' row */
+    CHECK(k->drag == KD_PENDING);
+    kmove(&app, p, right, r.y + r.h + 2);                                  /* drag across to the right edge and hold there */
+    CHECK(k->drag == KD_BAND);
+    for (int i = 0; i < 700 && k->first_tick < 6000; i++) app_update(&app);
+    CHECK(k->first_tick >= 6000);                                          /* the view has run on a long way */
+    app_draw(&app, &fb);
+    int sel[8], n = keyedit_selection(p, &app.song.tracks[2].parts[0], sel, 8);
+    CHECK(n == 3 && sel[0] == 0 && sel[1] == 1 && sel[2] == 2);           /* everything the band has swept, including what is off the left now */
+    CHECK(k->band.x < KEY_W && rect_right(k->band) >= right - 2);          /* its corner is still back where it began */
+    kup(&app, p, right, r.y + r.h + 2);
+    CHECK(keyedit_selection(p, &app.song.tracks[2].parts[0], sel, 8) == 3);
+
+    /* the same in Arrange: from empty space below the tracks, up and out to the right edge, sweeping parts that scroll away */
+    wm_remove(&app.wm, p);
+    track_add_part(&app.song.tracks[0], 60000, 480, "far");
+    app.arrange.scroll_tick = 0;
+    app.arrange.last_click_time = 0;
+    app_draw(&app, &fb);
+    int below = row_py(&app, app.song.ntracks + 1), top = row_py(&app, 0);
+    int edge = app.arrange.content.x + app.arrange.content.w - 20;
+    app_mouse_down(&app, part_px(&app, 100), below);
+    CHECK(app.arrange.drag == DRAG_BAND);
+    app_mouse_move(&app, edge, top);
+    for (int i = 0; i < 900 && app.arrange.scroll_tick < 9000; i++) app_update(&app);
+    CHECK(app.arrange.scroll_tick >= 9000);
+    app_draw(&app, &fb);
+    app_mouse_up(&app, edge, top);
+    int picked = 0;
+    for (int t = 0; t < 4; t++) if (arrange_is_selected(&app.arrange, t, 0)) picked++;
+    CHECK(picked == 4 && !arrange_is_selected(&app.arrange, 0, 1));         /* the four parts it swept, not the far one */
     fb_free(&fb);
     app_close(&app);
 }
@@ -7716,7 +7797,7 @@ int main(int argc, char **argv) {
     if (WANT("kzoom")) test_keyedit_zoom();
     if (WANT("edgescroll")) test_edge_scroll();
     if (WANT("grid")) test_arrange_bar_grid();
-    if (WANT("look")) { test_part_look(); test_part_shadow_and_dashes(); test_loop_handle_floor(); test_part_inversion(); test_part_name_clipped(); test_shorten_ghost_visible(); test_adjacent_notes(); }
+    if (WANT("look")) { test_part_look(); test_part_shadow_and_dashes(); test_loop_handle_floor(); test_part_inversion(); test_part_name_clipped(); test_shorten_ghost_visible(); test_adjacent_notes(); test_band_survives_scrolling(); }
     if (WANT("cursor")) test_part_cursor();
     if (WANT("cycle")) { test_locators_and_cycle(); test_locator_flags(); }
     if (WANT("cyclerun")) test_cycle_playback();

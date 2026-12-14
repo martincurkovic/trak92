@@ -906,8 +906,10 @@ static void update_start_drag(Arrange *a, const Song *song, int lx) {
 
 /* The rubber band, and the parts it picks (canvas coordinates, like the band itself). */
 static void update_band(Arrange *a, const Song *song, const Layout *l, int x, int y) {
-    int x0 = imin(a->press_x, x), y0 = imin(a->press_y, y);
-    a->band = rect_make(x0, y0, imax(1, abs(x - a->press_x)), imax(1, abs(y - a->press_y)));
+    int ax = a->content.x + x_of(a, a->band_tick);
+    int ay = a->content.y + l->rows.y + (int)lround((a->band_row - a->first_track) * row_h(a));
+    int x0 = imin(ax, x), y0 = imin(ay, y);
+    a->band = rect_make(x0, y0, imax(1, abs(x - ax)), imax(1, abs(y - ay)));
     Rect band = rect_make(a->band.x - a->content.x, a->band.y - a->content.y, a->band.w, a->band.h);
     arrange_select_none(a);
     for (int k = 0; k < a->nbase; k++) sel_add(a, a->base[k].track, a->base[k].part);
@@ -1098,6 +1100,8 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
         a->drag = DRAG_BAND;
         a->press_x = x;
         a->press_y = y;
+        a->band_tick = tick_of(a, lx);
+        a->band_row = a->first_track + (double)(ly - l.rows.y) / row_h(a);
         a->band = rect_make(x, y, 0, 0);
         a->nbase = 0;
         if (mods & ARR_MOD_SHIFT) a->nbase = arrange_selection(a, song, a->base, ARR_MAX_SEL);

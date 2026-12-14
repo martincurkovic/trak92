@@ -62,7 +62,8 @@ typedef struct {
     Note *orig; int norig;       /* the part's notes as they were when the drag began */
     int *drag_idx; int ndrag;    /* the notes being moved or resized */
     int press_x, press_y, grab;  /* where the press began; thumb drags: offset into the thumb */
-    Rect band;                   /* KD_BAND, panel-local */
+    Rect band;                   /* KD_BAND, panel-local, as the view is now (it may reach outside the grid) */
+    double band_tick, band_pitch;   /* where the band began, in time and pitch, so that it stays there while the view scrolls under it */
     int base_selected;           /* a Shift-band keeps what was selected before */
     unsigned char *base; int cbase;
     Rect field[KF_COUNT];        /* where the typeable info fields were drawn (panel-local; w == 0: not shown) */
