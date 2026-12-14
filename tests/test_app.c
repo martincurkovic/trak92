@@ -4452,19 +4452,19 @@ static __attribute__((noinline)) void test_tooltip_timing(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
-    app.tips.delay = 0.12;
+    app.tips.delay = 0.5;
     app_draw(&app, &fb);
     Rect b = app.arrange.button[BTN_PLAY];
     CHECK(!app_waiting_for_tip(&app));                       /* no pointer yet */
     app_mouse_move(&app, b.x + 5, b.y + 5);
     app_draw(&app, &fb);
     CHECK(app_waiting_for_tip(&app) && tips_current(&app.tips, clock_now(), NULL) == NULL);   /* not yet: the pointer must rest */
-    sleep_ms(60);
+    sleep_ms(250);
     app_mouse_move(&app, b.x + 6, b.y + 5);                  /* moving about restarts the wait */
     app_draw(&app, &fb);
-    sleep_ms(80);
+    sleep_ms(300);                                           /* more than the wait since the first move, less since the second: 200 ms either way for a slow machine */
     CHECK(tips_current(&app.tips, clock_now(), NULL) == NULL && app_waiting_for_tip(&app));
-    sleep_ms(80);
+    sleep_ms(300);
     app_draw(&app, &fb);
     CHECK(has(tips_current(&app.tips, clock_now(), NULL), "Play") && !app_waiting_for_tip(&app));
     app_mouse_move(&app, b.x + 8, b.y + 8);                  /* still inside: stays up */
