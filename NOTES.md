@@ -1,6 +1,6 @@
-# midi-sequencer
+# Miditrak
 
-Working title only. Name TBD.
+Working title: Miditrak. The name may still change.
 
 ## Goal
 

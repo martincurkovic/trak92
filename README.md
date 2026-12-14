@@ -1,36 +1,36 @@
-# midi-sequencer
+# Miditrak
 
 A MIDI-only linear sequencer in the spirit of Cubase 1.x/2.x (Atari ST and 68k
 Mac, 1989-1993), with a Mac System 7 look. No audio, no plugins, no notation.
 Plain C11 + SDL2, macOS only, about 175 KB plus the system SDL library.
 
-Working title. See `NOTES.md` for the goals and decisions, and `TODO.md` for what is next.
+Miditrak is a working title. See `NOTES.md` for the goals and decisions, and `TODO.md` for what is next.
 
 ## Build and run
 
 Needs SDL2 (`brew install sdl2`) and the Xcode command-line tools.
 
-    make              build ./build/mseq
+    make              build ./build/miditrak
     make test         engine + pure-logic + app tests; no window needed
     make SAN=1        UBSan on the app, AddressSanitizer on the tests
     make clean        do this after switching SAN on or off: make does not
                       track flags, and mixed objects fail to link
 
-    ./build/mseq                         run, with a built-in four-bar demo song
-    ./build/mseq song.mid                open a file
-    ./build/mseq --midi NAME             send to the MIDI destination matching NAME
-    ./build/mseq --midi-in NAME          record from the source matching NAME
-    ./build/mseq --list-midi             list destinations and sources
+    ./build/miditrak                         run, with a built-in four-bar demo song
+    ./build/miditrak song.mid                open a file
+    ./build/miditrak --midi NAME             send to the MIDI destination matching NAME
+    ./build/miditrak --midi-in NAME          record from the source matching NAME
+    ./build/miditrak --list-midi             list destinations and sources
 
-    ./build/mseq --shot out.bmp 640x480  render one frame to a BMP, no window
-    ./build/mseq --shot out.bmp 640x480 3   ... with menu 3 (Options) open
-    ./build/mseq --shot out.bmp 640x480 key drum list open save ask
-                                         ... with windows open: editors, the Open and
-                                         Save As dialogs, the unsaved-changes alert
-    ./build/mseq --bench                 time draw / present / live-resize steps
+    ./build/miditrak --shot out.bmp 640x480  render one frame to a BMP, no window
+    ./build/miditrak --shot out.bmp 640x480 3   ... with menu 3 (Options) open
+    ./build/miditrak --shot out.bmp 640x480 key drum list open save ask
+                                              ... with windows open: editors, the Open and
+                                              Save As dialogs, the unsaved-changes alert
+    ./build/miditrak --bench                 time draw / present / live-resize steps
 
-By default the app offers a virtual MIDI output called "midi-sequencer" (point a
-synth at it) and a virtual input called "midi-sequencer in". Do not route the
+By default the app offers a virtual MIDI output called "Miditrak" (point a
+synth at it) and a virtual input called "Miditrak in". Do not route the
 output back into the input: thru would feed back.
 
 ## Using it
@@ -257,7 +257,7 @@ not, that is a real failure.
 
 Working and usable for simple work: Arrange, the transport, recording (three modes) with
 thru and a metronome, Key / Drum / List Edit, file dialogs, snapshot undo. Open a file with
-the dialog or `./build/mseq file.mid`.
+the dialog or `./build/miditrak file.mid`.
 
 Known limits:
 - Mute and solo are live, but any other edit made while the song is playing (notes, parts, tracks) is heard from

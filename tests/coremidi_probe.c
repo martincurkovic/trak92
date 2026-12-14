@@ -10,8 +10,8 @@ int coremidi_works(int seconds) {
     for (int i = 0; i < seconds * 4; i++) {
         MIDIClientRef c = 0;
         MIDIEndpointRef src = 0;
-        OSStatus a = MIDIClientCreate(CFSTR("mseq-test-probe"), NULL, NULL, &c);
-        OSStatus b = a == noErr ? MIDISourceCreateWithProtocol(c, CFSTR("mseq-test-probe-src"),
+        OSStatus a = MIDIClientCreate(CFSTR("miditrak-test-probe"), NULL, NULL, &c);
+        OSStatus b = a == noErr ? MIDISourceCreateWithProtocol(c, CFSTR("miditrak-test-probe-src"),
                                                                kMIDIProtocol_1_0, &src) : a;
         if (b == noErr) { MIDIEndpointDispose(src); MIDIClientDispose(c); return 1; }
         if (a == noErr) MIDIClientDispose(c);

@@ -25,9 +25,9 @@ APP_SRC := src/main.c src/app.c src/demo.c src/arrange.c src/menu.c src/screen.c
            src/geometry.c $(CORE_ALL)
 APP_OBJ := $(APP_SRC:src/%.c=$(BUILD)/%.o)
 
-all: $(BUILD)/mseq
+all: $(BUILD)/miditrak
 
-$(BUILD)/mseq: $(APP_OBJ)
+$(BUILD)/miditrak: $(APP_OBJ)
 	$(CC) $(LDFLAGS) -o $@ $^ $(SDL_LIBS) -framework CoreMIDI -framework CoreFoundation
 
 $(BUILD)/%.o: src/%.c $(wildcard src/*.h src/core/*.h) | $(BUILD)

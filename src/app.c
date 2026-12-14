@@ -57,7 +57,7 @@ int app_init(App *app, const AppOptions *options) {
 
     if (options->open_midi) {
         app->midi = options->midi_match ? midiout_open_port(options->midi_match)
-                                        : midiout_open_virtual("midi-sequencer");
+                                        : midiout_open_virtual("Miditrak");
         if (!app->midi) {
             if (options->midi_match && midiout_last_error() == 0)
                 fprintf(stderr, "MIDI unavailable: no destination matching \"%s\"; playing silently\n",
@@ -71,7 +71,7 @@ int app_init(App *app, const AppOptions *options) {
     inbox_init(&app->inbox);
     if (options->open_midi) {
         app->midi_in = options->midi_in_match ? midiin_open_port(options->midi_in_match, &app->inbox)
-                                              : midiin_open_virtual("midi-sequencer in", &app->inbox);
+                                              : midiin_open_virtual("Miditrak in", &app->inbox);
         if (!app->midi_in) {
             if (options->midi_in_match && midiin_last_error() == 0)
                 fprintf(stderr, "MIDI input unavailable: no source matching \"%s\"; recording needs it\n",
@@ -846,7 +846,7 @@ static const char *base_name(const char *path) {
 static void ask(App *app, int kind, const char *message, int n, const char *const *labels, int def, int cancel) {
     app->editing_tempo = 0;
     app->menubar.open = -1;
-    if (wm_add(&app->wm, alert_new(app->canvas_w, app->canvas_h, "midi-sequencer", message, n, labels, def, cancel)))
+    if (wm_add(&app->wm, alert_new(app->canvas_w, app->canvas_h, "Miditrak", message, n, labels, def, cancel)))
         app->ask = kind;
 }
 

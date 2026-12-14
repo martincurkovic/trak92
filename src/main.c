@@ -1,13 +1,13 @@
-/* midi-sequencer, C edition.
+/* Miditrak, C edition.
  *
- *   mseq [file.mid]                    open the window (the demo song if no file)
- *   mseq --midi NAME                   send to the destination matching NAME
- *   mseq --midi-in NAME                record from the source matching NAME
- *   mseq --list-midi                   list MIDI destinations and sources, then exit
- *   mseq --shot out.bmp [WxH] [N] [key] [drum] [list] [open] [save] [ask]
- *                                      render one frame to a BMP, no window: size, menu N open,
- *                                      windows opened first (editors, file dialogs, the unsaved-changes alert)
- *   mseq --bench                       time drawing, presenting and live-resize steps */
+ *   miditrak [file.mid]                    open the window (the demo song if no file)
+ *   miditrak --midi NAME                   send to the destination matching NAME
+ *   miditrak --midi-in NAME                record from the source matching NAME
+ *   miditrak --list-midi                   list MIDI destinations and sources, then exit
+ *   miditrak --shot out.bmp [WxH] [N] [key] [drum] [list] [open] [save] [ask]
+ *                                           render one frame to a BMP, no window: size, menu N open,
+ *                                           windows opened first (editors, file dialogs, the unsaved-changes alert)
+ *   miditrak --bench                       time drawing, presenting and live-resize steps */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -79,7 +79,7 @@ static int bench(void) {
     App app;
     AppOptions opt = {NULL, NULL, NULL, 0};
     if (!app_init(&app, &opt)) return 1;
-    if (!screen_init(&screen, "midi-sequencer bench", 1)) return 1;
+    if (!screen_init(&screen, "Miditrak bench", 1)) return 1;
     screen.redraw = redraw;
     screen.redraw_ud = &app;
     SDL_PumpEvents();
@@ -151,7 +151,7 @@ int main(int argc, char **argv) {
     Screen screen;
     App app;
     if (!app_init(&app, &opt)) return 1;
-    if (!screen_init(&screen, "midi-sequencer", 1)) return 1;
+    if (!screen_init(&screen, "Miditrak", 1)) return 1;
     screen.redraw = redraw;
     screen.redraw_ud = &app;
     app.set_zoom = set_zoom;

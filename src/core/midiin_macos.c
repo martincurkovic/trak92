@@ -143,7 +143,7 @@ MidiIn *midiin_open_port(const char *match, Inbox *inbox) {
     if (!source) return NULL;
     MidiIn *m = alloc_in(inbox);
     if (!m) return NULL;
-    CFStringRef n1 = cfstr("midi-sequencer in");
+    CFStringRef n1 = cfstr("Miditrak in");
     OSStatus b = -1;
     for (int attempt = 0; attempt < MIDI_RETRIES && b != noErr; attempt++) {
         if (attempt) retry_pause();

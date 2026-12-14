@@ -212,7 +212,7 @@ static char g_dir[300];
 
 static void make_files_dir(void) {
     const char *base = getenv("TMPDIR");
-    snprintf(g_dir, sizeof g_dir, "%s/mseq-app-XXXXXX", base && base[0] ? base : "/tmp");
+    snprintf(g_dir, sizeof g_dir, "%s/miditrak-app-XXXXXX", base && base[0] ? base : "/tmp");
     if (!mkdtemp(g_dir)) { perror("mkdtemp"); exit(2); }
     char clean[300];
     if (realpath(g_dir, clean)) snprintf(g_dir, sizeof g_dir, "%s", clean);
@@ -788,12 +788,12 @@ static void test_arm_box_and_readout(void) {
  * must match where the clock was when we sent it. */
 static void test_recording_from_real_midi(void) {
     if (!coremidi_works(20)) return;                  /* an OS outage: skipped loudly, not a failure */
-    MidiOut *keyboard = midiout_open_virtual("mseq-e2e-keyboard");
+    MidiOut *keyboard = midiout_open_virtual("miditrak-e2e-keyboard");
     CHECK(keyboard != NULL);
     if (!keyboard) return;
     sleep_ms(50);
     App app;
-    CHECK(app_init(&app, &(AppOptions){NULL, NULL, "mseq-e2e-keyboard", 1}));
+    CHECK(app_init(&app, &(AppOptions){NULL, NULL, "miditrak-e2e-keyboard", 1}));
     CHECK(app.midi_in != NULL);
     if (!app.midi_in) { midiout_close(keyboard); app_close(&app); return; }
     app.rec_mode = REC_NEW;

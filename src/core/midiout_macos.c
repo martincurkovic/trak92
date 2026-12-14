@@ -98,7 +98,7 @@ MidiOut *midiout_open_port(const char *match) {
     if (!dest) return NULL;
     MidiOut *m = calloc(1, sizeof *m);
     if (!m) return NULL;
-    CFStringRef n1 = cfstr("midi-sequencer");
+    CFStringRef n1 = cfstr("Miditrak");
     OSStatus b = -1;
     for (int attempt = 0; attempt < MIDI_RETRIES && b != noErr; attempt++) {
         if (attempt) retry_pause();

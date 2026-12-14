@@ -38,14 +38,14 @@ int main(void) {
     if (!coremidi_works(20)) return 0;
     static Inbox q;
     inbox_init(&q);
-    MidiOut *out = midiout_open_virtual("mseq-test-in-src");
+    MidiOut *out = midiout_open_virtual("miditrak-test-in-src");
     CHECK(out != NULL);
     if (!out) return finish();
     sleep_ms(50);
 
     CHECK(midiin_open_port("no-such-source-anywhere", &q) == NULL);
 
-    MidiIn *in = midiin_open_port("mseq-test-in-src", &q);
+    MidiIn *in = midiin_open_port("miditrak-test-in-src", &q);
     CHECK(in != NULL);
     if (!in) return finish();
     sleep_ms(50);
@@ -87,9 +87,9 @@ int main(void) {
 
     /* the virtual destination: another program (here, us) sends to it by name */
     inbox_init(&q);
-    MidiIn *virt = midiin_open_virtual("mseq-test-in-virtual", &q);
+    MidiIn *virt = midiin_open_virtual("miditrak-test-in-virtual", &q);
     CHECK(virt != NULL);
-    MidiOut *to_virtual = midiout_open_port("mseq-test-in-virtual");
+    MidiOut *to_virtual = midiout_open_port("miditrak-test-in-virtual");
     CHECK(to_virtual != NULL);
     if (virt && to_virtual) {
         midiout_send(to_virtual, on, 3);
