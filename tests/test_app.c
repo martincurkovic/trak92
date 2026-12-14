@@ -6578,6 +6578,37 @@ static void test_arrange_bar_grid(void) {
 }
 
 /* A part has no handles drawn on it; looped parts show their repeats in grey. */
+/* A part has a one-pixel shadow, and on tall tracks the notes inside it show as dashes. */
+static int dash_pixels(const App *app, const Fb *fb, int track) {
+    Rect c = app->arrange.content;
+    int rh = app->arrange.row_h, x0 = c.x + 170 + 6, x1 = c.x + 170 + (int)(7680 * 0.04) - 4;
+    int y0 = c.y + 31 + track * rh + 2 + 11, y1 = c.y + 31 + track * rh + rh - 2 - 3;        /* under the name, inside the frame */
+    int black = 0;
+    for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) if (fb->px[y * fb->w + x] == BLACK) black++;
+    return black;
+}
+
+static void test_part_shadow_and_dashes(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    Rect c = app.arrange.content;
+    int x0 = c.x + 170, x1 = x0 + (int)(7680 * 0.04), top = c.y + 31 + app.arrange.row_h;      /* the Bass part, second row */
+    CHECK(fb.px[(top + 2 + app.arrange.row_h - 4) * fb.w + x0 + 20] == BLACK);                 /* the shadow under it */
+    CHECK(fb.px[(top + 2 + 5) * fb.w + x1] == BLACK);                                          /* and at its right end */
+    CHECK(dash_pixels(&app, &fb, 1) == 0);                                  /* no room for dashes at the default height */
+    app_action(&app, A_TALLER);
+    app_action(&app, A_TALLER);
+    app_draw(&app, &fb);
+    CHECK(app.arrange.row_h >= 32 && dash_pixels(&app, &fb, 1) > 20);       /* the bass line's notes */
+    CHECK(dash_pixels(&app, &fb, 3) > 0);                                   /* a drum part has its hits too */
+    app.song.tracks[1].parts[0].nnotes = 0;                                 /* an empty part has none (the array is still owned) */
+    app_draw(&app, &fb);
+    CHECK(dash_pixels(&app, &fb, 1) == 0);
+    fb_free(&fb);
+    app_close(&app);
+}
+
 static void test_part_look(void) {
     App app;
     Fb fb = {0};
@@ -7088,7 +7119,7 @@ int main(int argc, char **argv) {
     if (WANT("kzoom")) test_keyedit_zoom();
     if (WANT("edgescroll")) test_edge_scroll();
     if (WANT("grid")) test_arrange_bar_grid();
-    if (WANT("look")) test_part_look();
+    if (WANT("look")) { test_part_look(); test_part_shadow_and_dashes(); }
     if (WANT("cursor")) test_part_cursor();
     if (WANT("cycle")) { test_locators_and_cycle(); test_locator_flags(); }
     if (WANT("cyclerun")) test_cycle_playback();

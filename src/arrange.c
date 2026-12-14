@@ -452,6 +452,33 @@ static void ghost_rect(const Arrange *a, const Song *song, const Layout *l, cons
     *out = part_rect(a, l, &moved, track + dtrack);
 }
 
+/* What is in a part, as dashes: one for each note, as long as the note and as high as its pitch within the part's own range.
+ * It needs room under the name, so only parts on tall tracks have it (Structure > Taller Tracks, or a part on a track made
+ * taller); the repeats of a looped part show it again. */
+#define NOTES_MIN_BLOCK_H 24
+static void draw_part_notes(Pen *p, const Arrange *a, const Part *part, Rect block, int view_w) {
+    if (block.h < NOTES_MIN_BLOCK_H || part->nnotes == 0) return;
+    int lo = 127, hi = 0;
+    for (int i = 0; i < part->nnotes; i++) { lo = imin(lo, part->notes[i].pitch); hi = imax(hi, part->notes[i].pitch); }
+    int top = block.y + 11, rows = block.h - 11 - 3;              /* under the name, inside the frame */
+    int x_lo = imax(block.x + 2, NAME_W + 1), x_hi = imin(rect_right(block) - 2, view_w - 1);
+    int pass = part_is_looped(part) ? part->loop_len : part->length;
+    for (int rep = 0; (long)rep * pass < part->length && rep < 4096; rep++) {
+        int base = part->start + rep * pass;
+        if (x_of(a, base) > x_hi) break;
+        for (int i = 0; i < part->nnotes; i++) {
+            const Note *n = &part->notes[i];
+            if (n->tick >= pass) continue;
+            int x0 = x_of(a, base + n->tick), x1 = x_of(a, base + imin(n->tick + n->length, pass));
+            if (x1 <= x_lo || x0 > x_hi) continue;
+            x0 = imax(x0, x_lo);
+            x1 = imin(imax(x1, x0 + 1), x_hi + 1);
+            int y = top + (hi > lo ? (hi - n->pitch) * (rows - 1) / (hi - lo) : rows / 2);
+            p_fill(p, x0, y, x1 - x0, 1, BLACK);
+        }
+    }
+}
+
 void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mouse_x) {
     const Song *song = v->song;
     char title[96];
@@ -658,8 +685,11 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
                 if (rx < block.x + 1) rx = block.x + 1;
                 if (rect_right(block) - 1 > rx) p_fill(p, rx, block.y + 1, rect_right(block) - 1 - rx, block.h - 2, FACE);
             }
+            draw_part_notes(p, a, part, block, view_w);
             if (!track_audible(song, i) || part->mute) p_dither(p, rect_inflate(block, -1, -1));    /* muted, or not soloed while another is */
             p_frame(p, block, BLACK);
+            p_vline(p, rect_right(block), block.y + 1, block.h, BLACK);                          /* a one-pixel shadow, right and below: */
+            p_hline(p, block.x + 1, rect_bottom(block), block.w, BLACK);                          /* the part stands out from the grid */
             if (arrange_is_selected(a, i, j)) p_frame(p, rect_inflate(block, -1, -1), BLACK);
             pen_text_small(p, block.x + 4, block.y + 2, part->name, BLACK);    /* the small face: a part is only 14 px tall */
             if (part_is_looped(part) && part->loop_len * PX_PER_TICK >= 4) {      /* where the pattern starts over */

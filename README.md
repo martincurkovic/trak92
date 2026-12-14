@@ -67,7 +67,7 @@ selected track) take effect at once while the song plays: a silenced track stops
 restarts, and a restored one plays from its next event. While anything is soloed only the soloed tracks sound,
 and a muted track stays silent even if soloed. Muted parts are dimmed, and a soloed track shows an S.
 
-**Arrange: tracks and parts.** Click a part to select it (double-click opens Key Edit); Shift-click adds
+**Arrange: tracks and parts.** A part has a one-pixel shadow so it stands out from the grid, and on taller tracks (View > Taller Tracks) it shows its notes as dashes, as long as each note and as high as its pitch within the part. Click a part to select it (double-click opens Key Edit); Shift-click adds
 or removes one; drag across empty space for a rubber band that picks every part it touches (Shift keeps
 what was selected). Double-click empty space in a track to make a new blank part there: one bar long, from the bar line
 the click is in, and cut short rather than overlap a neighbour (it is also in Structure > New Part, which uses the
