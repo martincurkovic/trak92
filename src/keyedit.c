@@ -82,9 +82,6 @@ static int ctrl_at(const KeyEdit *k, int h, int y) {
 }
 static int ctrl_x(const KeyEdit *k, const Event *e) { return KEY_W + (int)floor((e->tick - k->first_tick) * ppt(k)); }
 static int ctrl_lane(const KeyEdit *k) { return k->lane.kind != LANE_VELOCITY; }
-static int ctrl_sel_ok(const KeyEdit *k, const Part *part) {
-    return ctrl_lane(k) && k->lane_sel >= 0 && k->lane_sel < part->nevents && lane_matches(k->lane, &part->events[k->lane_sel]);
-}
 
 /* -- the view ------------------------------------------------------------------ */
 
@@ -178,6 +175,23 @@ static int is_selected(const KeyEdit *k, int i) { return i == k->selected || (i 
 static void set_selected(KeyEdit *k, int i, int on) {
     if (on) { if (flags_grow(&k->sel, &k->csel, i + 1)) k->sel[i] = 1; }
     else { if (i < k->csel) k->sel[i] = 0; if (k->selected == i) k->selected = -1; }
+}
+
+/* The selected controller events: lane_sel (the last one clicked) and the flagged ones. Indices into the part's events. */
+static int ev_selected(const KeyEdit *k, int i) { return i == k->lane_sel || (i >= 0 && i < k->cev_sel && k->ev_sel[i]); }
+static void ev_clear(KeyEdit *k) {
+    if (k->ev_sel) memset(k->ev_sel, 0, (size_t)k->cev_sel);
+    k->lane_sel = -1;
+}
+static void ev_set(KeyEdit *k, int i, int on) {
+    if (on) { if (flags_grow(&k->ev_sel, &k->cev_sel, i + 1)) k->ev_sel[i] = 1; }
+    else { if (i < k->cev_sel) k->ev_sel[i] = 0; if (k->lane_sel == i) k->lane_sel = -1; }
+}
+static int ev_count(const KeyEdit *k, const Part *part) {
+    int n = 0;
+    if (!ctrl_lane(k)) return 0;
+    for (int i = 0; i < part->nevents; i++) n += ev_selected(k, i) && lane_matches(k->lane, &part->events[i]);
+    return n;
 }
 
 static void clear_selection(KeyEdit *k) {
@@ -413,24 +427,52 @@ static void ctrl_apply(App *app, KeyEdit *k, const int *ticks, const int *vals, 
     for (int i = 0; i < n; i++) lane_set(part, k->lane, ctrl_channel(app, k), ticks[i], vals[i]);
 }
 
-/* The grabbed event takes the value under the pointer. */
+/* The selected events move together: the one grabbed follows the pointer in value, the others by the same amount, and along time by
+ * whole steps. All from the events as they were at the press, so the drag can go back where it began. A move that would put any of them
+ * outside the part or onto another event of the lane stays where it was. */
 static void drag_ctrl(App *app, KeyEdit *k, int h, int x, int y) {
     Part *part = part_of(app, k);
-    if (!part || k->ctrl_idx < 0 || k->ctrl_idx >= part->nevents || !lane_matches(k->lane, &part->events[k->ctrl_idx])) { end_drag(k); return; }
-    int v = ctrl_at(k, h, y);
-    /* The event goes where the pointer has taken it along the time axis, a whole number of steps from where it was picked up, unless
-     * another event of the lane is already on that step (it would be a double) or it would leave the part. */
-    int snap = imax(1, app_snap_for_zoom(app, ppt(k)));
-    int tick = k->grab_tick + editing_snap(tick_at(k, x) - tick_at(k, k->press_x), snap);
-    if (tick < 0 || tick >= part->length || (tick != part->events[k->ctrl_idx].tick && lane_find(part, k->lane, tick, 0) >= 0)) tick = part->events[k->ctrl_idx].tick;
-    if (lane_value(&part->events[k->ctrl_idx]) == v && part->events[k->ctrl_idx].tick == tick) return;
+    if (!part || !k->ctrl_orig || part->nevents != k->nctrl_orig || k->ctrl_idx < 0 || k->ctrl_idx >= k->nctrl_orig) { end_drag(k); return; }
+    const Event *o = k->ctrl_orig;
+    int snap = imax(1, app_snap_for_zoom(app, ppt(k))), max = lane_max(k->lane);
+    int dv = ctrl_at(k, h, y) - lane_value(&o[k->ctrl_idx]);
+    int dt = editing_snap(tick_at(k, x) - tick_at(k, k->press_x), snap);
+    for (int i = 0; i < k->nctrl_orig && dt; i++) {
+        if (!lane_matches(k->lane, &o[i]) || !ev_selected(k, i)) continue;
+        int t = o[i].tick + dt;
+        if (t < 0 || t >= part->length) { dt = 0; break; }
+        for (int j = 0; j < k->nctrl_orig; j++)
+            if (j != i && lane_matches(k->lane, &o[j]) && !ev_selected(k, j) && o[j].tick == t) { dt = 0; break; }
+    }
+    int changed = 0;
+    for (int i = 0; i < k->nctrl_orig; i++) {
+        if (!lane_matches(k->lane, &o[i]) || !ev_selected(k, i)) continue;
+        int v = lane_value(&o[i]) + dv;
+        v = v < 0 ? 0 : v > max ? max : v;
+        if (part->events[i].tick != o[i].tick + dt || lane_value(&part->events[i]) != v) changed = 1;
+    }
+    if (!changed) return;
     if (!k->drag_pushed) {
         if (!app_push_undo(app)) return;
         k->drag_pushed = 1;
         part = part_of(app, k);
     }
-    Event *e = &part->events[k->ctrl_idx];
-    *e = lane_event(k->lane, e->b[0] & 0x0F, tick, v);
+    for (int i = 0; i < k->nctrl_orig; i++) {
+        if (!lane_matches(k->lane, &o[i]) || !ev_selected(k, i)) continue;
+        int v = lane_value(&o[i]) + dv;
+        part->events[i] = lane_event(k->lane, o[i].b[0] & 0x0F, o[i].tick + dt, v < 0 ? 0 : v > max ? max : v);
+    }
+}
+
+/* Shift and drag over empty lane: the events from where the button went down to the pointer, in time, are selected. */
+static void ctrl_band(KeyEdit *k, const Part *part, int x) {
+    int lo = imin(k->press_x, x) - 2, hi = imax(k->press_x, x) + 2;
+    ev_clear(k);
+    for (int i = 0; i < part->nevents; i++) {
+        if (!lane_matches(k->lane, &part->events[i])) continue;
+        int ex = ctrl_x(k, &part->events[i]) + 1;
+        if (ex >= lo && ex <= hi) ev_set(k, i, 1);
+    }
 }
 
 /* Freehand: every snap step the pointer crossed since it last moved gets the value under the line it travelled. */
@@ -464,7 +506,7 @@ static void ctrl_slope(App *app, KeyEdit *k, int h, int x, int y) {
     if (!part) { end_drag(k); return; }
     part->nevents = 0;
     for (int i = 0; i < k->nctrl_orig; i++) part_add_event(part, k->ctrl_orig[i]);
-    k->lane_sel = -1;
+    ev_clear(k);
     int snap = imax(1, app_snap_for_zoom(app, ppt(k)));
     int t0 = imax(0, editing_snap(tick_at(k, k->press_x), snap)), t1 = imax(0, editing_snap(tick_at(k, x), snap));
     lane_ramp(part, k->lane, ctrl_channel(app, k), t0, ctrl_at(k, h, k->press_y), t1, ctrl_at(k, h, y), snap);
@@ -499,22 +541,38 @@ static void ctrl_press(App *app, KeyEdit *k, int h, int x, int y) {
         int d = abs(ctrl_x(k, &part->events[i]) + 1 - x);
         if (d < best_d) { best_d = d; best = i; }
     }
-    if (best < 0) {                                                      /* empty: a new event at the nearest step */
-        int tick = imax(0, editing_snap(tick_at(k, x), snap));
+    int shift = (app->mods & MOD_SHIFT) != 0;
+    if (best < 0) {
+        if (shift) {                                                     /* Shift on empty lane: a time range to select */
+            k->press_x = x;
+            k->drag = KD_CTRL_BAND;
+            ctrl_band(k, part, x);
+            return;
+        }
+        int tick = imax(0, editing_snap(tick_at(k, x), snap));           /* empty: a new event at the nearest step */
         if (tick >= part->length || !app_push_undo(app)) return;
         k->drag_pushed = 1;
         part = part_of(app, k);
         lane_set(part, k->lane, ctrl_channel(app, k), tick, ctrl_at(k, h, y));
         best = lane_find(part, k->lane, tick, 0);
-    }
+        ev_clear(k);
+    } else if (shift) {                                                  /* Shift on a bar: add it to the selection or take it out */
+        ev_set(k, best, !ev_selected(k, best));
+        if (ev_selected(k, best)) k->lane_sel = best;
+        return;
+    } else if (!ev_selected(k, best)) ev_clear(k);                       /* a bar outside the selection becomes the selection; one inside drags them all */
+    ev_set(k, best, 1);
     k->lane_sel = best;
     k->ctrl_idx = best;
     k->press_x = x;
-    k->grab_tick = part->events[best].tick;                              /* where the event began, so a drag moves it by whole steps */
+    k->ctrl_orig = malloc((size_t)(part->nevents > 0 ? part->nevents : 1) * sizeof *k->ctrl_orig);
+    if (!k->ctrl_orig) return;
+    memcpy(k->ctrl_orig, part->events, (size_t)part->nevents * sizeof *k->ctrl_orig);
+    k->nctrl_orig = part->nevents;
     int pushed = k->drag_pushed;
     k->drag = KD_CTRL;
     k->drag_pushed = pushed;
-    drag_ctrl(app, k, h, x, y);                                             /* a click sets the height at once */
+    drag_ctrl(app, k, h, x, y);                                          /* a click sets the height at once */
 }
 
 static void update_band(KeyEdit *k, const Part *part, int x, int y) {
@@ -703,7 +761,7 @@ static void draw_lane(App *app, KeyEdit *k, const Part *part, Pen *pen, int w, i
             int base = lane.y + lane.h - 2, top = base - ctrl_px(k, lane_value(e)), y0 = top, y1 = base;
             if (k->lane.kind == LANE_BEND) { int mid = base - ctrl_px(k, BEND_CENTER); y0 = imin(top, mid); y1 = imax(top, mid); }
             int bh = imax(1, y1 - y0);
-            if (i == k->lane_sel) {
+            if (ev_selected(k, i)) {
                 pen_fill(pen, x, y0, 3, bh, FACE);
                 pen_frame(pen, rect_make(x, y0, 3, bh), BLACK);
             } else pen_fill(pen, x, y0, 3, bh, BLACK);
@@ -728,6 +786,11 @@ static void draw_lane(App *app, KeyEdit *k, const Part *part, Pen *pen, int w, i
         pen_fill(pen, gx - 3, lane.y - 3, 30, 7, WHITE);
         pen_frame(pen, rect_make(gx - 3, lane.y - 3, 30, 7), BLACK);
         for (int line = 0; line < 3; line++) pen_hline(pen, gx, lane.y - 2 + line * 2, 24, BLACK);
+    }
+
+    if (k->drag == KD_CTRL_BAND) {                                     /* the time range being selected */
+        int x0 = imax(KEY_W + 1, imin(k->press_x, k->last_x)), x1 = imin(w - KEY_SCROLL - 1, imax(k->press_x, k->last_x));
+        if (x1 > x0) pen_frame(pen, rect_make(x0, lane.y + 2, x1 - x0, lane.h - 4), BLACK);
     }
 
     /* The slope being drawn (Alt+Shift): where it began, where it ends, and a dotted line between, so the ramp can be seen. */
@@ -1017,7 +1080,7 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
         return 1;
     }
     k->edit_field = -1;                                        /* a click anywhere else abandons what was being typed */
-    k->lane_sel = -1;
+    if (!ctrl_lane(k) || !rect_contains(lane_rect(k, w, h), x, y)) ev_clear(k);   /* a press elsewhere lets go of the events (one in the lane decides for itself) */
     KeyDrag flag = (KeyDrag)region_flag_at(k, part, x, y);
     if (flag != KD_NONE) {                                      /* a flag in the ruler: drag it to move the region's start or end */
         k->drag = flag;
@@ -1148,6 +1211,7 @@ static void mouse_move(Panel *p, void *vapp, int x, int y) {
     case KD_CTRL: { int w, h; content_size(p, &w, &h); drag_ctrl(app, k, h, x, y); break; }
     case KD_CTRL_PENCIL: { int w, h; content_size(p, &w, &h); ctrl_pencil(app, k, h, x, y); break; }
     case KD_CTRL_SLOPE: { int w, h; content_size(p, &w, &h); ctrl_slope(app, k, h, x, y); break; }
+    case KD_CTRL_BAND: ctrl_band(k, part, x); break;
     case KD_PENDING:
         if (abs(x - k->press_x) < DRAG_SLOP && abs(y - k->press_y) < DRAG_SLOP) break;
         k->drag = KD_BAND;
@@ -1298,11 +1362,13 @@ static int key_down(Panel *p, void *vapp, int key, int mods) {
         free(selected);
         return handled;
     }
-    if ((key == SDLK_DELETE || key == SDLK_BACKSPACE) && ctrl_sel_ok(k, part)) {      /* the selected controller event */
+    if (key == SDLK_ESCAPE && ev_count(k, part) > 0) { ev_clear(k); return 1; }
+    if ((key == SDLK_DELETE || key == SDLK_BACKSPACE) && ev_count(k, part) > 0) {     /* the selected controller events */
         if (app_push_undo(app)) {
             part = part_of(app, k);
-            lane_remove(part, k->lane_sel);
-            k->lane_sel = -1;
+            for (int i = part->nevents - 1; i >= 0; i--)                  /* from the end, so the indices still to come do not move */
+                if (ev_selected(k, i) && lane_matches(k->lane, &part->events[i])) lane_remove(part, i);
+            ev_clear(k);
         }
         return 1;
     }
@@ -1401,7 +1467,7 @@ static int valid(const Panel *p, const void *vapp) {
 static void song_replaced(Panel *p) {
     KeyEdit *k = p->data;
     clear_selection(k);                      /* indices into the old song mean nothing now */
-    k->lane_sel = -1;
+    ev_clear(k);
     end_drag(k);
 }
 
@@ -1412,7 +1478,7 @@ void keyedit_set_lane(Panel *p, Lane lane) {
     KeyEdit *k = p->data;
     end_drag(k);
     k->lane = lane;
-    k->lane_sel = -1;
+    ev_clear(k);
 }
 
 static void destroy(Panel *p) {
@@ -1420,6 +1486,7 @@ static void destroy(Panel *p) {
     if (!k) return;
     end_drag(k);
     free(k->sel);
+    free(k->ev_sel);
     free(k->base);
     free(k);
 }

@@ -142,7 +142,7 @@ reference only: describe what Cubase does, write our own code.
 - [x] **Velocity**: a velocity lane under the grid (drag the bars), typed Len / Pitch / Vel in the info strip, and a
   velocity for new notes.
 - [x] **Controller display** ["The Controller Display"]: the lane shows velocity, pitch bend, channel pressure or any controller, with a pop-up
-  to choose, click / drag / pencil / slope / delete. Program change and moving an event in time are in too. Still to do: selecting several events at once.
+  to choose, click / drag / pencil / slope / delete. Program change, moving an event in time and selecting several are in too.
 - [ ] **Toolbox**: pencil, eraser, scissors, glue, paintbrush (draw a run of notes). **M**
 - [x] **Step input** from the keyboard: play a note, it is entered and the position advances (MIDI > Step Input). Still to do: a Drum Edit version, entering a note length other than the Quantize value.
 - [ ] **Edit loop** and **realtime correction** (hear the loop while you edit). **M**

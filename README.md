@@ -410,8 +410,10 @@ plays).
   Pressure**, **Program Change**, a named controller (Mod Wheel, Breath, Volume, Pan, Expression, Sustain, Reverb, Chorus) or **Other Controller...** by
   number. The others show the part's events of that kind, any channel, as a bar each at the event's time (a bend's bars hang from the
   middle, which is its centre, and stick to it when you are close). Click empty lane to make an event at the nearest snap step, on the
-  track's channel, and drag to set its value; click a bar (within a few pixels) to grab it instead, and drag it sideways to move it in whole snap steps (it stays put if another event is already on that step); the clicked one is grey in an
-  outline and **Delete** removes it. **Alt** and drag draws freehand (an event on every snap step the pointer crosses) and **Alt+Shift**
+  track's channel, and drag to set its value; click a bar (within a few pixels) to grab it instead, and drag it sideways to move it in whole snap steps (it stays put if another event is already on that step); the selected ones are grey in an
+  outline and **Delete** removes them. **Shift**-click a bar to add it to the selection or take it out, **Shift**-drag over empty lane to select
+  a time range, and drag any selected bar to move them all together (values by the same amount, time by whole steps; the move stays put if
+  it would leave the part or land on another event); **Esc** lets go. **Alt** and drag draws freehand (an event on every snap step the pointer crosses) and **Alt+Shift**
   lays a straight ramp from the press to the pointer, which you can lengthen or shorten while you hold the button. A stroke is one undo
   step. They are ordinary events in the part: they play, are filtered by Part Info, and are saved in the .mtk and
   in a MIDI file like any other.
@@ -556,7 +558,7 @@ the dialog or `./build/miditrak song.mtk` (or a .mid).
 Known limits:
 - Mute and solo are live, but any other edit made while the song is playing (notes, parts, tracks) is heard from
   the next play: the running schedule was built from the old song.
-- Controller lanes cannot select several events at once, and a part's controllers that are not shown stay as they were;
+- A part's controllers that are not shown stay as they were;
   each new Key Edit window opens at the default zoom and on the Velocity lane.
 - There is no merge (Cubase's Ctrl+Alt drag) or toolbox yet in Arrange.
 - Recording while cycling does not play back the earlier passes on the next one (Cubase's

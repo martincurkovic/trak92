@@ -3933,6 +3933,13 @@ static int ctrl_test_y(const Panel *p, const KeyEdit *k, Lane lane, int value) {
     int lh = k->lane_h > 0 ? k->lane_h : KEY_LANE_H;
     return c.h - KEY_SCROLL - 2 - (int)((long)value * (lh - 8) / lane_max(lane));
 }
+/* How many controller events the Key Edit has selected. */
+static int ev_selected_count(const KeyEdit *k) {
+    int n = 0;
+    for (int i = 0; i < 4096; i++) n += i == k->lane_sel || (i < k->cev_sel && k->ev_sel[i]);
+    return n;
+}
+
 static const Event *lane_event_at(const Part *part, Lane lane, int tick) {
     int i = lane_find(part, lane, tick, 0);
     return i < 0 ? NULL : &part->events[i];
@@ -4032,6 +4039,76 @@ static __attribute__((noinline)) void test_controller_lanes(void) {
     CHECK(lane_count(part, mod) == 9 && app.history.npast == depth + 1);   /* steps 0 .. 8; the one at step 4 was changed, not doubled */
     const Event *first = lane_event_at(part, mod, 0), *last = lane_event_at(part, mod, 8 * snap), *mid = lane_event_at(part, mod, 4 * snap);
     CHECK(first && last && mid && lane_value(first) < lane_value(mid) && lane_value(mid) < lane_value(last) && abs(lane_value(last) - 100) <= 4);
+
+    /* several events: Shift adds a bar to the selection (or takes it out), a plain press on a selected bar drags them all, a Shift drag
+     * over empty lane selects a time range, and Delete removes what is selected */
+    CHECK(part->length > 20 * snap);
+    depth = app.history.npast;
+    app.mods = MOD_SHIFT;
+    for (int step = 2; step <= 5; step += 1) {
+        if (step == 4) continue;
+        kdown(&app, p, ctrl_test_x(k, step * snap), ctrl_test_y(p, k, mod, 60));
+        kup(&app, p, ctrl_test_x(k, step * snap), ctrl_test_y(p, k, mod, 60));
+    }
+    app.mods = 0;
+    CHECK(ev_selected_count(k) == 3 && app.history.npast == depth);          /* 2, 3 and 5; no value changed, no undo step */
+    app.mods = MOD_SHIFT;
+    kdown(&app, p, ctrl_test_x(k, 3 * snap), ctrl_test_y(p, k, mod, 60));
+    kup(&app, p, ctrl_test_x(k, 3 * snap), ctrl_test_y(p, k, mod, 60));
+    app.mods = 0;
+    CHECK(ev_selected_count(k) == 2);                                       /* 3 is out again */
+    part = &app.song.tracks[1].parts[0];
+    int v2 = lane_value(lane_event_at(part, mod, 2 * snap)), v5 = lane_value(lane_event_at(part, mod, 5 * snap)), v3 = lane_value(lane_event_at(part, mod, 3 * snap));
+    kdown(&app, p, ctrl_test_x(k, 2 * snap), ctrl_test_y(p, k, mod, v2));
+    kmove(&app, p, ctrl_test_x(k, 12 * snap), ctrl_test_y(p, k, mod, v2));
+    kup(&app, p, ctrl_test_x(k, 12 * snap), ctrl_test_y(p, k, mod, v2));
+    part = &app.song.tracks[1].parts[0];
+    CHECK(lane_count(part, mod) == 9 && app.history.npast == depth + 1);
+    CHECK(lane_event_at(part, mod, 12 * snap) && lane_event_at(part, mod, 15 * snap) && !lane_event_at(part, mod, 2 * snap) && !lane_event_at(part, mod, 5 * snap));
+    CHECK(lane_event_at(part, mod, 3 * snap) && lane_value(lane_event_at(part, mod, 3 * snap)) == v3);     /* the one not selected stayed */
+    CHECK(abs(lane_value(lane_event_at(part, mod, 15 * snap)) - v5) <= 8);
+    kdown(&app, p, ctrl_test_x(k, 12 * snap), ctrl_test_y(p, k, mod, 60));                  /* left onto an event that is not selected: it stays */
+    kmove(&app, p, ctrl_test_x(k, 8 * snap), ctrl_test_y(p, k, mod, 60));
+    kup(&app, p, ctrl_test_x(k, 8 * snap), ctrl_test_y(p, k, mod, 60));
+    part = &app.song.tracks[1].parts[0];
+    CHECK(lane_event_at(part, mod, 12 * snap) && lane_event_at(part, mod, 15 * snap) && lane_count(part, mod) == 9);
+    int before12 = lane_value(lane_event_at(part, mod, 12 * snap)), before15 = lane_value(lane_event_at(part, mod, 15 * snap));
+    kdown(&app, p, ctrl_test_x(k, 12 * snap), ctrl_test_y(p, k, mod, before12));
+    kmove(&app, p, ctrl_test_x(k, 12 * snap), ctrl_test_y(p, k, mod, 120));                 /* up: both rise by the same amount */
+    kup(&app, p, ctrl_test_x(k, 12 * snap), ctrl_test_y(p, k, mod, 120));
+    part = &app.song.tracks[1].parts[0];
+    int after12 = lane_value(lane_event_at(part, mod, 12 * snap)), after15 = lane_value(lane_event_at(part, mod, 15 * snap));
+    CHECK(after12 > before12 + 20 && after15 >= before15 && (after15 - before15 == after12 - before12 || after15 == 127));
+    int moves = app.history.npast;
+
+    app.mods = MOD_SHIFT;                                                                  /* a range over empty lane */
+    kdown(&app, p, ctrl_test_x(k, 10 * snap), ctrl_test_y(p, k, mod, 60));
+    CHECK(k->drag == KD_CTRL_BAND && ev_selected_count(k) == 0);
+    kmove(&app, p, ctrl_test_x(k, 16 * snap), ctrl_test_y(p, k, mod, 60));
+    CHECK(ev_selected_count(k) == 2);                                                      /* the bars at 12 and 15 */
+    app_draw(&app, &fb);
+    kup(&app, p, ctrl_test_x(k, 16 * snap), ctrl_test_y(p, k, mod, 60));
+    app.mods = 0;
+    CHECK(ev_selected_count(k) == 2 && app.history.npast == moves);
+    app_key(&app, SDLK_DELETE, 0);
+    part = &app.song.tracks[1].parts[0];
+    CHECK(lane_count(part, mod) == 7 && app.history.npast == moves + 1 && ev_selected_count(k) == 0);
+    app_key(&app, SDLK_z, MOD_CMD);
+    part = &app.song.tracks[1].parts[0];
+    CHECK(lane_count(part, mod) == 9);
+    app.mods = MOD_SHIFT;                                                                  /* Escape lets go of a selection */
+    kdown(&app, p, ctrl_test_x(k, 3 * snap), ctrl_test_y(p, k, mod, 60));
+    kup(&app, p, ctrl_test_x(k, 3 * snap), ctrl_test_y(p, k, mod, 60));
+    app.mods = 0;
+    CHECK(ev_selected_count(k) >= 1);
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(ev_selected_count(k) == 0);
+    app_key(&app, SDLK_z, MOD_CMD);                                                        /* back to the nine of the pencil stroke: the press that */
+    app_key(&app, SDLK_z, MOD_CMD);                                                        /* set a height, the rise, and the move to 12 and 15 */
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.history.npast == depth);
+    part = &app.song.tracks[1].parts[0];
+    CHECK(lane_count(part, mod) == 9 && lane_event_at(part, mod, 2 * snap) && lane_event_at(part, mod, 5 * snap) && !lane_event_at(part, mod, 12 * snap));
 
     /* Alt+Shift: a slope from the press to the pointer, laid again from what was there before at every move, so shortening it takes events back */
     depth = app.history.npast;

@@ -38,7 +38,7 @@ int editor_edits(const Panel *p, int track, int part);
 #define KEY_LANE_H 44            /* the velocity lane under the grid */
 #define KEY_PX_PER_TICK 0.08     /* the default horizontal zoom; see keyedit_zoom */
 
-typedef enum { KD_NONE, KD_PENDING, KD_BAND, KD_MOVE, KD_RESIZE, KD_TRIMSTART, KD_PREVIEW, KD_LANE_SIZE, KD_REGION_START, KD_REGION_END, KD_PENCIL, KD_SLOPE, KD_VELOCITY, KD_VTHUMB, KD_HTHUMB, KD_CTRL, KD_CTRL_PENCIL, KD_CTRL_SLOPE } KeyDrag;
+typedef enum { KD_NONE, KD_PENDING, KD_BAND, KD_MOVE, KD_RESIZE, KD_TRIMSTART, KD_PREVIEW, KD_LANE_SIZE, KD_REGION_START, KD_REGION_END, KD_PENCIL, KD_SLOPE, KD_VELOCITY, KD_VTHUMB, KD_HTHUMB, KD_CTRL, KD_CTRL_PENCIL, KD_CTRL_SLOPE, KD_CTRL_BAND } KeyDrag;
 
 /* The fields of the info strip that can be typed into. */
 enum { KF_LENGTH, KF_PITCH, KF_VELOCITY, KF_COUNT };
@@ -60,7 +60,8 @@ typedef struct {
     int region_target;           /* KD_REGION_*: where the dragged flag would go, in ticks of the part (a start: how far it moves; an end: the new length) */
     int lane_h;                  /* the lane's height, dragged by its top edge (0: KEY_LANE_H) */
     Lane lane;                   /* what the lane under the grid shows: velocity (the zero value), or a controller, bend or pressure */
-    int lane_sel;                /* the selected controller event (an index into the part's events), or -1; set by keyedit_new */
+    int lane_sel;                /* the controller event last clicked (an index into the part's events), or -1; set by keyedit_new */
+    unsigned char *ev_sel; int cev_sel;   /* more selected controller events, a flag per event index (with lane_sel, the selection) */
     int ctrl_idx;                /* KD_CTRL: the event being dragged */
     Event *ctrl_orig; int nctrl_orig;   /* KD_CTRL_SLOPE: the part's events as they were when the stroke began */
     int grab_note, grab_tick, grab_pitch;   /* MOVE / RESIZE: the note held, and where in it */
