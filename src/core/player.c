@@ -90,7 +90,7 @@ double player_position(const Player *p, const Song *song) {
 int player_play(Player *p, const Song *song, int allow_empty) {
     if (p->playing) return 1;
     dispatcher_join(&p->disp);                 /* a finished thread still holds its schedule */
-    p->start_tick = (int)p->playhead;
+    p->start_tick = p->resume ? p->resume_tick : (int)p->playhead;
     p->looping = p->cycle && p->loop_end > p->loop_start;
     if (p->looping && (p->start_tick < p->loop_start || p->start_tick >= p->loop_end)) p->start_tick = p->loop_start;
     int horizon = song_length_ticks(song);
@@ -110,7 +110,7 @@ int player_play(Player *p, const Song *song, int allow_empty) {
     }
     if (content == 0 && !allow_empty) goto fail;
     if (p->clock) {                                          /* after the check: the clock alone does not make an empty song playable */
-        if (!schedule_add_clock(&first, song, p->start_tick, p->looping ? p->loop_end : horizon, 1)) goto fail;
+        if (!schedule_add_clock(&first, song, p->start_tick, p->looping ? p->loop_end : horizon, !p->resume)) goto fail;   /* carrying on: no new Start */
         if (p->looping) {                                    /* back round the loop: the position and Continue again */
             if (!schedule_add_clock(&loop, song, p->loop_start, p->loop_end, 1)) goto fail;
             schedule_sort(&loop);
@@ -151,7 +151,7 @@ int player_play(Player *p, const Song *song, int allow_empty) {
     dispatcher_prepare_delays(&p->disp, hold, song->ntracks, slowest / 1000.0);
     free(hold);
     double latency = slowest / 1000.0;
-    double sent_from = clock_now();
+    double sent_from = p->resume ? p->resume_time : clock_now();
     p->origin = sent_from + latency;
     if (!dispatcher_start_loop(&p->disp, &first, &loop, first_len, p->looping ? p->loop_seconds : 0.0, sent_from)) goto fail;
     p->playing = 1;
@@ -182,4 +182,72 @@ int player_update(Player *p, const Song *song, int keep_going) {
     }
     p->playhead = position;
     return 0;
+}
+
+int player_resync(Player *p, const Song *song) {
+    if (!p->playing || player_counting_in(p)) return 0;
+    double now = clock_now();
+    dispatcher_suspend(&p->disp);
+    int last_tick, next_tick;
+    double last_time, next_time;
+    dispatcher_progress(&p->disp, &last_tick, &last_time, &next_tick, &next_time);
+
+    /* Where the old schedule had got to: everything up to last_tick is sent, and the next message waits at next_tick. Between the two lies "now". */
+    double tick_now;
+    int from;
+    double due;                                              /* when `from` is due */
+    if (next_tick >= 0 && last_tick > next_tick) {           /* a loop has wrapped: nothing is left of this pass, start the next */
+        from = next_tick;
+        due = next_time;
+    } else {
+        if (last_tick < 0) { last_tick = p->start_tick - 1; last_time = p->origin - p->pre_roll; }
+        if (next_tick >= 0 && next_time > last_time) {
+            double f = (now - last_time) / (next_time - last_time);
+            f = f < 0 ? 0 : f > 1 ? 1 : f;
+            tick_now = last_tick + f * (next_tick - last_tick);
+        } else if (next_tick >= 0) {
+            tick_now = next_tick;
+        } else {                                             /* all sent: only the tempo map can say how far on we are */
+            tick_now = last_tick + (now - last_time) / song_seconds_per_tick(song, song_bpm_at(song, last_tick));
+        }
+        from = (int)floor(tick_now) + 1;
+        if (from <= last_tick) from = last_tick + 1;         /* never send again what has gone */
+        due = now + (from - tick_now) * song_seconds_per_tick(song, song_bpm_at(song, from));
+    }
+
+    if (p->looping && p->disp.loop_len > 0 && from >= p->loop_end) {   /* past the end of the loop: the next pass is what is due, when it was due to begin */
+        double rel = now - p->disp.origin - p->disp.first_len;
+        double passes = rel <= 0 ? 0 : ceil(rel / p->disp.loop_len);
+        from = p->loop_start;
+        due = p->disp.origin + p->disp.first_len + passes * p->disp.loop_len;
+    }
+
+    /* Notes the old play had started: those the edited song still has sounding at `from` carry on (their ends come with the new schedule),
+     * the rest are ended now. If the tracks changed, nothing about them can be trusted: everything is ended. */
+    int nt = song->ntracks;
+    if (nt > 0 && p->disp.nmute == nt) {
+        uint8_t *sounding = malloc((size_t)nt * 2048);
+        int known = sounding && schedule_sounding(song, from, sounding);
+        for (int t = 0; t < nt; t++)
+            for (int ch = 0; ch < 16; ch++)
+                for (int pitch = 0; pitch < 128; pitch++)
+                    if (dispatcher_held_count(&p->disp, t, ch, pitch) && (!known || !sounding[(size_t)t * 2048 + ch * 128 + pitch]))
+                        dispatcher_end_held(&p->disp, t, ch, pitch);
+        free(sounding);
+        dispatcher_keep_held(&p->disp);
+    } else {
+        player_panic(p);
+    }
+
+    p->playing = 0;
+    p->resume = 1;
+    p->resume_tick = from;
+    p->resume_time = due;
+    int precount = p->precount_bars;
+    p->precount_bars = 0;
+    int ok = player_play(p, song, 1);
+    p->precount_bars = precount;
+    p->resume = 0;
+    if (!ok) { player_panic(p); p->playing = 0; return 0; }
+    return 1;
 }

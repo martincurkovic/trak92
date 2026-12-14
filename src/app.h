@@ -108,6 +108,9 @@ typedef struct App {
     Wm wm;                      /* the floating editor windows over Arrange */
     int preview_track;          /* the track the sounding preview note belongs to, so its note-off goes to the same output */
     int preview_on, preview_pitch, preview_channel;   /* a note being auditioned from a keyboard or a drum name (see app_preview_note) */
+    int live_dirty;             /* the song was edited while playing: the player carries on with the new song soon (see live_sync) */
+    int live_prev_dirty;        /* what live_dirty was before the last undo step was taken, in case that step is dropped */
+    double live_last;           /* when it last did */
     int step_input;             /* Step Input is on: notes from the keyboard are entered at the song position instead of being played in */
     int step_held;              /* the keys of the chord being entered that are still down */
     int step_tick;              /* where that chord is being entered, on the song's timeline */

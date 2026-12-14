@@ -594,6 +594,22 @@ static void step_message(App *app, const InMsg *m) {
     if (editing_insert_note(part, rel, m->b[1], step, m->b[2] < 1 ? 1 : m->b[2], tr->channel) >= 0) app->step_held++;
 }
 
+/* The song was edited while it plays: have the transport carry on with the edited one. Done at most every LIVE_GAP seconds, so that dragging
+ * a note is heard as it goes without a new schedule on every pixel; the last change of a drag is always carried over, a moment after. */
+#define LIVE_GAP 0.1
+static void configure_player(App *app);
+static void live_sync(App *app) {
+    if (!app->live_dirty) return;
+    if (!app->player.playing || app->recording) { app->live_dirty = 0; return; }
+    if (player_counting_in(&app->player)) return;
+    double now = clock_now();
+    if (now - app->live_last < LIVE_GAP) return;
+    app->live_dirty = 0;
+    app->live_last = now;
+    configure_player(app);
+    player_resync(&app->player, &app->song);
+}
+
 static void drain_input(App *app) {
     InMsg m;
     while (inbox_pop(&app->inbox, &m)) {
@@ -646,6 +662,7 @@ void app_update(App *app) {
     /* While recording, keep going past the end of the song: that is how an empty
      * song gets its first part. */
     player_update(&app->player, &app->song, app->recording);
+    live_sync(app);
     /* A take that ends by itself (Punch Out) ends when the song reaches its end; the song carries on. */
     if (app->recording && app->record_end > 0 && app->player.playing && !player_counting_in(&app->player) &&
         player_position(&app->player, &app->song) >= app->record_end) {
@@ -947,21 +964,26 @@ static void finish_recording(App *app, double end_position) {
     take_free(&take);
 }
 
-static void play(App *app) {
+/* What the transport needs to know before it plays or carries on: the click, the loop, the clock, where each track goes and how late it sounds. */
+static void configure_player(App *app) {
     app->player.metronome = app->metronome;
     app->player.click = app->click;
     app->player.cycle = app->cycle;
     app->player.loop_start = app->left_loc;
     app->player.loop_end = app->right_loc;
+    app->player.clock = app->prefs.clock_out != 0;
+    build_routes(app);
+    build_latencies(app);
+}
+
+static void play(App *app) {
+    configure_player(app);
     app->player.precount_bars = app->armed ? app->precount : 0;       /* a count-in is for recording */
     /* The locators punch only when not cycling (round a loop a take is the whole loop). Recording with Punch In
      * starts at the left locator; without Record armed, Punch In records from the left locator on its way past. */
     int punching = !app->cycle;
     if (app->armed && punching && app->punch_in) app->player.playhead = app->left_loc;
     /* An armed song may be empty: recording into silence is the whole point. */
-    app->player.clock = app->prefs.clock_out != 0;
-    build_routes(app);
-    build_latencies(app);
     int started = player_play(&app->player, &app->song, app->armed);
     if (started) app->last_start = (int)app->player.start_tick;
     if (started && app->armed) begin_recording(app);
@@ -970,6 +992,7 @@ static void play(App *app) {
 }
 
 static void stop(App *app, int rewind) {
+    app->live_dirty = 0;
     double position = app->player.playing ? player_position(&app->player, &app->song) : app->player.playhead;
     if (app->player.playing) app->last_stop = (int)position;      /* keypad 9 goes back here */
     player_stop(&app->player, &app->song, rewind);
@@ -1853,8 +1876,10 @@ static void apply_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEX
 }
 
 static void undo_redo(App *app, int redo) {
-    stop(app, 0);                    /* a held schedule would play the old song */
+    int carry_on = app->player.playing && !app->recording;      /* a song that plays carries on with the old or new one, as an edit would */
+    if (!carry_on) stop(app, 0);
     int ok = redo ? history_redo(&app->history, &app->song) : history_undo(&app->history, &app->song);
+    if (ok && carry_on) app->live_dirty = 1;
     if (ok) {                        /* the song object was replaced: panels' selections mean nothing now */
         arrange_song_replaced(&app->arrange);
         wm_song_replaced(&app->wm);
@@ -1862,8 +1887,18 @@ static void undo_redo(App *app, int redo) {
     }
 }
 
-int app_push_undo(App *app) { return history_push(&app->history, &app->song); }
-void app_drop_undo(App *app) { history_drop_last(&app->history); }
+/* Every edit takes an undo step first, so that is where a song that is playing learns it is about to change: the transport carries on with
+ * the new song a moment later (live_sync). A step that is dropped because nothing changed takes that back. */
+int app_push_undo(App *app) {
+    int ok = history_push(&app->history, &app->song);
+    app->live_prev_dirty = app->live_dirty;
+    if (ok && app->player.playing && !app->recording) app->live_dirty = 1;
+    return ok;
+}
+void app_drop_undo(App *app) {
+    history_drop_last(&app->history);
+    app->live_dirty = app->live_prev_dirty;
+}
 
 /* New windows cascade from a starting corner and are sized to fit the canvas. */
 static Rect window_rect(const App *app, int x, int y, int w, int h) {

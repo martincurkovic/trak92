@@ -129,6 +129,13 @@ notes play on the selected track's output and go into a recording as if they cam
 work, the other letters do nothing (so Q does not quantize), and Esc or the menu item ends it, letting go of what is held. The
 info strip shows `Keys C4 v100` while it is on.
 
+**Live edits.** The song need not be stopped to change it. An edit made while it plays (a note dragged or drawn in Key Edit, a part moved, a
+controller drawn, a Quantize, Undo and Redo ...) is carried into the play within a tenth of a second: what has been sent stays sent, the
+notes that were sounding go on and end where the edited song says (a note you deleted or cut short is ended at once), and everything after
+this moment is the new song, at the right time. The position does not jump and the play does not stop, so you can drag a note while the loop
+goes round and hear it move. Dragging is carried over about ten times a second, and the last change of a drag always arrives. Edits made
+before the moment you are at, or the part of a note already gone by, are of course not played late. It does not apply while recording.
+
 **Step Input** (MIDI > Step Input) enters notes without playing in time: with the song stopped, each note you play on a MIDI keyboard (or the
 Musical Typing keys) is written at the song position, one Quantize value long, with the velocity you played; a chord, keys held together, goes
 in at one place and is one undo step, and the position moves on a step when the last key comes up. The left and right arrows step back
@@ -557,8 +564,8 @@ thru and a metronome, Key / Drum / List Edit, file dialogs, snapshot undo. Open 
 the dialog or `./build/miditrak song.mtk` (or a .mid).
 
 Known limits:
-- Mute and solo are live, but any other edit made while the song is playing (notes, parts, tracks) is heard from
-  the next play: the running schedule was built from the old song.
+- Edits made while the song plays (notes, parts, tracks, controllers, Quantize, undo and redo) are carried into the running play a moment
+  later, without stopping it (see Live edits). Changes to where a track plays or how late it sounds restart the play instead.
 - A part's controllers that are not shown stay as they were;
   each new Key Edit window opens at the default zoom and on the Velocity lane.
 - There is no merge (Cubase's Ctrl+Alt drag) or toolbox yet in Arrange.

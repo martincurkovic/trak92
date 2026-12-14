@@ -390,3 +390,10 @@ appended to the track's TINF (after the output name; 0 is "the Quantize menu's",
   still matches exactly. A note edited since simply is not found, which is the right answer. It lives in the App (by track and part), is
   dropped when the structure changes or another song opens, and is never saved. Cmd+Z of the quantize itself leaves the entries, which then
   match nothing.
+- **Live edits swap the schedule, they do not restart the play.** `player_resync` stops the dispatcher thread without panicking, asks it how far
+  it got (the tick and due time of the last message sent and of the next one waiting, which it records as it goes), and starts a new thread on
+  a schedule rebuilt from the first tick not yet sent, timed to carry on from the old one without a gap or a repeat. The dispatcher's record of
+  held notes is kept (`dispatcher_keep_held`): notes the edited song still has sounding at that tick go on and end by the new schedule's note-off,
+  and the others are ended at once. Whatever delay compensation was holding back is sent first, so nothing is lost. If the number of tracks
+  changed the held record cannot be trusted and everything is ended. The app sets `live_dirty` whenever an undo step is taken while playing
+  (a dropped step takes it back) and `live_sync` swaps at most every 0.1 s, so a drag is heard as it goes.

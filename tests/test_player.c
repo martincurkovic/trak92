@@ -170,7 +170,119 @@ static void test_clock(void) {
     song_free(&song);
 }
 
+/* Live edits: the song is changed while it plays, and player_resync carries on from where it had got to with the new song. */
+static int count_msgs(int status, int pitch) {                        /* note-ons (0x90) or -offs (0x80) of a pitch so far */
+    int n = 0;
+    for (int i = 0; i < g_n; i++) if (g_lens[i] == 3 && (g_log[i][0] & 0xF0) == status && g_log[i][1] == pitch && (status != 0x90 || g_log[i][2] > 0)) n++;
+    return n;
+}
+static double msg_time(int status, int pitch, int nth) {                /* seconds after `t0` of the nth such message, or -1 */
+    for (int i = 0; i < g_n; i++)
+        if (g_lens[i] == 3 && (g_log[i][0] & 0xF0) == status && g_log[i][1] == pitch && (status != 0x90 || g_log[i][2] > 0) && nth-- == 0) return g_when[i];
+    return -1;
+}
+
+static Song three_notes(void) {                                       /* 60 at 0 (0.5 s), 62 at 960 (1.0 s), 64 at 1920 (2.0 s); 120 bpm, 480 ticks a quarter */
+    Song s;
+    song_init(&s, 480);
+    Track *t = song_add_track(&s, "t", 0);
+    Part *p = track_add_part(t, 0, 4000, "p");
+    part_add_note(p, (Note){0, 480, 60, 100, 0});
+    part_add_note(p, (Note){960, 240, 62, 100, 0});
+    part_add_note(p, (Note){1920, 240, 64, 100, 0});
+    return s;
+}
+
+static void test_resync(void) {
+    Player p;
+    player_init(&p, clock_sink, NULL);
+
+    /* a resync with nothing changed is invisible: nothing sounded twice, nothing cut, everything on time */
+    Song song = three_notes();
+    g_n = 0;
+    CHECK(player_play(&p, &song, 0));
+    double t0 = clock_now();
+    sleep_ms(250);                                                      /* in the middle of the first note */
+    double before = player_position(&p, &song);
+    CHECK(player_resync(&p, &song) && p.playing);
+    double after = player_position(&p, &song);
+    CHECK(after >= before - 20 && after - before < 120);                /* ticks: about 1 ms = 1 tick at this tempo; no jump */
+    sleep_ms(1150);
+    player_stop(&p, &song, 1);
+    CHECK(count_msgs(0x90, 60) == 1 && count_msgs(0x80, 60) == 1);       /* the sounding note went on, once, and ended once */
+    CHECK(count_msgs(0x90, 62) == 1 && count_msgs(0x80, 62) == 1);
+    double on60 = msg_time(0x90, 60, 0), off60 = msg_time(0x80, 60, 0), on62 = msg_time(0x90, 62, 0);
+    CHECK(fabs(off60 - on60 - 0.5) < 0.02 && fabs(on62 - on60 - 1.0) < 0.02);
+    (void)t0;
+    song_free(&song);
+
+    /* a note removed while it sounds is ended at once, and never again */
+    song = three_notes();
+    g_n = 0;
+    CHECK(player_play(&p, &song, 0));
+    sleep_ms(200);
+    song.tracks[0].parts[0].nnotes = 3;
+    memmove(&song.tracks[0].parts[0].notes[0], &song.tracks[0].parts[0].notes[1], 2 * sizeof(Note));
+    song.tracks[0].parts[0].nnotes = 2;                                  /* the first note is gone */
+    double cut = clock_now();
+    CHECK(player_resync(&p, &song));
+    CHECK(count_msgs(0x80, 60) == 1 && msg_time(0x80, 60, 0) >= cut - 0.005 && msg_time(0x80, 60, 0) < cut + 0.05);
+    sleep_ms(1200);
+    player_stop(&p, &song, 1);
+    CHECK(count_msgs(0x90, 60) == 1 && count_msgs(0x80, 60) == 1 && count_msgs(0x90, 62) == 1 && count_msgs(0x80, 62) == 1);
+    song_free(&song);
+
+    /* a note shortened while it sounds ends where the edit says; one added ahead of the position is heard, once, in its place */
+    song = three_notes();
+    g_n = 0;
+    CHECK(player_play(&p, &song, 0));
+    double started = clock_now();
+    sleep_ms(100);
+    Part *part = &song.tracks[0].parts[0];
+    part->notes[0].length = 240;                                         /* now ends at 0.25 s */
+    part_add_note(part, (Note){720, 120, 70, 100, 0});                   /* new, at 0.75 s */
+    CHECK(player_resync(&p, &song));
+    sleep_ms(1050);
+    player_stop(&p, &song, 1);
+    double on = msg_time(0x90, 60, 0), off = msg_time(0x80, 60, 0), new_on = msg_time(0x90, 70, 0);
+    CHECK(count_msgs(0x90, 60) == 1 && count_msgs(0x80, 60) == 1 && fabs(off - on - 0.25) < 0.02);
+    CHECK(count_msgs(0x90, 70) == 1 && count_msgs(0x80, 70) == 1 && fabs(new_on - on - 0.75) < 0.02);
+    CHECK(count_msgs(0x90, 62) == 1 && fabs(msg_time(0x90, 62, 0) - on - 1.0) < 0.02);
+    (void)started;
+
+    /* an edit that is already in the past is not played late: a note added behind the position stays silent */
+    g_n = 0;
+    CHECK(player_play(&p, &song, 0));
+    sleep_ms(300);
+    part_add_note(part, (Note){100, 50, 80, 100, 0});                    /* at 0.1 s: already gone by */
+    CHECK(player_resync(&p, &song));
+    sleep_ms(100);
+    player_stop(&p, &song, 1);
+    CHECK(count_msgs(0x90, 80) == 0);
+
+    /* not while stopped, and a resync leaves the transport playing where it was (the song position keeps running) */
+    CHECK(!player_resync(&p, &song));
+    song_free(&song);
+
+    /* looping: a resync inside the loop keeps looping, with the edit heard on the next pass */
+    song = three_notes();
+    p.cycle = 1; p.loop_start = 0; p.loop_end = 960;
+    g_n = 0;
+    CHECK(player_play(&p, &song, 0) && p.looping);
+    sleep_ms(300);
+    part = &song.tracks[0].parts[0];
+    part_add_note(part, (Note){480, 120, 72, 100, 0});                   /* at 0.5 s of every pass */
+    CHECK(player_resync(&p, &song) && p.playing && p.looping);
+    sleep_ms(1500);                                                      /* the rest of this pass and most of the next */
+    player_stop(&p, &song, 1);
+    CHECK(count_msgs(0x90, 72) >= 2 && count_msgs(0x90, 60) >= 2);       /* the new note every pass, the old one still looping */
+    p.cycle = 0;
+    song_free(&song);
+    player_free(&p);
+}
+
 int main(void) {
+    test_resync();
     test_clock();
     test_latency();
     Song song = one_note();

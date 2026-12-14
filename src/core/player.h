@@ -37,6 +37,11 @@ typedef struct Player {
     double first_seconds;     /* looping: seconds from start_tick to loop_end */
     double loop_seconds;      /* looping: one pass */
     double loop_origin;       /* looping: song_seconds_at(loop_start) */
+
+    /* Used by player_resync: the next player_play carries on from here instead of from the playhead. */
+    int resume;
+    int resume_tick;
+    double resume_time;       /* when that tick is due, a clock_now() value */
 } Player;
 
 void player_init(Player *p, SinkFn sink, void *ud);
@@ -56,6 +61,10 @@ void player_set_latencies(Player *p, const int *milliseconds, int n);
 /* Change the default sink (the output), while stopped. */
 void player_set_sink(Player *p, SinkFn sink, void *ud);
 int  player_track_silenced(const Player *p, int track);
+/* The song has been edited while playing: carry on from where it is, with the edited song. The schedule is rebuilt from the first thing not yet
+ * sent, the new thread takes over at the same moment, notes sounding that the edit left alone go on and end where the edit says, and notes it
+ * removed are ended at once. The song position carries on without a jump. Not during a count-in. Returns 0 (stopped, silent) if it could not. */
+int  player_resync(Player *p, const Song *song);
 /* Start from the playhead (from loop_start if cycling and the playhead is outside the loop),
  * after precount_bars of click. Returns 0 if there was nothing to play, unless allow_empty
  * (recording into an empty song). */

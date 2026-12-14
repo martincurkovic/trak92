@@ -38,6 +38,9 @@ void click_settings_init(ClickSettings *c);
 
 /* Messages from start_tick on, in seconds relative to start_tick. 1 on success. */
 int  schedule_build(const Song *song, int start_tick, Schedule *out);
+/* The notes the song has sounding at `from_tick`: started before it, not ended. `out` is song->ntracks * 2048 bytes, one count per track, channel
+ * and pitch (index track * 2048 + channel * 128 + pitch). 0 on out of memory. */
+int  schedule_sounding(const Song *song, int from_tick, uint8_t *out);
 /* Messages in [from_tick, to_tick), in seconds relative to from_tick. to_tick < 0: no end.
  * With an end, every note still sounding at it gets a note-off there, so a loop never
  * leaves a note hanging. Every track is included, silenced ones too (see dispatcher_prepare_mutes).
@@ -94,6 +97,10 @@ typedef struct Dispatcher {
     int nroute;
     double first_len, loop_len;
     double origin;
+    /* Where the thread had got to, for swapping in a new schedule (see dispatcher_progress). Written by the thread, read after it is joined. */
+    int last_tick, next_tick;     /* the tick of the last message sent, and of the next one waiting (-1: none) */
+    double last_time, next_time;  /* the clock_now() times they are (were) due */
+    int keep_held;                /* the next start keeps the notes recorded as held (set by dispatcher_keep_held) */
     pthread_t thread;
     int started;
     atomic_int stop_flag;
@@ -126,6 +133,19 @@ int  dispatcher_start_loop(Dispatcher *d, Schedule *first, Schedule *loop,
 void dispatcher_set_click(Dispatcher *d, SinkFn beep, void *ud);
 void dispatcher_set_click_mode(Dispatcher *d, int midi, int beep);
 void dispatcher_stop(Dispatcher *d);   /* ask the thread to stop; does not wait */
+/* For swapping the schedule of a running play: stop and wait like stop + join, but send at once what delay compensation was still holding
+ * back, so nothing is lost, and keep what the thread knows (progress and held notes) until the next start. */
+void dispatcher_suspend(Dispatcher *d);
+/* After a suspend (or any stop): the tick and due time of the last message sent and of the next one that was waiting. A tick is -1 where there
+ * is none (nothing sent yet; nothing left). */
+void dispatcher_progress(const Dispatcher *d, int *last_tick, double *last_time, int *next_tick, double *next_time);
+/* Notes the thread started on a track and had not ended, by channel (0-15) and pitch. */
+int  dispatcher_held_count(const Dispatcher *d, int track, int channel, int pitch);
+/* End such a note now, to the track's own port, and forget it. */
+void dispatcher_end_held(Dispatcher *d, int track, int channel, int pitch);
+/* The next start (and the prepare_mutes before it) keeps the held notes as they are, instead of beginning with none sounding: for a new
+ * schedule that carries on from an old one. */
+void dispatcher_keep_held(Dispatcher *d);
 void dispatcher_destroy(Dispatcher *d);   /* stop, wait, and release everything it owns */
 void dispatcher_join(Dispatcher *d);   /* wait for the thread and free its schedule */
 int  dispatcher_running(Dispatcher *d);

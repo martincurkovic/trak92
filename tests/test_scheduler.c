@@ -855,7 +855,51 @@ static void test_clock(void) {
     dispatcher_destroy(&d);
 }
 
+/* The notes a song has sounding at a tick, and what a stopped dispatcher says about how far it got and what it still held. */
+static void test_sounding_and_progress(void) {
+    Song s;
+    song_init(&s, 480);
+    Track *a = song_add_track(&s, "a", 0), *b = song_add_track(&s, "b", 3);
+    part_add_note(track_add_part(a, 0, 4000, "pa"), (Note){0, 480, 60, 100, 0});
+    part_add_note(track_add_part(b, 0, 4000, "pb"), (Note){240, 720, 62, 100, 3});
+    uint8_t snd[2 * 2048];
+    CHECK(schedule_sounding(&s, 300, snd));
+    CHECK(snd[0 * 2048 + 0 * 128 + 60] == 1 && snd[1 * 2048 + 3 * 128 + 62] == 1);
+    int total = 0;
+    for (int i = 0; i < 2 * 2048; i++) total += snd[i];
+    CHECK(total == 2);
+    CHECK(schedule_sounding(&s, 500, snd) && snd[60] == 0 && snd[2048 + 3 * 128 + 62] == 1);   /* a has ended, b has not */
+    CHECK(schedule_sounding(&s, 960, snd) && snd[2048 + 3 * 128 + 62] == 1);                    /* its off is at this very tick, still to be sent from here */
+    CHECK(schedule_sounding(&s, 961, snd) && snd[2048 + 3 * 128 + 62] == 0);
+    CHECK(schedule_sounding(&s, 0, snd) && snd[60] == 0);                                       /* nothing before the start */
+
+    /* stop a dispatcher partway: progress names the last message sent and the next one waiting; the note it started is still held, and ended on request */
+    Schedule sc;
+    CHECK(schedule_build(&s, 0, &sc));
+    Dispatcher d;
+    dispatcher_init(&d, any_sink, (void *)(intptr_t)0);
+    dispatcher_prepare_mutes(&d, (uint8_t[]){0, 0}, 2);
+    memset(a_n, 0, sizeof a_n);
+    double t0 = clock_now();
+    CHECK(dispatcher_start(&d, &sc, t0 + 0.01));
+    sleep_ms(150);                                                        /* 0.14 s in: the first note (tick 0) is on, the next message is at tick 240 (0.25 s) */
+    dispatcher_suspend(&d);
+    int lt, nt;
+    double ltm, ntm;
+    dispatcher_progress(&d, &lt, &ltm, &nt, &ntm);
+    CHECK(lt == 0 && nt == 240 && fabs(ltm - (t0 + 0.01)) < 0.005 && fabs(ntm - (t0 + 0.01 + 0.25)) < 0.005);
+    CHECK(dispatcher_held_count(&d, 0, 0, 60) == 1 && dispatcher_held_count(&d, 1, 3, 62) == 0 && dispatcher_held_count(&d, 9, 0, 60) == 0);
+    int sent = a_n[0];
+    dispatcher_end_held(&d, 0, 0, 60);
+    CHECK(a_n[0] == sent + 1 && dispatcher_held_count(&d, 0, 0, 60) == 0);
+    dispatcher_end_held(&d, 0, 0, 60);                                    /* nothing held: nothing sent */
+    CHECK(a_n[0] == sent + 1);
+    dispatcher_destroy(&d);
+    song_free(&s);
+}
+
 int main(void) {
+    test_sounding_and_progress();
     test_clock();
     test_delays();
     test_routes();

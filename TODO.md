@@ -71,8 +71,8 @@ reference only: describe what Cubase does, write our own code.
   the ruler. **S**
 - [x] **Solo**, and mute and solo that take effect **live** while playing ["Mute and Solo"]. Still to do:
   **recording mutes** (a track muted for the take being recorded) and saved mute configurations. **S**
-- [ ] **Edits take effect live** while playing (notes, parts and tracks are still heard from the next play).
-  Needs the schedule rebuilt around held notes without cutting them. **M**
+- [x] **Edits take effect live** while playing: the schedule is rebuilt from the first thing not yet sent and swapped in, around the notes
+  that are sounding (see NOTES). Still restarts: output and delay changes, and cycle / locator changes.
 - [x] **Chase events** ["Chase Events"]: starting mid-song, the last program change, bank select, controllers,
   pitch bend and channel pressure are sent first. Still to do: a choice of which kinds to chase, and resetting
   controllers on stop. **S**

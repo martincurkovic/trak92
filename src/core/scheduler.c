@@ -94,6 +94,23 @@ static int add_chase(Schedule *out, const TaggedEvent *ev, int n, int from_tick)
     return ok;
 }
 
+int schedule_sounding(const Song *song, int from_tick, uint8_t *out) {
+    memset(out, 0, (size_t)song->ntracks * 2048);
+    TaggedEvent *events;
+    int n;
+    if (!song_events_tagged(song, 0, &events, &n)) return 0;
+    for (int i = 0; i < n && events[i].e.tick < from_tick; i++) {
+        const Event *e = &events[i].e;
+        int t = events[i].track;
+        if (t < 0 || t >= song->ntracks) continue;
+        uint8_t *c = &out[(size_t)t * 2048 + (e->b[0] & 15) * 128 + (e->b[1] & 127)];
+        if (is_note_on(e)) { if (*c < 255) (*c)++; }
+        else if (is_note_off(e) && *c) (*c)--;
+    }
+    free(events);
+    return 1;
+}
+
 int schedule_build_range(const Song *song, int from_tick, int to_tick, Schedule *out) {
     memset(out, 0, sizeof *out);
     TaggedEvent *events;
@@ -374,9 +391,14 @@ static int wait_until(Dispatcher *d, double due) {
 /* Send every item at origin + its time. 0 if stopped first. */
 static int run_pass(Dispatcher *d, const Timed *items, int count, double origin) {
     for (int i = 0; i < count; i++) {
+        d->next_tick = items[i].msg.tick;                      /* what a swap needs to know if we are stopped while waiting */
+        d->next_time = origin + items[i].seconds;
         if (!wait_until(d, origin + items[i].seconds)) return 0;
         send_item(d, &items[i]);
+        d->last_tick = items[i].msg.tick;
+        d->last_time = origin + items[i].seconds;
     }
+    d->next_tick = -1;
     return 1;
 }
 
@@ -397,8 +419,7 @@ static void *dispatch_thread(void *arg) {
         double next = flush_delayed(d, clock_now(), 0);
         if (d->npending) sleep_seconds(next - clock_now() > 0.002 ? 0.002 : 0.0005);
     }
-    d->npending = 0;
-    atomic_store(&d->done, 1);
+    atomic_store(&d->done, 1);                                    /* (what is still held back stays, for dispatcher_suspend to send) */
     return NULL;
 }
 
@@ -426,6 +447,11 @@ int dispatcher_running(Dispatcher *d) { return d->started && !atomic_load(&d->do
 
 void dispatcher_prepare_mutes(Dispatcher *d, const uint8_t *muted, int ntracks) {
     if (d->started) return;
+    if (d->keep_held && d->held && d->mute && d->seen && d->nmute == ntracks && ntracks > 0) {      /* carrying on: the notes held stay recorded */
+        for (int t = 0; t < ntracks; t++) { atomic_store(&d->mute[t], muted ? muted[t] != 0 : 0); d->seen[t] = muted ? muted[t] != 0 : 0; }
+        return;
+    }
+    d->keep_held = 0;
     free((void *)d->mute); free(d->seen); free(d->held);
     d->mute = NULL; d->seen = NULL; d->held = NULL; d->nmute = 0;
     if (ntracks <= 0) return;
@@ -488,7 +514,14 @@ int dispatcher_start_loop(Dispatcher *d, Schedule *first, Schedule *loop,
                           double first_len, double loop_len, double origin) {
     if (d->started) return 0;                 /* join first */
     d->npending = 0;
-    if (d->held) memset(d->held, 0, (size_t)d->nmute * 2 * HELD_PER_TRACK);    /* a fresh play: nothing is sounding */
+    if (d->held) {
+        size_t half = (size_t)d->nmute * HELD_PER_TRACK;
+        if (d->keep_held) memset(d->held + half, 0, half);                       /* carrying on: the notes held stay, the skipped ones are forgotten */
+        else memset(d->held, 0, half * 2);                                       /* a fresh play: nothing is sounding */
+    }
+    d->keep_held = 0;
+    d->last_tick = d->next_tick = -1;
+    d->last_time = d->next_time = 0.0;
     for (int t = 0; t < d->nmute; t++) d->seen[t] = atomic_load(&d->mute[t]);
     d->schedule = *first;
     d->loop = *loop;
@@ -510,6 +543,35 @@ int dispatcher_start_loop(Dispatcher *d, Schedule *first, Schedule *loop,
 }
 
 void dispatcher_stop(Dispatcher *d) { atomic_store(&d->stop_flag, 1); }
+
+void dispatcher_suspend(Dispatcher *d) {
+    dispatcher_stop(d);
+    dispatcher_join(d);
+    if (d->npending) { flush_delayed(d, 0.0, 1); d->npending = 0; }
+}
+
+void dispatcher_progress(const Dispatcher *d, int *last_tick, double *last_time, int *next_tick, double *next_time) {
+    if (last_tick) *last_tick = d->last_tick;
+    if (last_time) *last_time = d->last_time;
+    if (next_tick) *next_tick = d->next_tick;
+    if (next_time) *next_time = d->next_time;
+}
+
+int dispatcher_held_count(const Dispatcher *d, int track, int channel, int pitch) {
+    if (!d->held || track < 0 || track >= d->nmute) return 0;
+    return d->held[(size_t)track * HELD_PER_TRACK + (channel & 15) * 128 + (pitch & 127)];
+}
+
+void dispatcher_end_held(Dispatcher *d, int track, int channel, int pitch) {
+    if (!d->held || track < 0 || track >= d->nmute) return;
+    uint8_t *count = &d->held[(size_t)track * HELD_PER_TRACK + (channel & 15) * 128 + (pitch & 127)];
+    if (!*count) return;
+    uint8_t off[3] = {(uint8_t)(0x80 | (channel & 15)), (uint8_t)(pitch & 127), 0};
+    send_for(d, track, off, 3);
+    *count = 0;
+}
+
+void dispatcher_keep_held(Dispatcher *d) { d->keep_held = 1; }
 
 void dispatcher_destroy(Dispatcher *d) {
     dispatcher_stop(d);

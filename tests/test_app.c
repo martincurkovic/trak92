@@ -3942,6 +3942,97 @@ static __attribute__((noinline)) void test_step_input(void) {
     app_close(&app);
 }
 
+/* Live edits: while the song plays, an edit is carried into the running play a moment later, without stopping it. */
+#define LIVE_LOG 4000
+static struct { uint8_t status, pitch; double when; } g_live[LIVE_LOG];
+static int g_nlive;
+static void live_sink(void *ud, const uint8_t *msg, int len) {
+    (void)ud;
+    if (len == 3 && g_nlive < LIVE_LOG && (((msg[0] & 0xF0) == 0x90 && msg[2] > 0) || (msg[0] & 0xF0) == 0x80)) {
+        g_live[g_nlive].status = (uint8_t)(msg[0] & 0xF0) == 0x90 ? msg[0] : (uint8_t)(0x80 | (msg[0] & 15));
+        g_live[g_nlive].pitch = msg[1];
+        g_live[g_nlive++].when = clock_now();
+    }
+}
+static int live_count(int status, int pitch) {
+    int n = 0;
+    for (int i = 0; i < g_nlive; i++) n += g_live[i].status == status && g_live[i].pitch == pitch;
+    return n;
+}
+
+static __attribute__((noinline)) void test_live_edit(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    player_set_sink(&app.player, live_sink, NULL);
+    app_draw(&app, &fb);
+    g_nlive = 0;
+
+    /* stopped: an edit is just an edit */
+    Part *bass = &app.song.tracks[1].parts[0];
+    CHECK(app_push_undo(&app) && !app.live_dirty);
+    app_drop_undo(&app);
+
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.player.playing);
+    sleep_ms(120);
+    app_update(&app);
+    double at = player_position(&app.player, &app.song);
+
+    /* an undo step that is dropped (nothing changed) leaves nothing to carry over; one that is kept marks the song as changed */
+    CHECK(app_push_undo(&app) && app.live_dirty);
+    app_drop_undo(&app);
+    CHECK(!app.live_dirty);
+    CHECK(app_push_undo(&app));
+    int tick = (int)at + 960;                                              /* a note a second ahead (120 bpm) */
+    part_add_note(bass, (Note){tick - bass->start, 120, 99, 100, 1});
+    CHECK(app.live_dirty && app.player.playing);
+    double first_origin = app.player.origin;
+    for (int i = 0; i < 60 && app.live_dirty; i++) { sleep_ms(20); app_update(&app); }
+    CHECK(!app.live_dirty && app.player.playing);                          /* carried over, and still playing */
+    CHECK(app.player.origin != first_origin);                              /* by a new schedule */
+    double pos = player_position(&app.player, &app.song);
+    CHECK(pos > at && pos < at + 700);                                     /* the position did not jump */
+    sleep_ms(1250);
+    app_update(&app);
+    CHECK(live_count(0x91, 99) == 1 && live_count(0x81, 99) == 1);         /* heard, once, and ended */
+    for (int i = 0; i < g_nlive; i++)                                      /* and nothing the first schedule had already sent went out twice */
+        for (int j = i + 1; j < g_nlive; j++)
+            CHECK(!(g_live[i].status == g_live[j].status && g_live[i].pitch == g_live[j].pitch && g_live[i].status >= 0x90 && g_live[j].when - g_live[i].when < 0.03));
+
+    /* an undo while playing goes on playing, and takes the note out of what is still to come */
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);                                          /* stop */
+    CHECK(!app.player.playing);
+    CHECK(app_push_undo(&app));
+    bass = &app.song.tracks[1].parts[0];
+    part_add_note(bass, (Note){1800, 120, 98, 100, 1});                    /* 1.9 s in */
+    g_nlive = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.player.playing);
+    sleep_ms(100);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.player.playing && app.live_dirty);
+    for (int i = 0; i < 60 && app.live_dirty; i++) { sleep_ms(20); app_update(&app); }
+    CHECK(!app.live_dirty && app.player.playing);
+    sleep_ms(2000);
+    app_update(&app);
+    CHECK(live_count(0x91, 98) == 0);                                      /* the undone note never sounded */
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(!app.player.playing && !app.live_dirty);
+
+    /* while recording nothing is carried over: the take is not ours to change yet */
+    app.armed = 1;
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.recording);
+    CHECK(!app_push_undo(&app) || !app.live_dirty);
+    app_key(&app, SDLK_SPACE, 0);
+    fb_free(&fb);
+    app_close(&app);
+}
+
 /* -- Key Edit: controller lanes ------------------------------------------------------------------- */
 
 static int lane_count(const Part *part, Lane lane) {
@@ -9090,6 +9181,7 @@ int main(int argc, char **argv) {
     if (WANT("about")) test_about();
     if (WANT("typing")) test_musical_typing();
     if (WANT("lanes")) test_controller_lanes();
+    if (WANT("live")) test_live_edit();
     if (WANT("stepinput")) test_step_input();
     if (WANT("listkinds")) test_list_kinds();
     if (WANT("prefs")) test_preferences();
