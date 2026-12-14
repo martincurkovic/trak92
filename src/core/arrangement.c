@@ -233,6 +233,43 @@ int arr_resize_parts(Song *s, const PartRef *refs, int n, int dlength) {
     return changed;
 }
 
+int arr_trim_parts(Song *s, const PartRef *refs, int n, int dstart) {
+    int count, changed = 0;
+    PartRef *list = valid_desc(s, refs, n, &count);
+    if (!list) return 0;
+    for (int i = 0; i < count; i++) {
+        Part *p = &s->tracks[list[i].track].parts[list[i].part];
+        long d = dstart;
+        if (d < -p->start) d = -p->start;
+        if (d > p->length - 1) d = p->length - 1;
+        if (d == 0) continue;
+        if (part_is_looped(p) && !part_flatten(p)) continue;
+        if (!part_is_looped(p)) p->loop_len = 0;
+        int cut = (int)d, k = 0;
+        for (int j = 0; j < p->nnotes; j++) {
+            Note nt = p->notes[j];
+            if (cut > 0 && note_end(&nt) <= cut) continue;                        /* wholly before the new start */
+            if (nt.tick < cut) { nt.length -= cut - nt.tick; nt.tick = 0; }       /* across it: what is left of it */
+            else nt.tick -= cut;
+            p->notes[k++] = nt;
+        }
+        p->nnotes = k;
+        k = 0;
+        for (int j = 0; j < p->nevents; j++) {
+            Event e = p->events[j];
+            if (e.tick < cut) continue;
+            e.tick -= cut;
+            p->events[k++] = e;
+        }
+        p->nevents = k;
+        p->start += cut;
+        p->length -= cut;
+        changed++;
+    }
+    free(list);
+    return changed;
+}
+
 int arr_loop_parts(Song *s, const PartRef *refs, int n, int dlength) {
     int count, changed = 0;
     PartRef *list = valid_desc(s, refs, n, &count);

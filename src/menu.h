@@ -7,7 +7,7 @@
 #include "gfx.h"
 
 #define MENU_BAR_H 20
-#define MENU_MAX_ITEMS 24
+#define MENU_MAX_ITEMS 40
 #define MENU_MAX 8
 
 typedef struct {

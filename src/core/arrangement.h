@@ -46,6 +46,11 @@ int  arr_move_parts(Song *s, const PartRef *refs, int n, int dtick, int dtrack, 
  * end is hidden, not lost: lengthen it again and it is back. A loop is kept only while it still repeats.
  * Returns how many parts changed length. */
 int  arr_resize_parts(Song *s, const PartRef *refs, int n, int dlength);
+/* Change each part's start by `dstart` ticks (positive: later, so shorter; negative: earlier, so longer) with the end and what
+ * the part holds staying where they are in the song, so the notes move within the part. Clamped so that a part never starts
+ * before tick 0 and is never shorter than a tick. What the part held before its new start is cut (a note across it is
+ * shortened); a looped part is made real first (part_flatten). Returns how many parts changed. */
+int  arr_trim_parts(Song *s, const PartRef *refs, int n, int dstart);
 /* The same, but lengthening repeats the part: what the part was becomes the pattern (loop_len), played again
  * until the new end. Dragging a looped part's end changes how many repeats there are. Shortening is the same as
  * arr_resize_parts. Returns how many parts changed length. */

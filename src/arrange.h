@@ -50,17 +50,19 @@ typedef struct {
 
 typedef enum {
     AR_NONE, AR_TOGGLE_MUTE, AR_BUTTON, AR_EDIT_TEMPO, AR_EDIT_SIGNATURE, AR_OPEN_PART,
-    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS,
+    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_NEW_PART_AT, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS, AR_TRIM_PARTS,
 } ArrangeEventKind;
 /* index: the track, or the button; part: for AR_OPEN_PART, a double-click on a part.
  * AR_SEEK: a click on the ruler, to song position `tick`. AR_LOCATORS: dragging along the
  * ruler, which sets the locators to tick..tick2 (snapped to beats, tick < tick2).
+ * AR_NEW_PART_AT: a double-click on empty space in track `index`, at song position `tick`: make a part there.
  * AR_MOVE_PARTS: the selected parts were dragged by `tick` ticks and `tick2` tracks; index is 1 to copy
  * (Alt held when released). AR_RESIZE_PARTS / AR_LOOP_PARTS: the selected parts' ends were dragged by `tick` ticks (from
- * a part's lower right corner, or its upper right one, which repeats it). AR_RENAME_TRACK / AR_EDIT_CHANNEL: a double-click on a track's name / channel. */
+ * a part's lower right corner, or its upper right one, which repeats it). AR_TRIM_PARTS: their starts were dragged by `tick` ticks
+ * (from the left edge of a part). AR_RENAME_TRACK / AR_EDIT_CHANNEL: a double-click on a track's name / channel. */
 typedef struct { ArrangeEventKind kind; int index; int part; int tick, tick2; } ArrangeEvent;
 
-typedef enum { DRAG_NONE, DRAG_RULER, DRAG_PARTS, DRAG_BAND, DRAG_VTHUMB, DRAG_HTHUMB, DRAG_RESIZE, DRAG_LOOP } ArrangeDrag;
+typedef enum { DRAG_NONE, DRAG_RULER, DRAG_PARTS, DRAG_BAND, DRAG_VTHUMB, DRAG_HTHUMB, DRAG_RESIZE, DRAG_LOOP, DRAG_TRIMSTART } ArrangeDrag;
 
 typedef struct {
     int selected;           /* selected (record) track */
@@ -75,6 +77,10 @@ typedef struct {
     Rect sig_field;               /* the Signature field, which a click edits (absolute, as drawn last) */
     double last_click_time;           /* for double-click: when, and on which part */
     int last_click_track, last_click_part;
+    double last_empty_time;           /* a click on empty track space, for the double-click that makes a part: when, which track + 1, where */
+    int last_empty_track, last_empty_x;
+    int empty_double, empty_tick;           /* ... and it is the second of a double-click, which makes a part there when released */
+    int empty_press_track, empty_press_x;   /* the press on empty track space now held: it counts as a click only if it did not drag */
     double last_name_time;            /* ... and on a track's name or channel */
     int last_name_track, last_name_col;
     Rect content;                     /* the window's content area, likewise */
@@ -86,7 +92,8 @@ typedef struct {
     ArrangeDrag drag;                 /* a press in progress */
     int press_x, press_y, press_tick, press_row;
     int drag_moved, drag_dtick, drag_dtrack;     /* DRAG_PARTS: where it would drop */
-    int drag_dlength;                 /* DRAG_RESIZE / DRAG_LOOP: how much longer (or shorter) the ends would become */
+    int drag_dlength;                 /* DRAG_RESIZE / DRAG_LOOP: how much longer (or shorter) the ends would become;
+                                         DRAG_TRIMSTART: how much later the starts would be */
     int ruler_dragged;
     Rect band;                        /* DRAG_BAND, in canvas coordinates */
     PartRef base[ARR_MAX_SEL]; int nbase;        /* what was selected before a Shift-band began */

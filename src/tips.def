@@ -39,11 +39,12 @@ TIP(TIP_ARR_COL_MUTE,   "Mute\nClick a box to silence a track, even while playin
 TIP(TIP_ARR_COL_TYPE,   "Track type\nS: soloed (S key). D: a Drum Track, played through the drum map")
 TIP(TIP_ARR_COL_NAME,   "Track name\nClick to select; double-click to rename")
 TIP(TIP_ARR_COL_CHAN,   "MIDI channel\nDouble-click to change it for the whole track")
-TIP(TIP_ARR_EMPTY,      "Drag across parts to select them\nShift keeps what is already selected")
+TIP(TIP_ARR_EMPTY,      "Drag across parts to select them\nDouble-click empty space to make a part")
 TIP(TIP_ARR_VSCROLL,    "Scroll the tracks")
 TIP(TIP_ARR_HSCROLL,    "Scroll the song")
 TIP(TIP_ARR_PART,       "Double-click to edit it. Drag to move, Alt-drag to copy")   /* under the part's name */
 TIP(TIP_ARR_LOOP,       "Drag to make the part longer by repeating it\nIt repeats; Unloop Parts (Structure menu) makes real copies")
+TIP(TIP_ARR_START,      "Drag to change where the part starts\nWhat is before the new start is cut off")
 TIP(TIP_ARR_SIZE,       "Drag to change the part's length\nWhat is cut off is only hidden: lengthen it again to get it back")
 
 /* -- Windows ------------------------------------------------------------------------------------------- */
@@ -54,7 +55,7 @@ TIP(TIP_KEY_LENGTH,     "Length of the selected notes, in ticks\nClick, type a n
 TIP(TIP_KEY_PITCH,      "Pitch of the selected note, 0-127\nClick, type a number and press Return")
 TIP(TIP_KEY_VELOCITY,   "Velocity of the selected notes, 1-127\nClick, type a number and press Return")
 TIP(TIP_KEY_NEWVEL,     "Velocity of the notes you draw next, 1-127\nClick, type a number and press Return")
-TIP(TIP_KEY_GRID,       "Click empty grid to draw a note; drag for a rubber band\nDrag a note to move it, or its right edge to resize it")
+TIP(TIP_KEY_GRID,       "Double-click to draw a note, or on a note to delete it\nDrag for a rubber band; drag a note, or an end, to change it")
 TIP(TIP_KEY_RULER,      "Time ruler: song bars and beats\nFlags: where the region starts and ends. Repeat sign: a loop")
 TIP(TIP_KEY_KEYBOARD,   "Keyboard\nThe pitch of each row")
 TIP(TIP_KEY_LANE,       "Velocity: one bar per note\nClick a bar and drag up or down; selected notes change together")

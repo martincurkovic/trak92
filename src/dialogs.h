@@ -6,9 +6,10 @@
 
 #include <stddef.h>
 
+#include "core/model.h"
 #include "wm.h"
 
-enum { PANEL_FILE = 10, PANEL_ALERT = 11, PANEL_PROMPT = 12, PANEL_PREFS = 13 };
+enum { PANEL_FILE = 10, PANEL_ALERT = 11, PANEL_PROMPT = 12, PANEL_PREFS = 13, PANEL_PARTINFO = 14 };
 
 /* The character a key types in a text field, or 0: letters (shifted for capitals), digits, space and a few
  * safe symbols (. - _ ( ) # + '), never '/' or ':'. The keyboard is assumed US, as SDL keycodes are. */
@@ -44,6 +45,13 @@ Panel *prefsdialog_new(int canvas_w, int canvas_h, int tips, int remember_zoom, 
 int    prefsdialog_result(const Panel *p);          /* 0 while open, 1 OK, -1 cancelled */
 /* The answers, once answered (or while open): 1/0 for the two switches, 0-30 for the minutes. */
 void   prefsdialog_values(const Panel *p, int *tips, int *remember_zoom, int *autosave_minutes);
+
+/* -- Part Info ---------------------------------------------------------------- */
+
+/* The filter of a part: switches for the kinds of data (PF_*) and four controller numbers, starting as `filter` is. */
+Panel *partinfo_new(int canvas_w, int canvas_h, const char *part_name, const PartFilter *filter);
+int    partinfo_result(const Panel *p);             /* 0 while open, 1 OK, -1 cancelled */
+void   partinfo_filter(const Panel *p, PartFilter *out);   /* what was chosen (a controller field left empty is no controller) */
 
 /* -- Alert ------------------------------------------------------------------ */
 

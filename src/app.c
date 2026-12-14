@@ -24,7 +24,7 @@ _Static_assert(REC_NEW == OD_NEW && REC_MERGE == OD_MERGE && REC_REPLACE == OD_R
                "the UI's record modes and the engine's must agree");
 
 enum { PK_NONE, PK_TRACK_NAME, PK_PART_NAME, PK_CHANNEL, PK_REPEAT, PK_QUANTIZE, PK_BEEP, PK_METRONOME,
-       PK_DRUM_SOUND, PK_DRUM_NAME, PK_DRUM_VELOCITY, PK_TEMPO_CHANGE, PK_SIG_CHANGE };      /* what a prompt is asking */
+       PK_DRUM_SOUND, PK_DRUM_NAME, PK_DRUM_VELOCITY, PK_TEMPO_CHANGE, PK_SIG_CHANGE, PK_PART_POSITION };      /* what a prompt is asking */
 
 #define PROMPT_TEXT 80                   /* what one prompt field can hold: room to spare */
 
@@ -269,6 +269,8 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(st, "Glue Parts", "Cmd J", A_GLUE);
     menu_add(st, "Unloop Parts", "", A_UNLOOP);
     menu_add(st, "Mute Parts", "", A_PART_MUTE);
+    menu_add(st, "Part Info...", "Cmd I", A_PART_INFO);
+    menu_add(st, "Part Position...", "", A_PART_POSITION);
     menu_add(st, "Delete Parts", "Del", A_DELETE_PARTS);
     menu_add_separator(st);
     menu_add(st, "Solo Track", "S", A_SOLO);
@@ -291,6 +293,10 @@ static void stop(App *app, int rewind);
 static void finish_recording(App *app, double end_position);
 static int freeze_scope_has_params(const App *app);
 static void freeze_play(App *app);
+static void part_info(App *app);
+static void part_position(App *app);
+static void apply_part_position(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]);
+static void apply_part_filter(App *app, const PartFilter *filter);
 
 void app_close(App *app) {
     app_save_prefs(app);
@@ -453,6 +459,8 @@ static void sync_menus(App *app) {
     menubar_set_disabled(mb, A_PASTE, in_notes ? app->nnote_clip == 0 : app->clip.n == 0);
     menubar_set_disabled(mb, A_SELECT_ALL, in_notes ? 0 : tracks == 0);
     menubar_set_disabled(mb, A_DELETE_PARTS, nsel == 0);
+    menubar_set_disabled(mb, A_PART_INFO, nsel == 0 || app->recording);
+    menubar_set_disabled(mb, A_PART_POSITION, nsel == 0 || app->recording);
     menubar_set_disabled(mb, A_REPEAT, nsel == 0);
     menubar_set_disabled(mb, A_SPLIT, nsel == 0);
     menubar_set_disabled(mb, A_GLUE, nsel < 2);
@@ -863,6 +871,26 @@ static void new_part(App *app) {
     end_edit(app, made >= 0);
 }
 
+/* A double-click on empty space in a track: a blank part of one bar, starting on the bar line the click is in, but never over
+ * a neighbour (it starts where an earlier part ends, and ends where a later one starts). */
+static void new_part_at(App *app, int track, int tick) {
+    if (app->recording || track < 0 || track >= app->song.ntracks) return;
+    BarPos bar;
+    song_bar_at(&app->song, tick, &bar);
+    int start = bar.bar_start, end = bar.bar_start + bar.bar_ticks;
+    const Track *t = &app->song.tracks[track];
+    for (int i = 0; i < t->nparts; i++) {
+        const Part *q = &t->parts[i];
+        if (q->start <= tick && part_end(q) > tick) return;                      /* the click is on a part after all */
+        if (part_end(q) > start && part_end(q) <= tick) start = part_end(q);
+        if (q->start > tick && q->start < end) end = q->start;
+    }
+    if (end <= start || !begin_edit(app)) return;
+    int made = arr_new_part(&app->song.tracks[track], start, end - start, "Part");
+    if (made >= 0) arrange_select(&app->arrange, &(PartRef){track, made}, 1);
+    end_edit(app, made >= 0);
+}
+
 static void delete_parts(App *app) {
     PartRef refs[ARR_MAX_SEL + 1];
     int n = selected_parts(app, refs, ARR_MAX_SEL + 1);
@@ -925,6 +953,13 @@ static void resize_selected_parts(App *app, int dlength, int loop) {
     if (n == 0 || !begin_edit(app)) return;
     int changed = loop ? arr_loop_parts(&app->song, refs, n, dlength) : arr_resize_parts(&app->song, refs, n, dlength);
     end_edit(app, changed > 0);
+}
+
+static void trim_selected_parts(App *app, int dstart) {
+    PartRef refs[ARR_MAX_SEL + 1];
+    int n = selected_parts(app, refs, ARR_MAX_SEL + 1);
+    if (n == 0 || !begin_edit(app)) return;
+    end_edit(app, arr_trim_parts(&app->song, refs, n, dstart) > 0);
 }
 
 /* Part mute is not a structure change: no part moves, so the editors stay open. While playing, the new
@@ -1119,6 +1154,7 @@ static void apply_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEX
     }
     case PK_TEMPO_CHANGE: apply_tempo_prompt(app, text); break;
     case PK_SIG_CHANGE: apply_signature_prompt(app, text); break;
+    case PK_PART_POSITION: apply_part_position(app, text); break;
     default: apply_drum_prompt(app, text); break;
     }
 }
@@ -1371,6 +1407,90 @@ static void freeze_play(App *app) {
     }
     end_edit(app, changed > 0);
     if (failed) tell(app, "Out of memory: some parts could not be frozen.");
+}
+
+/* -- Part Info: the filter, and a part's start and end typed ---------------------------- */
+
+typedef struct { int track, part; PartFilter filter; } FilterEdit;
+
+static int filter_edit_fn(Song *s, const void *arg) {
+    const FilterEdit *e = arg;
+    if (e->track < 0 || e->track >= s->ntracks || e->part < 0 || e->part >= s->tracks[e->track].nparts) return 0;
+    Part *p = &s->tracks[e->track].parts[e->part];
+    if (memcmp(&p->filter, &e->filter, sizeof p->filter) == 0) return 0;
+    p->filter = e->filter;
+    return 1;
+}
+
+static void apply_part_filter(App *app, const PartFilter *filter) {
+    edit_map(app, filter_edit_fn, &(FilterEdit){app->prompt_track, app->prompt_part, *filter});
+}
+
+static void part_info(App *app) {
+    PartRef ref;
+    if (app->recording || !primary_part(app, &ref)) return;
+    const Part *p = &app->song.tracks[ref.track].parts[ref.part];
+    app->editing_tempo = 0;
+    app->menubar.open = -1;
+    app->prompt_track = ref.track;
+    app->prompt_part = ref.part;
+    wm_add(&app->wm, partinfo_new(app->canvas_w, app->canvas_h, p->name, &p->filter));
+}
+
+typedef struct { int track, part, start, length; } PositionEdit;
+
+static int position_edit_fn(Song *s, const void *arg) {
+    const PositionEdit *e = arg;
+    if (e->track < 0 || e->track >= s->ntracks || e->part < 0 || e->part >= s->tracks[e->track].nparts) return 0;
+    Part *p = &s->tracks[e->track].parts[e->part];
+    if (p->start == e->start && p->length == e->length) return 0;
+    p->start = e->start;
+    p->length = e->length;
+    return 1;
+}
+
+/* A part's start and end as bar, beat and tick (all from the song's own bars), typed. */
+static void part_position(App *app) {
+    PartRef ref;
+    if (app->recording || !primary_part(app, &ref)) return;
+    const Part *p = &app->song.tracks[ref.track].parts[ref.part];
+    BarPos a, b;
+    song_bar_at(&app->song, p->start, &a);
+    song_bar_at(&app->song, part_end(p), &b);
+    char v[6][12];
+    snprintf(v[0], sizeof v[0], "%d", a.bar + 1); snprintf(v[1], sizeof v[1], "%d", a.beat + 1); snprintf(v[2], sizeof v[2], "%d", a.tick);
+    snprintf(v[3], sizeof v[3], "%d", b.bar + 1); snprintf(v[4], sizeof v[4], "%d", b.beat + 1); snprintf(v[5], sizeof v[5], "%d", b.tick);
+    const PromptField fields[] = {
+        {"Start bar:", v[0], 5}, {"End bar:", v[3], 5},
+        {"Start beat:", v[1], 2}, {"End beat:", v[4], 2},
+        {"Start tick:", v[2], 4}, {"End tick:", v[5], 4},
+    };
+    app->editing_tempo = 0;
+    app->menubar.open = -1;
+    app->prompt_track = ref.track;
+    app->prompt_part = ref.part;
+    if (wm_add(&app->wm, prompt_fields_new(app->canvas_w, app->canvas_h, "Part Position", fields, 6, 1)))
+        app->prompt_kind = PK_PART_POSITION;
+}
+
+/* bar, beat and tick (1-based bar and beat) to a tick, with beat and tick brought inside their bar and beat. */
+static int ticks_of(const Song *s, int bar, int beat, int tick) {
+    BarPos in_bar;
+    if (bar < 1) bar = 1;
+    if (bar > 99999) bar = 99999;
+    song_bar_at(s, song_bar_start(s, bar - 1), &in_bar);
+    if (beat < 1) beat = 1;
+    if (beat > in_bar.num) beat = in_bar.num;
+    if (tick < 0) tick = 0;
+    if (tick >= in_bar.beat_ticks) tick = in_bar.beat_ticks - 1;
+    return in_bar.bar_start + (beat - 1) * in_bar.beat_ticks + tick;
+}
+
+static void apply_part_position(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) {
+    int start = ticks_of(&app->song, atoi(text[0]), atoi(text[2]), atoi(text[4]));
+    int end = ticks_of(&app->song, atoi(text[1]), atoi(text[3]), atoi(text[5]));
+    if (end <= start) { tell(app, "A part must end after it starts."); return; }
+    edit_map(app, position_edit_fn, &(PositionEdit){app->prompt_track, app->prompt_part, start, end - start});
 }
 
 /* -- time signature changes ------------------------------------------------------- */
@@ -1915,6 +2035,16 @@ static void pump(App *app) {
         }
         wm_remove(&app->wm, prefs);
     }
+    Panel *info = wm_find(&app->wm, PANEL_PARTINFO);
+    int info_answer = info ? partinfo_result(info) : 0;
+    if (info_answer) {
+        if (info_answer > 0) {
+            PartFilter f;
+            partinfo_filter(info, &f);
+            wm_remove(&app->wm, info);
+            apply_part_filter(app, &f);
+        } else wm_remove(&app->wm, info);
+    }
     Panel *dialog = wm_find(&app->wm, PANEL_FILE);
     char path[1100];
     int result = dialog ? filedialog_result(dialog, path, sizeof path) : 0;
@@ -1953,6 +2083,8 @@ void app_action(App *app, int action) {
     case A_MASTER: app_open_master(app); break;
     case A_INSPECTOR: app_open_inspector(app); break;
     case A_FREEZE_PLAY: freeze_play(app); break;
+    case A_PART_INFO: part_info(app); break;
+    case A_PART_POSITION: part_position(app); break;
     case A_TEMPO_ADD: app_tempo_prompt(app, -1); break;
     case A_SIG_ADD: app_signature_prompt(app, -1); break;
     case A_MASTER_EDIT: {
@@ -2128,6 +2260,8 @@ void app_mouse_up(App *app, int x, int y) {
     ArrangeEvent e = arrange_mouse_up(&app->arrange, app->mods);
     if (dragged_loop && app->cycle) restart_if_playing(app);      /* the new loop, once, not on every pixel */
     if (e.kind == AR_MOVE_PARTS) move_selected_parts(app, e.tick, e.tick2, e.index);
+    if (e.kind == AR_TRIM_PARTS) trim_selected_parts(app, e.tick);
+    if (e.kind == AR_NEW_PART_AT) new_part_at(app, e.index, e.tick);
     if (e.kind == AR_RESIZE_PARTS || e.kind == AR_LOOP_PARTS) resize_selected_parts(app, e.tick, e.kind == AR_LOOP_PARTS);
     wm_mouse_up(&app->wm, app, x, y);
     pump(app);
@@ -2155,9 +2289,15 @@ void app_mouse_move(App *app, int x, int y) {
 
 int app_cursor(const App *app) {
     int held = arrange_cursor(&app->arrange, &app->song, app->mouse_x, app->mouse_y);
-    if (app->arrange.drag == DRAG_LOOP || app->arrange.drag == DRAG_RESIZE) return held;     /* a drag keeps its cursor */
+    if (app->arrange.drag == DRAG_LOOP || app->arrange.drag == DRAG_RESIZE || app->arrange.drag == DRAG_TRIMSTART) return held;     /* a drag keeps its cursor */
+    Panel *front = wm_top(&app->wm);
+    if (front && front->kind == PANEL_KEY && app->mouse_down) {                               /* so does a note's trim */
+        int shape = keyedit_cursor(front, app, app->mouse_x, app->mouse_y);
+        if (shape == ARR_CURSOR_TRIM) return shape;
+    }
     if (wm_modal(&app->wm) || app->menubar.open >= 0 || app->mouse_y < MENU_BAR_H) return ARR_CURSOR_ARROW;
-    if (wm_covers(&app->wm, app->mouse_x, app->mouse_y)) return ARR_CURSOR_ARROW;
+    Panel *under = wm_panel_at(&app->wm, app->mouse_x, app->mouse_y);
+    if (under) return under->kind == PANEL_KEY ? keyedit_cursor(under, app, app->mouse_x, app->mouse_y) : ARR_CURSOR_ARROW;
     return held;
 }
 
@@ -2190,6 +2330,7 @@ static int handle_key(App *app, int key, int mods) {
         case SDLK_d: app_action(app, A_DRUM_EDIT); return 1;
         case SDLK_l: app_action(app, A_LIST_EDIT); return 1;
         case SDLK_m: app_action(app, A_MASTER); return 1;
+        case SDLK_i: app_action(app, A_PART_INFO); return 1;
         case SDLK_EQUALS: case SDLK_PLUS: case SDLK_KP_PLUS: app_action(app, A_TALLER); return 1;
         case SDLK_MINUS: case SDLK_KP_MINUS: app_action(app, A_SHORTER); return 1;
         case SDLK_RIGHTBRACKET: app_action(app, A_ZOOM_IN); return 1;

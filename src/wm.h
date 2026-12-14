@@ -81,6 +81,7 @@ int    wm_wheel(Wm *wm, void *app, int x, int y, int dx, int dy);   /* to the pa
  * drag at the edge of a view scroll it. 1 if the panel scrolled. */
 int    wm_autoscroll(Wm *wm, void *app, int x, int y);
 int    wm_covers(const Wm *wm, int x, int y);              /* 1 if a panel is under the point */
+Panel *wm_panel_at(const Wm *wm, int x, int y);            /* the front-most panel under the point, or NULL */
 int    wm_modal(const Wm *wm);                              /* 1 while a modal panel is in front */
 void   wm_song_replaced(Wm *wm);
 

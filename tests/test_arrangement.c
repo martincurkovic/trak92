@@ -545,7 +545,57 @@ static void test_mute_parts(void) {
     song_free(&s);
 }
 
+/* Trimming a part's start: the end and what the part holds stay where they are in the song. */
+static void test_trim_start(void) {
+    Song s;
+    song_init(&s, 480);
+    Track *t = song_add_track(&s, "T", 0);
+    Part *p = track_add_part(t, 1000, 2000, "p");
+    part_add_note(p, (Note){100, 200, 60, 90, 0});                  /* song 1100-1300 */
+    part_add_note(p, (Note){600, 400, 62, 90, 0});                  /* song 1600-2000 */
+    part_add_note(p, (Note){1800, 100, 64, 90, 0});                 /* song 2800-2900 */
+    part_add_event(p, (Event){50, 3, {0xB0, 7, 100}});
+    part_add_event(p, (Event){700, 3, {0xB0, 7, 90}});
+    PartRef r = {0, 0};
+
+    CHECK(arr_trim_parts(&s, &r, 1, 100) == 1);                     /* later by 100: start 1100; the event at 50 is before it */
+    p = &s.tracks[0].parts[0];
+    CHECK(p->start == 1100 && p->length == 1900 && part_end(p) == 3000);
+    CHECK(p->nnotes == 3 && p->notes[0].tick == 0 && p->notes[0].length == 200);          /* the first starts 100 in: now at 0 */
+    CHECK(p->notes[1].tick == 500 && p->notes[2].tick == 1700);                           /* the others did not move in the song */
+    CHECK(p->nevents == 1 && p->events[0].tick == 600);                                   /* the one before the start is gone */
+    CHECK(arr_trim_parts(&s, &r, 1, -100) == 1 && s.tracks[0].parts[0].start == 1000);    /* and back: empty at the front */
+    p = &s.tracks[0].parts[0];
+    CHECK(p->length == 2000 && p->notes[0].tick == 100 && p->notes[1].tick == 600 && p->nevents == 1 && p->events[0].tick == 700);
+
+    /* a note across the new start is shortened, one wholly before it is dropped */
+    CHECK(arr_trim_parts(&s, &r, 1, 650) == 1);                     /* start 1650: the note at 1600-2000 keeps 1650-2000 */
+    p = &s.tracks[0].parts[0];
+    CHECK(p->start == 1650 && p->nnotes == 2 && p->notes[0].tick == 0 && p->notes[0].length == 350 && p->notes[0].pitch == 62);
+    CHECK(p->notes[1].pitch == 64 && p->notes[1].tick == 1150);
+
+    /* never before tick 0, never to nothing; no change reports nothing; bad references are ignored */
+    CHECK(arr_trim_parts(&s, &r, 1, -100000) == 1 && s.tracks[0].parts[0].start == 0 && part_end(&s.tracks[0].parts[0]) == 3000);
+    CHECK(arr_trim_parts(&s, &r, 1, 100000) == 1 && s.tracks[0].parts[0].length == 1 && part_end(&s.tracks[0].parts[0]) == 3000);
+    CHECK(arr_trim_parts(&s, &r, 1, 0) == 0);
+    PartRef bad = {9, 9};
+    CHECK(arr_trim_parts(&s, &bad, 1, 10) == 0);
+
+    /* a looped part is made real first, so the repeats are where they were */
+    song_free(&s);
+    song_init(&s, 480);
+    t = song_add_track(&s, "T", 0);
+    p = track_add_part(t, 0, 1000, "l");
+    part_add_note(p, (Note){0, 100, 60, 90, 0});
+    p->loop_len = 400;
+    CHECK(arr_trim_parts(&s, &r, 1, 500) == 1);
+    p = &s.tracks[0].parts[0];
+    CHECK(p->loop_len == 0 && p->start == 500 && p->length == 500 && p->nnotes == 1 && p->notes[0].tick == 300);   /* the repeat at 800 */
+    song_free(&s);
+}
+
 int main(void) {
+    test_trim_start();
     test_tracks();
     test_delete_and_new();
     test_move_and_copy();

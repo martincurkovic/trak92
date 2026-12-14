@@ -69,11 +69,14 @@ and a muted track stays silent even if soloed. Muted parts are dimmed, and a sol
 
 **Arrange: tracks and parts.** Click a part to select it (double-click opens Key Edit); Shift-click adds
 or removes one; drag across empty space for a rubber band that picks every part it touches (Shift keeps
-what was selected). Drag selected parts to move them, snapped to the Snap value; hold Alt when you let go
+what was selected). Double-click empty space in a track to make a new blank part there: one bar long, from the bar line
+the click is in, and cut short rather than overlap a neighbour (it is also in Structure > New Part, which uses the
+locators). Drag selected parts to move them, snapped to the Snap value; hold Alt when you let go
 to copy instead. Dropping below the last track makes a new one, and nothing goes before bar 1 or above
 the first track. Up / Down choose the track and Left / Right the part (by start time) when no editor is
 open; Delete removes the selected parts. The list scrolls: the wheel (sideways too), the arrows, the
-page areas and the thumbs all work, a drag held at an edge of the parts area scrolls it, and while
+page areas and the thumbs all work, a drag held at an edge of the parts area scrolls it (a part dragged there can be taken
+past the end of the song, and one row below the last track), and while
 the song plays the view follows it. A grid runs behind the parts so empty stretches still read as
 time: a dotted line under each track, a dotted line on every beat and a solid line at the start of each bar (zoomed
 far out the beats go, and the bars are the ones the ruler labels). Double-click a track's name to rename it, or its
@@ -154,6 +157,13 @@ selected, the whole selected track) are rewritten as what they play, with loops 
 play dropped, and the parameters are turned off; it sounds exactly the same. Freezing some parts of a track bakes in only
 their own parameters and leaves the track's set in force for all of them (it turns off only when every part of the track is
 frozen together).
+
+**Part Info** (Structure > Part Info..., Cmd+I) lists kinds of data the selected parts do not send when they play: poly
+aftertouch, channel pressure, pitch bend, program change, every controller, and up to four single controllers by number.
+Nothing is deleted: the part still holds them and they come back when the box is unticked, and the filter is saved in the .mtk.
+It applies to playing and to an exported MIDI file, not to Freeze, which skips a part whose filter would hide the patch it
+bakes in. **Structure > Part Position...** types a part's start and end as bar, beat and tick (the notes stay where they are
+in the part; a shorter part hides what is past its end), refusing an end that is not after the start.
 
 Below those five, the Inspector has **Bank**, **Program** and **Volume**: what a part sends to the instrument as it starts, so
 a part (even an empty one) can change the patch and the level. The track's values are the default for all its parts, and a
@@ -288,12 +298,14 @@ scrolls in both directions (wheel, sideways wheel, arrows, page areas, thumbs; t
 plays).
 - View > Zoom In / Zoom Out and Taller / Shorter Tracks zoom this window when it is in front: more or less time
   across, and taller or shorter pitch rows. A drag held at an edge of the grid scrolls it, in time and in pitch.
-- Click empty grid to draw a note; it is made when you let go, so dragging from empty grid draws a rubber band
-  instead, which selects every note it touches (Shift keeps what was selected).
+- Double-click empty grid to draw a note; it is made when you let go of the second click, so dragging from empty grid
+  draws a rubber band instead, which selects every note it touches (Shift keeps what was selected). Double-click a note,
+  on its body or either end, to delete it.
 - Click a note to select it; Shift-click adds or removes one; Cmd+A selects them all and Esc clears.
 - Drag a note to move it, snapped to the Snap value. Everything selected moves together by the same amount
-  and stops at the edges (tick 0, pitch 0 and 127). Drag a note's right edge to change its length; with several
-  selected they all change by the same amount. Either is one undo step.
+  and stops at the edges (tick 0, pitch 0 and 127). Drag either end of a note to change its length (the pointer becomes the trim cursor there): the right end moves the end,
+  the left end moves the start with the end staying put. With several selected they all change by the same amount. Each is
+  one undo step.
 - Arrows transpose (Shift: an octave) and nudge the whole selection; Delete removes it.
 - Cmd+C / X / V copy, cut and paste notes (pasted at the song position, spaced as they were, and left selected).
   While Key Edit is in front the Edit menu is about notes; otherwise it is about parts.

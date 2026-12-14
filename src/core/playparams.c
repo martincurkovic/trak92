@@ -139,6 +139,19 @@ static int bake_patch(Part *part, const Track *t, const PlayParams *own, const P
     return 1;
 }
 
+/* Would the part's filter hide the patch messages Freeze would write into it? The filter hides stored events, and these would
+ * become stored events: a part like that is left alone, with its settings, so that it keeps sending what it did. */
+static int patch_would_be_hidden(const Track *t, const Part *p) {
+    int bank = sent_of(p->play.bank ? p->play.bank : t->play.bank);
+    int program = sent_of(p->play.program ? p->play.program : t->play.program);
+    int volume = sent_of(p->play.volume ? p->play.volume : t->play.volume);
+    if (bank < 0 && program < 0 && volume < 0) return 0;
+    Event patch[64];
+    int np = emit_patch(patch, 64, 1u, bank, program, volume);          /* what is sent, whatever the channel */
+    for (int i = 0; i < np; i++) if (part_filter_blocks(&p->filter, &patch[i])) return 1;
+    return 0;
+}
+
 static int effect_neutral(const PlayEffect *fx) {
     return !fx->transpose && !fx->velocity && fx->compression == 100 && fx->length == 100 && !fx->delay;
 }
@@ -154,6 +167,7 @@ int playparams_freeze(Song *s, int track, const int *parts, int nparts) {
     for (int i = 0; i < count; i++) {
         int index = parts ? parts[i] : i;
         if (index < 0 || index >= t->nparts || chosen[index]) continue;
+        if (patch_would_be_hidden(t, &t->parts[index])) continue;          /* see above: not frozen */
         chosen[index] = 1;
         nchosen++;
     }

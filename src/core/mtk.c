@@ -85,6 +85,14 @@ static void write_play(Buf *b, const char *tag, const PlayParams *p) {
     end(b, at);
 }
 
+static void write_filter(Buf *b, const PartFilter *f) {
+    if (part_filter_neutral(f)) return;
+    size_t at = begin(b, "PFLT");
+    put8(b, f->kinds);
+    for (int i = 0; i < 4; i++) put8(b, f->ctl[i]);
+    end(b, at);
+}
+
 static void write_part(Buf *b, const Part *p) {
     size_t part = begin(b, "PART");
     size_t at = begin(b, "PINF");
@@ -95,6 +103,7 @@ static void write_part(Buf *b, const Part *p) {
     put_string(b, p->name);
     end(b, at);
     write_play(b, "PPLY", &p->play);
+    write_filter(b, &p->filter);
     if (p->nnotes) {
         at = begin(b, "NOTE");
         for (int i = 0; i < p->nnotes; i++) {
@@ -255,6 +264,14 @@ static int read_part(Span in, Track *track, int ppqn, int *parts_left, const cha
             part->mute = 0;
             if (pos < body.n) part->mute = body.p[pos++] & 1;
             if (!read_name(&body, &pos, part->name)) FAIL("truncated part name");
+        } else if (is(tag, "PFLT")) {
+            if (body.n < 1) FAIL("truncated part filter");
+            PartFilter f = {0};
+            f.kinds = body.p[0];
+            for (int i = 0; i < 4 && (size_t)(i + 2) <= body.n; i++) f.ctl[i] = body.p[1 + i];
+            if (f.kinds & ~PF_ALL) FAIL("a part filter is out of range");
+            for (int i = 0; i < 4; i++) if (f.ctl[i] > 128) FAIL("a part filter is out of range");
+            part->filter = f;
         } else if (is(tag, "PPLY")) {
             if (!read_play(body, ppqn, &part->play, err)) return 0;
         } else if (is(tag, "NOTE")) {

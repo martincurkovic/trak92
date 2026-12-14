@@ -206,7 +206,27 @@ static int cmp_item(const void *a, const void *b) {
 #define MAX_PASSES 65536          /* a loop of a tick in a very long part would otherwise be millions of copies */
 #define MAX_PLAYED (1 << 22)
 
-static int played_content(const Part *p, const PlayEffect *fx, Note **notes, int *nn, Event **evs, int *ne) {
+int part_filter_neutral(const PartFilter *f) {
+    return !f->kinds && !f->ctl[0] && !f->ctl[1] && !f->ctl[2] && !f->ctl[3];
+}
+
+int part_filter_blocks(const PartFilter *f, const Event *e) {
+    switch (e->b[0] & 0xF0) {
+    case 0xA0: return (f->kinds & PF_POLY) != 0;
+    case 0xD0: return (f->kinds & PF_CHANNEL) != 0;
+    case 0xE0: return (f->kinds & PF_BEND) != 0;
+    case 0xC0: return (f->kinds & PF_PROGRAM) != 0;
+    case 0xB0:
+        if (f->kinds & PF_CONTROL) return 1;
+        for (int i = 0; i < 4; i++) if (f->ctl[i] && f->ctl[i] - 1 == e->b[1]) return 1;
+        return 0;
+    default: return 0;
+    }
+}
+
+/* `filtered`: leave out what the part's filter blocks (playing and saving do; flattening and freezing must not, since the
+ * filter hides data and never deletes it). */
+static int played_content(const Part *p, const PlayEffect *fx, int filtered, Note **notes, int *nn, Event **evs, int *ne) {
     *notes = NULL; *evs = NULL; *nn = *ne = 0;
     int looped = part_is_looped(p);
     int window = looped ? p->loop_len : p->length;
@@ -235,6 +255,7 @@ static int played_content(const Part *p, const PlayEffect *fx, Note **notes, int
         }
         for (int i = 0; i < p->nevents; i++) {
             if (inclusive ? p->events[i].tick > reach : p->events[i].tick >= reach) continue;
+            if (filtered && part_filter_blocks(&p->filter, &p->events[i])) continue;
             ev[ce] = p->events[i];
             ev[ce++].tick += (int)offset;
         }
@@ -277,7 +298,7 @@ int part_flatten(Part *p) { return part_bake(p, NULL); }
 
 int part_bake(Part *p, const PlayEffect *fx) {
     Note *notes; Event *evs; int nn, ne;
-    if (!played_content(p, fx, &notes, &nn, &evs, &ne)) return 0;
+    if (!played_content(p, fx, 0, &notes, &nn, &evs, &ne)) return 0;
     free(p->notes); free(p->events);
     p->notes = notes; p->nnotes = p->cnotes = nn;
     p->events = evs; p->nevents = p->cevents = ne;
@@ -323,7 +344,7 @@ int part_messages_fx(const Part *p, const PlayEffect *fx, Event **out, int *n) {
     Note *notes; Event *evs; int nn, ne;
     *out = NULL;
     *n = 0;
-    if (!played_content(p, fx, &notes, &nn, &evs, &ne)) return 0;
+    if (!played_content(p, fx, 1, &notes, &nn, &evs, &ne)) return 0;
     int count = ne + 2 * nn;
     if (count == 0) { free(notes); free(evs); return 1; }
     Item *items = malloc((size_t)count * sizeof *items);

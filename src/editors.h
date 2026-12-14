@@ -37,7 +37,7 @@ int editor_edits(const Panel *p, int track, int part);
 #define KEY_LANE_H 44            /* the velocity lane under the grid */
 #define KEY_PX_PER_TICK 0.08     /* the default horizontal zoom; see keyedit_zoom */
 
-typedef enum { KD_NONE, KD_PENDING, KD_BAND, KD_MOVE, KD_RESIZE, KD_VELOCITY, KD_VTHUMB, KD_HTHUMB } KeyDrag;
+typedef enum { KD_NONE, KD_PENDING, KD_BAND, KD_MOVE, KD_RESIZE, KD_TRIMSTART, KD_VELOCITY, KD_VTHUMB, KD_HTHUMB } KeyDrag;
 
 /* The fields of the info strip that can be typed into. */
 enum { KF_LENGTH, KF_PITCH, KF_VELOCITY, KF_COUNT };
@@ -66,9 +66,15 @@ typedef struct {
     int edit_field;              /* the field being typed into, or -1 */
     char edit_buf[8];
     int edit_fresh;              /* typing replaces what the field showed */
+    double click_time;           /* the last plain click on the grid, for a double-click: when (0: none), where, and on which note (-1: empty grid) */
+    int click_x, click_y, click_note;
+    int double_click;            /* the press now held is the second of a double-click */
 } KeyEdit;
 
 Rect keyedit_note_rect(const KeyEdit *k, const Note *n);        /* panel-local, through the scroll */
+/* The pointer's shape over Key Edit at canvas point (x, y): the trim cursor (ARR_CURSOR_TRIM, from arrange.h) over either end of a
+ * note, where a drag changes its length, and for as long as such a drag lasts wherever the pointer goes; else 0 (the arrow). */
+int  keyedit_cursor(const Panel *p, const struct App *app, int x, int y);
 /* Zoom in (delta > 0) or out by one step, keeping what is in the middle of the view there: along time, or,
  * with `rows`, the pitch rows. Returns 1 if it changed. */
 int  keyedit_zoom(struct App *app, Panel *p, int delta, int rows);

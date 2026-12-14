@@ -31,6 +31,7 @@ static Song make_song(void) {
     p->mute = 1;
     p->play = pp5(-5, 20, 150, 50, -96);
     p->play.program = 41;
+    p->filter = (PartFilter){PF_POLY | PF_PROGRAM, {2, 0, 65, 128}};
     p->play.volume = 1;                                          /* volume 0: a real value, stored as 1 */
     a->play = pp5(7, 0, 0, 200, 240);
     a->play.bank = 16384;
@@ -73,7 +74,7 @@ static int same_song(const Song *a, const Song *b) {
         for (int i = 0; i < x->nparts; i++) {
             const Part *p = &x->parts[i], *q = &y->parts[i];
             if (strcmp(p->name, q->name) || p->start != q->start || p->length != q->length) return 0;
-            if (p->loop_len != q->loop_len || p->mute != q->mute || memcmp(&p->play, &q->play, sizeof p->play)) return 0;
+            if (p->loop_len != q->loop_len || p->mute != q->mute || memcmp(&p->play, &q->play, sizeof p->play) || memcmp(&p->filter, &q->filter, sizeof p->filter)) return 0;
             if (p->nnotes != q->nnotes || p->nevents != q->nevents) return 0;
             if (p->nnotes && memcmp(p->notes, q->notes, (size_t)p->nnotes * sizeof *p->notes)) return 0;
             for (int k = 0; k < p->nevents; k++) {
@@ -129,6 +130,9 @@ static void test_roundtrip(void) {
     CHECK(back.tracks[0].parts[0].play.transpose == -5 && back.tracks[0].parts[0].play.velocity == 20 && back.tracks[0].parts[0].play.delay == -96);
     CHECK(back.tracks[0].parts[0].play.program == 41 && back.tracks[0].parts[0].play.volume == 1 && back.tracks[0].parts[0].play.bank == 0);
     CHECK(back.tracks[0].play.bank == 16384 && back.tracks[0].play.program == 128 && back.tracks[0].play.volume == 0);
+    CHECK(back.tracks[0].parts[0].filter.kinds == (PF_POLY | PF_PROGRAM) && back.tracks[0].parts[0].filter.ctl[0] == 2 &&
+          back.tracks[0].parts[0].filter.ctl[2] == 65 && back.tracks[0].parts[0].filter.ctl[3] == 128);
+    CHECK(part_filter_neutral(&back.tracks[0].parts[1].filter));
     CHECK(playparams_neutral(&back.tracks[1].play) && playparams_neutral(&back.tracks[0].parts[1].play));
     CHECK(back.tracks[1].drum == 1 && back.tracks[0].drum == 0);               /* the Drum Track flag and the map */
     CHECK(back.drum_map.n == 3 && back.drum_map.sound[0].in == 36 && back.drum_map.sound[0].out == 60 && back.drum_map.sound[0].channel == 9);
@@ -387,6 +391,16 @@ static void test_rejects_bad_values(void) {
         free(pf);
     }
 
+    /* the part filter: kinds within the five bits, controller slots within 0-128; a short body leaves the rest empty */
+    {
+        uint8_t ok[5] = {PF_ALL, 1, 128, 0, 77};
+        CHECK(part_with("PFLT", ok, 5, &err));
+        CHECK(part_with("PFLT", ok, 1, &err) && part_with("PFLT", ok, 3, &err));
+        uint8_t bad_kinds[5] = {32, 0, 0, 0, 0}, bad_slot[5] = {0, 0, 129, 0, 0}, bad_high[5] = {0xFF, 0, 0, 0, 0};
+        CHECK(!part_with("PFLT", bad_kinds, 5, &err) && !part_with("PFLT", bad_slot, 5, &err) && !part_with("PFLT", bad_high, 5, &err));
+        CHECK(!part_with("PFLT", ok, 0, &err));                                              /* an empty one has no kinds to read */
+    }
+
     /* time signatures: a good list, then one at a time what is wrong with it */
     uint8_t sig[6] = {0};
     {
@@ -536,6 +550,11 @@ static void check_invariants(const Song *s) {
     CHECK(s->ppqn > 0 && s->ntempos >= 1 && s->tempos[0].tick == 0);
     for (int i = 1; i < s->ntempos; i++) CHECK(s->tempos[i].tick >= s->tempos[i - 1].tick);
     for (int i = 0; i < s->ntempos; i++) CHECK(isfinite(s->tempos[i].bpm) && s->tempos[i].bpm > 0);
+    for (int t = 0; t < s->ntracks; t++)
+        for (int q = 0; q < s->tracks[t].nparts; q++) {
+            const PartFilter *f = &s->tracks[t].parts[q].filter;
+            CHECK((f->kinds & ~PF_ALL) == 0 && f->ctl[0] <= 128 && f->ctl[1] <= 128 && f->ctl[2] <= 128 && f->ctl[3] <= 128);
+        }
     for (int t = 0; t < s->ntracks; t++) {                                     /* play parameters are always within their limits */
         const PlayParams *sets[1 + 64];
         int ns = 0;

@@ -3,7 +3,7 @@
  *
  * Click empty grid to draw a note (it is made when you let go, so a drag can be a rubber band instead).
  * Click a note to select it, Shift-click to add or remove one, drag a band to pick several. Drag a
- * note to move it (all the selected ones move together); drag its right edge to change its length.
+ * note to move it (all the selected ones move together); drag either end to change its length.
  * Arrows transpose and nudge the selection, Delete removes it. The view scrolls both ways. */
 #include <SDL_keycode.h>
 #include <math.h>
@@ -12,14 +12,16 @@
 #include <string.h>
 
 #include "app.h"
+#include "arrange.h"
 #include "chrome.h"
 #include "core/bars.h"
 #include "core/editing.h"
+#include "core/scheduler.h"          /* clock_now, for double-click timing */
 #include "editors.h"
 #include "tip_text.h"
 
 #define DRAG_SLOP 4
-#define NOTE_EDGE_PX 4          /* how close to a note's right end counts as its edge */
+#define NOTE_EDGE_PX 4          /* how close to either end of a note counts as its edge */
 #define EDGE_PX 12              /* a drag this close to an edge of the view scrolls it */
 #define EDGE_STEP 2             /* pixels of scrolling a step, plus half of how far out the pointer is */
 
@@ -230,6 +232,41 @@ static void drag_move(App *app, KeyEdit *k, int x, int y) {
         const Note *o = &k->orig[k->drag_idx[i]];
         part->notes[k->drag_idx[i]].tick = o->tick + dtick;
         part->notes[k->drag_idx[i]].pitch = (uint8_t)(o->pitch + dpitch);
+    }
+}
+
+/* Pulling a note's start: the end stays where it is, and the whole selection takes the same step. */
+static void drag_trim_start(App *app, KeyEdit *k, int x) {
+    Part *part = part_of(app, k);
+    if (!part || part->nnotes != k->norig) { end_drag(k); return; }
+    const Note *g = &k->orig[k->grab_note];
+    int snap = app_snap_ticks(app);
+    int dstart = editing_snap(tick_at(k, x), snap) - g->tick;
+    int min_tick = g->tick, min_length = g->length;
+    for (int i = 0; i < k->ndrag; i++) {
+        const Note *o = &k->orig[k->drag_idx[i]];
+        min_tick = imin(min_tick, o->tick);
+        min_length = imin(min_length, o->length);
+    }
+    if (dstart < -min_tick) dstart = -min_tick;                       /* nothing starts before the part */
+    int shortest = imin(snap, g->length);                             /* never shorter than a step, unless it began so */
+    if (dstart > g->length - shortest) dstart = g->length - shortest;
+    if (dstart > min_length - 1) dstart = min_length - 1;             /* and no note of the group shorter than a tick */
+    int changed = 0;
+    for (int i = 0; i < k->ndrag; i++) {
+        const Note *o = &k->orig[k->drag_idx[i]], *n = &part->notes[k->drag_idx[i]];
+        if (n->tick != o->tick + dstart || n->length != o->length - dstart) changed = 1;
+    }
+    if (!changed) return;
+    if (!k->drag_pushed) {
+        if (!app_push_undo(app)) return;
+        k->drag_pushed = 1;
+        part = part_of(app, k);
+    }
+    for (int i = 0; i < k->ndrag; i++) {
+        const Note *o = &k->orig[k->drag_idx[i]];
+        part->notes[k->drag_idx[i]].tick = o->tick + dstart;
+        part->notes[k->drag_idx[i]].length = o->length - dstart;
     }
 }
 
@@ -636,6 +673,29 @@ static int note_under(const KeyEdit *k, const Part *part, int x, int y) {
     return editing_note_at(part, tick_at(k, x), pitch_at(k, y));
 }
 
+/* Is (x, y) on the end of a note a drag would change the length of? 1 the right end, 2 the start, 0 neither. A note too short
+ * to have two ends of its own has none. */
+static int edge_at(const KeyEdit *k, const Part *part, int hit, int x) {
+    Rect r = keyedit_note_rect(k, &part->notes[hit]);
+    if (r.w < 8) return 0;
+    if (rect_right(r) - x <= NOTE_EDGE_PX) return 1;
+    if (x - r.x <= NOTE_EDGE_PX) return 2;
+    return 0;
+}
+
+int keyedit_cursor(const Panel *p, const App *app, int x, int y) {
+    const KeyEdit *k = p->data;
+    if (k->drag == KD_RESIZE || k->drag == KD_TRIMSTART) return ARR_CURSOR_TRIM;
+    if (k->drag != KD_NONE) return ARR_CURSOR_ARROW;
+    const Part *part = part_of((App *)app, k);
+    if (!part) return ARR_CURSOR_ARROW;
+    Rect c = chrome_content(p->rect);
+    int lx = x - c.x, ly = y - c.y;
+    if (lx < KEY_W || ly < KEY_TOP || lx >= c.w - KEY_SCROLL || ly >= c.h - KEY_SCROLL - KEY_LANE_H) return ARR_CURSOR_ARROW;
+    int hit = note_under(k, part, lx, ly);
+    return hit >= 0 && edge_at(k, part, hit, lx) ? ARR_CURSOR_TRIM : ARR_CURSOR_ARROW;
+}
+
 static int mouse_down(Panel *p, void *vapp, int x, int y) {
     App *app = vapp;
     KeyEdit *k = p->data;
@@ -692,6 +752,13 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
     }
     if (x < KEY_W || x >= w - KEY_SCROLL || y >= h - KEY_SCROLL - KEY_LANE_H) return 0;
 
+    /* Was this press the second of a double-click: close to the last plain click, soon after it, and on the same note (or both on
+     * empty grid)? The first click chose or cleared the selection; the second draws a note, or deletes the one it is on. */
+    double now = clock_now();
+    int near = k->click_time > 0 && now - k->click_time < 0.4 && abs(x - k->click_x) <= DRAG_SLOP && abs(y - k->click_y) <= DRAG_SLOP;
+    int previous_note = k->click_note;
+    k->click_time = 0;
+    k->double_click = 0;
     int hit = note_under(k, part, x, y), shift = (app->mods & MOD_SHIFT) != 0;
     if (hit >= 0) {
         if (shift) {                                          /* add to / take from the selection */
@@ -702,14 +769,15 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
         if (!is_selected(k, hit)) clear_selection(k);         /* a plain click on one of several keeps them, to drag */
         else if (k->selected != hit && k->selected >= 0) set_selected(k, k->selected, 1);   /* the old primary joins the flags */
         k->selected = hit;
-        Rect r = keyedit_note_rect(k, &part->notes[hit]);
-        int resize = r.w >= 8 && rect_right(r) - x <= NOTE_EDGE_PX;
+        int edge = edge_at(k, part, hit, x);
+        k->double_click = near && previous_note == hit;                 /* on an end too: a drag there moves, a second click deletes */
         k->grab_tick = tick_at(k, x) - part->notes[hit].tick;
         k->grab_pitch = pitch_at(k, y) - part->notes[hit].pitch;
-        begin_drag(p, k, part, resize ? KD_RESIZE : KD_MOVE, hit);
+        begin_drag(p, k, part, edge == 1 ? KD_RESIZE : edge == 2 ? KD_TRIMSTART : KD_MOVE, hit);
         return 1;
     }
-    /* Empty grid: a click makes a note when released; dragging makes a rubber band instead. */
+    /* Empty grid: a double-click makes a note when released; dragging makes a rubber band instead. */
+    k->double_click = near && previous_note == -1;
     k->drag = KD_PENDING;
     k->press_x = x;
     k->press_y = y;
@@ -734,6 +802,7 @@ static void mouse_move(Panel *p, void *vapp, int x, int y) {
     switch (k->drag) {
     case KD_MOVE: drag_move(app, k, x, y); break;
     case KD_RESIZE: drag_resize(app, k, x); break;
+    case KD_TRIMSTART: drag_trim_start(app, k, x); break;
     case KD_VELOCITY: { int w, h; content_size(p, &w, &h); drag_velocity(app, k, h, y); break; }
     case KD_PENDING:
         if (abs(x - k->press_x) < DRAG_SLOP && abs(y - k->press_y) < DRAG_SLOP) break;
@@ -750,14 +819,29 @@ static void mouse_up(Panel *p, void *vapp, int x, int y) {
     App *app = vapp;
     KeyEdit *k = p->data;
     Part *part = part_of(app, k);
-    if (k->drag == KD_PENDING && part) {                      /* an ordinary click on empty grid: draw a note */
-        int snap = app_snap_ticks(app);
-        int tick = editing_snap(tick_at(k, x), snap), pitch = pitch_at(k, y);
-        if (app_push_undo(app)) {
-            part = part_of(app, k);
-            int i = editing_insert_note(part, tick, pitch, snap, app->new_velocity, 0);
-            if (i < 0) app_drop_undo(app);
-            else { clear_selection(k); k->selected = i; }
+    if (k->drag == KD_PENDING && part) {                      /* an ordinary click on empty grid */
+        if (k->double_click) {                                /* the second of two: draw a note */
+            int snap = app_snap_ticks(app);
+            int tick = editing_snap(tick_at(k, x), snap), pitch = pitch_at(k, y);
+            if (app_push_undo(app)) {
+                part = part_of(app, k);
+                int i = editing_insert_note(part, tick, pitch, snap, app->new_velocity, 0);
+                if (i < 0) app_drop_undo(app);
+                else { clear_selection(k); k->selected = i; }
+            }
+        } else {                                              /* the first: it only deselected (at the press); remember it */
+            k->click_time = clock_now(); k->click_x = x; k->click_y = y; k->click_note = -1;
+        }
+    } else if ((k->drag == KD_MOVE || k->drag == KD_RESIZE || k->drag == KD_TRIMSTART) && !k->drag_pushed && part) {   /* a click on a note that changed nothing */
+        if (k->double_click && k->grab_note >= 0 && k->grab_note < part->nnotes) {   /* the second of two: delete it */
+            if (app_push_undo(app)) {
+                part = part_of(app, k);
+                editing_remove_note(part, k->grab_note);
+                clear_selection(k);
+                k->selected = -1;
+            }
+        } else {
+            k->click_time = clock_now(); k->click_x = x; k->click_y = y; k->click_note = k->grab_note;
         }
     }
     end_drag(k);
@@ -770,7 +854,7 @@ static int autoscroll(Panel *p, void *vapp, int x, int y) {
     KeyEdit *k = p->data;
     Part *part = part_of(app, k);
     if (!part) return 0;
-    if (k->drag != KD_MOVE && k->drag != KD_RESIZE && k->drag != KD_BAND) return 0;
+    if (k->drag != KD_MOVE && k->drag != KD_RESIZE && k->drag != KD_TRIMSTART && k->drag != KD_BAND) return 0;
     int w, h;
     content_size(p, &w, &h);
     int left = KEY_W, right = w - KEY_SCROLL, top = KEY_TOP, bottom = h - KEY_SCROLL - KEY_LANE_H;
@@ -782,7 +866,7 @@ static int autoscroll(Panel *p, void *vapp, int x, int y) {
         k->first_tick += imax(1, (int)((EDGE_STEP + (x - (right - EDGE_PX)) / 2) / ppt(k)));
         moved = 1;
     }
-    if (k->drag != KD_RESIZE) {                                /* resizing only has a horizontal meaning */
+    if (k->drag != KD_RESIZE && k->drag != KD_TRIMSTART) {    /* trimming only has a horizontal meaning */
         if (y < top + EDGE_PX) { k->top_pitch += 1; moved = 1; }
         else if (y > bottom - EDGE_PX) { k->top_pitch -= 1; moved = 1; }
     }
@@ -791,6 +875,7 @@ static int autoscroll(Panel *p, void *vapp, int x, int y) {
     switch (k->drag) {
     case KD_MOVE: drag_move(app, k, k->last_x, k->last_y); break;
     case KD_RESIZE: drag_resize(app, k, k->last_x); break;
+    case KD_TRIMSTART: drag_trim_start(app, k, k->last_x); break;
     case KD_BAND: update_band(k, part, k->last_x, k->last_y); break;
     default: break;
     }

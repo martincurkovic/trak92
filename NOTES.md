@@ -280,3 +280,25 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
   writes only the parts' own and leaves the track's in force, which sends the track's default first and the baked value after it, so
   the part's own wins there too. The drum map does not touch these (they are not note messages), so a Drum Track's patch goes out on
   the channel its notes are recorded on, not on the output channel its map may send them to.
+
+**Part Info's filter** (`PartFilter`: a bit set for poly aftertouch, channel pressure, pitch bend, program change and all
+controllers, plus four single controller numbers) is applied where a part's messages are made for playing or export
+(`played_content` with `filtered`), never when notes are moved between parts (`part_flatten` / `part_bake`), so unticking a box
+brings the data back. The one
+conflict is Freeze: it writes the Inspector's bank, program and volume in as ordinary events, which a filter could then hide, so
+Freeze skips a part whose filter would hide its patch rather than quietly changing what it plays. The chunk is `PFLT`, with
+short bodies accepted by the reader, as always. `MENU_MAX_ITEMS` went from 24 to 40 when Part Info's items arrived: `menu_add`
+drops an item when its menu is full, and there is a test that no menu is.
+
+**Double-clicks.** A double-click in Key Edit and in Arrange's empty space is detected where the second press comes (within 0.4 s
+and 4 px of a plain click that did not drag, on the same note or the same track), and acted on when the button comes up, so a
+second press that turns into a drag is still a rubber band. A single click on empty grid therefore no longer draws a note (it
+only deselects). A first click that began a drag, or a third click, does not count as the first of another double. Double-click on
+a note deletes it, on its ends too, where a drag would have trimmed it. The trim cursor shows over a note's ends (`keyedit_cursor`)
+and a part's left and right edges, and a drag keeps it wherever the pointer goes.
+
+**Trimming a part's start** (`arr_trim_parts`) keeps the end and the content where they are in the song, so the notes move
+within the part by the same amount: what is before the new start is cut (a note across it is shortened), which is the one trim that
+loses data, and it is undoable like everything else; the right end only hides. Looped parts are made real first. Dragging a part
+to the edge of the Arrange window scrolls it, and while parts are being dragged the scroll range includes where they would land
+and one row below the last track (they are not in the song until dropped, so the song's own length would otherwise stop it).

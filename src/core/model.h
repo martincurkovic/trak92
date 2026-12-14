@@ -41,6 +41,14 @@ typedef struct {
  * 0, 0, 100, 100, 0. */
 typedef struct { int transpose, velocity, compression, length, delay; } PlayEffect;
 
+/* Part Info's filter (the handbook's 4.2.8): kinds of MIDI data a part does not send when it plays, though it still holds them.
+ * `kinds` is a set of PF_ bits; a controller listed in `ctl` (the number plus one, 0 for an empty slot) is blocked on its own
+ * even when PF_CONTROL (every controller) is not set. Notes are never filtered. A zeroed filter lets everything through. */
+enum { PF_POLY = 1, PF_CHANNEL = 2, PF_BEND = 4, PF_PROGRAM = 8, PF_CONTROL = 16, PF_ALL = 31 };
+typedef struct { unsigned char kinds; unsigned char ctl[4]; } PartFilter;
+int part_filter_blocks(const PartFilter *f, const Event *e);
+int part_filter_neutral(const PartFilter *f);
+
 /* A part plays what is in it between its start and its end (start + length): a part made shorter hides what is
  * past its end, and made longer again shows it. loop_len, if set, makes the part repeat: its content is
  * only [0, loop_len), played again and again until the part ends (the part may be many times longer). */
@@ -49,6 +57,7 @@ typedef struct {
     int mute;                    /* a muted part is not played (it is still saved in a MIDI file, which cannot hold the mute) */
     int loop_len;                /* 0: not looped; otherwise the length of the repeating pattern (< length to have any effect) */
     PlayParams play;             /* this part's play parameters (see PlayParams) */
+    PartFilter filter;           /* what it does not send when it plays (see PartFilter) */
     char name[NAME_MAX_LEN];
     Event *events; int nevents, cevents;
     Note *notes; int nnotes, cnotes;

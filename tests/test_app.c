@@ -1235,6 +1235,12 @@ static void click_panel(App *app, Panel *p, int lx, int ly) {
     app_mouse_up(app, c.x + lx, c.y + ly);
 }
 
+/* A double-click on a Key Edit grid: what draws a note on empty grid, and deletes the one under the pointer. */
+static void dclick_panel(App *app, Panel *p, int lx, int ly) {
+    click_panel(app, p, lx, ly);
+    click_panel(app, p, lx, ly);
+}
+
 static Panel *open_key(App *app, int track, int part) {
     app_open_key_edit(app, track, part);
     return wm_find(&app->wm, PANEL_KEY);
@@ -1471,7 +1477,10 @@ static void test_key_edit(void) {
     /* clicking empty grid inserts a note; one undo removes it */
     Part *part = &app.song.tracks[0].parts[0];
     int before = part->nnotes;
-    click_panel(&app, p, 400, KEY_TOP + 88);                                   /* pitch 72: unused by the demo chord */
+    click_panel(&app, p, 400, KEY_TOP + 88);                                   /* one click on empty grid draws nothing */
+    CHECK(part->nnotes == before && !history_can_undo(&app.history));
+    sleep_ms(450);                                                             /* long enough that it is not the first of a double */
+    dclick_panel(&app, p, 400, KEY_TOP + 88);                                  /* pitch 72: unused by the demo chord */
     CHECK(part->nnotes == before + 1 && history_can_undo(&app.history));
     KeyEdit *k = p->data;
     CHECK(k->selected == before && part->notes[before].pitch == 72 && part->notes[before].length == app_snap_ticks(&app));
@@ -2176,7 +2185,7 @@ static void test_snap(void) {
         app.snap = cases[c].v;
         app_draw(&app, &fb);
         int before = part->nnotes;
-        click_panel(&app, p, 400, KEY_TOP + 88);                                 /* pitch 72, unused by the demo chord */
+        dclick_panel(&app, p, 400, KEY_TOP + 88);                                /* pitch 72, unused by the demo chord */
         CHECK(part->nnotes == before + 1);
         const Note *n = &part->notes[part->nnotes - 1];
         CHECK(n->length == cases[c].ticks && n->tick % cases[c].ticks == 0 && n->pitch == 72);
@@ -2908,6 +2917,7 @@ static void select_notes(App *app, Panel *p, const int *idx, int n) {
         app->mods = i ? MOD_SHIFT : 0;
         kdown(app, p, x, y);
         kup(app, p, x, y);
+        k->click_time = 0;                                             /* selecting is not the first half of a double-click */
     }
     app->mods = 0;
 }
@@ -3078,7 +3088,10 @@ static void test_keyedit_selection_and_groups(void) {
     CHECK(part->nnotes == before);                                    /* nothing yet: it might be a band */
     kmove(&app, p, 300, KEY_TOP + 41);
     kup(&app, p, 300, KEY_TOP + 41);
-    CHECK(part->nnotes == before + 1);                                /* a click, so a note */
+    CHECK(part->nnotes == before);                                    /* a click, so no note yet: it takes two */
+    kdown(&app, p, 300, KEY_TOP + 41);
+    kup(&app, p, 300, KEY_TOP + 41);
+    CHECK(part->nnotes == before + 1);                                /* a double-click, so a note */
     app_key(&app, SDLK_z, MOD_CMD);
     part = &app.song.tracks[2].parts[0];
     CHECK(part->nnotes == before && nsel(&app, p) == 0);
@@ -3674,7 +3687,7 @@ static void test_keyedit_velocity(void) {
     app_key(&app, SDLK_RETURN, 0);
     CHECK(app.new_velocity == 40);
     depth = app.history.npast;
-    click_panel(&app, p, 400, KEY_TOP + 20);                         /* draw a note: it gets 40 */
+    dclick_panel(&app, p, 400, KEY_TOP + 20);                        /* draw a note: it gets 40 */
     part = &app.song.tracks[2].parts[0];
     CHECK(part->nnotes == 5 && part->notes[4].velocity == 40 && app.history.npast == depth + 1);
     app_key(&app, SDLK_ESCAPE, 0);
@@ -5282,6 +5295,238 @@ static void test_freeze_play(void) {
     app_close(&app);
 }
 
+/* -- Part Info: the filter and a part's position ----------------------------------------------------------- */
+
+static int count_events(const Event *m, int n, int status, int b1) {
+    int k = 0;
+    for (int i = 0; i < n; i++) k += (m[i].b[0] & 0xF0) == status && (b1 < 0 || m[i].b[1] == b1);
+    return k;
+}
+
+/* Select a part without clicking it (quick clicks on one part are a double-click, which opens its editor). */
+static void select_part(App *app, int track, int part) {
+    arrange_select_none(&app->arrange);
+    app->arrange.selected = track;
+    app->arrange.selected_part = part;
+}
+
+static void test_part_info(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    for (int m = 0; m < app.menubar.n; m++) CHECK(app.menubar.menus[m].n < MENU_MAX_ITEMS);    /* a full menu drops items without a word */
+    CHECK(menu_item(&app, A_PART_INFO) && menu_item(&app, A_PART_POSITION) && menu_item(&app, A_PART_INFO)->disabled);
+    arrange_select_none(&app.arrange);
+    app_action(&app, A_PART_INFO);
+    CHECK(wm_find(&app.wm, PANEL_PARTINFO) == NULL);                           /* no part selected: nothing to show */
+
+    /* give the Bass part some data of every kind; the filter hides it from playing without deleting it */
+    Part *bass = &app.song.tracks[1].parts[0];
+    part_add_event(bass, (Event){10, 3, {0xA1, 60, 30}});
+    part_add_event(bass, (Event){20, 2, {0xD1, 40, 0}});
+    part_add_event(bass, (Event){30, 3, {0xE1, 0, 70}});
+    part_add_event(bass, (Event){40, 2, {0xC1, 5, 0}});
+    part_add_event(bass, (Event){50, 3, {0xB1, 1, 99}});
+    part_add_event(bass, (Event){60, 3, {0xB1, 74, 80}});
+    int stored = bass->nevents;
+    click_part(&app, 1, 0);
+    app_draw(&app, &fb);
+    CHECK(!menu_item(&app, A_PART_INFO)->disabled);
+    Event *m;
+    int n;
+    CHECK(song_part_messages(&app.song, 1, 0, &m, &n) && count_events(m, n, 0xA0, -1) == 1 && count_events(m, n, 0xB0, -1) >= 2);
+    free(m);
+
+    /* the dialog: Cmd+I; Space flips the switch in focus, Tab moves, digits type into a controller field; Return applies */
+    int depth = app.history.npast;
+    app_key(&app, SDLK_i, MOD_CMD);
+    Panel *d = wm_find(&app.wm, PANEL_PARTINFO);
+    CHECK(d != NULL && wm_modal(&app.wm) && partinfo_result(d) == 0);
+    app_draw(&app, &fb);
+    app_key(&app, SDLK_SPACE, 0);                                           /* Poly aftertouch */
+    app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_TAB, 0);     /* to All controllers */
+    app_key(&app, SDLK_TAB, 0);                                             /* the first controller field */
+    type(&app, "74");
+    app_key(&app, SDLK_TAB, 0);
+    type(&app, "1");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(wm_find(&app.wm, PANEL_PARTINFO) == NULL && app.history.npast == depth + 1);
+    bass = &app.song.tracks[1].parts[0];
+    CHECK(bass->filter.kinds == PF_POLY && bass->filter.ctl[0] == 75 && bass->filter.ctl[1] == 2 && bass->filter.ctl[2] == 0);
+    CHECK(bass->nevents == stored);                                          /* hidden, not deleted */
+    CHECK(song_part_messages(&app.song, 1, 0, &m, &n));
+    CHECK(count_events(m, n, 0xA0, -1) == 0 && count_events(m, n, 0xB0, 1) == 0 && count_events(m, n, 0xB0, 74) == 0);
+    CHECK(count_events(m, n, 0xD0, -1) == 1 && count_events(m, n, 0xE0, -1) == 1 && count_events(m, n, 0xC0, -1) == 1);
+    free(m);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.song.tracks[1].parts[0].filter.kinds == 0 && part_filter_neutral(&app.song.tracks[1].parts[0].filter));
+    app_key(&app, SDLK_z, MOD_CMD | MOD_SHIFT);
+    CHECK(app.song.tracks[1].parts[0].filter.kinds == PF_POLY);
+
+    /* the dialog starts with what the part has; Esc and Cancel change nothing; no change at all costs no undo step */
+    depth = app.history.npast;
+    select_part(&app, 1, 0);                                                  /* an undo drops the selection */
+    app_action(&app, A_PART_INFO);
+    d = wm_find(&app.wm, PANEL_PARTINFO);
+    CHECK(d != NULL);
+    PartFilter now;
+    partinfo_filter(d, &now);
+    CHECK(now.kinds == PF_POLY && now.ctl[0] == 75 && now.ctl[1] == 2);
+    app_key(&app, SDLK_TAB, 0);
+    app_key(&app, SDLK_SPACE, 0);
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(wm_find(&app.wm, PANEL_PARTINFO) == NULL && app.song.tracks[1].parts[0].filter.kinds == PF_POLY && app.history.npast == depth);
+    select_part(&app, 1, 0);                                                  /* an undo drops the selection */
+    app_action(&app, A_PART_INFO);
+    app_key(&app, SDLK_RETURN, 0);                                           /* OK with nothing changed */
+    CHECK(app.history.npast == depth);
+    select_part(&app, 1, 0);                                                  /* an undo drops the selection */
+    app_action(&app, A_PART_INFO);                                           /* clear a field with Backspace, switch the rest on by mouse */
+    d = wm_find(&app.wm, PANEL_PARTINFO);
+    for (int i = 0; i < 9; i++) app_key(&app, SDLK_TAB, 0);                  /* round to the first switch again */
+    for (int i = 0; i < 5; i++) app_key(&app, SDLK_TAB, 0);                  /* to the first controller field */
+    app_key(&app, SDLK_BACKSPACE, 0);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[1].parts[0].filter.ctl[0] == 0 && app.song.tracks[1].parts[0].filter.ctl[1] == 2 && app.history.npast == depth + 1);
+
+    /* click a switch and the buttons; 200 is brought down to 127 */
+    select_part(&app, 1, 0);                                                  /* an undo drops the selection */
+    app_action(&app, A_PART_INFO);
+    d = wm_find(&app.wm, PANEL_PARTINFO);
+    Rect c = chrome_content(d->rect);
+    app_mouse_down(&app, c.x + 20, c.y + 30 + 4 * 20 + 6);                   /* All controllers */
+    app_mouse_up(&app, c.x + 20, c.y + 30 + 4 * 20 + 6);
+    partinfo_filter(d, &now);
+    CHECK(now.kinds == (PF_POLY | PF_CONTROL));
+    app_mouse_down(&app, c.x + c.w - 12 - 76 - 18 - 76 + 10, c.y + c.h - 12 - 22 + 6);       /* Cancel */
+    app_mouse_up(&app, c.x + c.w - 12 - 76 - 18 - 76 + 10, c.y + c.h - 12 - 22 + 6);
+    CHECK(wm_find(&app.wm, PANEL_PARTINFO) == NULL && app.song.tracks[1].parts[0].filter.kinds == PF_POLY);
+    select_part(&app, 1, 0);                                                  /* an undo drops the selection */
+    app_action(&app, A_PART_INFO);
+    for (int i = 0; i < 6; i++) app_key(&app, SDLK_TAB, 0);
+    type(&app, "200");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[1].parts[0].filter.ctl[1] == 128);
+
+    /* a MIDI file leaves them out too, and the part is not changed by saving it */
+    size_t size;
+    uint8_t *data = smf_write(&app.song, &size);
+    Song back;
+    const char *err = NULL;
+    CHECK(data && smf_read(data, size, &back, &err));
+    int aftertouch = 0;
+    for (int t = 0; t < back.ntracks; t++) for (int p = 0; p < back.tracks[t].nparts; p++)
+        for (int i = 0; i < back.tracks[t].parts[p].nevents; i++) aftertouch += (back.tracks[t].parts[p].events[i].b[0] & 0xF0) == 0xA0;
+    CHECK(aftertouch == 0);
+    song_free(&back);
+    free(data);
+    CHECK(app.song.tracks[1].parts[0].nevents == stored);
+
+    /* not while recording */
+    app.recording = 1;
+    app_draw(&app, &fb);
+    CHECK(menu_item(&app, A_PART_INFO)->disabled && menu_item(&app, A_PART_POSITION)->disabled);
+    app_action(&app, A_PART_INFO);
+    app_action(&app, A_PART_POSITION);
+    CHECK(wm_find(&app.wm, PANEL_PARTINFO) == NULL && modal_kind(&app) == 0);
+    app.recording = 0;
+    fb_free(&fb);
+    app_close(&app);
+}
+
+static void test_part_position(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    click_part(&app, 1, 0);
+    Part *p = &app.song.tracks[1].parts[0];
+    int start = p->start, length = p->length;
+    CHECK(start == 0 && length > 0);
+    int depth = app.history.npast;
+    app_action(&app, A_PART_POSITION);
+    CHECK(modal_kind(&app) == PANEL_PROMPT);
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(app.history.npast == depth && p->start == start);
+
+    /* move it to bar 3 beat 2, and end it at bar 5: fields run Start bar, End bar, Start beat, End beat, Start tick, End tick */
+    select_part(&app, 1, 0);                                                   /* an undo drops the selection */
+    app_action(&app, A_PART_POSITION);
+    type(&app, "3"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "5"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "2"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "1"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "0"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "0");
+    app_key(&app, SDLK_RETURN, 0);
+    p = &app.song.tracks[1].parts[0];
+    CHECK(p->start == 2 * 1920 + 480 && p->start + p->length == 4 * 1920 && app.history.npast == depth + 1);
+    CHECK(app.arrange.selected == 1 && arrange_is_selected(&app.arrange, 1, 0));                  /* still selected and the same part */
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.song.tracks[1].parts[0].start == start && app.song.tracks[1].parts[0].length == length);
+
+    /* the notes stay where they are in the part: it is the part that moves, a shorter one hides what is past its end */
+    p = &app.song.tracks[1].parts[0];
+    int note0 = p->notes[0].tick, nnotes = p->nnotes;
+    select_part(&app, 1, 0);                                                   /* an undo drops the selection */
+    app_action(&app, A_PART_POSITION);
+    type(&app, "2"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "2"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "1"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "3"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "10"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "20");
+    app_key(&app, SDLK_RETURN, 0);
+    p = &app.song.tracks[1].parts[0];
+    CHECK(p->start == 1920 + 10 && p->start + p->length == 1920 + 2 * 480 + 20);        /* bar 2 beat 1 tick 10 to bar 2 beat 3 tick 20 */
+    CHECK(p->nnotes == nnotes && p->notes[0].tick == note0);
+    app_key(&app, SDLK_z, MOD_CMD);
+
+    /* an end that is not after the start is refused, with no undo step; numbers are brought inside their bar and beat */
+    depth = app.history.npast;
+    select_part(&app, 1, 0);                                                   /* an undo drops the selection */
+    app_action(&app, A_PART_POSITION);
+    type(&app, "4"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "4"); app_key(&app, SDLK_TAB, 0);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == PANEL_ALERT && app.history.npast == depth);
+    app_draw(&app, &fb);
+    answer_alert(&app, 0);
+    select_part(&app, 1, 0);                                                   /* an undo drops the selection */
+    app_action(&app, A_PART_POSITION);
+    type(&app, "1"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "2"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "9"); app_key(&app, SDLK_TAB, 0);                           /* beat 9 of a 4-beat bar is its last */
+    type(&app, "1"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "999"); app_key(&app, SDLK_TAB, 0);                         /* a tick count inside its beat */
+    type(&app, "0");
+    app_key(&app, SDLK_RETURN, 0);
+    p = &app.song.tracks[1].parts[0];
+    CHECK(p->start == 3 * 480 + 479 && p->start + p->length == 1920);
+
+    /* the same numbers: nothing to undo; and the song's own bars are used: in 3/4 a bar is 1440 */
+    depth = app.history.npast;
+    select_part(&app, 1, 0);                                                   /* an undo drops the selection */
+    app_action(&app, A_PART_POSITION);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.history.npast == depth);
+    song_set_signature(&app.song, 0, 3, 4);
+    select_part(&app, 1, 0);                                                   /* an undo drops the selection */
+    app_action(&app, A_PART_POSITION);
+    type(&app, "2"); app_key(&app, SDLK_TAB, 0);                              /* start bar, end bar, start beat, end beat, ticks */
+    type(&app, "3"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "1"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "1"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "0"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "0");
+    app_key(&app, SDLK_RETURN, 0);
+    p = &app.song.tracks[1].parts[0];
+    CHECK(p->start == 1440 && p->start + p->length == 2 * 1440);
+    fb_free(&fb);
+    app_close(&app);
+}
+
 /* -- the drum map ---------------------------------------------------------------------------------------- */
 
 static int notes_with(const App *app, int track, int pitch) {
@@ -6026,7 +6271,7 @@ static void test_edge_scroll(void) {
 
     /* time: hold a note at the right edge and the view runs on, the note going with it */
     Rect r = keyedit_note_rect(k, &part->notes[0]);
-    kdown(&app, p, r.x + 1, r.y + r.h / 2);
+    kdown(&app, p, r.x + r.w / 2, r.y + r.h / 2);
     CHECK(app.mouse_down && k->drag == KD_MOVE);
     kmove(&app, p, right, r.y + r.h / 2);
     int first = k->first_tick;
@@ -6043,7 +6288,7 @@ static void test_edge_scroll(void) {
     k->first_tick = 0;
     app_draw(&app, &fb);
     r = keyedit_note_rect(k, &part->notes[0]);
-    kdown(&app, p, r.x + 1, r.y + r.h / 2);
+    kdown(&app, p, r.x + r.w / 2, r.y + r.h / 2);
     CHECK(k->drag == KD_MOVE);
     kmove(&app, p, r.x + 1, top + 1);
     int top_pitch = k->top_pitch, pitch = part->notes[0].pitch;
@@ -6323,6 +6568,284 @@ static void test_part_mute(void) {
     app_close(&app);
 }
 
+/* -- double-clicks, trimming starts, part drag autoscroll ---------------------------------------------- */
+
+static void test_key_double_click(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    NoteSpec specs[] = {{480, 480, 60}, {1920, 240, 64}, {4000, 480, 67}, {960, 120, 72}};
+    Part *part = set_notes(&app, specs, 4);
+    app_open_key_edit(&app, 2, 0);
+    Panel *p = wm_find(&app.wm, PANEL_KEY);
+    KeyEdit *k = p->data;
+    app_draw(&app, &fb);
+    Rect c = chrome_content(p->rect);
+    int depth = app.history.npast;
+
+    /* a double-click on a note deletes it, wherever on it: the middle, and either end (where the length cursor shows) */
+    for (int where = 0; where < 3; where++) {
+        part = &app.song.tracks[2].parts[0];
+        Rect r = keyedit_note_rect(k, &part->notes[2]);                    /* the one at 4000: 480 ticks, about 38 px */
+        int x = where == 0 ? r.x + r.w / 2 : where == 1 ? r.x + r.w - 2 : r.x + 1, y = r.y + r.h / 2;
+        app_mouse_move(&app, c.x + x, c.y + y);
+        CHECK((where == 0 ? ARR_CURSOR_ARROW : ARR_CURSOR_TRIM) == app_cursor(&app));
+        click_panel(&app, p, x, y);
+        CHECK(app.song.tracks[2].parts[0].nnotes == 4 && app.history.npast == depth);     /* the first click only selects */
+        click_panel(&app, p, x, y);
+        CHECK(app.song.tracks[2].parts[0].nnotes == 3 && app.history.npast == depth + 1);
+        CHECK(app.song.tracks[2].parts[0].notes[2].pitch != 67);
+        CHECK(k->selected == -1);
+        app_key(&app, SDLK_z, MOD_CMD);
+        CHECK(app.song.tracks[2].parts[0].nnotes == 4 && app.history.npast == depth);
+        k->click_time = 0;
+    }
+
+    /* a second click that comes too late, or somewhere else, is a first click again */
+    part = &app.song.tracks[2].parts[0];
+    Rect r = keyedit_note_rect(k, &part->notes[2]);
+    int mx = r.x + r.w / 2, my = r.y + r.h / 2;
+    click_panel(&app, p, mx, my);
+    sleep_ms(450);
+    click_panel(&app, p, mx, my);
+    CHECK(app.song.tracks[2].parts[0].nnotes == 4);
+    k->click_time = 0;
+    Rect r1 = keyedit_note_rect(k, &part->notes[1]);
+    click_panel(&app, p, mx, my);
+    click_panel(&app, p, r1.x + r1.w / 2, r1.y + r1.h / 2);                /* a different note */
+    CHECK(app.song.tracks[2].parts[0].nnotes == 4 && app.history.npast == depth);
+
+    /* double-click on empty grid draws a note (the other tests cover its length and place); a click then another elsewhere does not */
+    int before = app.song.tracks[2].parts[0].nnotes;
+    click_panel(&app, p, 400, KEY_TOP + 20);
+    click_panel(&app, p, 460, KEY_TOP + 60);
+    CHECK(app.song.tracks[2].parts[0].nnotes == before);
+    k->click_time = 0;
+    dclick_panel(&app, p, 400, KEY_TOP + 20);
+    CHECK(app.song.tracks[2].parts[0].nnotes == before + 1);
+    /* ...and a third click straight after is a first click again: it draws nothing */
+    click_panel(&app, p, 400, KEY_TOP + 20);
+    CHECK(app.song.tracks[2].parts[0].nnotes == before + 1);
+    fb_free(&fb);
+    app_close(&app);
+}
+
+static void test_key_trim_start(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    NoteSpec specs[] = {{480, 480, 60}, {1920, 240, 64}, {4000, 480, 67}, {960, 120, 72}};
+    Part *part = set_notes(&app, specs, 4);
+    app_open_key_edit(&app, 2, 0);
+    Panel *p = wm_find(&app.wm, PANEL_KEY);
+    KeyEdit *k = p->data;
+    app_draw(&app, &fb);
+    Rect c = chrome_content(p->rect);
+    int depth = app.history.npast, snap = app_snap_ticks(&app);
+
+    Rect r = keyedit_note_rect(k, &part->notes[2]);                        /* 4000-4480 */
+    int sx = r.x + 1, y = r.y + r.h / 2;
+    app_mouse_move(&app, c.x + sx, c.y + y);
+    CHECK(keyedit_cursor(p, &app, c.x + sx, c.y + y) == ARR_CURSOR_TRIM && app_cursor(&app) == ARR_CURSOR_TRIM);
+    app_mouse_move(&app, c.x + r.x + r.w / 2, c.y + y);
+    CHECK(app_cursor(&app) == ARR_CURSOR_ARROW);
+    app_mouse_move(&app, c.x + r.x + r.w - 2, c.y + y);
+    CHECK(app_cursor(&app) == ARR_CURSOR_TRIM);
+    app_mouse_move(&app, c.x + 2, c.y + y);                                /* over the piano keys */
+    CHECK(app_cursor(&app) == ARR_CURSOR_ARROW);
+
+    /* pull the start later: the end stays, the length shrinks, one undo step; the cursor holds wherever the pointer goes */
+    kdown(&app, p, sx, y);
+    CHECK(k->drag == KD_TRIMSTART && app.mouse_down);
+    kmove(&app, p, sx + 20, y);
+    CHECK(app_cursor(&app) == ARR_CURSOR_TRIM);
+    kmove(&app, p, sx + 20, y + 80);
+    CHECK(app_cursor(&app) == ARR_CURSOR_TRIM);
+    kup(&app, p, sx + 20, y);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->notes[2].tick > 4000 && part->notes[2].tick % snap == 0 && note_end(&part->notes[2]) == 4480 && part->notes[2].pitch == 67);
+    CHECK(app.history.npast == depth + 1);
+    app_key(&app, SDLK_z, MOD_CMD);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->notes[2].tick == 4000 && part->notes[2].length == 480 && app.history.npast == depth);
+
+    /* earlier: longer, end unchanged; never before the part's start */
+    r = keyedit_note_rect(k, &part->notes[2]);
+    kdown(&app, p, r.x + 1, y);
+    kmove(&app, p, r.x - 30, y);
+    kup(&app, p, r.x - 30, y);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->notes[2].tick < 4000 && note_end(&part->notes[2]) == 4480);
+    app_key(&app, SDLK_z, MOD_CMD);
+    part = &app.song.tracks[2].parts[0];
+    r = keyedit_note_rect(k, &part->notes[0]);                             /* 480-960: pulling far left stops at the part's start */
+    kdown(&app, p, r.x + 1, r.y + r.h / 2);
+    CHECK(k->drag == KD_TRIMSTART);
+    kmove(&app, p, r.x - 1, r.y + r.h / 2);
+    kmove(&app, p, KEY_W + 1, r.y + r.h / 2);
+    kup(&app, p, KEY_W + 1, r.y + r.h / 2);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->notes[0].tick >= 0 && note_end(&part->notes[0]) == 960);
+    app_key(&app, SDLK_z, MOD_CMD);
+
+    /* pulled past the end it stops a step short of it, and a drag that goes nowhere makes no undo step */
+    part = &app.song.tracks[2].parts[0];
+    depth = app.history.npast;
+    r = keyedit_note_rect(k, &part->notes[2]);
+    kdown(&app, p, r.x + 1, y);
+    kmove(&app, p, r.x + r.w + 40, y);
+    kup(&app, p, r.x + r.w + 40, y);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(note_end(&part->notes[2]) == 4480 && part->notes[2].length >= 1 && part->notes[2].length <= snap);
+    app_key(&app, SDLK_z, MOD_CMD);
+    part = &app.song.tracks[2].parts[0];
+    r = keyedit_note_rect(k, &part->notes[2]);
+    k->click_time = 0;
+    kdown(&app, p, r.x + 1, y);
+    kup(&app, p, r.x + 1, y);
+    CHECK(app.history.npast == depth && part->notes[2].tick == 4000);
+
+    /* a selection takes the same step: the ends all stay put */
+    int two[] = {0, 2};
+    select_notes(&app, p, two, 2);
+    r = keyedit_note_rect(k, &part->notes[2]);
+    kdown(&app, p, r.x + 1, y);
+    kmove(&app, p, r.x + 21, y);
+    kup(&app, p, r.x + 21, y);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->notes[2].tick > 4000 && note_end(&part->notes[2]) == 4480);
+    CHECK(part->notes[0].tick > 480 && note_end(&part->notes[0]) == 960);
+    CHECK(part->notes[2].tick - 4000 == part->notes[0].tick - 480);
+    fb_free(&fb);
+    app_close(&app);
+}
+
+static void test_arrange_new_and_trim(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    int parts = app.song.tracks[0].nparts, depth = app.history.npast, bar = 1920;
+    int y = row_py(&app, 0), x = part_px(&app, 9 * bar + 300);              /* empty track space after the part, in bar 10 */
+
+    /* a double-click on empty space makes a bar-long part from the bar line, selected; one undo removes it */
+    app_mouse_down(&app, x, y); app_mouse_up(&app, x, y);
+    CHECK(app.song.tracks[0].nparts == parts);
+    app_mouse_down(&app, x, y); app_mouse_up(&app, x, y);
+    CHECK(app.song.tracks[0].nparts == parts + 1 && app.history.npast == depth + 1);
+    {
+        const Part *made = &app.song.tracks[0].parts[parts];
+        CHECK(made->start == 9 * bar && made->length == bar);
+        CHECK(arrange_is_selected(&app.arrange, 0, parts));
+    }
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.song.tracks[0].nparts == parts && app.history.npast == depth);
+
+    /* a click, then a drag from the same place (a rubber band), is not a double-click; a double-click on a part opens it, not a new part */
+    sleep_ms(450);
+    app_mouse_down(&app, x, y); app_mouse_up(&app, x, y);
+    app_mouse_down(&app, x, y); app_mouse_move(&app, x + 40, y + 6); app_mouse_up(&app, x + 40, y + 6);
+    CHECK(app.song.tracks[0].nparts == parts);
+    sleep_ms(450);
+
+    /* it stops at a part that follows: one in bar 10 with the next part half a bar in */
+    track_add_part(&app.song.tracks[1], 9 * bar + 960, 480, "next");
+    app_draw(&app, &fb);
+    int ys = row_py(&app, 1), xs = part_px(&app, 9 * bar + 100);
+    app_mouse_down(&app, xs, ys); app_mouse_up(&app, xs, ys);
+    app_mouse_down(&app, xs, ys); app_mouse_up(&app, xs, ys);
+    {
+        int found = -1;
+        for (int i = 0; i < app.song.tracks[1].nparts; i++) if (app.song.tracks[1].parts[i].start == 9 * bar) found = i;
+        CHECK(found >= 0 && app.song.tracks[1].parts[found].length == 960);   /* cut short by the next part, at its start */
+    }
+    app_key(&app, SDLK_z, MOD_CMD);
+
+    /* -- trimming a part's start -- */
+    Part *piano = &app.song.tracks[0].parts[0];
+    int notes0 = piano->nnotes, end0 = part_end(piano);
+    app_mouse_move(&app, part_px(&app, 0) + 1, y);
+    CHECK(app_cursor(&app) == ARR_CURSOR_TRIM);                            /* the left edge, at any height of the part */
+    app_mouse_move(&app, part_px(&app, 0) + 1, y - 5);
+    CHECK(app_cursor(&app) == ARR_CURSOR_TRIM);
+    app_mouse_move(&app, part_px(&app, 0) + 30, y);
+    CHECK(app_cursor(&app) == ARR_CURSOR_ARROW);
+    sleep_ms(450);
+    depth = app.history.npast;
+    app_mouse_down(&app, part_px(&app, 0) + 1, y);
+    CHECK(app.arrange.drag == DRAG_TRIMSTART);
+    app_mouse_move(&app, part_px(&app, 0) + 41, y);                        /* 1000 ticks later, snapped */
+    CHECK(app_cursor(&app) == ARR_CURSOR_TRIM);
+    app_draw(&app, &fb);                                                   /* the ghost is drawn without trouble */
+    app_mouse_up(&app, part_px(&app, 0) + 41, y);
+    piano = &app.song.tracks[0].parts[0];
+    CHECK(piano->start > 0 && part_end(piano) == end0 && app.history.npast == depth + 1);
+    CHECK(piano->nnotes < notes0 || piano->notes[0].tick == 0);            /* what was before the start is cut */
+    app_key(&app, SDLK_z, MOD_CMD);
+    piano = &app.song.tracks[0].parts[0];
+    CHECK(piano->start == 0 && piano->nnotes == notes0);
+
+    /* earlier is limited by the beginning of the song: a part at 0 cannot grow left */
+    depth = app.history.npast;
+    app_mouse_down(&app, part_px(&app, 0) + 1, y);
+    app_mouse_move(&app, part_px(&app, 0) - 30, y);
+    app_mouse_up(&app, part_px(&app, 0) - 30, y);
+    CHECK(app.song.tracks[0].parts[0].start == 0 && app.history.npast == depth);
+    fb_free(&fb);
+    app_close(&app);
+}
+
+static void test_arrange_drag_autoscroll(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    int y = row_py(&app, 0);
+    int tick0 = app.arrange.scroll_tick;
+
+    /* a part dragged to the right edge of the window keeps the view running, and the drag keeps following */
+    int grab = part_px(&app, 3000);
+    app_mouse_down(&app, grab, y);
+    CHECK(app.arrange.drag == DRAG_PARTS && app.mouse_down);
+    int far = app.arrange.content.x + app.arrange.content.w - 3;
+    app_mouse_move(&app, far, y);
+    int dtick = app.arrange.drag_dtick;
+    for (int i = 0; i < 8; i++) app_update(&app);
+    CHECK(app.arrange.scroll_tick > tick0);
+    CHECK(app.arrange.drag_dtick > dtick);                                 /* the part follows the view, not just the pointer */
+    app_mouse_up(&app, far, y);
+    CHECK(app.song.tracks[0].parts[0].start > 0);
+    app_key(&app, SDLK_z, MOD_CMD);
+
+    /* the pointer outside the window altogether (past the right edge, or below the last row) scrolls too */
+    app.arrange.scroll_tick = 0;
+    app.arrange.last_click_time = 0;                                       /* not the second click of a double */
+    app_draw(&app, &fb);
+    app_mouse_down(&app, part_px(&app, 3000), y);
+    app_mouse_move(&app, app.arrange.content.x + app.arrange.content.w + 200, y);
+    for (int i = 0; i < 4; i++) app_update(&app);
+    CHECK(app.arrange.scroll_tick > 0);
+    app_mouse_up(&app, app.arrange.content.x + app.arrange.content.w + 200, y);
+    app_key(&app, SDLK_z, MOD_CMD);
+
+    /* and to the left, back toward the start */
+    track_add_part(&app.song.tracks[0], 40000, 480, "far");               /* the song is long enough to scroll along */
+    track_add_part(&app.song.tracks[0], 12000, 4000, "mid");
+    app.arrange.scroll_tick = 12000;
+    app_draw(&app, &fb);
+    int before = app.arrange.scroll_tick;
+    CHECK(before > 0);
+    app.arrange.last_click_time = 0;
+    app_mouse_down(&app, part_px(&app, 14000), y);
+    CHECK(app.arrange.drag == DRAG_PARTS);
+    app_mouse_move(&app, app.arrange.content.x + 172, y);
+    for (int i = 0; i < 4; i++) app_update(&app);
+    CHECK(app.arrange.scroll_tick < before);
+    app_mouse_up(&app, app.arrange.content.x + 172, y);
+    fb_free(&fb);
+    app_close(&app);
+}
+
 int main(int argc, char **argv) {
     const char *only = argc > 1 ? argv[1] : NULL;     /* e.g. `test_app files,e2e` to run part of it */
 #define WANT(name) (!only || strstr(only, name))
@@ -6352,6 +6875,7 @@ int main(int argc, char **argv) {
     if (WANT("kview")) test_keyedit_view();
     if (WANT("ksel")) test_keyedit_selection_and_groups();
     if (WANT("kresize")) test_keyedit_resize_and_clipboard();
+    if (WANT("dblclick")) { test_key_double_click(); test_key_trim_start(); test_arrange_new_and_trim(); test_arrange_drag_autoscroll(); }
     if (WANT("arrsel")) test_arrange_selection();
     if (WANT("arrdrag")) test_arrange_drag();
     if (WANT("arrscroll")) test_arrange_scrolling();
@@ -6365,6 +6889,7 @@ int main(int argc, char **argv) {
     if (WANT("drummap")) test_drum_map();
     if (WANT("master")) test_tempo_changes();
     if (WANT("sigs")) test_time_signatures();
+    if (WANT("partinfo")) { test_part_info(); test_part_position(); }
     if (WANT("inspector")) { test_inspector(); test_freeze_play(); }
     if (WANT("punch")) { test_punch_by_hand(); test_punch_replace_range(); test_automatic_punch(); }
     if (WANT("ruler")) test_keyedit_ruler();

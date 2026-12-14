@@ -10,7 +10,7 @@ reference only: describe what Cubase does, write our own code.
 
 ## Next up (suggested, in this order)
 
-1. Part Info (exclude event types from a part's playback, edit its start and length). Drum step input fits with Key Edit's.
+1. Drum step input (fits with Key Edit's step input), then Key Edit's controller display.
 
 ## Suggested order (history)
 
@@ -122,8 +122,10 @@ reference only: describe what Cubase does, write our own code.
     winning; heard as entered; written into the part by Freeze).
   - [ ] The Inspector as a pane beside the track list as in the book, a mark in Arrange on tracks and parts that have
     parameters, and changes heard live while the song plays (now it carries on from where it is). **S** / **M**
-- [ ] **Part Info** [4.2.8]: exclude event types (aftertouch, controllers...) from a
-  part's playback; edit the part's start and length numerically. **S**
+- [x] **Part Info** [4.2.8]: kinds of events a part does not play (Cmd+I; the numeric start and end are Part Position...,
+  a second menu item rather than half of one dialog).
+- [x] Double-click empty Arrange space to make a part; trim a part's start by its left edge; a part dragged to the edge of
+  the window scrolls the view past the end of the song.
 - [ ] Ghost parts ["Ghost Parts"]; Groups and realtime groups ["Group Tracks"]. **L**, low priority.
 
 ## Key Edit ["The Key Editor"]

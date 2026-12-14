@@ -548,6 +548,132 @@ static void test_freeze_patch(void) {
     song_free(&s);
 }
 
+/* Part Info's filter: kinds of data a part does not send, though it keeps them. */
+static Part filter_part(void) {
+    Part p = make_part(1920);
+    part_add_note(&p, (Note){0, 480, 60, 100, 0});
+    part_add_event(&p, (Event){10, 3, {0xA0, 60, 30}});      /* poly aftertouch */
+    part_add_event(&p, (Event){20, 2, {0xD0, 40, 0}});       /* channel pressure */
+    part_add_event(&p, (Event){30, 3, {0xE0, 0, 70}});       /* pitch bend */
+    part_add_event(&p, (Event){40, 2, {0xC0, 5, 0}});        /* program change */
+    part_add_event(&p, (Event){50, 3, {0xB0, 1, 99}});       /* modulation */
+    part_add_event(&p, (Event){60, 3, {0xB0, 64, 127}});     /* sustain */
+    part_add_event(&p, (Event){70, 3, {0xB0, 7, 100}});      /* volume */
+    return p;
+}
+
+static int kinds_played(const Part *p, int *mask) {
+    Event *m;
+    int n;
+    *mask = 0;
+    if (!part_messages(p, &m, &n)) return -1;
+    for (int i = 0; i < n; i++) {
+        int high = m[i].b[0] & 0xF0;
+        if (high == 0xA0) *mask |= 1;
+        if (high == 0xD0) *mask |= 2;
+        if (high == 0xE0) *mask |= 4;
+        if (high == 0xC0) *mask |= 8;
+        if (high == 0xB0 && m[i].b[1] == 1) *mask |= 16;
+        if (high == 0xB0 && m[i].b[1] == 64) *mask |= 32;
+        if (high == 0xB0 && m[i].b[1] == 7) *mask |= 64;
+    }
+    int notes = count_status(m, n, 0x90);
+    free(m);
+    return notes;
+}
+
+static void test_part_filter(void) {
+    Part p = filter_part();
+    int mask;
+    CHECK(part_filter_neutral(&p.filter) && kinds_played(&p, &mask) == 1 && mask == 127);                      /* nothing filtered: all sent */
+
+    static const struct { int kind, gone; } each[] = {{PF_POLY, 1}, {PF_CHANNEL, 2}, {PF_BEND, 4}, {PF_PROGRAM, 8}, {PF_CONTROL, 16 | 32 | 64}};
+    for (size_t i = 0; i < sizeof each / sizeof *each; i++) {                 /* each kind stops itself and nothing else */
+        p.filter = (PartFilter){(unsigned char)each[i].kind, {0}};
+        CHECK(kinds_played(&p, &mask) == 1 && mask == (127 & ~each[i].gone));
+        CHECK(!part_filter_neutral(&p.filter));
+    }
+    p.filter = (PartFilter){PF_ALL, {0}};
+    CHECK(kinds_played(&p, &mask) == 1 && mask == 0);                         /* everything but the note */
+    p.filter = (PartFilter){0, {2, 65, 0, 0}};                                /* controllers 1 and 64, by number (stored plus one) */
+    CHECK(kinds_played(&p, &mask) == 1 && mask == (127 & ~(16 | 32)));        /* volume (7) still plays */
+    p.filter = (PartFilter){PF_BEND, {0, 0, 0, 8}};                           /* a controller in the last slot; and a kind with it */
+    CHECK(kinds_played(&p, &mask) == 1 && mask == (127 & ~(4 | 64)));
+    p.filter = (PartFilter){0, {1, 0, 0, 0}};                                 /* controller 0 (bank select) is a number too; none of these are it */
+    CHECK(kinds_played(&p, &mask) == 1 && mask == 127);
+
+    /* it hides, never deletes: the stored events are all still there, flattening and freezing keep them, a copy keeps the filter */
+    p.filter = (PartFilter){PF_ALL, {0}};
+    CHECK(p.nevents == 7);
+    Part flat;
+    CHECK(part_clone(&flat, &p) && flat.filter.kinds == PF_ALL);
+    flat.loop_len = 960;
+    CHECK(part_flatten(&flat) && flat.nevents == 14 && flat.filter.kinds == PF_ALL);                           /* two passes of seven */
+    part_free(&flat);
+    PlayEffect none = fx_of(0, 0, 100, 100, 0);
+    CHECK(part_clone(&flat, &p) && part_bake(&flat, &none) && flat.nevents == 7);
+    part_free(&flat);
+
+    /* a looped part: filtered on every pass; the events still count at the end of the part */
+    p.filter = (PartFilter){PF_CONTROL, {0}};
+    p.loop_len = 480;
+    int notes = kinds_played(&p, &mask);
+    CHECK(notes == 4 && (mask & (16 | 32 | 64)) == 0 && (mask & 1));
+    p.loop_len = 0;
+    part_free(&p);
+
+    /* in a song: what the transport plays and a MIDI file leave them out, the Inspector's patch is not an event of the part and stays */
+    Song s;
+    song_init(&s, 480);
+    Track *t = song_add_track(&s, "T", 0);
+    Part *q = track_add_part(t, 0, 1920, "q");
+    Part src = filter_part();
+    for (int i = 0; i < src.nnotes; i++) part_add_note(q, src.notes[i]);
+    for (int i = 0; i < src.nevents; i++) part_add_event(q, src.events[i]);
+    part_free(&src);
+    q->filter = (PartFilter){PF_PROGRAM | PF_CONTROL, {0}};
+    playparam_set(&q->play, PP_PROGRAM, 30, 480);
+    playparam_set(&q->play, PP_VOLUME, 80, 480);
+    Event *m;
+    int n;
+    CHECK(song_part_messages(&s, 0, 0, &m, &n));
+    CHECK(count_status(m, n, 0xC0) == 1 && m[0].b[0] == 0xC0 && m[0].b[1] == 29);                               /* the Inspector's, not the stored 5 */
+    int volumes = 0, others = 0;
+    for (int i = 0; i < n; i++) if ((m[i].b[0] & 0xF0) == 0xB0) { if (m[i].b[1] == 7) volumes++; else others++; }
+    CHECK(volumes == 1 && m[1].b[1] == 7 && m[1].b[2] == 80 && others == 0);
+    CHECK(count_status(m, n, 0xA0) == 1 && count_status(m, n, 0xE0) == 1 && count_status(m, n, 0xD0) == 1);
+    free(m);
+    size_t size;
+    uint8_t *data = smf_write(&s, &size);
+    Song back;
+    const char *err;
+    CHECK(data && smf_read(data, size, &back, &err));
+    CHECK(back.tracks[0].parts[0].nevents == 5);                                                                 /* aftertouch, pressure, bend, and the patch's program and volume */
+    int pcs = 0, ccs = 0;
+    for (int i = 0; i < back.tracks[0].parts[0].nevents; i++) {
+        pcs += (back.tracks[0].parts[0].events[i].b[0] & 0xF0) == 0xC0;
+        ccs += (back.tracks[0].parts[0].events[i].b[0] & 0xF0) == 0xB0;
+    }
+    CHECK(pcs == 1 && ccs == 1);                                                                                /* the patch's program and volume only */
+    song_free(&back);
+    free(data);
+
+    /* Freeze does not touch the filter, and a part whose filter would hide the patch it would write is left as it is, so that it
+     * goes on sending that patch */
+    CHECK(playparams_freeze(&s, 0, NULL, 0) == 0);
+    CHECK(s.tracks[0].parts[0].filter.kinds == (PF_PROGRAM | PF_CONTROL) && s.tracks[0].parts[0].play.program == 30);
+    CHECK(song_part_messages(&s, 0, 0, &m, &n));
+    CHECK(count_status(m, n, 0xC0) == 1 && m[0].b[1] == 29);
+    free(m);
+    s.tracks[0].parts[0].filter = (PartFilter){PF_POLY, {0}};              /* a filter that does not hide it: frozen as usual */
+    CHECK(playparams_freeze(&s, 0, NULL, 0) >= 1);
+    CHECK(s.tracks[0].parts[0].filter.kinds == PF_POLY && playparams_neutral(&s.tracks[0].parts[0].play));
+    CHECK(song_part_messages(&s, 0, 0, &m, &n));
+    CHECK(count_status(m, n, 0xC0) == 2 && count_status(m, n, 0xA0) == 0);                                  /* its program, and the stored one */
+    free(m);
+    song_free(&s);
+}
+
 static void test_file(void) {
     Song s = make_song();
     s.tracks[0].play = pp5(-7, 12, 150, 75, -48);
@@ -576,6 +702,7 @@ int main(void) {
     test_song_level();
     test_freeze();
     test_freeze_patch();
+    test_part_filter();
     test_file();
     return finish();
 }

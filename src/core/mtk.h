@@ -19,6 +19,8 @@
  *     PART    one per part, in order:
  *       PINF    i32 start, i32 length, i32 loop_len, u8 flags (1 mute), u8 name length, name
  *       PPLY    the part's play parameters, as TPLY
+ *       PFLT    the part's filter: u8 kinds (1 poly aftertouch, 2 channel pressure, 4 pitch bend, 8 program change, 16 every
+ *               controller), then four u8 controller numbers plus one (0: none); left out when it lets everything through
  *       NOTE    (i32 tick, i32 length, u8 pitch, u8 velocity, u8 channel) ...
  *       EVNT    (i32 tick, u8 length 2 or 3, u8 b[3]) ...
  *   MARK    i32 left locator, i32 right locator, i32 cue point 1..9 (-1 where unset)
