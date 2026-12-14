@@ -75,6 +75,10 @@ enum { A_FPS24 = 240, A_FPS25, A_FPS30 };
 /* Options > Musical Typing: the letter keys play notes on the selected track (and record, when recording). */
 enum { A_TYPING = 280 };
 
+/* List Edit's pop-ups: A_LIST_SHOW0 + i flips the i-th kind of row (the LIST_ bits, in order: notes, controllers, bend, pressure, program, other);
+ * A_LIST_INSERT0 + i adds an event of the i-th of controller, bend, pressure, program. */
+enum { A_LIST_SHOW0 = 320, A_LIST_SHOW_LAST = A_LIST_SHOW0 + 5, A_LIST_INSERT0 = 330, A_LIST_INSERT_LAST = A_LIST_INSERT0 + 3 };
+
 /* Key Edit's lane pop-up: what the lane under the grid shows. A_LANE_CC0 + i is the i-th of the named controllers (see LANE_CCS in
  * app.c), A_LANE_OTHER asks for a controller number. */
 enum { A_LANE_VELOCITY = 300, A_LANE_BEND, A_LANE_PRESSURE, A_LANE_CC0, A_LANE_CC_LAST = A_LANE_CC0 + 7, A_LANE_OTHER };

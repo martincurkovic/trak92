@@ -25,6 +25,60 @@ static const Column COLUMNS[] = {
 
 static int visible_rows(int content_h) { return imax(1, (content_h - LIST_HEADER_H) / LIST_ROW_H); }
 
+static void follow(App *app, ListEdit *l, const Row *row);
+
+/* The Show pop-up (a hidden menu of the app's), dropping from where it was asked for. */
+static void show_menu(App *app, const Panel *p, int x, int y) {
+    Rect c = chrome_content(p->rect);
+    menubar_popup(&app->menubar, menubar_find(&app->menubar, "List Show"), c.x + x, c.y + y);
+}
+
+static void insert_menu(App *app, const Panel *p, int x, int y) {
+    Rect c = chrome_content(p->rect);
+    menubar_popup(&app->menubar, menubar_find(&app->menubar, "List Insert"), c.x + x, c.y + y);
+}
+
+int listedit_hidden(const Panel *p) { return p && p->kind == PANEL_LIST ? ((const ListEdit *)p->data)->hidden : 0; }
+
+void listedit_toggle_kind(Panel *p, int kind) {
+    if (!p || p->kind != PANEL_LIST) return;
+    ListEdit *l = p->data;
+    l->hidden ^= kind & LIST_ALL_KINDS;
+    l->hidden &= LIST_ALL_KINDS;
+    l->selected = 0;                                          /* the rows moved under it: start from the top again */
+    l->first = 0;
+    l->editing = 0;
+    l->scrolled = 0;
+}
+
+int listedit_insert(App *app, Panel *p, int kind) {
+    if (!p || p->kind != PANEL_LIST) return 0;
+    ListEdit *l = p->data;
+    Row *rows;
+    int n, track = -1, part = -1, tick = 0;
+    if (!eventlist_build_filtered(&app->song, l->hidden, &rows, &n)) return 0;
+    if (n > 0) {
+        Row at = rows[imax(0, imin(l->selected, n - 1))];
+        track = at.track; part = at.part; tick = at.tick;
+    }
+    free(rows);
+    if (track < 0) {                                          /* an empty list: the selected track's first part */
+        track = app->arrange.selected;
+        if (track < 0 || track >= app->song.ntracks || app->song.tracks[track].nparts == 0) return 0;
+        part = 0;
+        tick = app->song.tracks[track].parts[0].start;
+    }
+    if (!app_push_undo(app)) return 0;
+    int index = eventlist_insert(&app->song, track, part, tick, kind);
+    if (index < 0) { app_drop_undo(app); return 0; }
+    l->hidden &= ~kind;                                       /* it would vanish at once if its kind were hidden */
+    follow(app, l, &(Row){track, part, ROW_EVENT, index, tick});
+    l->column = 4;                                            /* ready to type its value */
+    l->editing = 0;
+    l->scrolled = 0;
+    return 1;
+}
+
 static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
     App *app = vapp;
     ListEdit *l = p->data;
@@ -35,7 +89,7 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
 
     Row *rows;
     int n;
-    if (!eventlist_build(&app->song, &rows, &n)) return;
+    if (!eventlist_build_filtered(&app->song, l->hidden, &rows, &n)) return;
     int visible = visible_rows(h);
     l->selected = n ? imax(0, imin(l->selected, n - 1)) : 0;
     if (!l->scrolled) {                                       /* the selection stays in view, unless the wheel has taken the list elsewhere */
@@ -80,11 +134,18 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
 static int mouse_down(Panel *p, void *vapp, int x, int y) {
     App *app = vapp;
     ListEdit *l = p->data;
-    if (y < LIST_HEADER_H) return 0;
+    if (y < LIST_HEADER_H) {                                  /* the KIND heading: choose which kinds of row to show */
+        int cursor = 4;
+        for (int c = 0; c < NCOLUMNS; c++) {
+            if (c == 2 && x >= cursor && x < cursor + COLUMNS[c].width) { show_menu(app, p, x, y); return 1; }
+            cursor += COLUMNS[c].width;
+        }
+        return 0;
+    }
     l->scrolled = 0;
     Row *rows;
     int n;
-    if (!eventlist_build(&app->song, &rows, &n)) return 0;
+    if (!eventlist_build_filtered(&app->song, l->hidden, &rows, &n)) return 0;
     free(rows);
     int index = l->first + (y - LIST_HEADER_H) / LIST_ROW_H;
     if (index >= n) return 0;
@@ -103,7 +164,7 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
 static void follow(App *app, ListEdit *l, const Row *row) {
     Row *rows;
     int n;
-    if (!eventlist_build(&app->song, &rows, &n)) return;
+    if (!eventlist_build_filtered(&app->song, l->hidden, &rows, &n)) return;
     for (int i = 0; i < n; i++)
         if (rows[i].track == row->track && rows[i].part == row->part &&
             rows[i].kind == row->kind && rows[i].index == row->index) { l->selected = i; break; }
@@ -126,7 +187,14 @@ static int key_down(Panel *p, void *vapp, int key, int mods) {
     l->scrolled = 0;
     Row *rows;
     int n;
-    if (!eventlist_build(&app->song, &rows, &n)) return 0;
+    if (!eventlist_build_filtered(&app->song, l->hidden, &rows, &n)) return 0;
+    if (!l->editing && (key == SDLK_f || key == SDLK_n)) {             /* F: which kinds to show; N: a new event */
+        free(rows);
+        Rect c = chrome_content(p->rect);
+        if (key == SDLK_f) show_menu(app, p, 120, LIST_HEADER_H);
+        else insert_menu(app, p, 120, imin(c.h - 90, LIST_HEADER_H));
+        return 1;
+    }
     if (n == 0) { free(rows); return 0; }
     l->selected = imax(0, imin(l->selected, n - 1));
     Row row = rows[l->selected];
@@ -181,7 +249,7 @@ static void wheel(Panel *p, void *vapp, int x, int y, int dx, int dy) {
     ListEdit *l = p->data;
     Row *rows;
     int n;
-    if (!eventlist_build(&app->song, &rows, &n)) return;
+    if (!eventlist_build_filtered(&app->song, l->hidden, &rows, &n)) return;
     free(rows);
     Rect c = chrome_content(p->rect);
     int visible = visible_rows(c.h);

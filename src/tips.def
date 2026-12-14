@@ -75,4 +75,4 @@ TIP(TIP_MASTER_ROWS,     "Return or a double-click edits one; Delete removes it"
 TIP(TIP_LIST_PANEL,     "List Edit: every event in the song, in time order\nClick a row, type a number to edit it; Return applies, Esc cancels")
 TIP(TIP_MIDI_IN,        "MIDI In: lights when a message arrives\nFrom the input port (a keyboard or another program)")
 TIP(TIP_MIDI_OUT,       "MIDI Out: lights when a message goes out\nTo the output port (playing, the click, a held piano key)")
-TIP(TIP_LIST_ROWS,      "Delete removes the row; - and + nudge it by one Snap step")
+TIP(TIP_LIST_ROWS,      "Delete removes the row; - and + nudge it by one Snap step\nN adds an event; F (or the KIND heading) chooses what shows")

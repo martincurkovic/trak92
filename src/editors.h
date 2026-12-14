@@ -176,6 +176,14 @@ typedef struct {
     int scrolled;                /* the wheel has moved the list: it stays there instead of following the selection, until a key or click */
     int editing;                 /* typing a value */
     char buffer[12];
+    int hidden;                  /* the kinds of row not shown (LIST_ bits from core/eventlist.h); 0 shows everything */
 } ListEdit;
+
+/* The kinds List Edit hides, and flipping one (the Show pop-up). */
+int  listedit_hidden(const Panel *p);
+void listedit_toggle_kind(Panel *p, int kind);
+/* Add an event of `kind` (a LIST_ bit: controllers, bend, pressure, program) at the selected row's time in its part, or in the selected
+ * track's first part if the list is empty, as one undo step; the new row becomes the selected one. Returns 1 if it was added. */
+int  listedit_insert(struct App *app, Panel *p, int kind);
 
 #endif

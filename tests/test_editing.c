@@ -166,7 +166,64 @@ static void test_eventlist(void) {
     song_free(&empty);
 }
 
+/* Row classes, the display filter, insert, and a bend as one number. */
+static void test_eventlist_kinds(void) {
+    Song s = list_song();
+    Part *p = &s.tracks[0].parts[0];
+    part_add_event(p, (Event){10, 3, {0xE1, 0x05, 0x40}});               /* a bend: 8192 + 5 */
+    part_add_event(p, (Event){20, 2, {0xD0, 33, 0}});                    /* channel pressure */
+    part_add_event(p, (Event){30, 2, {0xC0, 5, 0}});                     /* program change */
+    part_add_event(p, (Event){40, 3, {0xA0, 60, 20}});                   /* polyphonic pressure */
+    part_add_event(p, (Event){50, 3, {0xF0, 0, 0}});                     /* something that is none of those */
+    Row *rows;
+    int all, n;
+    CHECK(eventlist_build(&s, &rows, &all) && all == 8);
+    int count[6] = {0};
+    for (int i = 0; i < all; i++) {
+        int c = eventlist_class(&s, &rows[i]);
+        CHECK(c == LIST_NOTES || c == LIST_CONTROLLERS || c == LIST_BEND || c == LIST_PRESSURE || c == LIST_PROGRAM || c == LIST_OTHER);
+        for (int b = 0; b < 6; b++) if (c == 1 << b) count[b]++;
+    }
+    CHECK(count[0] == 2 && count[1] == 1 && count[2] == 1 && count[3] == 2 && count[4] == 1 && count[5] == 1);
+    CHECK(eventlist_class(&s, &(Row){0, 0, ROW_NOTE, 99, 0}) == 0);      /* a stale row */
+    free(rows);
+
+    CHECK(eventlist_build_filtered(&s, 0, &rows, &n) && n == all);
+    free(rows);
+    CHECK(eventlist_build_filtered(&s, LIST_NOTES, &rows, &n) && n == all - 2);
+    for (int i = 0; i < n; i++) CHECK(eventlist_class(&s, &rows[i]) != LIST_NOTES);
+    free(rows);
+    CHECK(eventlist_build_filtered(&s, LIST_ALL_KINDS, &rows, &n) && n == 0 && rows == NULL);
+
+    /* a bend reads and writes as one 14-bit number in the first data column and has no second */
+    CHECK(eventlist_build_filtered(&s, LIST_ALL_KINDS & ~LIST_BEND, &rows, &n) && n == 1);
+    char d[DESCRIBE_COLUMNS][DESCRIBE_WIDTH];
+    eventlist_describe(&s, &rows[0], d);
+    CHECK(strcmp(d[2], "Bend") == 0 && strcmp(d[4], "8197") == 0 && d[5][0] == 0);
+    CHECK(eventlist_apply_value(&s, &rows[0], FIELD_DATA1, 16383) && p->events[eventlist_event(&s, &rows[0]) - p->events].b[1] == 0x7F);
+    const Event *be = eventlist_event(&s, &rows[0]);
+    CHECK(be->b[1] == 0x7F && be->b[2] == 0x7F);
+    CHECK(eventlist_apply_value(&s, &rows[0], FIELD_DATA1, 99999) && be->b[2] == 0x7F && be->b[1] == 0x7F);   /* held to the top */
+    CHECK(eventlist_apply_value(&s, &rows[0], FIELD_DATA1, 1000) && ((be->b[2] << 7) | be->b[1]) == 1000);
+    CHECK(!eventlist_apply_value(&s, &rows[0], FIELD_DATA2, 5));
+    free(rows);
+
+    /* insert: the track's channel, the part's own time, and a kind that is not a note */
+    int before = p->nevents;
+    int at = eventlist_insert(&s, 0, 0, p->start + 100, LIST_CONTROLLERS);
+    CHECK(at == before && p->events[at].tick == 100 && p->events[at].b[0] == (0xB0 | s.tracks[0].channel) && p->events[at].b[1] == 1);
+    at = eventlist_insert(&s, 0, 0, p->start - 50, LIST_BEND);           /* before the part: at its start */
+    CHECK(at >= 0 && p->events[at].tick == 0 && p->events[at].len == 3 && ((p->events[at].b[2] << 7) | p->events[at].b[1]) == 8192);
+    at = eventlist_insert(&s, 0, 0, p->start, LIST_PRESSURE);
+    CHECK(at >= 0 && p->events[at].len == 2 && (p->events[at].b[0] & 0xF0) == 0xD0);
+    at = eventlist_insert(&s, 0, 0, p->start, LIST_PROGRAM);
+    CHECK(at >= 0 && p->events[at].len == 2 && (p->events[at].b[0] & 0xF0) == 0xC0);
+    CHECK(eventlist_insert(&s, 0, 0, 0, LIST_NOTES) == -1 && eventlist_insert(&s, 9, 0, 0, LIST_BEND) == -1 && eventlist_insert(&s, 0, 9, 0, LIST_BEND) == -1);
+    song_free(&s);
+}
+
 int main(void) {
+    test_eventlist_kinds();
     test_editing();
     test_drums();
     test_eventlist();

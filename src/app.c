@@ -13,6 +13,7 @@
 #include "core/bars.h"
 #include "core/drummap.h"
 #include "core/drums.h"
+#include "core/eventlist.h"
 #include "core/mtk.h"
 #include "core/playparams.h"
 #include "core/smf.h"
@@ -438,6 +439,19 @@ int app_init(App *app, const AppOptions *options) {
         menu_add(lane, "Other Controller...", "", A_LANE_OTHER);
     }
 
+    Menu *lshow = menubar_add(mb, "List Show");              /* the pop-ups of List Edit */
+    if (lshow) {
+        lshow->hidden = 1;
+        static const char *const kinds[6] = {"Notes", "Controllers", "Pitch Bend", "Pressure", "Program Change", "Other"};
+        for (int i = 0; i < 6; i++) menu_add(lshow, kinds[i], "", A_LIST_SHOW0 + i);
+    }
+    Menu *linsert = menubar_add(mb, "List Insert");
+    if (linsert) {
+        linsert->hidden = 1;
+        static const char *const kinds[4] = {"Controller", "Pitch Bend", "Channel Pressure", "Program Change"};
+        for (int i = 0; i < 4; i++) menu_add(linsert, kinds[i], "", A_LIST_INSERT0 + i);
+    }
+
     Menu *about = menubar_add(mb, "");                       /* an empty title is the diamond menu: drawn first, whatever its place in this list */
     menu_add(about, "About Miditrak...", "", A_ABOUT);
 
@@ -631,6 +645,8 @@ static void sync_menus(App *app) {
     menubar_set_checked(mb, A_CLOCK_OUT, app->prefs.clock_out);
     Panel *kp = wm_find(&app->wm, PANEL_KEY);
     Lane now = keyedit_lane(wm_top(&app->wm) && wm_top(&app->wm)->kind == PANEL_KEY ? wm_top(&app->wm) : kp);
+    Panel *lp = wm_find(&app->wm, PANEL_LIST);
+    for (int i = 0; i < 6; i++) menubar_set_checked(mb, A_LIST_SHOW0 + i, !(listedit_hidden(lp) & (1 << i)));      /* ticked: shown */
     menubar_set_checked(mb, A_LANE_VELOCITY, now.kind == LANE_VELOCITY);
     menubar_set_checked(mb, A_LANE_BEND, now.kind == LANE_BEND);
     menubar_set_checked(mb, A_LANE_PRESSURE, now.kind == LANE_PRESSURE);
@@ -2889,6 +2905,11 @@ void app_action(App *app, int action) {
         } else if (action >= A_SNAP_DIV0 && action < A_SNAP_DIV0 + NOTE_VALUE_COUNT) { app->snap.division = NOTE_DIVISIONS[action - A_SNAP_DIV0]; app->snap_auto = 0; }
         else if (action >= A_SWING0 && action < A_SWING0 + SWING_PRESET_COUNT) app->swing = SWING_PRESETS[action - A_SWING0];
         else if (action >= A_QUANT_DIV0 && action < A_QUANT_DIV0 + NOTE_VALUE_COUNT) app->quant.division = NOTE_DIVISIONS[action - A_QUANT_DIV0];
+        else if (action >= A_LIST_SHOW0 && action <= A_LIST_SHOW_LAST) listedit_toggle_kind(wm_find(&app->wm, PANEL_LIST), 1 << (action - A_LIST_SHOW0));
+        else if (action >= A_LIST_INSERT0 && action <= A_LIST_INSERT_LAST) {
+            static const int kinds[4] = {LIST_CONTROLLERS, LIST_BEND, LIST_PRESSURE, LIST_PROGRAM};
+            listedit_insert(app, wm_find(&app->wm, PANEL_LIST), kinds[action - A_LIST_INSERT0]);
+        }
         else if (action >= A_LANE_CC0 && action <= A_LANE_CC_LAST) {
             Panel *top = wm_top(&app->wm);
             if (top && top->kind == PANEL_KEY) keyedit_set_lane(top, (Lane){LANE_CONTROLLER, LANE_CCS[action - A_LANE_CC0]});

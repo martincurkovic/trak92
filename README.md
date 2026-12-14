@@ -433,7 +433,7 @@ keyboard, per-sound quantize, the book's four fixed levels per sound, reordering
 |---|---|
 | Key Edit | described above |
 | Drum Edit (Cmd+D) | click a cell to move the cursor there, double-click it to add or remove a hit (as in Key Edit); arrows move the cursor, Space/Return toggles. One row per drum sound, one column per step; the core kit is always shown, or on a Drum Track the sounds of the drum map. The info line shows the sound, the position and the velocity of the hit at the cursor (click the velocity to type one); a hit's block is as tall as its velocity |
-| List Edit (Cmd+L) | the wheel scrolls (three rows a notch, and the list stays where you left it until you press a key or click), arrows move, a digit starts editing the column (Return commits, Esc cancels), Delete removes the row, - / + nudge it one grid step |
+| List Edit (Cmd+L) | the wheel scrolls (three rows a notch, and the list stays where you left it until you press a key or click), arrows move, a digit starts editing the column (Return commits, Esc cancels), Delete removes the row, - / + nudge it one grid step, **N** adds an event (a pop-up asks: controller, pitch bend, channel pressure or program change; it lands at the selected row's time, in its part, on the track's channel, with its value column ready to type), **F** or a click on the KIND heading chooses which kinds of row to show (notes, controllers, pitch bend, pressure, program change, other; ticked is shown). A pitch bend's D1 is its one 14-bit value (8192 is the centre) |
 
 ## Layout
 

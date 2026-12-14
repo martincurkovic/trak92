@@ -16,8 +16,19 @@ enum { FIELD_CHANNEL, FIELD_DATA1, FIELD_DATA2, FIELD_LENGTH, FIELD_NONE };
 #define DESCRIBE_COLUMNS 7
 #define DESCRIBE_WIDTH 16
 
+/* The kinds of row, for hiding some (List Edit's display filter). */
+enum { LIST_NOTES = 1, LIST_CONTROLLERS = 2, LIST_BEND = 4, LIST_PRESSURE = 8, LIST_PROGRAM = 16, LIST_OTHER = 32, LIST_ALL_KINDS = 63 };
+/* Which kind a row is (one LIST_ bit; 0 if the row points at nothing). Pressure covers channel and polyphonic pressure. */
+int  eventlist_class(const Song *song, const Row *row);
+
 /* Every note and event, ordered by absolute tick then track. Caller frees *out. */
 int  eventlist_build(const Song *song, Row **out, int *n);
+/* The same without the kinds in `hidden` (a set of LIST_ bits). */
+int  eventlist_build_filtered(const Song *song, int hidden, Row **out, int *n);
+/* Add an event of `kind` (LIST_CONTROLLERS: controller 1 at 0; LIST_BEND: centre; LIST_PRESSURE: channel pressure 0; LIST_PROGRAM:
+ * program 0) to a part at the absolute tick, on the track's channel (the tick is held inside the part's start). Returns the new
+ * event's index in the part, or -1. */
+int  eventlist_insert(Song *song, int track, int part, int tick, int kind);
 /* NULL if the row no longer points at anything (after an undo, say). */
 const Note  *eventlist_note(const Song *song, const Row *row);
 const Event *eventlist_event(const Song *song, const Row *row);

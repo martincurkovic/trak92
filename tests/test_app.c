@@ -1724,6 +1724,89 @@ static __attribute__((noinline)) void test_drum_edit(void) {
     app_close(&app);
 }
 
+/* List Edit: the Show filter, and N to add an event (controller, bend, pressure, program). */
+static __attribute__((noinline)) void test_list_kinds(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_action(&app, A_LIST_EDIT);
+    Panel *p = wm_find(&app.wm, PANEL_LIST);
+    ListEdit *l = p->data;
+    app_draw(&app, &fb);
+    Row *rows;
+    int n, total;
+    CHECK(eventlist_build(&app.song, &rows, &total) && total > 10);
+    free(rows);
+    CHECK(l->hidden == 0);
+
+    /* F (and the KIND heading) open the Show pop-up; every kind is ticked, and choosing one hides it */
+    app_key(&app, SDLK_f, 0);
+    CHECK(app.menubar.open >= 0 && strcmp(app.menubar.menus[app.menubar.open].title, "List Show") == 0);
+    app_draw(&app, &fb);
+    CHECK(menu_item(&app, A_LIST_SHOW0)->checked && menu_item(&app, A_LIST_SHOW0 + 5)->checked);
+    app.menubar.open = -1;
+    click_panel(&app, p, 4 + 92 + 32 + 20, 5);
+    CHECK(app.menubar.open >= 0 && strcmp(app.menubar.menus[app.menubar.open].title, "List Show") == 0);
+    app.menubar.open = -1;
+    click_panel(&app, p, 4 + 10, 5);                                      /* another heading: nothing opens */
+    CHECK(app.menubar.open < 0);
+
+    l->selected = 5;
+    app_action(&app, A_LIST_SHOW0);                                       /* hide the notes */
+    CHECK(l->hidden == LIST_NOTES && l->selected == 0 && l->first == 0);
+    app_draw(&app, &fb);
+    CHECK(!menu_item(&app, A_LIST_SHOW0)->checked && menu_item(&app, A_LIST_SHOW0 + 1)->checked);
+    CHECK(eventlist_build_filtered(&app.song, l->hidden, &rows, &n) && n < total);
+    for (int i = 0; i < n; i++) CHECK(eventlist_class(&app.song, &rows[i]) != LIST_NOTES);
+    free(rows);
+    app_action(&app, A_LIST_SHOW0);
+    CHECK(l->hidden == 0);
+
+    /* N asks which kind; the event lands at the selected row's time, in its part, and is ready to be typed into */
+    l->selected = 3;
+    Row *all;
+    CHECK(eventlist_build(&app.song, &all, &total));
+    Row at = all[3];
+    free(all);
+    int depth = app.history.npast;
+    app_key(&app, SDLK_n, 0);
+    CHECK(app.menubar.open >= 0 && strcmp(app.menubar.menus[app.menubar.open].title, "List Insert") == 0);
+    app.menubar.open = -1;
+    int events_before = app.song.tracks[at.track].parts[at.part].nevents;
+    app_action(&app, A_LIST_INSERT0);                                     /* a controller */
+    const Part *part = &app.song.tracks[at.track].parts[at.part];
+    CHECK(part->nevents == events_before + 1 && app.history.npast == depth + 1);
+    const Event *ne = &part->events[part->nevents - 1];
+    CHECK((ne->b[0] & 0xF0) == 0xB0 && (ne->b[0] & 15) == app.song.tracks[at.track].channel && part->start + ne->tick == at.tick);
+    CHECK(eventlist_build_filtered(&app.song, l->hidden, &rows, &n));
+    CHECK(rows[l->selected].track == at.track && rows[l->selected].part == at.part && rows[l->selected].kind == ROW_EVENT &&
+          rows[l->selected].index == part->nevents - 1 && l->column == 4);
+    free(rows);
+    app_key(&app, SDLK_6, 0); app_key(&app, SDLK_4, 0);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[at.track].parts[at.part].events[part->nevents - 1].b[1] == 64 && app.history.npast == depth + 2);
+
+    /* a bend starts at the centre and shows as one number; a kind that was hidden is shown again by adding one */
+    l->hidden = LIST_BEND;
+    app_action(&app, A_LIST_INSERT0 + 1);
+    CHECK(l->hidden == 0);
+    CHECK(eventlist_build_filtered(&app.song, l->hidden, &rows, &n));
+    char cells[DESCRIBE_COLUMNS][DESCRIBE_WIDTH];
+    eventlist_describe(&app.song, &rows[l->selected], cells);
+    CHECK(strcmp(cells[2], "Bend") == 0 && strcmp(cells[4], "8192") == 0 && cells[5][0] == 0);
+    free(rows);
+    app_action(&app, A_LIST_INSERT0 + 2);
+    app_action(&app, A_LIST_INSERT0 + 3);
+    CHECK(app.history.npast == depth + 5);
+    app_draw(&app, &fb);
+    app_key(&app, SDLK_z, MOD_CMD);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.history.npast == depth + 3);
+    app_draw(&app, &fb);                                                  /* draws with a selection that may be gone */
+    fb_free(&fb);
+    app_close(&app);
+}
+
 static __attribute__((noinline)) void test_list_edit(void) {
     App app;
     Fb fb = {0};
@@ -7807,7 +7890,7 @@ static __attribute__((noinline)) void test_about(void) {
     app_mouse_up(&app, 7, 8);
     CHECK(app.menubar.open == diamond);
     app_draw(&app, &fb);
-    CHECK(app.menubar.drop.x == 0 && app.menubar.n == 12);                    /* the pop-up menus (record mode, lane) are among them, unseen */
+    CHECK(app.menubar.drop.x == 0 && app.menubar.n == 14);                    /* the pop-up menus (record mode, lane, List Edit's two) are among them, unseen */
     app_key(&app, SDLK_ESCAPE, 0);
     CHECK(app.menubar.open == -1);
 
@@ -8770,6 +8853,7 @@ int main(int argc, char **argv) {
     if (WANT("about")) test_about();
     if (WANT("typing")) test_musical_typing();
     if (WANT("lanes")) test_controller_lanes();
+    if (WANT("listkinds")) test_list_kinds();
     if (WANT("prefs")) test_preferences();
     if (WANT("mute")) test_mute_and_undo(&app, &fb);
     if (WANT("selection")) test_selection_and_menus(&app, &fb);

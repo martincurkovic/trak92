@@ -163,9 +163,9 @@ reference only: describe what Cubase does, write our own code.
 
 ## List Edit and Drum Edit ["The List Editor", chapter 11 "The Drum Editor"]
 
-- [ ] List Edit: **display filter** (hide event types), **insert** an event, and the
-  event types it should know: controller, pitch bend, channel / poly pressure, program
-  change, text, mute and stop events ["The event list"]. **M**
+- [x] List Edit: **display filter** (hide event types), **insert** an event (controller, bend, pressure, program), and the
+  event types it knows: controller, pitch bend (as one value), channel / poly pressure, program change. Still to do: text,
+  mute and stop events, which the model does not hold ["The event list"]; shift-select.
 - [x] List Edit: wheel scrolling. Still to do: shift-select. **S**
 - [x] **Drum Map** [11.5]: per-sound input note, output note, channel and name, saved with the song (.mtk); a Drum
   Track flag; the map applied at play and export; converting a Drum Track back to MIDI (In / Out notes).
