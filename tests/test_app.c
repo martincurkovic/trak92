@@ -247,6 +247,8 @@ static void write_song(const char *name, int ntracks) {
     song_free(&s);
 }
 
+static int count_kind(App *app, int kind);
+
 static int modal_kind(App *app) {
     if (wm_find(&app->wm, PANEL_ALERT)) return PANEL_ALERT;
     if (wm_find(&app->wm, PANEL_FILE)) return PANEL_FILE;
@@ -330,10 +332,11 @@ static void test_files(void) {
     AppOptions junk = {junk_path, NULL, NULL, 0};
     CHECK(!app_init(&app, &junk));
 
-    /* the File menu: nothing is dimmed any more */
+    /* the File menu: only Revert is dimmed, and only because there is nothing saved to go back to */
     fresh_in_files(&app, &fb, NULL);
     CHECK(strcmp(app.menubar.menus[0].title, "File") == 0);
-    for (int i = 0; i < app.menubar.menus[0].n; i++) CHECK(!app.menubar.menus[0].items[i].disabled);
+    for (int i = 0; i < app.menubar.menus[0].n; i++)
+        CHECK(app.menubar.menus[0].items[i].disabled == (app.menubar.menus[0].items[i].action == A_REVERT));
     CHECK(app.path[0] == 0 && strcmp(app.title, "Untitled") == 0 && !app_dirty(&app));
 
     /* Save on an unsaved song asks where: a Save As dialog, modal, which Cmd+Q cannot dodge */
@@ -615,6 +618,132 @@ static void test_export_format0(void) {
     answer_alert(&app, 0);
     CHECK(modal_kind(&app) == 0 && !file_exists("blocked.mid.tmp"));
     rmdir(blocked);
+    app_close(&app);
+
+    fb_free(&fb);
+    remove_files_dir();
+}
+
+static void test_merge_and_revert(void) {
+    make_files_dir();
+    write_song("one.mid", 4);
+    write_song("small.mid", 2);
+    write_song("zjunk.mid", 1);
+    char junk[400];
+    in_dir(junk, sizeof junk, "zjunk.mid");
+    FILE *jf = fopen(junk, "wb");
+    fputs("not a midi file", jf);
+    fclose(jf);
+    Song none;
+    song_init(&none, 480);
+    char nonepath[400];
+    in_dir(nonepath, sizeof nonepath, "empty.mid");
+    const char *err;
+    CHECK(smf_save(&none, nonepath, &err));
+    song_free(&none);
+
+    App app;
+    Fb fb = {0};
+    fresh_in_files(&app, &fb, "one.mid");
+    CHECK(strcmp(app.menubar.menus[0].items[6].label, "Merge File...") == 0 && strcmp(app.menubar.menus[0].items[7].label, "Revert") == 0);
+
+    /* Merge File: choose a file, its tracks are added below; the document keeps its name; one undo step */
+    int depth = app.history.npast;
+    app_action(&app, A_MERGE);
+    CHECK(modal_kind(&app) == PANEL_FILE && app.merging);
+    type(&app, "s");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == 0 && !app.merging && app.song.ntracks == 6);
+    CHECK(strcmp(app.title, "one.mid") == 0 && app.history.npast == depth + 1 && app_dirty(&app));
+    CHECK(app.arrange.selected == 4 && strcmp(app.song.tracks[4].name, "T1") == 0);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.song.ntracks == 4 && app_dirty(&app));                  /* undo counts as a change: the safe way to be wrong */
+
+    /* it does not ask about unsaved changes (it only adds), and closes editors that would now point at the wrong part */
+    edit_something(&app);
+    app_open_key_edit(&app, 0, 0);
+    app_action(&app, A_MERGE);
+    type(&app, "s");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == 0 && app.song.ntracks == 6 && count_kind(&app, PANEL_KEY) == 0);
+
+    /* cancelling the dialog ends the merge: the next Open is an ordinary one */
+    app_action(&app, A_MERGE);
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(!app.merging && modal_kind(&app) == 0);
+    app_action(&app, A_OPEN);
+    CHECK(!app.merging);
+    app_key(&app, SDLK_ESCAPE, 0);
+
+    /* a file that cannot be read, or has nothing in it, is explained; the song is as it was */
+    int tracks = app.song.ntracks;
+    depth = app.history.npast;
+    app_action(&app, A_MERGE);
+    type(&app, "z");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == PANEL_ALERT && app.song.ntracks == tracks && !app.merging);
+    app_draw(&app, &fb);
+    answer_alert(&app, 0);
+    app_action(&app, A_MERGE);
+    type(&app, "e");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == PANEL_ALERT && app.song.ntracks == tracks && app.history.npast == depth);
+    app_draw(&app, &fb);
+    answer_alert(&app, 0);
+    CHECK(modal_kind(&app) == 0);
+
+    /* not while recording */
+    app.recording = 1;
+    app_action(&app, A_MERGE);
+    type(&app, "s");
+    app_key(&app, SDLK_RETURN, 0);
+    app.recording = 0;
+    CHECK(app.song.ntracks == tracks);
+    app_close(&app);
+
+    /* Revert: off when there is nothing to go back to; on once the saved document has been changed */
+    fresh_in_files(&app, &fb, "one.mid");
+    app_draw(&app, &fb);
+    CHECK(app.menubar.menus[0].items[7].disabled);
+    app_action(&app, A_REVERT);
+    CHECK(modal_kind(&app) == 0);
+    edit_something(&app);
+    app_open_key_edit(&app, 0, 0);
+    app_draw(&app, &fb);
+    CHECK(!app.menubar.menus[0].items[7].disabled);
+    app_action(&app, A_REVERT);
+    CHECK(modal_kind(&app) == PANEL_ALERT);
+    app_key(&app, SDLK_RETURN, 0);                                     /* the default is Cancel */
+    CHECK(modal_kind(&app) == 0 && app.song.tracks[0].mute && app_dirty(&app));
+    app_action(&app, A_REVERT);
+    app_draw(&app, &fb);
+    answer_alert(&app, 1);                                             /* Revert */
+    CHECK(modal_kind(&app) == 0 && !app.song.tracks[0].mute && !app_dirty(&app) && !history_can_undo(&app.history));
+    CHECK(strcmp(app.title, "one.mid") == 0 && count_kind(&app, PANEL_KEY) == 0 && app.song.ntracks == 4);
+    app_draw(&app, &fb);
+    CHECK(app.menubar.menus[0].items[7].disabled);
+
+    /* an untitled song has nothing to revert to */
+    app_action(&app, A_NEW);
+    edit_something(&app);
+    app_draw(&app, &fb);
+    CHECK(app.menubar.menus[0].items[7].disabled);
+    app_action(&app, A_REVERT);
+    CHECK(modal_kind(&app) == 0);
+    app_close(&app);
+
+    /* the saved file has gone: Revert says so and keeps the open (changed) song */
+    fresh_in_files(&app, &fb, "small.mid");
+    edit_something(&app);
+    char gone[400];
+    in_dir(gone, sizeof gone, "small.mid");
+    remove(gone);
+    app_action(&app, A_REVERT);
+    app_draw(&app, &fb);
+    answer_alert(&app, 1);
+    CHECK(modal_kind(&app) == PANEL_ALERT && app.song.ntracks == 2 && app_dirty(&app));
+    app_draw(&app, &fb);
+    answer_alert(&app, 0);
     app_close(&app);
 
     fb_free(&fb);
@@ -3225,6 +3354,7 @@ int main(int argc, char **argv) {
     if (WANT("robust")) test_robust_drawing();
     if (WANT("files")) test_files();
     if (WANT("export")) test_export_format0();
+    if (WANT("merge")) test_merge_and_revert();
     if (WANT("cue")) test_cue_points();
     if (WANT("solo")) test_live_mute_and_solo();
     if (WANT("kvel")) test_keyedit_velocity();

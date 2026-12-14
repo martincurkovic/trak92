@@ -269,6 +269,67 @@ static void test_clipboard(void) {
     song_free(&s);
 }
 
+static void test_merge_song(void) {
+    Song dst = make();                                             /* 480 ppqn, three tracks */
+    dst.tempos[0].bpm = 100.0;
+    Song src;
+    song_init(&src, 960);                                         /* a finer resolution: its ticks are halved */
+    src.tempos[0].bpm = 150.0;                                    /* ... and its tempo is ignored */
+    Track *x = song_add_track(&src, "X", 4), *y = song_add_track(&src, "Y", 5);
+    Part *px = track_add_part(x, 1920, 960, "px");
+    part_add_note(px, (Note){0, 480, 60, 90, 4});
+    part_add_note(px, (Note){101, 3, 62, 90, 4});                  /* 101 -> 50.5 -> 51; length 3 -> 1.5 -> 2 */
+    part_add_event(px, (Event){200, 3, {0xB4, 7, 80}});
+    y->mute = 1;
+    track_add_part(y, 0, 1, "tiny");                               /* length 1 stays at least 1 */
+    int notes = total_notes(&dst);
+
+    CHECK(arr_merge_song(&dst, &src) == 2 && dst.ntracks == 5);
+    CHECK(strcmp(dst.tracks[3].name, "X") == 0 && strcmp(dst.tracks[4].name, "Y") == 0 && dst.tracks[3].channel == 4);
+    CHECK(dst.tracks[4].mute && !dst.tracks[3].mute);
+    const Part *p = &dst.tracks[3].parts[0];
+    CHECK(p->start == 960 && p->length == 480 && p->nnotes == 2 && p->nevents == 1);
+    CHECK(p->notes[0].tick == 0 && p->notes[0].length == 240 && p->notes[1].tick == 51 && p->notes[1].length == 2);
+    CHECK(p->events[0].tick == 100 && p->events[0].b[0] == 0xB4);
+    CHECK(dst.tracks[4].parts[0].length == 1 && total_notes(&dst) == notes + 2);
+    CHECK(dst.ppqn == 480 && dst.ntempos == 1 && dst.tempos[0].bpm > 99.9 && dst.tempos[0].bpm < 100.1);
+    CHECK(strcmp(dst.tracks[0].name, "A") == 0 && dst.tracks[0].parts[0].nnotes == 3);        /* the existing tracks are untouched */
+
+    /* the copy is independent of the source */
+    p = &dst.tracks[3].parts[0];
+    src.tracks[0].parts[0].notes[0].pitch = 1;
+    CHECK(p->notes[0].pitch == 60);
+    song_free(&src);
+    song_free(&dst);
+
+    /* a coarser source is scaled up; an equal one is copied as it is; an empty one adds nothing */
+    Song coarse;
+    song_init(&coarse, 96);
+    part_add_note(track_add_part(song_add_track(&coarse, "c", 0), 96, 192, "p"), (Note){24, 48, 60, 90, 0});
+    dst = make();
+    CHECK(arr_merge_song(&dst, &coarse) == 1);
+    CHECK(dst.tracks[3].parts[0].start == 480 && dst.tracks[3].parts[0].length == 960 &&
+          dst.tracks[3].parts[0].notes[0].tick == 120 && dst.tracks[3].parts[0].notes[0].length == 240);
+    Song same = make();
+    CHECK(arr_merge_song(&dst, &same) == 3 && dst.ntracks == 7 && dst.tracks[4].parts[0].nnotes == 3 && dst.tracks[4].parts[0].start == 0);
+    Song nothing;
+    song_init(&nothing, 480);
+    CHECK(arr_merge_song(&dst, &nothing) == 0 && dst.ntracks == 7);
+    song_free(&nothing);
+    song_free(&same);
+    song_free(&coarse);
+    song_free(&dst);
+
+    /* merging into an empty song, and a song merged into itself, both work */
+    Song empty;
+    song_init(&empty, 480);
+    Song base = make();
+    CHECK(arr_merge_song(&empty, &base) == 3 && empty.ntracks == 3 && total_notes(&empty) == total_notes(&base));
+    CHECK(arr_merge_song(&empty, &empty) == 3 && empty.ntracks == 6);       /* the source's track count is read once, up front */
+    song_free(&empty);
+    song_free(&base);
+}
+
 int main(void) {
     test_tracks();
     test_delete_and_new();
@@ -277,5 +338,6 @@ int main(void) {
     test_split();
     test_glue();
     test_clipboard();
+    test_merge_song();
     return finish();
 }

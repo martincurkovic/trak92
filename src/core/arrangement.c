@@ -1,5 +1,6 @@
 #include "arrangement.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -122,6 +123,45 @@ static int adopt(Track *t, Part *clone, int start) {
     *slot = *clone;
     return t->nparts - 1;
 }
+
+static int scaled(int value, double factor, int least) {
+    long v = lround(value * factor);
+    return v < least ? least : v > 1000000000L ? 1000000000 : (int)v;
+}
+
+int arr_merge_song(Song *dst, const Song *src) {
+    if (dst == src) {                                            /* the arrays being read would be grown under us */
+        Song copy;
+        if (!song_clone(&copy, src)) return -1;
+        int added = arr_merge_song(dst, &copy);
+        song_free(&copy);
+        return added;
+    }
+    double factor = src->ppqn > 0 ? (double)dst->ppqn / src->ppqn : 1.0;
+    int first = dst->ntracks;
+    for (int t = 0; t < src->ntracks; t++) {
+        const Track *from = &src->tracks[t];
+        Track *to = song_add_track(dst, from->name, from->channel);
+        if (!to) goto fail;
+        to->mute = from->mute;
+        for (int p = 0; p < from->nparts; p++) {
+            Part clone;
+            if (!part_clone(&clone, &from->parts[p])) goto fail;
+            for (int i = 0; i < clone.nnotes; i++) {
+                clone.notes[i].tick = scaled(clone.notes[i].tick, factor, 0);
+                clone.notes[i].length = scaled(clone.notes[i].length, factor, 1);
+            }
+            for (int i = 0; i < clone.nevents; i++) clone.events[i].tick = scaled(clone.events[i].tick, factor, 0);
+            clone.length = scaled(clone.length, factor, 1);
+            if (adopt(to, &clone, scaled(clone.start, factor, 0)) < 0) goto fail;
+        }
+    }
+    return dst->ntracks - first;
+fail:
+    while (dst->ntracks > first) arr_delete_track(dst, dst->ntracks - 1);
+    return -1;
+}
+
 
 int arr_move_parts(Song *s, const PartRef *refs, int n, int dtick, int dtrack, int copy, PartRef *out) {
     int count;

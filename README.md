@@ -115,6 +115,11 @@ order, into one track. It asks before replacing a file like Save As does, but it
 name and its unsaved-changes state. (Format 1 files are read as they are, whatever channels a track mixes; mute and
 track boundaries are not stored in format 0.)
 
+**Merge File...** adds another file's tracks below the current ones, as one undo step: the song's own tempo map
+stays, a file with a different resolution is scaled so its music keeps its timing, and nothing is asked about unsaved
+changes since nothing is thrown away. **Revert** goes back to the last saved version of the open file (after asking),
+and is dimmed for an untitled song or one with no changes.
+
 Anything that would throw away unsaved changes (New, Open, Quit, a file dropped on the
 window) asks first: Save / Don't Save / Cancel. A dialog is modal: the menu bar, Arrange and
 every key but the dialog's are out of reach. Undoing back to the saved state still counts

@@ -19,7 +19,7 @@
 
 enum {
     A_NONE = 0,
-    A_NEW, A_OPEN, A_SAVE, A_SAVE_AS, A_EXPORT0, A_QUIT,
+    A_NEW, A_OPEN, A_SAVE, A_SAVE_AS, A_EXPORT0, A_MERGE, A_REVERT, A_QUIT,
     A_UNDO, A_REDO,
     A_KEY_EDIT, A_DRUM_EDIT, A_LIST_EDIT,
     A_MODE_NEW, A_MODE_MERGE, A_MODE_REPLACE,
@@ -80,6 +80,7 @@ typedef struct App {
     int then;                   /* what to do once that is settled: new, open or quit (THEN_*) */
     int file_mode;              /* FILE_OPEN or FILE_SAVE, for the dialog on screen */
     int exporting;              /* the Save dialog on screen is for Export Format 0: a copy, not the document */
+    int merging;                /* the Open dialog on screen is for Merge File: add its tracks, do not replace */
     char open_path[1024];       /* the file waiting to be opened */
     char save_path[1024];       /* the file waiting for permission to be replaced */
     char title[256];

@@ -26,6 +26,11 @@ int  arr_duplicate_track(Song *s, int track);
 /* The track's channel (0-15), applied to every note and every channel message in it, as Cubase does. */
 void arr_set_track_channel(Track *t, int channel);
 
+/* Append a copy of every track of `src` (with its parts, notes and events) below dst's tracks. dst's tempo
+ * map is kept; src's is ignored. If the two songs have different resolutions (ppqn) src's ticks are scaled so
+ * the music keeps its timing. Returns the number of tracks added, or -1 on out-of-memory (dst is then as it was). */
+int  arr_merge_song(Song *dst, const Song *src);
+
 /* -- parts ---------------------------------------------------------------------------- */
 
 /* A new empty part at [start, start + length). Returns its index in the track, or -1. */

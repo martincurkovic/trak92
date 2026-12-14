@@ -135,8 +135,9 @@ reference only: describe what Cubase does, write our own code.
 
 - [x] **SMF format 0 import** (split by channel) and **export as format 0** ["Standard MIDI Files"]. Still to do:
   choosing whether to split on loading, and keeping track names (format 0 has none).
-- [ ] **Merge file into song** (load without replacing). **S**
-- [ ] **Auto save** and a recent-files list; **Revert**. **S**
+- [x] **Merge file into song** (File > Merge File...): tracks added below, scaled to this song's resolution.
+- [x] **Revert** to the last saved version.
+- [ ] **Auto save** and a recent-files list. **S**
 - [ ] **Preferences** ["Useful: the Preferences"]: default record mode, thru on / off, mouse speeder. **S**
 - [ ] **Value entry the Mac way** [20.10]: double-click a value to type; click the
   top / bottom edge to raise / lower it (there is no right mouse button on a Mac). **S**

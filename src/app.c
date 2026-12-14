@@ -93,6 +93,8 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(file, "Save", "Cmd S", A_SAVE);
     menu_add(file, "Save As...", "Shift Cmd S", A_SAVE_AS);
     menu_add(file, "Export Format 0...", "", A_EXPORT0);
+    menu_add(file, "Merge File...", "", A_MERGE);
+    menu_add(file, "Revert", "", A_REVERT);
     menu_add_separator(file);
     menu_add(file, "Quit", "Cmd Q", A_QUIT);
 
@@ -288,6 +290,7 @@ static void sync_menus(App *app) {
     menubar_set_disabled(mb, A_TRACK_DOWN, tracks == 0 || sel >= tracks - 1);
     menubar_set_disabled(mb, A_NEW_PART, tracks == 0);
     menubar_set_disabled(mb, A_SOLO, tracks == 0);
+    menubar_set_disabled(mb, A_REVERT, app->path[0] == 0 || !app_dirty(app));
     menubar_set_checked(mb, A_SOLO, sel >= 0 && sel < tracks && app->song.tracks[sel].solo);
     menubar_set_disabled(mb, A_UNDO, !history_can_undo(&app->history));
     menubar_set_disabled(mb, A_REDO, !history_can_redo(&app->history));
@@ -834,7 +837,7 @@ static void button(App *app, int which) {
 
 /* -- files, and the questions that come with them --------------------------- */
 
-enum { ASK_NONE, ASK_UNSAVED, ASK_OVERWRITE, ASK_NOTICE };
+enum { ASK_NONE, ASK_UNSAVED, ASK_OVERWRITE, ASK_NOTICE, ASK_REVERT };
 enum { THEN_NONE, THEN_NEW, THEN_OPEN, THEN_QUIT };
 
 int app_dirty(const App *app) { return app->history.edits != app->saved_edits; }
@@ -959,6 +962,36 @@ static void show_export(App *app) {
     app->exporting = 1;                                       /* after show_file_dialog: it does not reset it */
 }
 
+/* Add another file's tracks to this song, as one undo step. The song's tempo map stays. */
+static void merge_file(App *app, const char *path) {
+    app->merging = 0;
+    if (app->recording) return;
+    Song src;
+    const char *err = NULL;
+    if (!smf_load(path, &src, &err)) { notice(app, "merge", path, err); return; }
+    if (src.ntracks == 0) { song_free(&src); notice(app, "merge", path, "the file has no tracks"); return; }
+    if (!app_push_undo(app)) { song_free(&src); return; }
+    int first = app->song.ntracks, added = arr_merge_song(&app->song, &src);
+    song_free(&src);
+    if (added <= 0) { app_drop_undo(app); return; }
+    app->arrange.selected = first;
+    arrange_select_none(&app->arrange);
+    arrange_show_track(&app->arrange, first);
+    for (int i = app->wm.n - 1; i >= 0; i--) {                 /* part editors find their part by position: close them */
+        Panel *p = app->wm.panels[i];
+        if (p->kind == PANEL_KEY || p->kind == PANEL_DRUM) wm_remove(&app->wm, p);
+    }
+    wm_song_replaced(&app->wm);
+}
+
+static void revert(App *app) {
+    if (!app->path[0] || !app_dirty(app)) return;
+    char message[512];
+    snprintf(message, sizeof message, "Discard the changes to \"%s\" and go back to the last saved version?", app->title);
+    static const char *const labels[] = {"Cancel", "Revert"};
+    ask(app, ASK_REVERT, message, 2, labels, 0, 0);
+}
+
 static int save_to(App *app, const char *path) {
     const char *err = NULL;
     if (!smf_save(&app->song, path, &err)) { notice(app, "save", path, err); return 0; }
@@ -988,6 +1021,13 @@ static void answered(App *app, int kind, int button) {
         else if (button == 1) app->then = THEN_NONE;                                                          /* Cancel */
         else save(app);                                                                                       /* Save */
         break;
+    case ASK_REVERT:
+        if (button == 1) {
+            char path[1024];
+            snprintf(path, sizeof path, "%s", app->path);          /* perform() rewrites app->path from its argument */
+            perform(app, THEN_OPEN, path);
+        }
+        break;
     case ASK_OVERWRITE:
         if (button == 1 && app->exporting) {
             export_to(app, app->save_path);
@@ -1007,6 +1047,7 @@ static void answered(App *app, int kind, int button) {
 }
 
 static void chosen(App *app, int mode, const char *path) {
+    if (mode == FILE_OPEN && app->merging) { merge_file(app, path); return; }
     if (mode == FILE_OPEN) { request(app, THEN_OPEN, path); return; }
     struct stat st;
     if (stat(path, &st) == 0) {
@@ -1045,7 +1086,7 @@ static void pump(App *app) {
     int result = dialog ? filedialog_result(dialog, path, sizeof path) : 0;
     if (result) {
         wm_remove(&app->wm, dialog);
-        if (result < 0) { app->then = THEN_NONE; app->exporting = 0; }   /* cancelling Save As abandons the open/quit it was part of */
+        if (result < 0) { app->then = THEN_NONE; app->exporting = 0; app->merging = 0; }   /* cancelling Save As abandons the open/quit it was part of */
         else chosen(app, app->file_mode, path);
     }
 }
@@ -1060,12 +1101,14 @@ void app_action(App *app, int action) {
     switch (action) {
     case A_QUIT: request(app, THEN_QUIT, NULL); break;
     case A_NEW: request(app, THEN_NEW, NULL); break;
-    case A_OPEN: {
+    case A_OPEN: case A_MERGE: {
         char dir[1024];
         default_dir(app, dir, sizeof dir);
+        app->merging = action == A_MERGE;
         show_file_dialog(app, FILE_OPEN, dir, NULL);
         break;
     }
+    case A_REVERT: revert(app); break;
     case A_SAVE: save(app); break;
     case A_SAVE_AS: show_save_as(app); break;
     case A_EXPORT0: show_export(app); break;
