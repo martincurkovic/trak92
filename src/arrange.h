@@ -54,12 +54,13 @@ typedef struct {
 
 typedef enum {
     AR_NONE, AR_TOGGLE_MUTE, AR_BUTTON, AR_EDIT_TEMPO, AR_EDIT_SIGNATURE, AR_OPEN_PART,
-    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_NEW_PART_AT, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS, AR_TRIM_PARTS,
+    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_NEW_PART_AT, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS, AR_TRIM_PARTS, AR_MOVE_TRACK,
 } ArrangeEventKind;
 /* index: the track, or the button; part: for AR_OPEN_PART, a double-click on a part.
  * AR_SEEK: a click on the ruler, to song position `tick`. AR_LOCATORS: dragging along the
  * ruler, which sets the locators to tick..tick2 (snapped to beats, tick < tick2).
  * AR_LOCATORS: also from dragging one flag of the pair on its own, the other staying where it is.
+ * AR_MOVE_TRACK: a track was dragged by its name in the list: track `index` goes to place `tick` (the others shift).
  * AR_NEW_PART_AT: a double-click on empty space in track `index`, at song position `tick`: make a part there.
  * AR_MOVE_PARTS: the selected parts were dragged by `tick` ticks and `tick2` tracks; index is 1 to copy
  * (Alt held when released). AR_RESIZE_PARTS / AR_LOOP_PARTS: the selected parts' ends were dragged by `tick` ticks (from
@@ -67,7 +68,7 @@ typedef enum {
  * (from the left edge of a part). AR_RENAME_TRACK / AR_EDIT_CHANNEL: a double-click on a track's name / channel. */
 typedef struct { ArrangeEventKind kind; int index; int part; int tick, tick2; } ArrangeEvent;
 
-typedef enum { DRAG_NONE, DRAG_RULER, DRAG_PARTS, DRAG_BAND, DRAG_VTHUMB, DRAG_HTHUMB, DRAG_RESIZE, DRAG_LOOP, DRAG_TRIMSTART, DRAG_LOC_LEFT, DRAG_LOC_RIGHT } ArrangeDrag;
+typedef enum { DRAG_NONE, DRAG_RULER, DRAG_PARTS, DRAG_BAND, DRAG_VTHUMB, DRAG_HTHUMB, DRAG_RESIZE, DRAG_LOOP, DRAG_TRIMSTART, DRAG_LOC_LEFT, DRAG_LOC_RIGHT, DRAG_TRACK } ArrangeDrag;
 
 typedef struct {
     int selected;           /* selected (record) track */
@@ -100,6 +101,7 @@ typedef struct {
     Rect marker_rect[MARKER_MAX];     /* the marker tags as last drawn (content-relative), so a press on one can find it */
     int marker_tick[MARKER_MAX];      /* and where each is */
     int nmarker_rects;
+    int track_from, track_to;         /* DRAG_TRACK: the track held, and the place it would take */
     int loc_left, loc_right;          /* the locators as last drawn (ticks; right <= left: none shown), so a press on a flag can find it */
     int drag_reach;                   /* DRAG_PARTS / RESIZE / LOOP: the furthest end a part has been taken to in this drag */
     int drag_dlength;                 /* DRAG_RESIZE / DRAG_LOOP: how much longer (or shorter) the ends would become;

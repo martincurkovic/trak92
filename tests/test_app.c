@@ -7479,6 +7479,105 @@ static void test_markers(void) {
     app_close(&app);
 }
 
+/* A track can be dragged up or down by its name; a bar shows where it will land; one undo step. */
+static void test_track_drag(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    int nx = app.arrange.content.x + 60, depth = app.history.npast;
+
+    /* Piano (first) dragged down past Bass and Strings */
+    app_mouse_down(&app, nx, row_py(&app, 0));
+    CHECK(app.arrange.drag == DRAG_TRACK);
+    app_mouse_move(&app, nx, row_py(&app, 2));
+    CHECK(app.arrange.track_to == 2);
+    app_draw(&app, &fb);
+    int black = 0;                                                          /* the insertion bar is drawn (below row 2) */
+    for (int x = app.arrange.content.x + 5; x < app.arrange.content.x + 150; x++)
+        if (fb.px[(row_py(&app, 2) + 8) * fb.w + x] == BLACK) black++;
+    CHECK(black > 100);
+    app_mouse_up(&app, nx, row_py(&app, 2));
+    CHECK(strcmp(app.song.tracks[0].name, "Bass") == 0 && strcmp(app.song.tracks[1].name, "Strings") == 0 &&
+          strcmp(app.song.tracks[2].name, "Piano") == 0 && strcmp(app.song.tracks[3].name, "Drums") == 0);
+    CHECK(app.arrange.selected == 2 && app.history.npast == depth + 1);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(strcmp(app.song.tracks[0].name, "Piano") == 0 && app.history.npast == depth);
+
+    /* up from the bottom, and a drag past the ends is held at them */
+    app_draw(&app, &fb);
+    app.arrange.last_name_time = 0;
+    app_mouse_down(&app, nx, row_py(&app, 3));
+    app_mouse_move(&app, nx, row_py(&app, 0) - 40);
+    CHECK(app.arrange.track_to == 0);
+    app_mouse_up(&app, nx, row_py(&app, 0) - 40);
+    CHECK(strcmp(app.song.tracks[0].name, "Drums") == 0 && strcmp(app.song.tracks[3].name, "Strings") == 0);
+    app_key(&app, SDLK_z, MOD_CMD);
+
+    /* a press that barely moves, or comes back to where it began, moves nothing and costs no undo step */
+    depth = app.history.npast;
+    app.arrange.last_name_time = 0;
+    app_mouse_down(&app, nx, row_py(&app, 1));
+    app_mouse_move(&app, nx, row_py(&app, 1) + 2);
+    app_mouse_up(&app, nx, row_py(&app, 1) + 2);
+    app.arrange.last_name_time = 0;                                         /* not the second click of a double (which renames) */
+    app_mouse_down(&app, nx, row_py(&app, 1));
+    app_mouse_move(&app, nx, row_py(&app, 3));
+    app_mouse_move(&app, nx, row_py(&app, 1));
+    app_mouse_up(&app, nx, row_py(&app, 1));
+    CHECK(app.history.npast == depth && strcmp(app.song.tracks[1].name, "Bass") == 0);
+
+    /* the list scrolls while a track is held at its edge */
+    CHECK(arr_ensure_tracks(&app.song, 30));
+    fb_resize(&fb, MIN_CANVAS_W, MIN_CANVAS_H);                            /* a short window: not every track shows */
+    app_draw(&app, &fb);
+    CHECK(app.arrange.visible_rows < 30);
+    app.arrange.first_track = 0;
+    app.arrange.last_name_time = 0;
+    int low_y = app.arrange.content.y + app.arrange.content.h - 30;                              /* past the bottom of the list */
+    app_mouse_down(&app, nx, row_py(&app, 0));
+    app_mouse_move(&app, nx, low_y);
+    int before = app.arrange.first_track;
+    for (int i = 0; i < 20; i++) app_update(&app);
+    CHECK(app.arrange.first_track > before && app.arrange.track_to > 0);
+    app_mouse_up(&app, nx, low_y);
+    CHECK(app.arrange.selected > 0);
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* The diamond menu at the left of the menu bar holds About; its alert names the program and the version. */
+static void test_about(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    int diamond = -1;
+    for (int m = 0; m < app.menubar.n; m++) if (app.menubar.menus[m].title[0] == 0) diamond = m;
+    CHECK(diamond >= 0 && app.menubar.menus[diamond].n == 1 && app.menubar.menus[diamond].items[0].action == A_ABOUT);
+    CHECK(app.menubar.title[diamond].x == 0 && app.menubar.title[diamond].w > 8 && app.menubar.title[diamond].w <= 20);   /* at the far left */
+    CHECK(app.menubar.title[0].x >= 16);                                   /* and File starts after it, where it always did */
+
+    app_mouse_down(&app, 7, 8);                                            /* press the diamond: its menu opens, flush with the left edge */
+    app_mouse_up(&app, 7, 8);
+    CHECK(app.menubar.open == diamond);
+    app_draw(&app, &fb);
+    CHECK(app.menubar.drop.x == 0 && app.menubar.n == 10);
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(app.menubar.open == -1);
+
+    app_action(&app, A_ABOUT);
+    CHECK(modal_kind(&app) == PANEL_ALERT);
+    Panel *alert = wm_find(&app.wm, PANEL_ALERT);
+    CHECK(alert != NULL);
+    app_draw(&app, &fb);
+    answer_alert(&app, 0);
+    CHECK(modal_kind(&app) == 0);
+    CHECK(strlen(MIDITRAK_VERSION) >= 3);
+    fb_free(&fb);
+    app_close(&app);
+}
+
 static void test_part_look(void) {
     App app;
     Fb fb = {0};
@@ -7946,6 +8045,7 @@ int main(int argc, char **argv) {
     if (WANT("tkeys")) test_transport_keys();
     if (WANT("playopts")) test_play_options();
     if (WANT("markers")) test_markers();
+    if (WANT("about")) test_about();
     if (WANT("prefs")) test_preferences();
     if (WANT("mute")) test_mute_and_undo(&app, &fb);
     if (WANT("selection")) test_selection_and_menus(&app, &fb);
@@ -7991,7 +8091,7 @@ int main(int argc, char **argv) {
     if (WANT("kzoom")) test_keyedit_zoom();
     if (WANT("edgescroll")) test_edge_scroll();
     if (WANT("grid")) test_arrange_bar_grid();
-    if (WANT("look")) { test_part_look(); test_part_shadow_and_dashes(); test_loop_handle_floor(); test_part_inversion(); test_part_name_clipped(); test_shorten_ghost_visible(); test_adjacent_notes(); test_band_survives_scrolling(); test_region_flags(); test_smpte(); }
+    if (WANT("look")) { test_part_look(); test_part_shadow_and_dashes(); test_loop_handle_floor(); test_part_inversion(); test_part_name_clipped(); test_shorten_ghost_visible(); test_adjacent_notes(); test_band_survives_scrolling(); test_region_flags(); test_smpte(); test_track_drag(); }
     if (WANT("cursor")) test_part_cursor();
     if (WANT("cycle")) { test_locators_and_cycle(); test_locator_flags(); }
     if (WANT("cyclerun")) test_cycle_playback();

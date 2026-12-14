@@ -37,7 +37,7 @@ TIP(TIP_ARR_RULER,      "Bar ruler\nClick to move the song position; drag along 
 TIP(TIP_ARR_COL_ARM,    "Record track\nClick a box to choose where the next recording goes")
 TIP(TIP_ARR_COL_MUTE,   "Mute\nClick a box to silence a track, even while playing")
 TIP(TIP_ARR_COL_TYPE,   "Track type\nS: soloed (S key). D: a Drum Track, played through the drum map")
-TIP(TIP_ARR_COL_NAME,   "Track name\nClick to select; double-click to rename")
+TIP(TIP_ARR_COL_NAME,   "Track name\nClick to select, double-click to rename; drag up or down to move it")
 TIP(TIP_ARR_COL_CHAN,   "MIDI channel\nDouble-click to change it for the whole track")
 TIP(TIP_ARR_EMPTY,      "Drag across parts to select them\nDouble-click empty space to make a part")
 TIP(TIP_ARR_VSCROLL,    "Scroll the tracks")

@@ -68,10 +68,14 @@ enum { A_PLAY_LAST_START = 230, A_PLAY_SELECTION };
 enum { A_FPS24 = 240, A_FPS25, A_FPS30 };
 
 /* Transport > Markers. Rename and Delete act on the marker at the song position (click its tag in the ruler to go there). */
+/* The diamond menu at the left of the menu bar. */
+enum { A_ABOUT = 260 };
+
 enum { A_MARKER_ADD = 250, A_MARKER_RENAME, A_MARKER_DELETE, A_MARKER_NEXT, A_MARKER_PREV };
 
 enum { MOD_CMD = 1, MOD_SHIFT = 2, MOD_ALT = 4 };
 
+#define MIDITRAK_VERSION "0.1.0"     /* shown in About; tools/make_app.sh reads it for the bundle */
 #define CUE_POINTS 9
 enum { EXPORT_NONE = 0, EXPORT_FORMAT1, EXPORT_FORMAT0 };
 

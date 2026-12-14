@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 BIN=build/universal/miditrak
 FW=build/sdl2/SDL2.framework
 APP=build/Miditrak.app
-VERSION=${VERSION:-0.1.0}
+VERSION=${VERSION:-$(sed -n 's/^#define MIDITRAK_VERSION "\(.*\)".*/\1/p' src/app.h)}
 BUILD=$(git describe --always --dirty 2>/dev/null || echo dev)
 [ -x "$BIN" ] && [ -d "$FW" ] || { echo "run make app, which builds $BIN and fetches $FW first" >&2; exit 1; }
 otool -L "$BIN" | grep -q '@rpath/SDL2.framework/Versions/A/SDL2' || { echo "$BIN was not linked against the SDL2 framework" >&2; exit 1; }

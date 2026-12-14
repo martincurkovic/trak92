@@ -82,7 +82,7 @@ page areas and the thumbs all work, a drag held at an edge of the parts area scr
 past the end of the song, and one row below the last track), and while
 the song plays the view follows it. A grid runs behind the parts so empty stretches still read as
 time: a dotted line under each track, a dotted line on every beat and a solid line at the start of each bar (zoomed
-far out the beats go, and the bars are the ones the ruler labels). Double-click a track's name to rename it, or its
+far out the beats go, and the bars are the ones the ruler labels). Drag a track by its name up or down to move it (a bar shows where it will land, and the list scrolls at its edges). Double-click a track's name to rename it, or its
 channel to change it (every note on the track moves to that channel).
 
 | Command | Key | Notes |
@@ -110,6 +110,9 @@ renames it); it shows as a tag, a flag and its name, at the top of Arrange's rul
 Next / Previous Marker. **Rename Marker...** and **Delete Marker** act on the marker the song position is exactly on (click its tag to
 get there). There can be 64. They are kept with the song in the .mtk, like the locators and the cue points (no undo, and changing
 them does not mark the song as having unsaved changes), and a MIDI file has no place for them.
+
+**About:** the diamond at the far left of the menu bar is a menu, as in System 7; its one item, About Miditrak..., names the
+program and its version (`MIDITRAK_VERSION` in `src/app.h`, which the app bundle reads too) and credits the typeface.
 
 **SMPTE time:** the right of Arrange's info strip shows the song position as time, `SMPTE hh:mm:ss:ff`, worked out through the
 tempo map (so tempo changes count). Options > SMPTE: 24, 25 or 30 fps chooses the frame rate (25 to begin with; kept in the

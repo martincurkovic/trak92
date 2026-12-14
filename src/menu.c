@@ -48,7 +48,9 @@ static void application_icon(Fb *fb, int x, int y) {
 void menubar_draw_bar(MenuBar *m, Fb *fb, int width) {
     fb_fill(fb, rect_make(0, 0, width, MENU_BAR_H), WHITE);
     fb_hline(fb, 0, MENU_BAR_H - 1, width, BLACK);
-    fb_diamond(fb, 7, MENU_BAR_H / 2 - 1, 3, 1, BLACK);
+    int has_apple = 0;
+    for (int i = 0; i < m->n; i++) if (m->menus[i].title[0] == 0) has_apple = 1;
+    if (!has_apple) fb_diamond(fb, 7, MENU_BAR_H / 2 - 1, 3, 1, BLACK);
 
     int text_y = (MENU_BAR_H - FONT_CAP) / 2 - 1;
 
@@ -62,6 +64,13 @@ void menubar_draw_bar(MenuBar *m, Fb *fb, int width) {
 
     int x = 16;
     for (int i = 0; i < m->n; i++) {
+        if (m->menus[i].title[0] == 0) {                       /* the diamond menu, at the far left whichever place it has in the list */
+            Rect r = rect_make(0, 1, 16, MENU_BAR_H - 3);
+            m->title[i] = r;
+            if (m->open == i) { fb_fill(fb, r, BLACK); fb_diamond(fb, 7, MENU_BAR_H / 2 - 1, 3, 1, WHITE); }
+            else fb_diamond(fb, 7, MENU_BAR_H / 2 - 1, 3, 1, BLACK);
+            continue;
+        }
         int w = text_width(m->menus[i].title, 1) + 18;
         Rect r = rect_make(x, 1, w, MENU_BAR_H - 3);
         m->title[i] = r;

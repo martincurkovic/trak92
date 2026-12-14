@@ -792,6 +792,15 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         fb_set_clip(fb, c);
     }
 
+    /* A track being moved: a bar where it would go, across the list and the parts. */
+    if (a->drag == DRAG_TRACK && a->drag_moved) {
+        int slot = a->track_to + (a->track_to > a->track_from ? 1 : 0) - a->first_track;
+        int by = l.rows.y + slot * row_h(a);
+        if (by >= l.rows.y - 1 && by <= rect_bottom(l.rows)) {
+            p_fill(p, 0, by - 1, l.rows.w, 3, BLACK);
+        }
+    }
+
     /* Parts being dragged: where they would land. */
     if (a->drag == DRAG_PARTS && a->drag_moved) {
         PartRef refs[ARR_MAX_SEL + 1];
@@ -967,6 +976,16 @@ static int edge_scroll(Arrange *a, const Song *song, const Layout *l, int lx, in
 
 int arrange_autoscroll(Arrange *a, const Song *song, int x, int y) {
     if (!a->drag_moved) return 0;
+    if (a->drag == DRAG_TRACK) {                                  /* a track pulled past the top or bottom of the list: the list scrolls */
+        Layout l = layout(a->content.w, a->content.h);
+        int ly = y - a->content.y, before = a->first_track;
+        if (ly < l.rows.y + EDGE_PX) a->first_track--;
+        else if (ly > rect_bottom(l.rows) - EDGE_PX) a->first_track++;
+        clamp_scroll(a, song);
+        if (a->first_track == before) return 0;
+        a->track_to = imax(0, imin(row_at(a, &l, ly), song->ntracks - 1));
+        return 1;
+    }
     if (a->drag != DRAG_PARTS && a->drag != DRAG_RESIZE && a->drag != DRAG_LOOP && a->drag != DRAG_TRIMSTART && a->drag != DRAG_BAND) return 0;
     Layout l = layout(a->content.w, a->content.h);
     int lx = x - a->content.x, ly = y - a->content.y;
@@ -1106,6 +1125,9 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
             a->selected = i;
             arrange_select_none(a);
             if (again) return (ArrangeEvent){col == 2 ? AR_EDIT_CHANNEL : AR_RENAME_TRACK, i, 0, 0, 0};
+            a->drag = DRAG_TRACK;                                    /* held and pulled up or down, the track moves */
+            a->press_y = y;
+            a->track_from = a->track_to = i;
             return none;
         }
     }
@@ -1180,6 +1202,13 @@ ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y) {
         if (a->drag == DRAG_LOC_LEFT) return (ArrangeEvent){AR_LOCATORS, 0, 0, imin(at, a->loc_right - grid), a->loc_right};
         return (ArrangeEvent){AR_LOCATORS, 0, 0, a->loc_left, imax(at, a->loc_left + grid)};
     }
+    case DRAG_TRACK: {
+        if (!a->drag_moved && abs(y - a->press_y) < DRAG_SLOP) return none_event();
+        a->drag_moved = 1;
+        int to = row_at(a, &l, ly);
+        a->track_to = imax(0, imin(to, song->ntracks - 1));
+        return none_event();
+    }
     case DRAG_PARTS: {
         if (!a->drag_moved && abs(x - a->press_x) < DRAG_SLOP && abs(y - a->press_y) < DRAG_SLOP) return none_event();
         a->drag_moved = 1;
@@ -1232,6 +1261,8 @@ ArrangeEvent arrange_mouse_up(Arrange *a, int mods) {
         e = (ArrangeEvent){AR_MOVE_PARTS, (mods & ARR_MOD_ALT) ? 1 : 0, 0, a->drag_dtick, a->drag_dtrack};
     if (a->drag == DRAG_TRIMSTART && a->drag_moved && a->drag_dlength)
         e = (ArrangeEvent){AR_TRIM_PARTS, 0, 0, a->drag_dlength, 0};
+    if (a->drag == DRAG_TRACK && a->drag_moved && a->track_to != a->track_from)
+        e = (ArrangeEvent){AR_MOVE_TRACK, a->track_from, 0, a->track_to, 0};
     if ((a->drag == DRAG_RESIZE || a->drag == DRAG_LOOP) && a->drag_moved && a->drag_dlength)
         e = (ArrangeEvent){a->drag == DRAG_LOOP ? AR_LOOP_PARTS : AR_RESIZE_PARTS, 0, 0, a->drag_dlength, 0};
     if (a->drag == DRAG_BAND && !a->drag_moved && a->empty_press_track && a->empty_double) {   /* the second click of a double */

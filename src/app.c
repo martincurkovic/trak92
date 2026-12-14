@@ -313,6 +313,9 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(drums, "Name Sound...", "", A_DRUM_NAME);
     menu_add(drums, "Standard Drum Map", "", A_DRUM_STANDARD);
 
+    Menu *about = menubar_add(mb, "");                       /* an empty title is the diamond menu: drawn first, whatever its place in this list */
+    menu_add(about, "About Miditrak...", "", A_ABOUT);
+
     sync_recent_menu(app);
     app->tips.enabled = app->prefs.tips != 0;
     if (app->prefs.remember_zoom && app->prefs.arrange_zoom > 0)
@@ -1037,13 +1040,14 @@ static void duplicate_track(App *app) {
     end_edit(app, made >= 0);
 }
 
-static void move_track(App *app, int delta) {
-    int from = app->arrange.selected, to = from + delta;
-    if (from < 0 || to < 0 || to >= app->song.ntracks || !begin_edit(app)) return;
+static void move_track_to(App *app, int from, int to) {
+    if (from < 0 || from >= app->song.ntracks || to < 0 || to >= app->song.ntracks || from == to || !begin_edit(app)) return;
     int ok = arr_move_track(&app->song, from, to) >= 0;
     if (ok) select_track(app, to);
     end_edit(app, ok);
 }
+
+static void move_track(App *app, int delta) { move_track_to(app, app->arrange.selected, app->arrange.selected + delta); }
 
 static void new_part(App *app) {
     int track = app->arrange.selected;
@@ -2348,6 +2352,11 @@ void app_action(App *app, int action) {
         break;
     }
     case A_GOTO_LEFT: if (!app->recording) seek(app, app->left_loc); break;
+    case A_ABOUT:
+        tell(app, "Miditrak " MIDITRAK_VERSION ": a MIDI-only linear sequencer in the spirit of Cubase 1.x and 2.x, with the look of Mac System 7. "
+                  "Plain C and SDL2. The type is ChiKareGo2 by Giles Booth (CC BY 4.0), a recreation of Chicago. "
+                  "Not affiliated with Apple or Steinberg.");
+        break;
     case A_MARKER_ADD: if (!app->recording && app->nmarkers < MARKER_MAX) marker_prompt(app, -1); break;
     case A_MARKER_RENAME: { int i = marker_at(app); if (i >= 0) marker_prompt(app, i); break; }
     case A_MARKER_DELETE: {
@@ -2505,6 +2514,7 @@ void app_mouse_up(App *app, int x, int y) {
     if (dragged_loop && app->cycle) restart_if_playing(app);      /* the new loop, once, not on every pixel */
     if (e.kind == AR_MOVE_PARTS) move_selected_parts(app, e.tick, e.tick2, e.index);
     if (e.kind == AR_TRIM_PARTS) trim_selected_parts(app, e.tick);
+    if (e.kind == AR_MOVE_TRACK) move_track_to(app, e.index, e.tick);
     if (e.kind == AR_NEW_PART_AT) new_part_at(app, e.index, e.tick);
     if (e.kind == AR_RESIZE_PARTS || e.kind == AR_LOOP_PARTS) resize_selected_parts(app, e.tick, e.kind == AR_LOOP_PARTS);
     wm_mouse_up(&app->wm, app, x, y);
