@@ -876,7 +876,7 @@ static void test_key_edit(void) {
     /* clicking empty grid inserts a note; one undo removes it */
     Part *part = &app.song.tracks[0].parts[0];
     int before = part->nnotes;
-    click_panel(&app, p, 400, 88);                                   /* pitch 72: unused by the demo chord */
+    click_panel(&app, p, 400, KEY_INFO_H + 88);                                   /* pitch 72: unused by the demo chord */
     CHECK(part->nnotes == before + 1 && history_can_undo(&app.history));
     KeyEdit *k = p->data;
     CHECK(k->selected == before && part->notes[before].pitch == 72 && part->notes[before].length == app_snap_ticks(&app));
@@ -887,7 +887,7 @@ static void test_key_edit(void) {
 
     /* clicking an existing note selects it instead of inserting */
     part = &app.song.tracks[0].parts[0];
-    Rect nr = keyedit_note_rect(&part->notes[0]);
+    Rect nr = keyedit_note_rect(k, &part->notes[0]);
     int pitch0 = part->notes[0].pitch;
     click_panel(&app, p, nr.x + nr.w / 2, nr.y + nr.h / 2);
     CHECK(part->nnotes == before && k->selected == 0);
@@ -944,7 +944,7 @@ static void test_key_edit(void) {
 
     /* dragging a note moves it, and the whole drag is ONE undo step (Python could not undo it) */
     part = &app.song.tracks[0].parts[0];
-    nr = keyedit_note_rect(&part->notes[0]);
+    nr = keyedit_note_rect(k, &part->notes[0]);
     int start_tick = part->notes[0].tick, start_pitch = part->notes[0].pitch;
     depth = app.history.npast;
     Rect cc = chrome_content(p->rect);
@@ -1023,7 +1023,7 @@ static void test_panels_follow_the_song(void) {
     /* an editor with a held-down mouse: undo mid-drag must not crash */
     Panel *k = open_key(&app, 1, 0);
     Rect c = chrome_content(k->rect);
-    app_mouse_down(&app, c.x + 400, c.y + 88);
+    app_mouse_down(&app, c.x + 400, c.y + KEY_INFO_H + 88);
     app_key(&app, SDLK_z, MOD_CMD);
     app_mouse_move(&app, c.x + 420, c.y + 100);
     app_mouse_up(&app, c.x + 420, c.y + 100);
@@ -1581,7 +1581,7 @@ static void test_snap(void) {
         app.snap = cases[c].v;
         app_draw(&app, &fb);
         int before = part->nnotes;
-        click_panel(&app, p, 400, 88);                                 /* pitch 72, unused by the demo chord */
+        click_panel(&app, p, 400, KEY_INFO_H + 88);                                 /* pitch 72, unused by the demo chord */
         CHECK(part->nnotes == before + 1);
         const Note *n = &part->notes[part->nnotes - 1];
         CHECK(n->length == cases[c].ticks && n->tick % cases[c].ticks == 0 && n->pitch == 72);
@@ -2280,6 +2280,475 @@ static void test_tracks_and_parts(void) {
     app_close(&app);
 }
 
+/* -- Key Edit: scrolling, multi-select, resize, clipboard ------------------------------------- */
+
+typedef struct { int tick, length, pitch; } NoteSpec;
+
+/* Strings track, first part: exactly these notes. */
+static Part *set_notes(App *app, const NoteSpec *specs, int n) {
+    Part *p = &app->song.tracks[2].parts[0];
+    p->nnotes = 0;
+    for (int i = 0; i < n; i++) part_add_note(p, (Note){specs[i].tick, specs[i].length, (uint8_t)specs[i].pitch, 90, 2});
+    return p;
+}
+
+static void kdown(App *app, Panel *p, int x, int y) { Rect c = chrome_content(p->rect); app_mouse_down(app, c.x + x, c.y + y); }
+static void kmove(App *app, Panel *p, int x, int y) { Rect c = chrome_content(p->rect); app_mouse_move(app, c.x + x, c.y + y); }
+static void kup(App *app, Panel *p, int x, int y) { Rect c = chrome_content(p->rect); app_mouse_up(app, c.x + x, c.y + y); }
+
+static void note_center(const KeyEdit *k, const Note *n, int *x, int *y) {
+    Rect r = keyedit_note_rect(k, n);
+    *x = r.x + r.w / 2;
+    *y = r.y + r.h / 2;
+}
+
+/* Select exactly these notes by clicking them (Escape first, then Shift for all but the first). */
+static void select_notes(App *app, Panel *p, const int *idx, int n) {
+    KeyEdit *k = p->data;
+    const Part *part = &app->song.tracks[2].parts[0];
+    app_key(app, SDLK_ESCAPE, 0);
+    for (int i = 0; i < n; i++) {
+        int x, y;
+        note_center(k, &part->notes[idx[i]], &x, &y);
+        app->mods = i ? MOD_SHIFT : 0;
+        kdown(app, p, x, y);
+        kup(app, p, x, y);
+    }
+    app->mods = 0;
+}
+
+static int nsel(App *app, Panel *p) {
+    int idx[256];
+    return keyedit_selection(p, &app->song.tracks[2].parts[0], idx, 256);
+}
+
+static int note_selected(App *app, Panel *p, int note) {
+    int idx[256], n = keyedit_selection(p, &app->song.tracks[2].parts[0], idx, 256);
+    for (int i = 0; i < n; i++) if (idx[i] == note) return 1;
+    return 0;
+}
+
+static void test_keyedit_view(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+
+    /* a part whose notes are out of the default window is shown where its notes are */
+    NoteSpec high[] = {{0, 480, 100}, {480, 480, 90}};
+    set_notes(&app, high, 2);
+    app_open_key_edit(&app, 2, 0);
+    Panel *p = wm_find(&app.wm, PANEL_KEY);
+    KeyEdit *k = p->data;
+    CHECK(k->top_pitch == 80);                                       /* until it is first drawn */
+    app_draw(&app, &fb);
+    Rect c = chrome_content(p->rect);
+    int rows = (c.h - KEY_INFO_H - KEY_SCROLL) / KEY_ROW_H;
+    CHECK(k->top_pitch >= 100 && k->top_pitch - rows + 1 <= 90);
+    Rect r = keyedit_note_rect(k, &app.song.tracks[2].parts[0].notes[0]);
+    CHECK(r.y >= KEY_INFO_H && r.y + r.h <= c.h - KEY_SCROLL);       /* both are on screen */
+    wm_remove(&app.wm, p);
+    NoteSpec low[] = {{0, 480, 5}, {480, 480, 20}};
+    set_notes(&app, low, 2);
+    app_open_key_edit(&app, 2, 0);
+    p = wm_find(&app.wm, PANEL_KEY);
+    k = p->data;
+    app_draw(&app, &fb);
+    CHECK(k->top_pitch - rows + 1 <= 5);
+    r = keyedit_note_rect(k, &app.song.tracks[2].parts[0].notes[0]);
+    CHECK(r.y >= KEY_INFO_H && r.y + r.h <= c.h - KEY_SCROLL);
+    wm_remove(&app.wm, p);
+
+    /* an ordinary part stays where it always was */
+    app_open_key_edit(&app, 0, 0);
+    p = wm_find(&app.wm, PANEL_KEY);
+    k = p->data;
+    app_draw(&app, &fb);
+    CHECK(k->top_pitch == 80 && k->first_tick == 0);
+
+    /* the wheel scrolls pitch and time, clamped */
+    c = chrome_content(p->rect);
+    int wx = c.x + 200, wy = c.y + 100;
+    app_wheel(&app, wx, wy, 0, -3);
+    CHECK(k->top_pitch == 74);
+    app_wheel(&app, wx, wy, 0, 1000);
+    app_draw(&app, &fb);
+    CHECK(k->top_pitch == 127);
+    app_wheel(&app, wx, wy, 0, -1000);
+    app_draw(&app, &fb);
+    CHECK(k->top_pitch == rows - 1);                                 /* pitch 0 is at the bottom row */
+    app_wheel(&app, wx, wy, -2, 0);
+    CHECK(k->first_tick == 2 * app.song.ppqn);
+    app_wheel(&app, wx, wy, 1000, 0);
+    CHECK(k->first_tick == 0);
+    app_wheel(&app, wx, wy, -1000, 0);
+    app_draw(&app, &fb);
+    CHECK(k->first_tick > 0);
+    int most = k->first_tick;
+    app_wheel(&app, wx, wy, -1, 0);
+    CHECK(k->first_tick == most);                                    /* no further than the part and some room */
+
+    /* the bars: arrows, pages, thumbs */
+    k->top_pitch = 80;
+    k->first_tick = 0;
+    app_draw(&app, &fb);
+    int w = c.w, h = c.h;
+    int vx = w - KEY_SCROLL / 2, vtop = KEY_INFO_H, vbottom = h - KEY_SCROLL;
+    kdown(&app, p, vx, vtop + 4); kup(&app, p, 0, 0);                 /* the up arrow: toward higher pitches */
+    CHECK(k->top_pitch == 81);
+    kdown(&app, p, vx, vbottom - 4); kup(&app, p, 0, 0);
+    CHECK(k->top_pitch == 80);
+    app_draw(&app, &fb);
+    kdown(&app, p, vx, vbottom - 30); kup(&app, p, 0, 0);            /* below the thumb: a page down */
+    CHECK(k->top_pitch == rows - 1);                                 /* a page down, stopping where pitch 0 is at the bottom */
+    int hy = h - KEY_SCROLL / 2;
+    kdown(&app, p, w - KEY_SCROLL - 6, hy); kup(&app, p, 0, 0);       /* the right arrow */
+    CHECK(k->first_tick == app.song.ppqn);
+    kdown(&app, p, KEY_W + 6, hy); kup(&app, p, 0, 0);
+    CHECK(k->first_tick == 0);
+    /* dragging the vertical thumb to the very bottom and back to the top */
+    app_draw(&app, &fb);
+    k->top_pitch = 127;
+    app_draw(&app, &fb);
+    ScrollGeom g = chrome_vscroll_geom(rect_make(w - KEY_SCROLL, KEY_INFO_H, KEY_SCROLL, h - KEY_INFO_H - KEY_SCROLL),
+                                       0.0, (double)rows / 128);
+    kdown(&app, p, vx, g.thumb_pos + 3);
+    CHECK(k->drag == KD_VTHUMB);
+    kmove(&app, p, vx, g.start + g.length + 20);
+    CHECK(k->top_pitch == rows - 1);
+    kmove(&app, p, vx, g.start - 50);
+    CHECK(k->top_pitch == 127);
+    kup(&app, p, vx, 0);
+    CHECK(k->drag == KD_NONE);
+    k->top_pitch = 80;
+
+    /* clicks go to what is drawn: after scrolling sideways a click picks the note shown there */
+    Part *part = &app.song.tracks[2].parts[0];
+    NoteSpec far[] = {{480, 480, 60}, {20 * 1920, 480, 64}};
+    set_notes(&app, far, 2);
+    wm_remove(&app.wm, p);
+    app_open_key_edit(&app, 2, 0);
+    p = wm_find(&app.wm, PANEL_KEY);
+    k = p->data;
+    app_draw(&app, &fb);
+    k->first_tick = 20 * 1920 - 960;
+    app_draw(&app, &fb);
+    int nx, ny;
+    note_center(k, &part->notes[1], &nx, &ny);
+    CHECK(nx > KEY_W && nx < w - KEY_SCROLL);
+    kdown(&app, p, nx, ny); kup(&app, p, nx, ny);
+    CHECK(k->selected == 1 && part->nnotes == 2);
+
+    /* the info strip, selection counts and every state draw */
+    app_draw(&app, &fb);
+    k->selected = -1;
+    app_draw(&app, &fb);
+    wm_remove(&app.wm, p);
+    fb_free(&fb);
+    app_close(&app);
+}
+
+static void test_keyedit_selection_and_groups(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    NoteSpec specs[] = {{480, 480, 60}, {1920, 240, 64}, {4000, 480, 67}, {960, 120, 72}, {1200, 40, 55}};
+    Part *part = set_notes(&app, specs, 5);
+    app_open_key_edit(&app, 2, 0);
+    Panel *p = wm_find(&app.wm, PANEL_KEY);
+    KeyEdit *k = p->data;
+    app_draw(&app, &fb);
+    int depth = app.history.npast;
+    int x[5], y[5];
+    for (int i = 0; i < 5; i++) note_center(k, &part->notes[i], &x[i], &y[i]);
+
+    /* click, then Shift-click adds and removes */
+    kdown(&app, p, x[0], y[0]); kup(&app, p, x[0], y[0]);
+    CHECK(nsel(&app, p) == 1 && k->selected == 0 && app.history.npast == depth);
+    app.mods = MOD_SHIFT;
+    kdown(&app, p, x[2], y[2]); kup(&app, p, x[2], y[2]);
+    CHECK(nsel(&app, p) == 2);
+    kdown(&app, p, x[1], y[1]); kup(&app, p, x[1], y[1]);
+    CHECK(nsel(&app, p) == 3);
+    kdown(&app, p, x[2], y[2]); kup(&app, p, x[2], y[2]);
+    CHECK(nsel(&app, p) == 2);
+    kdown(&app, p, x[0], y[0]); kup(&app, p, x[0], y[0]);              /* even the one clicked first */
+    CHECK(nsel(&app, p) == 1);
+    app.mods = 0;
+    kdown(&app, p, x[3], y[3]); kup(&app, p, x[3], y[3]);              /* a plain click replaces */
+    CHECK(nsel(&app, p) == 1 && k->selected == 3);
+
+    /* a rubber band from empty grid picks what it touches; releasing without moving makes a note instead */
+    int before = part->nnotes;
+    kdown(&app, p, 300, KEY_INFO_H + 40);
+    CHECK(part->nnotes == before);                                    /* nothing yet: it might be a band */
+    kmove(&app, p, 300, KEY_INFO_H + 41);
+    kup(&app, p, 300, KEY_INFO_H + 41);
+    CHECK(part->nnotes == before + 1);                                /* a click, so a note */
+    app_key(&app, SDLK_z, MOD_CMD);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->nnotes == before && nsel(&app, p) == 0);
+    for (int i = 0; i < 5; i++) note_center(k, &part->notes[i], &x[i], &y[i]);
+    /* start in empty space below and right of notes 0 and 1, and drag up and left across them */
+    int sx = x[1] + 60, sy = y[0] + 30, ex = x[0] - 12, ey = y[1] - 12;
+    kdown(&app, p, sx, sy);
+    kmove(&app, p, sx, sy - 2);
+    kmove(&app, p, ex, ey);
+    CHECK(k->drag == KD_BAND && nsel(&app, p) == 2 && note_selected(&app, p, 0) && note_selected(&app, p, 1));
+    app_draw(&app, &fb);                                               /* the band is drawn */
+    kmove(&app, p, sx, sy - 3);                                        /* shrunk back: lets go again */
+    CHECK(nsel(&app, p) == 0);
+    kmove(&app, p, ex, ey);
+    kup(&app, p, ex, ey);
+    CHECK(nsel(&app, p) == 2 && k->drag == KD_NONE && part->nnotes == before && app.history.npast == depth);
+
+    /* a Shift-band adds to what is selected */
+    {
+        int only[] = {2};
+        select_notes(&app, p, only, 1);
+        app.mods = MOD_SHIFT;
+        kdown(&app, p, sx, sy);
+        kmove(&app, p, ex, ey);
+        kup(&app, p, ex, ey);
+        app.mods = 0;
+        CHECK(nsel(&app, p) == 3 && note_selected(&app, p, 2));
+    }
+
+    /* select all, Escape clears; Cmd+A is the notes', not the parts', while Key Edit is in front */
+    int parts_sel = nselected(&app);
+    app_key(&app, SDLK_a, MOD_CMD);
+    CHECK(nsel(&app, p) == 5 && nselected(&app) == parts_sel);
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(nsel(&app, p) == 0);
+
+    /* keys act on the whole selection */
+    app.mods = MOD_SHIFT;
+    kdown(&app, p, x[0], y[0]); kup(&app, p, x[0], y[0]);
+    kdown(&app, p, x[1], y[1]); kup(&app, p, x[1], y[1]);
+    app.mods = 0;
+    CHECK(nsel(&app, p) == 2);
+    int p0 = part->notes[0].pitch, p1 = part->notes[1].pitch, t0 = part->notes[0].tick;
+    depth = app.history.npast;
+    app_key(&app, SDLK_UP, 0);
+    CHECK(part->notes[0].pitch == p0 + 1 && part->notes[1].pitch == p1 + 1 && part->notes[2].pitch == 67);
+    app_key(&app, SDLK_DOWN, MOD_SHIFT);                               /* Shift: an octave */
+    CHECK(part->notes[0].pitch == p0 - 11 && part->notes[1].pitch == p1 - 11);
+    app_key(&app, SDLK_RIGHT, 0);
+    CHECK(part->notes[0].tick == t0 + 120 && part->notes[2].tick == 4000);
+    CHECK(app.history.npast == depth + 3);
+    app_key(&app, SDLK_z, MOD_CMD); app_key(&app, SDLK_z, MOD_CMD); app_key(&app, SDLK_z, MOD_CMD);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->notes[0].pitch == p0 && part->notes[0].tick == t0);
+
+    /* a group drag moves everything selected by the same amount, as one undo step */
+    app_key(&app, SDLK_ESCAPE, 0);
+    app.mods = MOD_SHIFT;
+    kdown(&app, p, x[0], y[0]); kup(&app, p, x[0], y[0]);
+    kdown(&app, p, x[1], y[1]); kup(&app, p, x[1], y[1]);
+    app.mods = 0;
+    depth = app.history.npast;
+    int ticks0 = part->notes[0].tick, ticks1 = part->notes[1].tick;
+    kdown(&app, p, x[1], y[1]);                                        /* a selected note: keeps the group */
+    CHECK(nsel(&app, p) == 2);
+    kmove(&app, p, x[1] + 40, y[1] - 2 * KEY_ROW_H);
+    kmove(&app, p, x[1] + 80, y[1] - 2 * KEY_ROW_H);
+    kup(&app, p, x[1] + 80, y[1] - 2 * KEY_ROW_H);
+    CHECK(app.history.npast == depth + 1);
+    CHECK(part->notes[0].pitch == 62 && part->notes[1].pitch == 66);
+    CHECK(part->notes[0].tick - ticks0 == part->notes[1].tick - ticks1 && part->notes[0].tick > ticks0);
+    CHECK(part->notes[2].tick == 4000 && part->notes[2].pitch == 67);
+    app_key(&app, SDLK_z, MOD_CMD);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->notes[0].tick == ticks0 && part->notes[1].tick == ticks1 && part->notes[0].pitch == 60);
+
+    /* the group stops at the edge together: at tick 0 (undo cleared the selection, so pick the two again) */
+    for (int i = 0; i < 5; i++) note_center(k, &part->notes[i], &x[i], &y[i]);
+    {
+        int two[] = {0, 1};
+        select_notes(&app, p, two, 2);
+    }
+    kdown(&app, p, x[1], y[1]);
+    kmove(&app, p, x[1] - 400, y[1]);
+    kup(&app, p, x[1] - 400, y[1]);
+    CHECK(part->notes[0].tick == 0 && part->notes[1].tick == ticks1 - ticks0);     /* the earlier one hit 0; the gap is kept */
+    app_key(&app, SDLK_z, MOD_CMD);
+    part = &app.song.tracks[2].parts[0];
+
+    /* Delete removes every selected note, one undo step */
+    app_key(&app, SDLK_ESCAPE, 0);
+    app.mods = MOD_SHIFT;
+    kdown(&app, p, x[0], y[0]); kup(&app, p, x[0], y[0]);
+    kdown(&app, p, x[2], y[2]); kup(&app, p, x[2], y[2]);
+    app.mods = 0;
+    depth = app.history.npast;
+    app_key(&app, SDLK_DELETE, 0);
+    CHECK(part->nnotes == 3 && app.history.npast == depth + 1 && nsel(&app, p) == 0);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.song.tracks[2].parts[0].nnotes == 5);
+
+    wm_remove(&app.wm, p);
+    fb_free(&fb);
+    app_close(&app);
+}
+
+static void test_keyedit_resize_and_clipboard(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    NoteSpec specs[] = {{480, 480, 60}, {1920, 240, 64}, {4000, 480, 67}, {960, 120, 72}, {1200, 40, 55}};
+    Part *part = set_notes(&app, specs, 5);
+    app_open_key_edit(&app, 2, 0);
+    Panel *p = wm_find(&app.wm, PANEL_KEY);
+    KeyEdit *k = p->data;
+    app_draw(&app, &fb);
+    int depth = app.history.npast, snap = app_snap_ticks(&app);
+
+    /* drag a note's right edge: its length follows, snapped, and it is one undo step */
+    Rect r = keyedit_note_rect(k, &part->notes[3]);                  /* 120 ticks: 9 px wide, enough to have an edge */
+    int ex = r.x + r.w - 2, ey = r.y + r.h / 2;
+    kdown(&app, p, ex, ey);
+    CHECK(k->drag == KD_RESIZE);
+    kmove(&app, p, ex + 20, ey);
+    kmove(&app, p, ex + 40, ey);
+    kup(&app, p, ex + 40, ey);
+    CHECK(part->notes[3].length > 120 && (part->notes[3].tick + part->notes[3].length) % snap == 0 && part->notes[3].tick == 960);
+    CHECK(app.history.npast == depth + 1 && part->notes[3].pitch == 72);
+    app_key(&app, SDLK_z, MOD_CMD);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->notes[3].length == 120);
+
+    /* shorter is limited to a grid step (or its own length, if that was less); no change, no undo step */
+    depth = app.history.npast;
+    kdown(&app, p, ex, ey);
+    kmove(&app, p, ex - 60, ey);
+    kup(&app, p, ex - 60, ey);
+    CHECK(part->notes[3].length == 120 && app.history.npast == depth);
+    r = keyedit_note_rect(k, &part->notes[0]);                       /* 480 ticks: shrinks to one step, not to nothing */
+    kdown(&app, p, r.x + r.w - 2, r.y + r.h / 2);
+    kmove(&app, p, r.x + 2, r.y + r.h / 2);
+    kup(&app, p, r.x + 2, r.y + r.h / 2);
+    CHECK(part->notes[0].length == snap && part->notes[0].tick == 480);
+    app_key(&app, SDLK_z, MOD_CMD);
+    part = &app.song.tracks[2].parts[0];
+
+    /* a note too narrow to have an edge is moved, not resized */
+    r = keyedit_note_rect(k, &part->notes[4]);
+    kdown(&app, p, r.x + r.w - 1, r.y + r.h / 2);
+    CHECK(k->drag == KD_MOVE);
+    kup(&app, p, 0, 0);
+
+    /* resizing one of several selected notes changes them all by the same amount */
+    app_key(&app, SDLK_ESCAPE, 0);
+    int x0, y0, x1, y1;
+    note_center(k, &part->notes[0], &x0, &y0);
+    note_center(k, &part->notes[1], &x1, &y1);
+    app.mods = MOD_SHIFT;
+    kdown(&app, p, x0, y0); kup(&app, p, x0, y0);
+    kdown(&app, p, x1, y1); kup(&app, p, x1, y1);
+    app.mods = 0;
+    r = keyedit_note_rect(k, &part->notes[1]);
+    depth = app.history.npast;
+    kdown(&app, p, r.x + r.w - 2, r.y + r.h / 2);
+    kmove(&app, p, r.x + r.w + 18, r.y + r.h / 2);
+    kup(&app, p, r.x + r.w + 18, r.y + r.h / 2);
+    int dlen = part->notes[1].length - 240;
+    CHECK(dlen > 0 && part->notes[0].length == 480 + dlen && part->notes[2].length == 480);
+    CHECK(app.history.npast == depth + 1);
+    app_key(&app, SDLK_z, MOD_CMD);
+    part = &app.song.tracks[2].parts[0];
+
+    /* the note clipboard: Cmd+C / Cmd+V / Cmd+X act on notes while Key Edit is in front */
+    app_draw(&app, &fb);
+    {
+        int two[] = {0, 1};
+        select_notes(&app, p, two, 2);
+    }
+    app.arrange.selected = 0;
+    arrange_select(&app.arrange, &(PartRef){0, 0}, 1);               /* a part is selected in Arrange too: it must not be touched */
+    int parts_before = count_parts(&app);
+    app_key(&app, SDLK_c, MOD_CMD);
+    CHECK(app.nnote_clip == 2 && app.clip.n == 0);
+    CHECK(count_parts(&app) == parts_before);
+    app.player.playhead = 7000;
+    depth = app.history.npast;
+    app_key(&app, SDLK_v, MOD_CMD);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->nnotes == 7 && app.history.npast == depth + 1);
+    CHECK(part->notes[5].tick == 7000 && part->notes[6].tick == 7000 + (1920 - 480));   /* the gap between them is kept */
+    CHECK(part->notes[5].pitch == 60 && part->notes[6].pitch == 64 && part->notes[6].length == 240);
+    CHECK(nsel(&app, p) == 2 && k->selected == -1);                   /* the pasted notes are the selection */
+    app_key(&app, SDLK_x, MOD_CMD);                                   /* cut them again */
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->nnotes == 5 && nsel(&app, p) == 0 && app.nnote_clip == 2);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.song.tracks[2].parts[0].nnotes == 7);
+    app_key(&app, SDLK_z, MOD_CMD);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->nnotes == 5);
+
+    /* pasting before the part starts clamps to its start; recording blocks everything; an empty clipboard does nothing */
+    app.player.playhead = 0;
+    app.song.tracks[2].parts[0].start = 960;
+    app_key(&app, SDLK_v, MOD_CMD);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->nnotes == 7 && part->notes[5].tick == 0);
+    app_key(&app, SDLK_z, MOD_CMD);
+    app.song.tracks[2].parts[0].start = 0;
+    app.recording = 1;
+    depth = app.history.npast;
+    app_key(&app, SDLK_v, MOD_CMD);
+    app_key(&app, SDLK_x, MOD_CMD);
+    app.recording = 0;
+    CHECK(app.history.npast == depth && app.song.tracks[2].parts[0].nnotes == 5);
+    free(app.note_clip);
+    app.note_clip = NULL;
+    app.nnote_clip = 0;
+    app_key(&app, SDLK_v, MOD_CMD);
+    CHECK(app.history.npast == depth && app.song.tracks[2].parts[0].nnotes == 5);
+
+    /* the Edit menu follows the front window: nothing selected here, so Cut and Copy are off, Select All on */
+    app_draw(&app, &fb);
+    Menu *edit = &app.menubar.menus[1];
+    CHECK(edit->items[3].disabled && edit->items[4].disabled && edit->items[5].disabled && !edit->items[6].disabled);
+    app_key(&app, SDLK_a, MOD_CMD);
+    app_draw(&app, &fb);
+    CHECK(!edit->items[3].disabled && !edit->items[4].disabled);
+    app_key(&app, SDLK_ESCAPE, 0);
+
+    /* quantize acts on the selected notes only */
+    NoteSpec off[] = {{483, 480, 60}, {1927, 240, 64}, {4003, 480, 67}};
+    part = set_notes(&app, off, 3);
+    wm_song_replaced(&app.wm);
+    app_draw(&app, &fb);
+    for (int i = 0; i < 2; i++) { int x, y; note_center(k, &part->notes[i], &x, &y); app.mods = i ? MOD_SHIFT : 0; kdown(&app, p, x, y); kup(&app, p, x, y); }
+    app.mods = 0;
+    CHECK(nsel(&app, p) == 2);
+    app_key(&app, SDLK_q, 0);
+    CHECK(part->notes[0].tick == 480 && part->notes[1].tick == 1920 && part->notes[2].tick == 4003);
+    CHECK(nsel(&app, p) == 2);                                        /* still selected afterwards */
+
+    /* undo and removal while a drag is in progress end the drag instead of crashing */
+    int x, y;
+    note_center(k, &part->notes[2], &x, &y);
+    kdown(&app, p, x, y);
+    kmove(&app, p, x + 30, y);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(k->drag == KD_NONE);
+    kmove(&app, p, x + 60, y);
+    kup(&app, p, x + 60, y);
+    part = &app.song.tracks[2].parts[0];
+    note_center(k, &part->notes[2], &x, &y);
+    kdown(&app, p, x, y);
+    kmove(&app, p, x + 30, y);
+    arr_delete_parts(&app.song, &(PartRef){2, 0}, 1);                 /* the part vanishes under the mouse */
+    kmove(&app, p, x + 60, y);
+    kup(&app, p, x + 60, y);
+    app_draw(&app, &fb);
+    CHECK(count_kind(&app, PANEL_KEY) == 0);                          /* and the editor goes with it */
+
+    fb_free(&fb);
+    app_close(&app);
+}
+
 int main(int argc, char **argv) {
     const char *only = argc > 1 ? argv[1] : NULL;     /* e.g. `test_app files,e2e` to run part of it */
 #define WANT(name) (!only || strstr(only, name))
@@ -2298,6 +2767,9 @@ int main(int argc, char **argv) {
     if (WANT("dimmed")) test_dimmed_items();
     if (WANT("robust")) test_robust_drawing();
     if (WANT("files")) test_files();
+    if (WANT("kview")) test_keyedit_view();
+    if (WANT("ksel")) test_keyedit_selection_and_groups();
+    if (WANT("kresize")) test_keyedit_resize_and_clipboard();
     if (WANT("arrsel")) test_arrange_selection();
     if (WANT("arrdrag")) test_arrange_drag();
     if (WANT("arrscroll")) test_arrange_scrolling();

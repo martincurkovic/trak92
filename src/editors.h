@@ -22,20 +22,40 @@ int editor_edits(const Panel *p, int track, int part);
 
 /* -- Key Edit ---------------------------------------------------------------- */
 
-#define KEY_W 46
+#define KEY_W 46                 /* the piano keys down the left */
 #define KEY_ROW_H 11
-#define KEY_TOP_PITCH 80
+#define KEY_INFO_H 15            /* the info strip along the top */
+#define KEY_SCROLL 15            /* scroll bar thickness */
 #define KEY_PX_PER_TICK 0.08
+
+typedef enum { KD_NONE, KD_PENDING, KD_BAND, KD_MOVE, KD_RESIZE, KD_VTHUMB, KD_HTHUMB } KeyDrag;
 
 typedef struct {
     int track, part;
-    int selected;                /* note index, or -1 */
-    int dragging;                /* note index being dragged, or -1 */
-    int grab_tick, grab_pitch;
+    int selected;                /* the note last clicked, or -1 */
+    unsigned char *sel; int csel;   /* more selected notes, a flag per note index (see keyedit_selection) */
+    int top_pitch;               /* scroll: the pitch of the top row */
+    int first_tick;              /* scroll: the tick at the left edge, relative to the part */
+    int placed;                  /* the view has been fitted to the part's notes */
+
+    KeyDrag drag;                /* what the mouse is doing */
+    int grab_note, grab_tick, grab_pitch;   /* MOVE / RESIZE: the note held, and where in it */
     int drag_pushed;             /* an undo step was recorded for this drag */
+    Note *orig; int norig;       /* the part's notes as they were when the drag began */
+    int *drag_idx; int ndrag;    /* the notes being moved or resized */
+    int press_x, press_y, grab;  /* where the press began; thumb drags: offset into the thumb */
+    Rect band;                   /* KD_BAND, panel-local */
+    int base_selected;           /* a Shift-band keeps what was selected before */
+    unsigned char *base; int cbase;
 } KeyEdit;
 
-Rect keyedit_note_rect(const Note *n);        /* panel-local */
+Rect keyedit_note_rect(const KeyEdit *k, const Note *n);        /* panel-local, through the scroll */
+/* The selected notes (the one last clicked and any others), valid and without repeats. Returns how many fit. */
+int  keyedit_selection(const Panel *p, const Part *part, int *out, int max);
+/* Cut / copy the selected notes into the app's note clipboard, paste at the song position, select every note. */
+void keyedit_copy(struct App *app, Panel *p, int cut);
+void keyedit_paste(struct App *app, Panel *p);
+void keyedit_select_all(struct App *app, Panel *p);
 
 /* -- Drum Edit --------------------------------------------------------------- */
 

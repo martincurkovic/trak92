@@ -366,8 +366,8 @@ static void mouse_up(Panel *p, void *app, int x, int y) {
     else accept(f, rows_of(f, p));
 }
 
-static void wheel(Panel *p, void *app, int x, int y, int dy) {
-    (void)app; (void)x; (void)y;
+static void wheel(Panel *p, void *app, int x, int y, int dx, int dy) {
+    (void)app; (void)x; (void)y; (void)dx;
     FileDialog *f = p->data;
     scroll_by(f, rows_of(f, p), -3 * dy);
 }

@@ -30,7 +30,7 @@ struct Panel {
     void (*mouse_move)(Panel *p, void *app, int x, int y);
     void (*mouse_up)(Panel *p, void *app, int x, int y);
     int  (*key_down)(Panel *p, void *app, int key, int mods);     /* 1 if it handled the key */
-    void (*wheel)(Panel *p, void *app, int x, int y, int dy);     /* dy > 0: scroll up */
+    void (*wheel)(Panel *p, void *app, int x, int y, int dx, int dy);   /* dy > 0: scroll up, dx > 0: scroll left */
     int  (*valid)(const Panel *p, const void *app);               /* 0: the thing it edits is gone */
     void (*song_replaced)(Panel *p);                              /* undo/redo swapped the song */
     void (*destroy)(Panel *p);
@@ -62,7 +62,7 @@ int    wm_mouse_down(Wm *wm, void *app, int x, int y);
 void   wm_mouse_move(Wm *wm, void *app, int x, int y);
 void   wm_mouse_up(Wm *wm, void *app, int x, int y);
 int    wm_key_down(Wm *wm, void *app, int key, int mods);   /* to the active panel only */
-int    wm_wheel(Wm *wm, void *app, int x, int y, int dy);   /* to the panel under the pointer */
+int    wm_wheel(Wm *wm, void *app, int x, int y, int dx, int dy);   /* to the panel under the pointer */
 int    wm_modal(const Wm *wm);                              /* 1 while a modal panel is in front */
 void   wm_song_replaced(Wm *wm);
 

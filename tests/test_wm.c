@@ -4,7 +4,7 @@
 #include "check.h"
 #include "wm.h"
 
-typedef struct { int clicks, last_x, last_y, keys, last_key, destroyed, wheels, last_dy; int *destroyed_flag; } Rec;
+typedef struct { int clicks, last_x, last_y, keys, last_key, destroyed, wheels, last_dy, last_dx; int *destroyed_flag; } Rec;
 
 static int rec_down(Panel *p, void *app, int x, int y) {
     (void)app;
@@ -18,10 +18,10 @@ static int rec_key(Panel *p, void *app, int key, int mods) {
     r->keys++; r->last_key = key;
     return 1;
 }
-static void rec_wheel(Panel *p, void *app, int x, int y, int dy) {
+static void rec_wheel(Panel *p, void *app, int x, int y, int dx, int dy) {
     (void)app;
     Rec *r = p->data;
-    r->wheels++; r->last_x = x; r->last_y = y; r->last_dy = dy;
+    r->wheels++; r->last_x = x; r->last_y = y; r->last_dy = dy; r->last_dx = dx;
 }
 static void rec_destroy(Panel *p) {
     Rec *r = p->data;
@@ -155,11 +155,11 @@ int main(void) {
     CHECK(wm_mouse_down(&wm, &app, 100, 110) == 1 && wm.dragging == modal);  /* the modal panel can be moved */
     wm_mouse_up(&wm, &app, 100, 110);
     CHECK(wm_mouse_down(&wm, &app, 700, 300) == 1);          /* empty desktop: still not Arrange's click */
-    CHECK(wm_wheel(&wm, &app, 350, 160, 1) == 1);            /* swallowed, nobody scrolls */
+    CHECK(wm_wheel(&wm, &app, 350, 160, 0, 1) == 1);            /* swallowed, nobody scrolls */
     modal->modal = 0;
     CHECK(!wm_modal(&wm));
     CHECK(wm_mouse_down(&wm, &app, 700, 300) == 0);          /* and not once it is gone */
-    CHECK(wm_wheel(&wm, &app, 700, 300, 1) == 0);
+    CHECK(wm_wheel(&wm, &app, 700, 300, 0, 1) == 0);
     wm_free(&wm);
 
     /* wheel: goes to the panel under the pointer, in its own coordinates */
@@ -167,9 +167,9 @@ int main(void) {
     Panel *scroller = wm_add(&wm, make(rect_make(50, 60, 200, 150), "scroller", 1));
     scroller->wheel = rec_wheel;
     Rect sc = chrome_content(scroller->rect);
-    CHECK(wm_wheel(&wm, &app, sc.x + 7, sc.y + 9, -2) == 1);
-    CHECK(rec(scroller)->wheels == 1 && rec(scroller)->last_x == 7 && rec(scroller)->last_y == 9 && rec(scroller)->last_dy == -2);
-    CHECK(wm_wheel(&wm, &app, 600, 400, 1) == 0 && rec(scroller)->wheels == 1);
+    CHECK(wm_wheel(&wm, &app, sc.x + 7, sc.y + 9, 3, -2) == 1);
+    CHECK(rec(scroller)->wheels == 1 && rec(scroller)->last_x == 7 && rec(scroller)->last_y == 9 && rec(scroller)->last_dy == -2 && rec(scroller)->last_dx == 3);
+    CHECK(wm_wheel(&wm, &app, 600, 400, 0, 1) == 0 && rec(scroller)->wheels == 1);
     wm_free(&wm);
 
     fb_free(&fb);

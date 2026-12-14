@@ -158,7 +158,7 @@ int wm_key_down(Wm *wm, void *app, int key, int mods) {
     return p && p->key_down && p->key_down(p, app, key, mods);
 }
 
-int wm_wheel(Wm *wm, void *app, int x, int y, int dy) {
+int wm_wheel(Wm *wm, void *app, int x, int y, int dx, int dy) {
     for (int i = wm->n - 1; i >= 0; i--) {
         Panel *p = wm->panels[i];
         if (!rect_contains(p->rect, x, y)) continue;
@@ -166,7 +166,7 @@ int wm_wheel(Wm *wm, void *app, int x, int y, int dy) {
         if (p->wheel) {
             int lx, ly;
             local(p, x, y, &lx, &ly);
-            p->wheel(p, app, lx, ly, dy);
+            p->wheel(p, app, lx, ly, dx, dy);
         }
         return 1;
     }

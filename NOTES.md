@@ -30,6 +30,8 @@ and `TODO.md` for what is next.
   prevents it, but the only MIDI backend is CoreMIDI. The original target was old
   ThinkPads (X200/T400 era: 2-4 GB RAM, GMA graphics, 1024x768 panels), which is why
   memory use and drawing cost still matter. Not verified on that hardware.
+- **`reference/` is local only** (gitignored): a PDF of The Complete Cubase Handbook, with the screenshots and
+  diagrams the epub text lacks. It is copyrighted, so it is never committed or redistributed.
 - **Do not decompile or derive code from a Cubase disk image** (copyright, and
   this is meant to be open source). The Cubase handbook and screenshots are fine as
   behavioural references.

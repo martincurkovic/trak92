@@ -365,11 +365,11 @@ static void test_scrolling_and_drawing(void) {
     CHECK(bottom_px > 0);
 
     Rect c = content_of(p);
-    wm_wheel(&wm, NULL, c.x + 100, c.y + 100, 5);            /* up: toward the top */
+    wm_wheel(&wm, NULL, c.x + 100, c.y + 100, 0, 5);            /* up: toward the top */
     wm_draw(&wm, NULL, &fb, screen);
-    wm_wheel(&wm, NULL, c.x + 100, c.y + 100, -100);         /* far past the end: clamped */
+    wm_wheel(&wm, NULL, c.x + 100, c.y + 100, 0, -100);         /* far past the end: clamped */
     wm_draw(&wm, NULL, &fb, screen);
-    wm_wheel(&wm, NULL, c.x + 100, c.y + 100, 100);
+    wm_wheel(&wm, NULL, c.x + 100, c.y + 100, 0, 100);
     wm_draw(&wm, NULL, &fb, screen);
 
     /* the scroll bar: arrows, and the track above/below the thumb */

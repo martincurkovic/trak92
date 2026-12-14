@@ -13,7 +13,7 @@ reference only: describe what Cubase does, write our own code.
 1. ~~Count-in, locators and cycle recording~~ (done; Mix cycle and Punch cycle remain).
 2. ~~Snap value + the quantize family~~ (done; Analytic / Match / Groove remain).
 3. ~~Track and part handling in Arrange~~ (done; merge, the toolbox, part resize and the Inspector remain).
-4. Key Edit completeness: multi-select, resize, controller display.
+4. ~~Key Edit completeness~~ (done: scrolling, multi-select, resize, clipboard; velocity / controller display remain).
 5. Chase events and live mute/solo, the correctness items that make playback from the
    middle of a song sound right.
 
@@ -26,6 +26,7 @@ reference only: describe what Cubase does, write our own code.
 - [x] Snapshot undo; window drag/raise/modal; zoom 1-3x
 - [x] Snap value and Quantize value (1/1-1/64, triplet, dotted); Over, Note-On and Iterative
   Quantize; Delete Doubles
+- [x] Key Edit: scrolling, multi-note selection, group move, resize, note clipboard, info strip
 - [x] Arrange: tracks and parts (select, drag, copy, repeat, split, glue, clipboard), scrolling
 - [x] Count-in (Off / 1 / 2 / 4 bars), left/right locators, cycle playback and cycle recording
   (one take covering the loop), click-the-ruler to move the song position
@@ -89,17 +90,20 @@ reference only: describe what Cubase does, write our own code.
 
 ## Key Edit ["The Key Editor"]
 
-- [ ] **Resize a note by dragging its edge.** **S**
-- [ ] **Multi-note selection**: shift-click, rubber band; transpose / nudge / delete the
-  selection. **M**
-- [ ] **Vertical scroll** (now fixed to pitches 80 and below) and **zoom**. **S**
-- [ ] **Controller display** ["The Controller Display"]: bars under the grid for velocity, then pitch bend,
-  mod wheel and any controller; draw with the mouse. **L**
+- [x] **Resize a note by dragging its edge.**
+- [x] **Multi-note selection**: click, Shift-click, rubber band, Cmd+A; transpose, nudge, move, resize, delete,
+  quantize and copy / paste work on the whole selection.
+- [x] **Scrolling** both ways, and the view opens fitted to the part's notes. Still to do: **zoom**, and
+  scrolling when a drag reaches the edge of the view. **S**
+- [x] **Info bar** (read-only). Still to do: editing the values typed in, and velocity in particular. **S**
+- [x] **Copy / paste notes** (the note clipboard follows the front window).
+- [ ] **Velocity**: a velocity for new notes, editing it, and the **Controller display** ["The Controller
+  Display"]: bars under the grid for velocity first, then pitch bend, mod wheel and any controller, drawn with
+  the mouse. **L**
 - [ ] **Toolbox**: pencil, eraser, scissors, glue, paintbrush (draw a run of notes). **M**
 - [ ] **Step input** from the keyboard: play a note, it is entered and the cursor advances. **M**
 - [ ] **Edit loop** and **realtime correction** (hear the loop while you edit). **M**
-- [ ] **Info bar** with the selected note's position, length, pitch, velocity, editable. **S**
-- [ ] Copy / paste notes via the clipboard. **S**
+- [ ] **Auditioning**: hear a note when you click it or the piano keys. **S**
 
 ## Quantizing [chapter 15]
 

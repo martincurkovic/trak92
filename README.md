@@ -112,7 +112,7 @@ strip. **Snap** (the Snap menu) is where the mouse puts things: the grid in Key 
 lines when it is wide enough to read), the length of a note you draw, how far the arrows nudge, List
 Edit's - / +, and Drum Edit's columns (kept between an eighth of a beat and two beats). Everything
 scales with the file's resolution (ppqn). **Quantize** (the Quantize menu) moves notes to the Quantize
-value; it works on the selected note in Key Edit (or the whole part if none is selected), the part in
+value; it works on the selected notes in Key Edit (or the whole part if none is selected), the part in
 Drum Edit, or otherwise the selected part in Arrange (every part of the track if none is):
 
 | Function | Key | What it does |
@@ -125,11 +125,26 @@ Drum Edit, or otherwise the selected part in Arrange (every part of the track if
 None of them change note lengths. Each is one undo step (Cmd+Z is also the book's "Undo Quantize"), and
 does nothing, and leaves no undo step, if no note would move.
 
+**Key Edit** is a piano roll for one part, with an info strip along the top (the selected note's position, length,
+pitch and velocity; a count when several are selected) and scroll bars. It opens showing the part's notes, and
+scrolls in both directions (wheel, sideways wheel, arrows, page areas, thumbs; the view follows the song while it
+plays).
+- Click empty grid to draw a note; it is made when you let go, so dragging from empty grid draws a rubber band
+  instead, which selects every note it touches (Shift keeps what was selected).
+- Click a note to select it; Shift-click adds or removes one; Cmd+A selects them all and Esc clears.
+- Drag a note to move it, snapped to the Snap value. Everything selected moves together by the same amount
+  and stops at the edges (tick 0, pitch 0 and 127). Drag a note's right edge to change its length; with several
+  selected they all change by the same amount. Either is one undo step.
+- Arrows transpose (Shift: an octave) and nudge the whole selection; Delete removes it.
+- Cmd+C / X / V copy, cut and paste notes (pasted at the song position, spaced as they were, and left selected).
+  While Key Edit is in front the Edit menu is about notes; otherwise it is about parts.
+- Q / W / E quantise the selected notes, or the whole part if none is selected.
+
 **Editors** (View menu, or double-click a part for Key Edit; every edit is one undo step):
 
 | Editor | How |
 |---|---|
-| Key Edit | click empty grid to draw a note, drag to move, arrows transpose/nudge, Delete removes, Q / W / E quantise |
+| Key Edit | described above |
 | Drum Edit (Cmd+D) | click a cell to toggle a hit; arrows move the cursor, Space/Return toggles. One row per drum sound, one column per sixteenth; the core kit is always shown |
 | List Edit (Cmd+L) | arrows move, a digit starts editing the column (Return commits, Esc cancels), Delete removes the row, - / + nudge it one grid step |
 
@@ -228,8 +243,8 @@ the dialog or `./build/mseq file.mid`.
 Known limits:
 - An edit made while the song is playing is heard from the next play (the running
   schedule was built from the old song; rebuilding it would cut held notes).
-- Key Edit shows pitches 80 and below and does not scroll; Drum Edit and List Edit scroll.
-- Notes cannot be resized by dragging an edge, and there is no multi-note selection.
+- Key Edit cannot zoom; there is no velocity editing yet (new notes are velocity 100), and a drag does not scroll the
+  view at its edges.
 - Arrange cannot zoom, and the wheel does not scroll List Edit. Dragging a part does not scroll the view
   at the edges, and there is no merge (Cubase's Ctrl+Alt drag) or toolbox yet.
 - Recording while cycling does not play back the earlier passes on the next one (Cubase's

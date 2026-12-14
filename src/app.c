@@ -184,6 +184,8 @@ void app_close(App *app) {
     app->capture = NULL;
     midiout_close(app->midi);
     clip_free(&app->clip);
+    free(app->note_clip);
+    app->note_clip = NULL;
     history_free(&app->history);
     song_free(&app->song);
     app->midi = NULL;
@@ -254,10 +256,19 @@ static void sync_menus(App *app) {
     PartRef refs[ARR_MAX_SEL + 1];
     int nsel = arrange_selection(&app->arrange, &app->song, refs, ARR_MAX_SEL + 1);
     int tracks = app->song.ntracks, sel = app->arrange.selected;
-    menubar_set_disabled(mb, A_CUT, nsel == 0);
-    menubar_set_disabled(mb, A_COPY, nsel == 0);
-    menubar_set_disabled(mb, A_PASTE, app->clip.n == 0);
-    menubar_set_disabled(mb, A_SELECT_ALL, tracks == 0);
+    Panel *front = wm_top(&app->wm);
+    int in_notes = front && front->kind == PANEL_KEY, nnotes_sel = 0;
+    if (in_notes) {                                          /* the Edit commands follow the front window */
+        const KeyEdit *k = front->data;
+        if (k->track < tracks && k->part < app->song.tracks[k->track].nparts) {
+            int idx[1];
+            nnotes_sel = keyedit_selection(front, &app->song.tracks[k->track].parts[k->part], idx, 1);
+        }
+    }
+    menubar_set_disabled(mb, A_CUT, in_notes ? nnotes_sel == 0 : nsel == 0);
+    menubar_set_disabled(mb, A_COPY, in_notes ? nnotes_sel == 0 : nsel == 0);
+    menubar_set_disabled(mb, A_PASTE, in_notes ? app->nnote_clip == 0 : app->clip.n == 0);
+    menubar_set_disabled(mb, A_SELECT_ALL, in_notes ? 0 : tracks == 0);
     menubar_set_disabled(mb, A_DELETE_PARTS, nsel == 0);
     menubar_set_disabled(mb, A_REPEAT, nsel == 0);
     menubar_set_disabled(mb, A_SPLIT, nsel == 0);
@@ -419,42 +430,52 @@ static void toggle_modifier(NoteValue *v, int triplet) {
  * the selected track. One undo step, and none at all if nothing moved. */
 static void quantize(App *app, int action) {
     if (app->recording) return;
-    typedef struct { int track, part, note; } Target;
+    /* What to work on in one part: every note (notes == NULL) or just the listed ones. */
+    typedef struct { int track, part; int *notes; int nnotes; } Target;
     Target targets[ARR_MAX_SEL];
     int ntargets = 0;
     Panel *top = wm_top(&app->wm);
     if (top && top->kind == PANEL_KEY) {
         const KeyEdit *k = top->data;
-        targets[ntargets++] = (Target){k->track, k->part, k->selected};
+        Target t = {k->track, k->part, NULL, 0};
+        if (k->track < app->song.ntracks && k->part < app->song.tracks[k->track].nparts) {
+            const Part *part = &app->song.tracks[k->track].parts[k->part];
+            t.notes = malloc((size_t)(part->nnotes > 0 ? part->nnotes : 1) * sizeof *t.notes);
+            t.nnotes = t.notes ? keyedit_selection(top, part, t.notes, part->nnotes) : 0;
+        }
+        targets[ntargets++] = t;
     } else if (top && top->kind == PANEL_DRUM) {
         const DrumEdit *d = top->data;
-        targets[ntargets++] = (Target){d->track, d->part, -1};
+        targets[ntargets++] = (Target){d->track, d->part, NULL, 0};
     } else {
         PartRef refs[ARR_MAX_SEL + 1];
         int n = arrange_selection(&app->arrange, &app->song, refs, ARR_MAX_SEL + 1);
-        for (int i = 0; i < n && ntargets < ARR_MAX_SEL; i++) targets[ntargets++] = (Target){refs[i].track, refs[i].part, -1};
+        for (int i = 0; i < n && ntargets < ARR_MAX_SEL; i++) targets[ntargets++] = (Target){refs[i].track, refs[i].part, NULL, 0};
         int track = app->arrange.selected;                    /* none selected: every part of the record track */
         if (n == 0 && track >= 0 && track < app->song.ntracks)
             for (int j = 0; j < app->song.tracks[track].nparts && ntargets < ARR_MAX_SEL; j++)
-                targets[ntargets++] = (Target){track, j, -1};
+                targets[ntargets++] = (Target){track, j, NULL, 0};
     }
-    if (ntargets == 0 || !app_push_undo(app)) return;
-
-    int changed = 0, grid = app_quantize_ticks(app), chord = app->song.ppqn / 16;
-    if (chord < 1) chord = 1;
-    for (int i = 0; i < ntargets; i++) {
-        if (targets[i].track >= app->song.ntracks || targets[i].part >= app->song.tracks[targets[i].track].nparts) continue;
-        Part *part = &app->song.tracks[targets[i].track].parts[targets[i].part];
-        int note = targets[i].note, *only = note >= 0 && note < part->nnotes ? &note : NULL;
-        int n = only ? 1 : 0;
-        switch (action) {
-        case A_OVER_QUANTIZE: changed += quantize_over(part, grid, chord, only, n); break;
-        case A_NOTE_ON_QUANTIZE: changed += quantize_note_on(part, grid, only, n); break;
-        case A_ITERATIVE_QUANTIZE: changed += quantize_iterative(part, grid, app->strength, 0, only, n); break;
-        case A_DELETE_DOUBLES: changed += quantize_delete_doubles(part); break;
-        default: break;
+    int changed = 0, pushed = ntargets > 0 && app_push_undo(app);
+    if (pushed) {
+        int grid = app_quantize_ticks(app), chord = app->song.ppqn / 16;
+        if (chord < 1) chord = 1;
+        for (int i = 0; i < ntargets; i++) {
+            if (targets[i].track >= app->song.ntracks || targets[i].part >= app->song.tracks[targets[i].track].nparts) continue;
+            Part *part = &app->song.tracks[targets[i].track].parts[targets[i].part];
+            const int *only = targets[i].nnotes > 0 ? targets[i].notes : NULL;
+            int n = targets[i].nnotes;
+            switch (action) {
+            case A_OVER_QUANTIZE: changed += quantize_over(part, grid, chord, only, n); break;
+            case A_NOTE_ON_QUANTIZE: changed += quantize_note_on(part, grid, only, n); break;
+            case A_ITERATIVE_QUANTIZE: changed += quantize_iterative(part, grid, app->strength, 0, only, n); break;
+            case A_DELETE_DOUBLES: changed += quantize_delete_doubles(part); break;
+            default: break;
+            }
         }
     }
+    for (int i = 0; i < ntargets; i++) free(targets[i].notes);
+    if (!pushed) return;
     if (!changed) { app_drop_undo(app); return; }
     if (action == A_DELETE_DOUBLES) wm_song_replaced(&app->wm);   /* note indices shifted: editors forget their selection */
 }
@@ -1021,10 +1042,18 @@ void app_action(App *app, int action) {
     }
     case A_GOTO_LEFT: if (!app->recording) seek(app, app->left_loc); break;
     case A_GOTO_RIGHT: if (!app->recording) seek(app, app->right_loc); break;
-    case A_CUT: cut_parts(app); break;
-    case A_COPY: copy_parts(app); break;
-    case A_PASTE: paste_parts(app); break;
-    case A_SELECT_ALL: select_all_parts(app); break;
+    case A_CUT: case A_COPY: case A_PASTE: case A_SELECT_ALL: {
+        Panel *top = wm_top(&app->wm);
+        if (top && top->kind == PANEL_KEY) {                 /* in Key Edit the Edit commands are about notes */
+            if (action == A_CUT || action == A_COPY) keyedit_copy(app, top, action == A_CUT);
+            else if (action == A_PASTE) keyedit_paste(app, top);
+            else keyedit_select_all(app, top);
+        } else if (action == A_CUT) cut_parts(app);
+        else if (action == A_COPY) copy_parts(app);
+        else if (action == A_PASTE) paste_parts(app);
+        else select_all_parts(app);
+        break;
+    }
     case A_NEW_TRACK: new_track(app); break;
     case A_DELETE_TRACK: delete_track(app); break;
     case A_DUPLICATE_TRACK: duplicate_track(app); break;
@@ -1113,7 +1142,7 @@ void app_mouse_up(App *app, int x, int y) {
 void app_wheel(App *app, int x, int y, int dx, int dy) {
     app->mouse_x = x;
     app->mouse_y = y;
-    if (!wm_wheel(&app->wm, app, x, y, dy) && !wm_modal(&app->wm)) arrange_wheel(&app->arrange, &app->song, dx, dy);
+    if (!wm_wheel(&app->wm, app, x, y, dx, dy) && !wm_modal(&app->wm)) arrange_wheel(&app->arrange, &app->song, dx, dy);
 }
 
 void app_set_mods(App *app, int mods) { app->mods = mods; }
