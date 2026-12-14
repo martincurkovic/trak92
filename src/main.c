@@ -16,7 +16,9 @@
 #include <SDL.h>
 
 #include "app.h"
+#include "arrange.h"
 #include "beep.h"
+#include "cursorart.h"
 #include "core/scheduler.h"
 #include "editors.h"
 #include "screen.h"
@@ -218,6 +220,17 @@ int main(int argc, char **argv) {
         app_beep_failed(&app);
     }
 
+    /* The pointer shapes for the ends of a part: the arrow is the system's, the others are drawn in cursorart.c. */
+    _Static_assert(ARR_CURSOR_TRIM == CURSOR_ART_TRIM && ARR_CURSOR_LOOP == CURSOR_ART_LOOP, "cursor kinds line up");
+    SDL_Cursor *cursors[ARR_CURSORS] = {SDL_GetDefaultCursor(), NULL, NULL};
+    for (int kind = 1; kind < ARR_CURSORS; kind++) {
+        uint8_t data[CURSOR_BYTES], mask[CURSOR_BYTES];
+        int hx, hy;
+        if (cursor_art(kind, data, mask, &hx, &hy)) cursors[kind] = SDL_CreateCursor(data, mask, CURSOR_SIZE, CURSOR_SIZE, hx, hy);
+        if (!cursors[kind]) cursors[kind] = cursors[0];             /* no custom cursors here: the arrow will do */
+    }
+    int cursor_shown = ARR_CURSOR_ARROW;
+
     while (app.running) {
         SDL_Event e;
         int dirty = 0;
@@ -269,6 +282,9 @@ int main(int argc, char **argv) {
             }
         } while (SDL_PollEvent(&e));
 
+        int cursor = app_cursor(&app);
+        if (cursor != cursor_shown) { SDL_SetCursor(cursors[cursor]); cursor_shown = cursor; }
+
         app.zoom = screen.zoom;
         app_update(&app);
         if (dirty || app_animating(&app)) {
@@ -277,6 +293,8 @@ int main(int argc, char **argv) {
         }
     }
 
+    SDL_SetCursor(cursors[0]);
+    for (int kind = 1; kind < ARR_CURSORS; kind++) if (cursors[kind] != cursors[0]) SDL_FreeCursor(cursors[kind]);
     screen_close(&screen);
     app_close(&app);                                      /* the dispatcher thread is gone before the beep is */
     beep_close(beep);

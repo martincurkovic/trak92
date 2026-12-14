@@ -4931,18 +4931,149 @@ static void test_edge_scroll(void) {
 
 /* -- Arrange: the faint bar grid behind the parts ----------------------------------------------------- */
 
+/* How many of `n` pixels from (x, y) going right (dx = 1) or down (dy = 1) are black. */
+static int black_run(const Fb *fb, int x, int y, int dx, int dy, int n) {
+    int black = 0;
+    for (int i = 0; i < n; i++) black += fb->px[(y + i * dy) * fb->w + x + i * dx] == BLACK;
+    return black;
+}
+
+/* The grid behind the parts: a dotted line under each track, a dotted line on every beat, a solid line at each bar. */
 static void test_arrange_bar_grid(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
     app_draw(&app, &fb);
     Rect c = app.arrange.content;
-    int bar = (int)(app.song.ppqn * 4 * app.arrange.px_per_tick);        /* bar 1: one bar into the song */
-    int x = c.x + 170 + bar, y = c.y + 31 + 3 + 6 * 11;                   /* an empty row, four tracks down: a dot */
-    CHECK(fb.px[y * fb.w + x] == BLACK);                                  /* a dot on the bar line ... */
-    CHECK(fb.px[y * fb.w + x + 3] == WHITE);                              /* ... so it reads as faint, not a rule */
-    CHECK(fb.px[y * fb.w + x] == BLACK && fb.px[(y + 6) * fb.w + x] == BLACK);   /* the line is dotted down the page */
-    CHECK(fb.px[(c.y + 31 + 8) * fb.w + x] == WHITE);                     /* and behind a part: the part covers it */
+    const int rh = 16, rows_y = c.y + 31, x0 = c.x + 170;
+    int empty_y = rows_y + 4 * rh + 3;                                     /* below the four tracks: only the grid is here */
+    int bar_x = x0 + (int)(app.song.ppqn * 4 * 0.04), beat_x = x0 + (int)(app.song.ppqn * 0.04);
+    int half_beat_x = x0 + (int)(app.song.ppqn * 0.04 / 2);
+
+    CHECK(black_run(&fb, bar_x, empty_y, 0, 1, 24) == 24);                 /* a bar line is solid... */
+    int dots = black_run(&fb, beat_x, empty_y, 0, 1, 24);
+    CHECK(dots >= 4 && dots <= 8);                                         /* ...a beat line is dotted, so it reads as lighter... */
+    CHECK(black_run(&fb, half_beat_x, empty_y, 0, 1, 24) == 0);            /* ...and there is nothing between the beats */
+    CHECK(fb.px[(rows_y + 8) * fb.w + bar_x] == WHITE && fb.px[(rows_y + 8) * fb.w + bar_x + 1] == WHITE);   /* a part covers it */
+
+    int rule_y = rows_y + 4 * rh - 1, rule_x = x0 + 500;                  /* the line under the last track, past the parts' ends */
+    int run = black_run(&fb, rule_x, rule_y, 1, 0, 40);
+    CHECK(run >= 18 && run <= 24);                                         /* dotted: every other pixel (and the odd beat line) */
+    CHECK(black_run(&fb, rule_x, rule_y - 5, 1, 0, 40) <= 4);              /* nothing between the rules but the beat lines */
+    CHECK(black_run(&fb, x0 + 20, rows_y + 5 * rh - 1, 1, 0, 40) <= 3);    /* and no line where there is no track */
+
+    /* zoomed out the beats go, and the bars follow the ruler's labels */
+    for (int i = 0; i < 4; i++) app_action(&app, A_ZOOM_OUT);
+    app_draw(&app, &fb);
+    int far_bars = 0;
+    for (int x = x0 + 1; x < x0 + 300; x++) far_bars += black_run(&fb, x, empty_y, 0, 1, 24) == 24;
+    CHECK(far_bars >= 1 && far_bars < 10);                                 /* some bar lines, not a wall of them */
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* A part has no handles drawn on it; looped parts show their repeats in grey. */
+static void test_part_look(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    Rect c = app.arrange.content;
+    const int rh = 16, top = c.y + 31 + 2, block_h = rh - 4, x0 = c.x + 170;
+    Part *p = &app.song.tracks[0].parts[0];
+    int right = x0 + (int)((p->start + p->length) * 0.04) - 1;
+
+    int ink = 0;                                                           /* the old squares are gone: the corner is empty */
+    for (int y = top + 2; y < top + block_h - 2; y++) for (int x = right - 7; x < right - 1; x++) ink += fb.px[y * fb.w + x] != WHITE;
+    CHECK(ink == 0);
+
+    p->loop_len = p->length / 4;                                           /* the pattern is a quarter of the part */
+    CHECK(part_is_looped(p));
+    app_draw(&app, &fb);
+    int low = top + block_h - 3;                                           /* under the name */
+    int first_x = x0 + (int)((p->start + p->loop_len / 2) * 0.04), repeat_x = x0 + (int)((p->start + p->loop_len * 3 / 2) * 0.04);
+    int start_x = x0 + (int)((p->start + p->loop_len) * 0.04);
+    CHECK(fb.px[low * fb.w + first_x] == WHITE);                           /* the first pass is the part itself */
+    CHECK(fb.px[low * fb.w + repeat_x] == FACE);                           /* the repeats are grey */
+    CHECK(fb.px[(top + block_h / 2) * fb.w + start_x] == BLACK);           /* with a line where the pattern starts over */
+    int last_x = right - 4;
+    CHECK(fb.px[low * fb.w + last_x] == FACE);
+    CHECK(fb.px[(top + 1 + rh) * fb.w + repeat_x] != FACE);                /* only the looped part, not the one on the track below */
+
+    p->loop_len = 0;
+    app_draw(&app, &fb);
+    CHECK(fb.px[low * fb.w + repeat_x] == WHITE);                          /* unlooped: all one colour again */
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* The pointer says what a drag from the end of a part would do, since nothing is drawn there. */
+static void test_part_cursor(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    Rect c = app.arrange.content;
+    const int rh = 16, top = c.y + 31 + 2, block_h = rh - 4, x0 = c.x + 170;
+    Part *p = &app.song.tracks[0].parts[0];
+    int right = x0 + (int)((p->start + p->length) * 0.04) - 1;
+
+    app_mouse_move(&app, right - 3, top + block_h / 4);
+    CHECK(app_cursor(&app) == ARR_CURSOR_LOOP);                            /* upper right: repeat it */
+    app_mouse_move(&app, right - 3, top + block_h * 3 / 4);
+    CHECK(app_cursor(&app) == ARR_CURSOR_TRIM);                            /* lower right: change its length */
+    app_mouse_move(&app, right - 30, top + block_h / 2);
+    CHECK(app_cursor(&app) == ARR_CURSOR_ARROW);                           /* the body of the part */
+    app_mouse_move(&app, right + 40, top + block_h / 2);
+    CHECK(app_cursor(&app) == ARR_CURSOR_ARROW);                           /* empty space */
+    app_mouse_move(&app, x0 + 10, c.y + 5);
+    CHECK(app_cursor(&app) == ARR_CURSOR_ARROW);                           /* the info strip */
+
+    /* a part too short to have handles has no cursor for them either */
+    Part *tiny = track_add_part(&app.song.tracks[1], 20000, 200, "t");
+    CHECK(tiny != NULL);
+    app_draw(&app, &fb);
+    int tiny_right = x0 + (int)((tiny->start + tiny->length) * 0.04) - 1;
+    app_mouse_move(&app, tiny_right - 1, c.y + 31 + rh + 2 + block_h / 4);
+    CHECK(app_cursor(&app) == ARR_CURSOR_ARROW);
+
+    /* never over the menu bar, an open menu, a window or a dialog, even where a part's end is underneath */
+    app_mouse_move(&app, right - 3, top + block_h / 4);
+    CHECK(app_cursor(&app) == ARR_CURSOR_LOOP);
+    app.menubar.open = 0;
+    CHECK(app_cursor(&app) == ARR_CURSOR_ARROW);
+    app.menubar.open = -1;
+    app_open_key_edit(&app, 1, 0);
+    Panel *key = wm_find(&app.wm, PANEL_KEY);
+    CHECK(key != NULL);
+    key->rect = rect_make(right - 60, top - 10, 200, 120);
+    CHECK(app_cursor(&app) == ARR_CURSOR_ARROW);
+    wm_remove(&app.wm, key);
+    CHECK(app_cursor(&app) == ARR_CURSOR_LOOP);
+    app_action(&app, A_PREFS);
+    CHECK(wm_modal(&app.wm) && app_cursor(&app) == ARR_CURSOR_ARROW);
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(!wm_modal(&app.wm));
+
+    /* a drag keeps its cursor wherever the pointer goes, and lets go of it when it ends */
+    app_mouse_down(&app, right - 3, top + block_h / 4);
+    CHECK(app.arrange.drag == DRAG_LOOP);
+    app_mouse_move(&app, right + 120, top + 90);
+    CHECK(app_cursor(&app) == ARR_CURSOR_LOOP);
+    app_mouse_up(&app, right + 120, top + 90);
+    CHECK(app_cursor(&app) == ARR_CURSOR_ARROW);
+    app_key(&app, SDLK_z, MOD_CMD);
+    app_draw(&app, &fb);
+    p = &app.song.tracks[0].parts[0];
+    right = x0 + (int)((p->start + p->length) * 0.04) - 1;
+    app_mouse_down(&app, right - 3, top + block_h * 3 / 4);
+    CHECK(app.arrange.drag == DRAG_RESIZE);
+    app_mouse_move(&app, right - 80, top + 5);
+    CHECK(app_cursor(&app) == ARR_CURSOR_TRIM);
+    app_mouse_up(&app, right - 80, top + 5);
+    CHECK(app_cursor(&app) == ARR_CURSOR_LOOP);                            /* the part's new end is under the pointer, upper half */
+    app_mouse_move(&app, right + 100, top + 100);
+    CHECK(app_cursor(&app) == ARR_CURSOR_ARROW);
     fb_free(&fb);
     app_close(&app);
 }
@@ -5055,6 +5186,8 @@ int main(int argc, char **argv) {
     if (WANT("kzoom")) test_keyedit_zoom();
     if (WANT("edgescroll")) test_edge_scroll();
     if (WANT("grid")) test_arrange_bar_grid();
+    if (WANT("look")) test_part_look();
+    if (WANT("cursor")) test_part_cursor();
     if (WANT("cycle")) test_locators_and_cycle();
     if (WANT("cyclerun")) test_cycle_playback();
     if (WANT("countin")) test_count_in_and_loop_recording();

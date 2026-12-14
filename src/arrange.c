@@ -540,14 +540,27 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         pen_tip(p, l.hbar, tip_text(TIP_ARR_HSCROLL));
     }
     Rect parts_area = rect_clip(c, rect_make(c.x + NAME_W + 1, c.y, view_w - NAME_W - 1, c.h));
-    /* A faint bar grid behind the parts: a dot every few pixels, at the bars the ruler labels, so the
-     * empty space reads as time without the grid competing with what is in the parts. */
+    /* The grid behind the parts, from faint to firm so the empty space reads as time without competing with the parts:
+     * a dotted line under each track, a dotted line on every beat, and a solid line at the start of each bar (the
+     * bars the ruler labels). Parts are drawn over it. */
     fb_set_clip(fb, parts_area);
+    for (int row = 0; row < a->visible_rows; row++) {
+        if (a->first_track + row >= song->ntracks) break;
+        int y = l.rows.y + (row + 1) * row_h(a) - 1;
+        for (int x = NAME_W + 1; x < view_w; x += 2) pen_pixel(p, x, y, BLACK);
+    }
+    if (bar_step == 1 && beat * PX_PER_TICK >= 6)
+        for (int b = a->scroll_tick / beat; ; b++) {
+            int x = x_of(a, b * beat);
+            if (x >= view_w) break;
+            if (x <= NAME_W || b % 4 == 0) continue;
+            for (int y = l.rows.y + 1; y < rect_bottom(l.rows); y += 4) pen_pixel(p, x, y, BLACK);
+        }
     for (int bar = a->scroll_tick / bar_ticks / bar_step * bar_step; ; bar += bar_step) {
         int x = x_of(a, bar * bar_ticks);
         if (x >= view_w) break;
         if (x <= NAME_W) continue;
-        for (int y = l.rows.y + 3; y < rect_bottom(l.rows); y += 6) pen_pixel(p, x, y, BLACK);
+        pen_vline(p, x, l.rows.y, l.rows.h, BLACK);
     }
     fb_set_clip(fb, c);
     int visible = a->visible_rows;
@@ -582,6 +595,11 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
             Rect block = part_rect(a, &l, part, i);
             if (rect_right(block) < NAME_W || block.x >= view_w) continue;
             p_fillr(p, block, WHITE);
+            if (part_is_looped(part)) {                                   /* the first pass is the part; the repeats are grey */
+                int rx = x_of(a, part->start + part->loop_len);
+                if (rx < block.x + 1) rx = block.x + 1;
+                if (rect_right(block) - 1 > rx) p_fill(p, rx, block.y + 1, rect_right(block) - 1 - rx, block.h - 2, FACE);
+            }
             if (!track_audible(song, i) || part->mute) p_dither(p, rect_inflate(block, -1, -1));    /* muted, or not soloed while another is */
             p_frame(p, block, BLACK);
             if (arrange_is_selected(a, i, j)) p_frame(p, rect_inflate(block, -1, -1), BLACK);
@@ -591,15 +609,8 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
                 for (k = k < 1 ? 1 : k; (long)k * part->loop_len < part->length; k++) {
                     int x = x_of(a, part->start + k * part->loop_len);
                     if (x >= view_w) break;
-                    if (x > NAME_W) for (int y = block.y + 1; y < rect_bottom(block) - 1; y += 2) p_hline(p, x, y, 1, BLACK);
+                    if (x > NAME_W) p_vline(p, x, block.y + 1, block.h - 2, BLACK);
                 }
-            }
-            if (block.w >= HANDLE_MIN_PART) {                                         /* the end handles: hollow loops, solid resizes */
-                int hw = handle_w(block), hh = block.h / 2 - 2;
-                Rect top = rect_make(rect_right(block) - hw + 1, block.y + 1, hw - 2, hh);
-                p_fillr(p, top, WHITE);
-                p_frame(p, top, BLACK);
-                p_fill(p, top.x, rect_bottom(block) - 1 - hh, top.w, hh, BLACK);
             }
             if (p->tips) {
                 Rect area = rect_make(NAME_W + 1, l.rows.y, view_w - NAME_W - 1, l.rows.h);
@@ -917,6 +928,27 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
         arrange_select_none(a);
     }
     return none;
+}
+
+int arrange_cursor(const Arrange *a, const Song *song, int x, int y) {
+    if (a->drag == DRAG_LOOP) return ARR_CURSOR_LOOP;
+    if (a->drag == DRAG_RESIZE) return ARR_CURSOR_TRIM;
+    if (a->drag != DRAG_NONE) return ARR_CURSOR_ARROW;
+    Rect c = a->content;
+    Layout l = layout(c.w, c.h);
+    int lx = x - c.x, ly = y - c.y;
+    if (lx < NAME_W || !rect_contains(l.rows, lx, ly)) return ARR_CURSOR_ARROW;
+    for (int row = 0; row < a->visible_rows; row++) {
+        int i = a->first_track + row;
+        if (i >= song->ntracks) break;
+        for (int j = 0; j < song->tracks[i].nparts; j++) {
+            Rect block = part_rect(a, &l, &song->tracks[i].parts[j], i);
+            if (!rect_contains(block, lx, ly)) continue;                 /* the first part under the pointer, as a click finds it */
+            int handle = handle_at(block, lx, ly);
+            return handle == 1 ? ARR_CURSOR_LOOP : handle == 2 ? ARR_CURSOR_TRIM : ARR_CURSOR_ARROW;
+        }
+    }
+    return ARR_CURSOR_ARROW;
 }
 
 ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y) {

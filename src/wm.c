@@ -145,6 +145,11 @@ int wm_modal(const Wm *wm) {
     return top && top->modal;
 }
 
+int wm_covers(const Wm *wm, int x, int y) {
+    for (int i = wm->n - 1; i >= 0; i--) if (rect_contains(wm->panels[i]->rect, x, y)) return 1;
+    return 0;
+}
+
 int wm_mouse_down(Wm *wm, void *app, int x, int y) {
     if (wm_modal(wm) && !rect_contains(wm_top(wm)->rect, x, y)) return 1;   /* swallowed: it must be answered first */
     for (int i = wm->n - 1; i >= 0; i--) {

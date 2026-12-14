@@ -183,6 +183,9 @@ void app_open_drum_edit(App *app, int track, int part);
  * by the app, as one undo step. */
 void app_drum_sound_prompt(App *app, int track, int pitch);
 void app_drum_velocity_prompt(App *app, int track, int part, int pitch, int tick);
+/* The pointer's shape for where it is now (an ARR_CURSOR_* value): the arrow everywhere except over the loop and trim
+ * zones at the right end of a part in Arrange, and never over a menu, a window or a dialog. */
+int  app_cursor(const App *app);
 void app_open_list_edit(App *app);
 
 /* Type-in tempo: the text is parsed, clamped to 20..300 and applied (undoable).

@@ -95,6 +95,11 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *view, int 
 ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int mods);
 /* Pointer moved with the button down: updates a drag, and returns AR_LOCATORS while dragging along the ruler. */
 ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y);
+/* The pointer's shape over Arrange at (x, y): the arrow, or, over the right end of a part, the trim cursor (the lower
+ * half: drag to change the part's length) or the loop cursor (the upper half: drag to repeat it). While such a drag is
+ * under way it keeps its cursor wherever the pointer goes. There are no handles drawn on a part: this is how they show. */
+enum { ARR_CURSOR_ARROW = 0, ARR_CURSOR_TRIM, ARR_CURSOR_LOOP, ARR_CURSORS };
+int arrange_cursor(const Arrange *a, const Song *song, int x, int y);
 /* Returns AR_MOVE_PARTS, AR_RESIZE_PARTS or AR_LOOP_PARTS when a drag of parts is dropped somewhere new. */
 ArrangeEvent arrange_mouse_up(Arrange *a, int mods);
 /* While a drag is held near an edge of the parts area, scroll the view by a step and keep the drag following

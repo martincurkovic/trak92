@@ -1791,6 +1791,14 @@ void app_mouse_move(App *app, int x, int y) {
     }
 }
 
+int app_cursor(const App *app) {
+    int held = arrange_cursor(&app->arrange, &app->song, app->mouse_x, app->mouse_y);
+    if (app->arrange.drag == DRAG_LOOP || app->arrange.drag == DRAG_RESIZE) return held;     /* a drag keeps its cursor */
+    if (wm_modal(&app->wm) || app->menubar.open >= 0 || app->mouse_y < MENU_BAR_H) return ARR_CURSOR_ARROW;
+    if (wm_covers(&app->wm, app->mouse_x, app->mouse_y)) return ARR_CURSOR_ARROW;
+    return held;
+}
+
 static int handle_key(App *app, int key, int mods);
 
 int app_key(App *app, int k, int mods) {

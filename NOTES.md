@@ -55,8 +55,9 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
   track list with A / M / C / Track / Chn columns ruled vertically, no row rules,
   selected (record) track drawn inverse, scroll bars on the right and bottom
   (drawn from real state, not interactive yet)
-- a faint dotted bar grid behind the parts, at the bars the ruler labels: lines are
-  drawn as a dot every 6 px so they never compete with the parts
+- a grid behind the parts, from faint to firm (1-bit, so by pattern, not by grey): a dotted line (every other pixel)
+  under each track, a dotted line on each beat (a dot every 4 px, only while a beat is at least 6 px wide), and a solid
+  line at each bar the ruler labels; the parts are drawn over it
 - Chn shows the channel the track's notes use ("Mix" if they differ); channels
   live on notes, `Track.channel` is only the default for an empty track
 - not done: Time Position, Master / Sync buttons, the separate floating transport window
@@ -193,3 +194,11 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
   core kit and what is used. Per-hit velocity is the note's velocity (the book's fixed LV1-4 levels per sound are not
   built): the info line edits it through a prompt, a new hit takes `App.new_velocity` (shared with Key Edit), and the
   block's height shows it.
+- **A part's ends have no drawn handles; the pointer is the affordance.** The two small squares at a part's right corners
+  cluttered short parts and looked like data. The zones are the same (`handle_at`: the upper half of the right end
+  loops, the lower half resizes, and they grow with the track height), but `arrange_cursor` reports which one the
+  pointer is over and `app_cursor` adds the rule that a menu, a window or a modal dialog covers it; during a loop or
+  resize drag the cursor stays whatever the pointer does. The shapes are 1-bit bitmaps in `cursorart.c` (pure, tested
+  as bits), turned into SDL cursors by `main.c`, which swaps the cursor only when the wanted one changes; with no
+  custom-cursor support it falls back to the arrow. A looped part is drawn with its first pass white and its repeats
+  grey (`FACE`), plus a solid line where the pattern restarts, so a loop reads as one thing with a shaded tail.

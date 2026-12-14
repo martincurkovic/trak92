@@ -73,8 +73,9 @@ to copy instead. Dropping below the last track makes a new one, and nothing goes
 the first track. Up / Down choose the track and Left / Right the part (by start time) when no editor is
 open; Delete removes the selected parts. The list scrolls: the wheel (sideways too), the arrows, the
 page areas and the thumbs all work, a drag held at an edge of the parts area scrolls it, and while
-the song plays the view follows it. A faint dotted line at each bar the ruler labels runs behind
-the parts, so empty stretches still read as bars. Double-click a track's name to rename it, or its
+the song plays the view follows it. A grid runs behind the parts so empty stretches still read as
+time: a dotted line under each track, a dotted line on every beat and a solid line at the start of each bar (zoomed
+far out the beats go, and the bars are the ones the ruler labels). Double-click a track's name to rename it, or its
 channel to change it (every note on the track moves to that channel).
 
 | Command | Key | Notes |
@@ -102,18 +103,20 @@ outside the loop jumps to its left end; starting inside it plays on and then wra
 across the loop end is released at it. The Transport menu also has Go to Left / Right Locator.
 
 **Zoom and window size.** View > **Zoom In / Zoom Out** (Cmd+] / Cmd+[) changes how much time Arrange shows, and
-**Taller Tracks / Shorter Tracks** (Cmd+= / Cmd+-) changes the height of the tracks. A bigger track makes a part's end
-handles bigger too, which helps when you are looping or resizing. With Key Edit in front the same two commands zoom
+**Taller Tracks / Shorter Tracks** (Cmd+= / Cmd+-) changes the height of the tracks. A bigger track makes the zones at a part's
+end bigger too, which helps when you are looping or resizing. With Key Edit in front the same two commands zoom
 *its* time axis and its pitch rows (the piano keys get taller), so what you edit is what zooms. All of them step
 through a few fixed sizes, keep what is in the middle of the view there, and stop (and dim) at the ends. Each
 editor window starts at the default zoom; Arrange's is remembered for the next run when **Preferences > Remember the
 Arrange zoom** is ticked (it is to begin with). Key, Drum and List Edit have a **grow box** in their lower right
 corner: drag it to resize the window. Each kind of window comes back at the size you last left it.
 
-**Resizing and looping parts.** Each part has two small handles at its right end. Drag the **lower** one (solid) to
-change the part's length: what a shorter part loses is only hidden, and comes back if you lengthen it again. Drag the
-**upper** one (hollow) to make the part longer by *repeating* it: what it held becomes the pattern, played over and over
-until the new end, with dotted lines showing where it starts over. Dragging a looped part's end changes how many repeats
+**Resizing and looping parts.** Nothing is drawn on a part to grab: the pointer changes instead. Over the **lower** half
+of a part's right end it becomes a bar with arrows, and dragging changes the part's length: what a shorter part loses is
+only hidden, and comes back if you lengthen it again. Over the **upper** half it becomes a circular arrow, and dragging
+makes the part longer by *repeating* it: what it held becomes the pattern, played over and over until the new end. The
+first pass is drawn as the part itself and the repeats in grey, with a line where the pattern starts over. The cursor
+stays as it is for the whole drag, and is the ordinary arrow over menus, windows and dialogs. Dragging a looped part's end changes how many repeats
 there are; editing the part in Key or Drum Edit shows and edits one pass of the pattern, and every repeat follows.
 The end snaps to the Snap grid, and all selected parts change together. Split and Glue turn a loop into real notes
 first (so does **Unloop Parts**). A song (.mtk) keeps loops as they are; an exported MIDI file has none, so they are
