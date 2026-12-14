@@ -6813,8 +6813,19 @@ static void test_arrange_drag_autoscroll(void) {
     for (int i = 0; i < 8; i++) app_update(&app);
     CHECK(app.arrange.scroll_tick > tick0);
     CHECK(app.arrange.drag_dtick > dtick);                                 /* the part follows the view, not just the pointer */
-    app_mouse_up(&app, far, y);
-    CHECK(app.song.tracks[0].parts[0].start > 0);
+
+    /* taken a long way and then pulled back: the view stays where it is (its range does not shrink under the pointer), and the
+     * part is where the pointer is, not back where it began */
+    for (int i = 0; i < 60; i++) app_update(&app);
+    int scrolled = app.arrange.scroll_tick;
+    CHECK(scrolled > 3000);
+    int mid = app.arrange.content.x + 400;
+    app_mouse_move(&app, mid, y);
+    for (int i = 0; i < 4; i++) app_update(&app);
+    CHECK(app.arrange.scroll_tick == scrolled);
+    CHECK(app.arrange.drag_dtick > scrolled - 3000);                       /* the pointer is about (400 - 170) px = 5750 ticks into the view */
+    app_mouse_up(&app, mid, y);
+    CHECK(app.song.tracks[0].parts[0].start > scrolled);
     app_key(&app, SDLK_z, MOD_CMD);
 
     /* the pointer outside the window altogether (past the right edge, or below the last row) scrolls too */

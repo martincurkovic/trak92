@@ -92,6 +92,7 @@ typedef struct {
     ArrangeDrag drag;                 /* a press in progress */
     int press_x, press_y, press_tick, press_row;
     int drag_moved, drag_dtick, drag_dtrack;     /* DRAG_PARTS: where it would drop */
+    int drag_reach;                   /* DRAG_PARTS / RESIZE / LOOP: the furthest end a part has been taken to in this drag */
     int drag_dlength;                 /* DRAG_RESIZE / DRAG_LOOP: how much longer (or shorter) the ends would become;
                                          DRAG_TRIMSTART: how much later the starts would be */
     int ruler_dragged;

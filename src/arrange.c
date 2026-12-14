@@ -28,6 +28,7 @@
 #define PX_PER_TICK_DEFAULT 0.04      /* the zoom steps are in px_zoom_steps; a bar is 76.8 pixels at the default */
 #define DRAG_SLOP 4           /* pixels before a press becomes a drag */
 #define EDGE_PX 12            /* a drag this close to an edge of the view scrolls it */
+#define EDGE_MAX_OVER 40      /* the pointer further out than this does not scroll any faster */
 #define EDGE_STEP 2           /* pixels of scrolling a step, plus half of how far out the pointer is */
 #define HANDLE_W 7            /* a part's right edge at the default height: the upper half loops it, the lower half resizes it */
 #define START_EDGE_W 4        /* the left edge of a part, the whole height, trims its start */
@@ -267,17 +268,20 @@ static int max_first_track(const Arrange *a, const Song *s) {
     return imax(0, s->ntracks + (dragging_parts(a) ? 1 : 0) - imax(1, a->visible_rows));
 }
 static int extent_ticks(const Arrange *a, const Song *s) {          /* how far the scroll bar spans: the song and some room */
-    int end = song_length_ticks(s);
-    if (a->drag_moved && (a->drag == DRAG_PARTS || a->drag == DRAG_RESIZE || a->drag == DRAG_LOOP)) {
-        PartRef refs[ARR_MAX_SEL + 1];
-        int n = arrange_selection(a, s, refs, ARR_MAX_SEL + 1);
-        int delta = a->drag == DRAG_PARTS ? a->drag_dtick : a->drag_dlength;
-        for (int i = 0; i < n; i++) {
-            int at = part_end(&s->tracks[refs[i].track].parts[refs[i].part]) + delta;
-            if (at > end) end = at;
-        }
+    return imax(imax(song_length_ticks(s), a->drag_reach) + 4 * s->ppqn * 4, a->view_ticks);
+}
+/* The furthest a drag has taken a part's end so far. It only grows while the button is down: if the view's range followed the
+ * pointer back, pulling a part back would shrink the range, clamp the view, and move what is under the pointer, so the part
+ * would jump to where it began. */
+static void note_reach(Arrange *a, const Song *s) {
+    if (a->drag != DRAG_PARTS && a->drag != DRAG_RESIZE && a->drag != DRAG_LOOP) return;
+    PartRef refs[ARR_MAX_SEL + 1];
+    int n = arrange_selection(a, s, refs, ARR_MAX_SEL + 1);
+    int delta = a->drag == DRAG_PARTS ? a->drag_dtick : a->drag_dlength;
+    for (int i = 0; i < n; i++) {
+        int at = part_end(&s->tracks[refs[i].track].parts[refs[i].part]) + delta;
+        if (at > a->drag_reach) a->drag_reach = at;
     }
-    return imax(end + 4 * s->ppqn * 4, a->view_ticks);
 }
 static int max_scroll_tick(const Arrange *a, const Song *s) { return imax(0, extent_ticks(a, s) - a->view_ticks); }
 
@@ -791,6 +795,7 @@ static void update_parts_drag(Arrange *a, const Song *song, const Layout *l, int
         if (min_track + a->drag_dtrack < 0) a->drag_dtrack = -min_track;
         if (max_track + a->drag_dtrack > song->ntracks) a->drag_dtrack = song->ntracks - max_track;
     }
+    note_reach(a, song);
 }
 
 /* How much longer (or shorter) a part's end would be: the end follows the tick under the pointer, snapped,
@@ -802,6 +807,7 @@ static void update_end_drag(Arrange *a, const Song *song, int lx) {
     int target = snap_to(end + tick_of(a, lx) - a->press_tick, snap);
     int least = imin(snap, main->length);
     a->drag_dlength = imax(target - end, least - main->length);
+    note_reach(a, song);
 }
 
 /* How much later (or earlier) the starts would be: the start of the part grabbed follows the pointer, snapped, and the whole
@@ -844,10 +850,10 @@ static int edge_scroll(Arrange *a, const Song *song, const Layout *l, int lx, in
     int before_tick = a->scroll_tick, before_track = a->first_track;
     int step = imax(1, (int)(EDGE_STEP / PX_PER_TICK));
     if (lx < NAME_W + EDGE_PX) {
-        int over = NAME_W + EDGE_PX - lx;
+        int over = imin(NAME_W + EDGE_PX - lx, EDGE_MAX_OVER);
         a->scroll_tick -= step + (int)((over / 2) / PX_PER_TICK);
     } else if (lx > l->rows.w - EDGE_PX) {
-        int over = lx - (l->rows.w - EDGE_PX);
+        int over = imin(lx - (l->rows.w - EDGE_PX), EDGE_MAX_OVER);
         a->scroll_tick += step + (int)((over / 2) / PX_PER_TICK);
     }
     if (ly < l->rows.y + EDGE_PX) a->first_track--;
@@ -1118,6 +1124,7 @@ ArrangeEvent arrange_mouse_up(Arrange *a, int mods) {
     a->pressed = -1;
     a->drag = DRAG_NONE;
     a->drag_moved = 0;
+    a->drag_reach = 0;
     a->ruler_dragged = 0;
     a->band = rect_make(0, 0, 0, 0);
     return e;

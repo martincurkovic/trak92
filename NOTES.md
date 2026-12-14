@@ -301,4 +301,4 @@ and a part's left and right edges, and a drag keeps it wherever the pointer goes
 within the part by the same amount: what is before the new start is cut (a note across it is shortened), which is the one trim that
 loses data, and it is undoable like everything else; the right end only hides. Looped parts are made real first. Dragging a part
 to the edge of the Arrange window scrolls it, and while parts are being dragged the scroll range includes where they would land
-and one row below the last track (they are not in the song until dropped, so the song's own length would otherwise stop it).
+and one row below the last track (they are not in the song until dropped, so the song's own length would otherwise stop it). That range is a high-water mark for the drag (`drag_reach`), not the part's current end: if it followed the pointer back, pulling a part back would shrink the range, clamp the view and move the part under the pointer to where it began. Edge-scroll speed stops growing 40 px past the edge.
