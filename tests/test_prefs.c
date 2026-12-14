@@ -24,7 +24,7 @@ int main(void) {
 
     Prefs p;
     prefs_init(&p);
-    CHECK(p.tips == 1 && p.remember_zoom == 1 && p.reverse_scroll == 0 && p.play_last == 0 && p.play_selection == 0 && p.frame_rate == 25);
+    CHECK(p.tips == 1 && p.remember_zoom == 1 && p.reverse_scroll == 0 && p.play_last == 0 && p.play_selection == 0 && p.frame_rate == 25 && p.clock_out == 0);
     CHECK(p.midi_out[0] == 0 && p.midi_in[0] == 0);
     CHECK(p.arrange_zoom == 0 && p.autosave_minutes == 0 && p.nrecent == 0);
 
@@ -42,6 +42,7 @@ int main(void) {
     snprintf(p.midi_out, sizeof p.midi_out, "IAC Driver Bus 1");
     snprintf(p.midi_in, sizeof p.midi_in, "Keystation 49");
     p.frame_rate = 30;
+    p.clock_out = 1;
     p.play_selection = 1;
     p.arrange_zoom = 0.08;
     p.autosave_minutes = 10;
@@ -51,7 +52,7 @@ int main(void) {
     Prefs q;
     prefs_init(&q);
     CHECK(prefs_load(&q, path) == 1);
-    CHECK(q.tips == 0 && q.remember_zoom == 1 && q.reverse_scroll == 1 && q.play_last == 1 && q.play_selection == 1 && q.frame_rate == 30);
+    CHECK(q.tips == 0 && q.remember_zoom == 1 && q.reverse_scroll == 1 && q.play_last == 1 && q.play_selection == 1 && q.frame_rate == 30 && q.clock_out == 1);
     CHECK(strcmp(q.midi_out, "IAC Driver Bus 1") == 0 && strcmp(q.midi_in, "Keystation 49") == 0);
     CHECK(q.arrange_zoom == 0.08 && q.autosave_minutes == 10);
     CHECK(q.nrecent == 2 && strcmp(q.recent[0], "/two/song2.mid") == 0);

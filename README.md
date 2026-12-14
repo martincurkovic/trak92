@@ -91,7 +91,7 @@ page areas and the thumbs all work, a drag held at an edge of the parts area scr
 past the end of the song, and one row below the last track), and while
 the song plays the view follows it. A grid runs behind the parts so empty stretches still read as
 time: a dotted line under each track, a dotted line on every beat and a solid line at the start of each bar (zoomed
-far out the beats go, and the bars are the ones the ruler labels). Drag a track by its name up or down to move it (a bar shows where it will land, and the list scrolls at its edges). Double-click a track's name to rename it, or its
+far out the beats go, and the bars are the ones the ruler labels). Drag a track by its name up or down to move it (a bar shows where it will land, and the list scrolls at its edges); hold Alt as you let go to copy it, with its parts, instead. Double-click a track's name to rename it, or its
 channel to change it (every note on the track moves to that channel).
 
 | Command | Key | Notes |
@@ -123,6 +123,17 @@ them does not mark the song as having unsaved changes), and a MIDI file has no p
 **About:** the diamond at the far left of the menu bar is a menu, as in System 7; its one item, About Miditrak..., names the
 program and its version (`MIDITRAK_VERSION` in `src/app.h`, which the app bundle reads too) and credits the typeface.
 
+**Musical Typing** (Options > Musical Typing) turns the letter keys into a piano: A W S E D F T G Y H U J K O L P are the notes from C (the
+white ones on the home row, the black ones above, as on a keyboard), Z and X move the octave down and up, C and V the velocity. The
+notes play on the selected track's output and go into a recording as if they came from a MIDI keyboard; Space and the digits still
+work, the other letters do nothing (so Q does not quantize), and Esc or the menu item ends it, letting go of what is held. The
+info strip shows `Keys C4 v100` while it is on.
+
+**MIDI clock out** (Options > MIDI Clock Out, off to begin with) makes Miditrak the master for gear that follows a clock: while the song
+plays it sends the timing clock (24 pulses a quarter note, through the tempo map), Start from the beginning, or Song Position and Continue
+from anywhere else (and again each time a cycle goes round), and Stop when you stop. It goes to the default output. Receiving a clock
+(following another sequencer) is not done.
+
 **SMPTE time:** the right of Arrange's info strip shows the song position as time, `SMPTE hh:mm:ss:ff`, worked out through the
 tempo map (so tempo changes count). Options > SMPTE: 24, 25 or 30 fps chooses the frame rate (25 to begin with; kept in the
 preferences file). It is hidden on a window too narrow to fit it beside Snap and Quantize.
@@ -137,7 +148,8 @@ outside the loop jumps to its left end; starting inside it plays on and then wra
 across the loop end is released at it. The Transport menu also has Go to Left / Right Locator, **Play from Last Start** (back to where playing last began, and on from there; handy after you have moved the song position) and **Play from Selection** (from the start of the selected part, the earliest if several, or the part in the front editor). Space and Return still play from where the song is.
 
 **Zoom and window size.** View > **Zoom In / Zoom Out** (Cmd+ + / Cmd+ -) changes how much time Arrange shows (five steps out, down to 32 times the
-default stretch of time, and three in), and
+default stretch of time, and three in; **Zoom to Fit** shows the whole song and a bar of room; Cmd with the wheel zooms the time of
+what is under the pointer, Arrange or a Key Edit, and with Shift as well the rows of the Key Edit), and
 **Taller Tracks / Shorter Tracks** (Shift+Cmd+ + / Shift+Cmd+ -) changes the height of the tracks. A bigger track makes the zones at a part's
 end bigger too, which helps when you are looping or resizing. With Key Edit in front the same two commands zoom
 *its* time axis and its pitch rows (the piano keys get taller), so what you edit is what zooms. All of them step
@@ -330,11 +342,22 @@ Drum Edit, or otherwise the selected part in Arrange (every part of the track if
 "Don't Quantize": notes already within that many ticks of a line are left alone, and the **Swing** amount. Tab moves
 between the fields.
 
+**From the info strip:** the **Rec**, **Snap** and **Quantize** fields along the top of Arrange are pop-up menus: click one and its
+choices drop from it (record mode New Part / Overdub / Replace; the Snap menu; the Quantize menu with its values, strength and swing), so
+none of them needs a trip to the menu bar. Quantize's swing shows after it (`Swing 66%`) while it is on.
+
 **Swing** (Quantize > Swing: Off, 58 or 66 %, or any value from 50 to 74 in Edit Quantize) makes Over, Note-On and
 Iterative Quantize also push every second step of the Quantize value later: the notes on the 2nd, 4th... lines of the grid move
 to Swing % of the way through their pair of steps, so 50 is straight and 66 is a triplet feel (1/8 Quantize, 66 %, gives the
 classic shuffle). It edits the notes (it is part of the same undo step, and quantizing again does not push them further), is not
-saved in the song, and does nothing to notes that did not land exactly on an odd line.
+saved in the song, and does nothing to notes that did not land exactly on an odd line. **Structure > Track Delay...** sets, for the selected track, how many milliseconds (0-500) its gear takes to sound: a synth or interface that
+sounds late. The track with the slowest gear is sent on time and the others are held back to match, so everything is heard together, and
+the song position (the playhead, the metronome's MIDI click, and what you record against it) runs that long after the first message, so
+what you hear lines up with it. It is saved with the song and undoable, and shows in the track's tooltip. 0 for all of them is no change.
+
+**Structure > Track Swing...** gives a track a swing of its own
+(50-74; 0 hands it back to the Quantize menu, 50 keeps it straight whatever the menu says), which the Quantize functions use on that
+track's parts; it is saved with the song and is undoable.
 None of them change note lengths. Each is one undo step (Cmd+Z is also the book's "Undo Quantize"), and
 does nothing, and leaves no undo step, if no note would move.
 
@@ -399,7 +422,7 @@ keyboard, per-sound quantize, the book's four fixed levels per sound, reordering
 |---|---|
 | Key Edit | described above |
 | Drum Edit (Cmd+D) | click a cell to move the cursor there, double-click it to add or remove a hit (as in Key Edit); arrows move the cursor, Space/Return toggles. One row per drum sound, one column per step; the core kit is always shown, or on a Drum Track the sounds of the drum map. The info line shows the sound, the position and the velocity of the hit at the cursor (click the velocity to type one); a hit's block is as tall as its velocity |
-| List Edit (Cmd+L) | arrows move, a digit starts editing the column (Return commits, Esc cancels), Delete removes the row, - / + nudge it one grid step |
+| List Edit (Cmd+L) | the wheel scrolls (three rows a notch, and the list stays where you left it until you press a key or click), arrows move, a digit starts editing the column (Return commits, Esc cancels), Delete removes the row, - / + nudge it one grid step |
 
 ## Layout
 
@@ -517,7 +540,7 @@ Known limits:
   the next play: the running schedule was built from the old song.
 - Key Edit has no lane yet for controllers other than velocity (pitch bend, mod wheel ...), and each new Key Edit
   window opens at the default zoom.
-- The wheel does not scroll List Edit, and there is no merge (Cubase's Ctrl+Alt drag) or toolbox yet in Arrange.
+- There is no merge (Cubase's Ctrl+Alt drag) or toolbox yet in Arrange.
 - Recording while cycling does not play back the earlier passes on the next one (Cubase's
   "Mix cycle" does); the take appears when you stop. There is no Punch cycle mode yet.
 - Tempo and time signature changes have a list (Master Track) but no graphical curve and no markers on the Arrange ruler

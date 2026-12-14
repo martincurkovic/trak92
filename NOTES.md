@@ -356,3 +356,26 @@ track's output each frame. Changing the default output stops playing, mutes thru
 in flight), then reopens. Exact names are matched before substrings, so "Bus 1" does not catch "Bus 10". The menus' own virtual
 ports ("Miditrak in" as a destination, "Miditrak" as a source) are left out of the pickers.
 
+**Output delay compensation** is per track (`Track.latency_ms`, 0-500, the last field appended to TINF as a big-endian u16), because every
+piece of gear has its own: the track with the slowest is sent on time and every other track is *held back* by the difference
+(`dispatcher_prepare_delays`: a small ordered list of held messages, flushed by the dispatcher thread in its wait loop, so
+the schedule, loops and mutes are untouched; what a muted track had waiting is dropped, a stop drops what is waiting and the end of a
+song waits for it). The song position is a clock that starts the slowest latency *after* the first message, so what is heard lines up
+with the position and with what is recorded against it; the MIDI click is held by that much too (it is on the default output, which has no
+latency of its own to make up). The app hands the numbers to the player before each play (`build_latencies`). Swing is per track in the
+same way (`Track.swing`, with the Quantize menu's as the default).
+
+**Pop-up menus** are the ordinary menus opened from somewhere other than their title: `menubar_popup` sets an anchor, and the dropdown drawn from it
+slides back inside the window at its right and bottom edges. The record mode has no menu of its own in the bar, so its three actions live in a
+`hidden` menu ("Record Mode"), which is nowhere in the bar and only ever opened this way; its items share the actions, so the checkmarks
+follow for free. The info strip keeps the rectangles of its three fields from the draw, as the marker tags do. Track swing is the last byte
+appended to the track's TINF (after the output name; 0 is "the Quantize menu's", a value outside 50-74 is refused).
+
+
+- **MIDI clock is scheduled, not generated on the side.** The pulses go into the same `Schedule` as the notes (tagged `CLOCK_TRACK`),
+  so the tempo map places them and they stay on the dispatcher's clock; they bypass mutes, routes and the per-track delay, and
+  go to the default output. Per-track delay does not shift the clock: with delay compensation a device is told "now" while its
+  neighbours sound a little later, which is what a clock slave would see from any sequencer.
+- **Musical Typing sends through the same paths as real input**: the sounding note goes out via the selected track's route, and the same
+  bytes are pushed into the input inbox so recording needs no second way in. A key's note is remembered per key, so an octave
+  change while it is held still ends the right note.

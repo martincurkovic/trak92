@@ -156,12 +156,14 @@ static void send_legacy(MidiOut *m, const uint8_t *msg, int len) {
 unsigned long midiout_count(const MidiOut *m) { return m ? atomic_load(&((MidiOut *)m)->sent) : 0; }
 
 void midiout_send(MidiOut *m, const uint8_t *msg, int len) {
-    if (!m || len < 2 || len > 3) return;
+    if (!m || len < 1 || len > 3) return;
+    if (len == 1 && msg[0] < 0xF8) return;                       /* one byte is only a real-time message (clock, start, stop...) */
     atomic_fetch_add(&m->sent, 1);
     if (g_force_legacy) { send_legacy(m, msg, len); return; }
     if (__builtin_available(macOS 11.0, *)) {
-    /* MIDI 1.0 channel voice message in a Universal MIDI Packet: type 2, group 0. */
-    uint32_t word = 0x20000000u | ((uint32_t)msg[0] << 16) | ((uint32_t)msg[1] << 8) |
+    /* MIDI 1.0 channel voice message in a Universal MIDI Packet: type 2, group 0. System messages (clock, start, stop, song position)
+     * are type 1. */
+    uint32_t word = (msg[0] >= 0xF0 ? 0x10000000u : 0x20000000u) | ((uint32_t)msg[0] << 16) | ((uint32_t)(len > 1 ? msg[1] : 0) << 8) |
                     (len == 3 ? msg[2] : 0u);
     _Alignas(8) uint8_t buffer[256];
     MIDIEventList *list = (MIDIEventList *)buffer;

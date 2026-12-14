@@ -13,10 +13,13 @@ typedef struct Player {
     SinkFn sink;
     void *sink_ud;
     Dispatcher disp;
+    int *latency_ms;          /* set by player_set_latencies */
+    int nlatency;
     SinkRoute *routes;        /* set by player_set_routes */
     int nroutes;
     int playing;
     int metronome;
+    int clock;                /* send MIDI clock (and Start / Continue / Stop) to the default output as the song plays; set before player_play */
     double playhead;          /* ticks; the song position when stopped */
     int start_tick;
     double start_seconds;     /* song_seconds_at(start_tick) */
@@ -46,6 +49,10 @@ void player_set_click_mode(Player *p, int midi, int beep);
 void player_apply_mutes(Player *p, const Song *song);
 /* Where each track plays to (copied; see dispatcher_prepare_routes), used from the next play on. Panic reaches every one of them. */
 void player_set_routes(Player *p, const SinkRoute *routes, int n);
+/* How long each track's hardware takes to sound, in milliseconds (copied; used from the next play on). The tracks with the slowest
+ * gear are sent on time and the others held back to match, and the song position runs that long after the first message, so what
+ * is heard lines up with the position, the click and anything recorded against them. */
+void player_set_latencies(Player *p, const int *milliseconds, int n);
 /* Change the default sink (the output), while stopped. */
 void player_set_sink(Player *p, SinkFn sink, void *ud);
 int  player_track_silenced(const Player *p, int track);

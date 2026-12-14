@@ -39,9 +39,11 @@ typedef struct {
     int left, right;        /* locators, in ticks */
     const Marker *markers;  /* named markers, sorted by tick (drawn as tags at the top of the ruler), or NULL */
     int nmarkers;
+    const char *typing_text;    /* "Keys C4 v100" while Musical Typing is on, else NULL */
     const char *time_text;  /* the SMPTE readout for the song position ("00:00:01:12"), or NULL */
     int midi_in_lit, midi_out_lit;   /* the lamps at the left of the transport bar */
     const char *snap, *quant;   /* "1/16", "1/8T": shown in the info strip */
+    int swing;                  /* Quantize's swing, 50 (straight) to 74: shown after Quantize when it is on */
     struct Tips *tips;      /* where to register hover help, or NULL */
     const int *cue;         /* cue points in ticks, -1 where unset (CUE_POINTS of them), or NULL */
     int ncue;
@@ -54,13 +56,15 @@ typedef struct {
 
 typedef enum {
     AR_NONE, AR_TOGGLE_MUTE, AR_BUTTON, AR_EDIT_TEMPO, AR_EDIT_SIGNATURE, AR_OPEN_PART,
-    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_NEW_PART_AT, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS, AR_TRIM_PARTS, AR_MOVE_TRACK,
+    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_NEW_PART_AT, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS, AR_TRIM_PARTS, AR_MOVE_TRACK, AR_OPEN_MENU,
 } ArrangeEventKind;
 /* index: the track, or the button; part: for AR_OPEN_PART, a double-click on a part.
  * AR_SEEK: a click on the ruler, to song position `tick`. AR_LOCATORS: dragging along the
  * ruler, which sets the locators to tick..tick2 (snapped to beats, tick < tick2).
  * AR_LOCATORS: also from dragging one flag of the pair on its own, the other staying where it is.
- * AR_MOVE_TRACK: a track was dragged by its name in the list: track `index` goes to place `tick` (the others shift).
+ * AR_MOVE_TRACK: a track was dragged by its name in the list: track `index` goes to place `tick` (the others shift); tick2 is 1 for a copy
+ * (Alt held when released), which leaves the original where it is.
+ * AR_OPEN_MENU: a click on a field of the info strip: index 0 Rec (record mode), 1 Snap, 2 Quantize; tick, tick2 where its pop-up menu drops from.
  * AR_NEW_PART_AT: a double-click on empty space in track `index`, at song position `tick`: make a part there.
  * AR_MOVE_PARTS: the selected parts were dragged by `tick` ticks and `tick2` tracks; index is 1 to copy
  * (Alt held when released). AR_RESIZE_PARTS / AR_LOOP_PARTS: the selected parts' ends were dragged by `tick` ticks (from
@@ -102,6 +106,7 @@ typedef struct {
     int marker_tick[MARKER_MAX];      /* and where each is */
     int nmarker_rects;
     int track_from, track_to;         /* DRAG_TRACK: the track held, and the place it would take */
+    Rect info_field[3];               /* the Rec, Snap and Quantize fields of the info strip as last drawn (content-relative) */
     int loc_left, loc_right;          /* the locators as last drawn (ticks; right <= left: none shown), so a press on a flag can find it */
     int drag_reach;                   /* DRAG_PARTS / RESIZE / LOOP: the furthest end a part has been taken to in this drag */
     int drag_dlength;                 /* DRAG_RESIZE / DRAG_LOOP: how much longer (or shorter) the ends would become;
@@ -148,6 +153,8 @@ int  arrange_set_row_height(Arrange *a, int delta);
 /* Zoom in (delta > 0) or out (delta < 0) along time by one step, keeping what is in the middle of the view there.
  * Returns 1 if the zoom changed. */
 int  arrange_zoom_time(Arrange *a, int delta);
+/* The closest zoom at which the whole song (and a bar of room) fits the window, scrolled to the start. 1 if the zoom changed. */
+int  arrange_zoom_fit(Arrange *a, const Song *song);
 /* 1 if a step that way exists (for dimming the menu). */
 int  arrange_can_zoom_time(const Arrange *a, int delta);
 /* The current time zoom in pixels per tick, and setting it to the step nearest `ppt` (for preferences). */

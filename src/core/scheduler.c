@@ -1,4 +1,5 @@
 #include "scheduler.h"
+#include <math.h>
 
 #include "bars.h"
 
@@ -176,6 +177,27 @@ int schedule_add_clicks(Schedule *s, const Song *song, int start_tick, int end_t
     return 1;
 }
 
+int schedule_add_clock(Schedule *s, const Song *song, int start_tick, int end_tick, int with_start) {
+    double origin = song_seconds_at(song, start_tick);
+    double step = song->ppqn / 24.0;
+    if (with_start) {
+        if (start_tick <= 0) {
+            if (!push(s, 0.0, (Event){start_tick, 1, {0xFA, 0, 0}}, CLOCK_TRACK)) return 0;
+        } else {
+            int sixteenths = (int)(start_tick / (song->ppqn / 4.0));
+            if (sixteenths > 16383) sixteenths = 16383;
+            if (!push(s, 0.0, (Event){start_tick, 3, {0xF2, (uint8_t)(sixteenths & 0x7F), (uint8_t)((sixteenths >> 7) & 0x7F)}}, CLOCK_TRACK)) return 0;
+            if (!push(s, 0.0, (Event){start_tick, 1, {0xFB, 0, 0}}, CLOCK_TRACK)) return 0;
+        }
+    }
+    for (long k = (long)ceil(start_tick / step - 1e-9);; k++) {
+        double tick = k * step;
+        if (tick >= end_tick) break;
+        if (!push(s, song_seconds_at(song, tick) - origin, (Event){(int)tick, 1, {0xF8, 0, 0}}, CLOCK_TRACK)) return 0;
+    }
+    return 1;
+}
+
 void click_settings_init(ClickSettings *c) {
     *c = (ClickSettings){9, 76, 112, 77, 72};
 }
@@ -232,8 +254,47 @@ static void send_for(Dispatcher *d, int track, const uint8_t *msg, int len) {
     else d->sink(d->sink_ud, msg, len);
 }
 
+/* Messages held back so that a track whose hardware is quick sounds together with one whose hardware is slow: each waits `delay` seconds
+ * after it was due. Kept in the order they were held (so one track's stay in order) and sent from the dispatcher thread, in its wait loop. */
+#define PENDING_MAX 4096
+typedef struct Delayed { double due; int track; uint8_t b[3]; int len; } Delayed;
+
+static void send_now(Dispatcher *d, int track, const uint8_t *msg, int len) {
+    if (track < 0) d->sink(d->sink_ud, msg, len);              /* the MIDI click */
+    else send_for(d, track, msg, len);
+}
+
+/* Send what is due (all of it, if `all`), keeping the rest in order; the due time of the next one still held, or a very large number. */
+static double flush_delayed(Dispatcher *d, double now, int all) {
+    double next = 1e300;
+    int keep = 0;
+    for (int i = 0; i < d->npending; i++) {
+        Delayed *h = &d->pending[i];
+        if (all || h->due <= now + DISPATCH_EARLY) send_now(d, h->track, h->b, h->len);
+        else { if (h->due < next) next = h->due; d->pending[keep++] = *h; }
+    }
+    d->npending = keep;
+    return next;
+}
+
+static void send_after_delay(Dispatcher *d, int track, const uint8_t *msg, int len) {
+    double wait = track < 0 ? d->click_delay : track < d->ndelay ? d->delay[track] : 0.0;
+    if (wait > 0 && d->pending && d->npending < PENDING_MAX && len <= 3) {
+        Delayed *h = &d->pending[d->npending++];
+        h->due = clock_now() + wait;
+        h->track = track;
+        h->len = len;
+        memcpy(h->b, msg, (size_t)len);
+        return;
+    }
+    send_now(d, track, msg, len);
+}
+
 /* Release everything a track has sounding. Its scheduled endings will then be skipped. */
 static void release_held(Dispatcher *d, int track) {
+    int keep = 0;                                              /* what the track still had waiting to be sent is dropped: its notes would hang */
+    for (int i = 0; i < d->npending; i++) if (d->pending[i].track != track) d->pending[keep++] = d->pending[i];
+    d->npending = keep;
     uint8_t *h = d->held + (size_t)track * HELD_PER_TRACK;
     for (int ch = 0; ch < 16; ch++)
         for (int pitch = 0; pitch < 128; pitch++) {
@@ -261,8 +322,9 @@ static void sync_mutes(Dispatcher *d) {
  * started, and a silenced track's note-on is never started. */
 static void send_item(Dispatcher *d, const Timed *it) {
     int t = it->track;
+    if (t == CLOCK_TRACK) { d->sink(d->sink_ud, it->msg.b, it->msg.len); return; }       /* MIDI clock: the default output, on time */
     if (t < 0) {                                              /* the click: no track, so no mute applies; MIDI, beep or both */
-        if (atomic_load(&d->click_midi)) d->sink(d->sink_ud, it->msg.b, it->msg.len);
+        if (atomic_load(&d->click_midi)) send_after_delay(d, -1, it->msg.b, it->msg.len);
         if (atomic_load(&d->click_beep) && d->click_sink) {
             /* The beep hears a canonical click (note 76 on the first beat of a bar, 77 on the others),
              * whatever notes the MIDI click was given in the Metronome dialog. */
@@ -289,7 +351,7 @@ static void send_item(Dispatcher *d, const Timed *it) {
             (*h)++;
         }
     }
-    send_for(d, t, it->msg.b, it->msg.len);
+    send_after_delay(d, t, it->msg.b, it->msg.len);
 }
 
 /* Sleep until `due` (a clock_now value), spinning the last stretch. 0 if stopped first. */
@@ -297,8 +359,10 @@ static int wait_until(Dispatcher *d, double due) {
     for (;;) {
         if (atomic_load(&d->stop_flag)) return 0;
         double now = clock_now();
+        double next = d->npending ? flush_delayed(d, now, 0) : 1e300;      /* what was held back and is due now goes first */
         if (now >= due - DISPATCH_EARLY) return 1;
-        double wait = due - now - DISPATCH_EARLY - DISPATCH_SPIN;
+        double target = next < due ? next : due;
+        double wait = target - now - DISPATCH_EARLY - DISPATCH_SPIN;
         /* Sleep in short slices so stop is noticed within ~2 ms; inside the spin margin, just loop. */
         if (wait > 0) {
             if (d->nmute) sync_mutes(d);                       /* a muted track's held notes end without waiting for its next event */
@@ -329,6 +393,11 @@ static void *dispatch_thread(void *arg) {
         double pass = d->origin + d->first_len;
         while (wait_until(d, pass) && run_pass(d, d->loop.items, d->loop.n, pass)) pass += d->loop_len;
     }
+    while (d->npending && !atomic_load(&d->stop_flag)) {          /* what is still held back is sent, if the play was not stopped */
+        double next = flush_delayed(d, clock_now(), 0);
+        if (d->npending) sleep_seconds(next - clock_now() > 0.002 ? 0.002 : 0.0005);
+    }
+    d->npending = 0;
     atomic_store(&d->done, 1);
     return NULL;
 }
@@ -384,6 +453,24 @@ void dispatcher_prepare_routes(Dispatcher *d, const SinkRoute *routes, int n) {
     d->nroute = n;
 }
 
+void dispatcher_prepare_delays(Dispatcher *d, const double *seconds, int n, double click_seconds) {
+    if (d->started) return;
+    free(d->delay); free(d->pending);
+    d->delay = NULL; d->pending = NULL; d->ndelay = 0; d->npending = 0; d->click_delay = 0;
+    int any = click_seconds > 0;
+    for (int i = 0; seconds && i < n; i++) if (seconds[i] > 0) any = 1;
+    if (!any) return;
+    d->pending = malloc(PENDING_MAX * sizeof *d->pending);
+    if (n > 0 && seconds) d->delay = malloc((size_t)n * sizeof *d->delay);
+    if (!d->pending || (n > 0 && seconds && !d->delay)) {          /* out of memory: no delays */
+        free(d->delay); free(d->pending);
+        d->delay = NULL; d->pending = NULL;
+        return;
+    }
+    if (d->delay) { memcpy(d->delay, seconds, (size_t)n * sizeof *d->delay); d->ndelay = n; }
+    d->click_delay = click_seconds > 0 ? click_seconds : 0;
+}
+
 void dispatcher_set_mute(Dispatcher *d, int track, int muted) {
     if (track >= 0 && track < d->nmute) atomic_store(&d->mute[track], muted != 0);
 }
@@ -400,6 +487,7 @@ int dispatcher_start(Dispatcher *d, Schedule *schedule, double origin) {
 int dispatcher_start_loop(Dispatcher *d, Schedule *first, Schedule *loop,
                           double first_len, double loop_len, double origin) {
     if (d->started) return 0;                 /* join first */
+    d->npending = 0;
     if (d->held) memset(d->held, 0, (size_t)d->nmute * 2 * HELD_PER_TRACK);    /* a fresh play: nothing is sounding */
     for (int t = 0; t < d->nmute; t++) d->seen[t] = atomic_load(&d->mute[t]);
     d->schedule = *first;
@@ -430,6 +518,8 @@ void dispatcher_destroy(Dispatcher *d) {
     d->mute = NULL; d->seen = NULL; d->held = NULL; d->nmute = 0;
     free(d->route);
     d->route = NULL; d->nroute = 0;
+    free(d->delay); free(d->pending);
+    d->delay = NULL; d->pending = NULL; d->ndelay = 0; d->npending = 0;
 }
 
 void dispatcher_join(Dispatcher *d) {

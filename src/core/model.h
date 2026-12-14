@@ -73,6 +73,8 @@ typedef struct {
     int mute;
     int solo;                    /* while any track is soloed, only the soloed ones sound */
     int drum;                    /* a Drum Track: what it plays goes through the song's drum map */
+    int latency_ms;              /* how long this track's hardware takes to sound, 0-500: its MIDI is sent that much early */
+    int swing;                   /* the swing Quantize gives this track, 50-74 percent; 0: whatever the Quantize menu has */
     char port[NAME_MAX_LEN];     /* the MIDI output it plays to, by the name the system gives it; "" is the default output */
     PlayParams play;             /* play parameters for every part of the track */
     Part *parts; int nparts, cparts;

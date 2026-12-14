@@ -9,6 +9,7 @@
 void menubar_init(MenuBar *m) {
     memset(m, 0, sizeof *m);
     m->open = -1;
+    m->anchor_y = -1;
 }
 
 Menu *menubar_add(MenuBar *m, const char *title) {
@@ -64,6 +65,7 @@ void menubar_draw_bar(MenuBar *m, Fb *fb, int width) {
 
     int x = 16;
     for (int i = 0; i < m->n; i++) {
+        if (m->menus[i].hidden) { m->title[i] = rect_make(0, 0, 0, 0); continue; }
         if (m->menus[i].title[0] == 0) {                       /* the diamond menu, at the far left whichever place it has in the list */
             Rect r = rect_make(0, 1, 16, MENU_BAR_H - 3);
             m->title[i] = r;
@@ -105,6 +107,9 @@ void menubar_draw_drop(MenuBar *m, Fb *fb, int mouse_x, int mouse_y) {
         if (it->checked) has_checks = 1;
     }
     Rect box = rect_make(m->title[m->open].x, MENU_BAR_H, widest, height);
+    if (m->anchor_y >= 0 && m->anchor_menu == m->open) { box.x = m->anchor_x; box.y = m->anchor_y; }
+    if (box.y + box.h + 1 > fb->h) box.y = fb->h - box.h - 1;          /* a pop-up near the bottom slides up rather than run off */
+    if (box.y < MENU_BAR_H) box.y = MENU_BAR_H;
     if (box.x + box.w + 1 > fb->w) box.x = fb->w - box.w - 1;        /* a menu near the right edge slides left rather than run off */
     if (box.x < 0) box.x = 0;
     m->drop = box;
@@ -147,7 +152,8 @@ int menubar_press(MenuBar *m, int x, int y, int *action) {
     if (y < MENU_BAR_H) {
         for (int i = 0; i < m->n; i++)
             if (rect_contains(m->title[i], x, y)) {
-                m->open = (m->open == i) ? -1 : i;
+                m->open = (m->open == i && m->anchor_y < 0) ? -1 : i;
+                m->anchor_y = -1;
                 return 1;
             }
         if (m->open >= 0) { m->open = -1; return 1; }
@@ -170,5 +176,18 @@ int menubar_press(MenuBar *m, int x, int y, int *action) {
 void menubar_motion(MenuBar *m, int x, int y) {
     if (m->open < 0 || y >= MENU_BAR_H) return;
     for (int i = 0; i < m->n; i++)
-        if (rect_contains(m->title[i], x, y)) m->open = i;
+        if (rect_contains(m->title[i], x, y) && !m->menus[i].hidden) { m->open = i; m->anchor_y = -1; }
+}
+
+int menubar_find(const MenuBar *m, const char *title) {
+    for (int i = 0; i < m->n; i++) if (strcmp(m->menus[i].title, title) == 0) return i;
+    return -1;
+}
+
+void menubar_popup(MenuBar *m, int index, int x, int y) {
+    if (index < 0 || index >= m->n) return;
+    m->open = index;
+    m->anchor_menu = index;
+    m->anchor_x = x;
+    m->anchor_y = y;
 }

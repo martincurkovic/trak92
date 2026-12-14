@@ -58,7 +58,14 @@ static void test_tracks(void) {
     s = make();
     s.tracks[0].mute = 1;
     int before = total_notes(&s);
+    s.tracks[0].drum = 1;
+    s.tracks[0].swing = 66;
+    s.tracks[0].latency_ms = 40;
+    s.tracks[0].play.transpose = 3;
+    snprintf(s.tracks[0].port, sizeof s.tracks[0].port, "Synth A");
     CHECK(arr_duplicate_track(&s, 0) == 1 && s.ntracks == 4);
+    CHECK(s.tracks[1].drum == 1 && s.tracks[1].swing == 66 && s.tracks[1].latency_ms == 40 && s.tracks[1].play.transpose == 3);
+    CHECK(strcmp(s.tracks[1].port, "Synth A") == 0);                          /* a copy is the same kind of track, on the same output */
     CHECK(strcmp(s.tracks[1].name, "A copy") == 0 && s.tracks[1].nparts == 2 && s.tracks[1].mute);
     CHECK(total_notes(&s) == before + 4);
     s.tracks[1].parts[0].notes[0].pitch = 1;                             /* the copy is deep */

@@ -47,13 +47,16 @@ int    picker_selected(const Panel *p);             /* the row chosen (or highli
 
 /* -- Preferences ------------------------------------------------------------- */
 
-/* Hover help, remembering the Arrange zoom, reversing the scroll direction, and the auto-save interval, with OK and Cancel. */
-Panel *prefsdialog_new(int canvas_w, int canvas_h, int tips, int remember_zoom, int reverse_scroll, int play_last, int play_selection,
-                       int autosave_minutes);
+/* The settings the dialog edits: 1/0 for the five switches, 0-30 minutes of auto save (0 off). */
+typedef struct {
+    int tips, remember_zoom, reverse_scroll, play_last, play_selection;
+    int autosave_minutes;
+} PrefsValues;
+
+Panel *prefsdialog_new(int canvas_w, int canvas_h, const PrefsValues *current);
 int    prefsdialog_result(const Panel *p);          /* 0 while open, 1 OK, -1 cancelled */
-/* The answers, once answered (or while open): 1/0 for the five switches, 0-30 for the minutes. */
-void   prefsdialog_values(const Panel *p, int *tips, int *remember_zoom, int *reverse_scroll, int *play_last, int *play_selection,
-                          int *autosave_minutes);
+/* The answers, once answered (or while open), brought into range. */
+void   prefsdialog_values(const Panel *p, PrefsValues *out);
 
 /* -- Part Info ---------------------------------------------------------------- */
 

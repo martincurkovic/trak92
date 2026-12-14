@@ -2388,6 +2388,64 @@ static void test_swing(void) {
     app_close(&app);
 }
 
+/* A track's own swing: the Quantize on that track uses it instead of the menu's; one undo step; 50 is "straight" even when the menu swings. */
+static void test_track_swing(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    int t[] = {5, 123, 244, 361};
+    int pitches[] = {60, 62, 64, 65};
+    set_bass(&app, t, pitches, 4);
+    CHECK(app.song.tracks[1].swing == 0 && app.swing == 50);
+    int depth = app.history.npast;
+
+    app_action(&app, A_TRACK_SWING);
+    CHECK(wm_modal(&app.wm));
+    type(&app, "66");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[1].swing == 66 && app.history.npast == depth + 1);
+    app_key(&app, SDLK_w, 0);                                              /* the menu has no swing: the track's own is used */
+    CHECK(ticks_are(bass_part(&app), (int[]){0, 158, 240, 398}, 4));
+    app_key(&app, SDLK_z, MOD_CMD);
+    app_key(&app, SDLK_z, MOD_CMD);                                        /* quantize, then the swing setting */
+    CHECK(app.song.tracks[1].swing == 0);
+    app_key(&app, SDLK_z, MOD_CMD | MOD_SHIFT);
+    CHECK(app.song.tracks[1].swing == 66);
+
+    /* the track's value wins over the menu's, either way: 58 in the menu, 66 on the track; and 50 on the track is straight */
+    app_action(&app, A_SWING0 + 1);
+    set_bass(&app, t, pitches, 4);
+    app_key(&app, SDLK_w, 0);
+    CHECK(ticks_are(bass_part(&app), (int[]){0, 158, 240, 398}, 4));
+    app_key(&app, SDLK_z, MOD_CMD);
+    app_action(&app, A_TRACK_SWING);
+    type(&app, "50");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[1].swing == 50);
+    app_key(&app, SDLK_w, 0);
+    CHECK(ticks_are(bass_part(&app), (int[]){0, 120, 240, 360}, 4));
+    app_key(&app, SDLK_z, MOD_CMD);
+
+    /* 0 hands it back to the menu; a number out of range is brought in; Escape changes nothing; a track without swing follows the menu */
+    app_action(&app, A_TRACK_SWING);
+    type(&app, "0");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[1].swing == 0);
+    app_key(&app, SDLK_w, 0);
+    CHECK(ticks_are(bass_part(&app), (int[]){0, 139, 240, 379}, 4));                  /* the menu's 58% */
+    app_action(&app, A_TRACK_SWING);
+    type(&app, "99");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[1].swing == SWING_MAX);
+    app_action(&app, A_TRACK_SWING);
+    type(&app, "60");
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(app.song.tracks[1].swing == SWING_MAX);
+    fb_free(&fb);
+    app_close(&app);
+}
+
 static void test_quantize(void) {
     App app;
     Fb fb = {0};
@@ -3017,7 +3075,7 @@ static void test_tracks_and_parts(void) {
     app_draw(&app, &fb);
     Menu *st = &app.menubar.menus[7];
     CHECK(strcmp(st->title, "Structure") == 0);
-    CHECK(st->items[10].disabled);                                     /* Repeat Parts with nothing selected */
+    CHECK(menu_item(&app, A_REPEAT)->disabled);                        /* Repeat Parts with nothing selected */
     CHECK(app.menubar.menus[1].items[3].disabled && !app.menubar.menus[1].items[5].disabled);   /* Cut off, Paste on */
 
     /* structure changes close part editors; recording blocks them all */
@@ -7562,7 +7620,7 @@ static void test_about(void) {
     app_mouse_up(&app, 7, 8);
     CHECK(app.menubar.open == diamond);
     app_draw(&app, &fb);
-    CHECK(app.menubar.drop.x == 0 && app.menubar.n == 10);
+    CHECK(app.menubar.drop.x == 0 && app.menubar.n == 11);                    /* the pop-up menu for the record mode is one of them, unseen */
     app_key(&app, SDLK_ESCAPE, 0);
     CHECK(app.menubar.open == -1);
 
@@ -7760,6 +7818,296 @@ static void test_track_output_display(void) {
     for (int y = y1 + app.arrange.row_h - 8; y < y1 + app.arrange.row_h - 3; y++)
         for (int x = c.x + 50; x < c.x + 130; x++) if (fb.px[y * fb.w + x] != WHITE) none++;
     CHECK(none < 3);
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* The Rec, Snap and Quantize fields of Arrange's info strip are pop-up menus: they drop from the field, and choose as the menus do. */
+static void test_info_strip_menus(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    Rect c = app.arrange.content;
+    CHECK(app.arrange.info_field[0].w > 0 && app.arrange.info_field[1].w > 0 && app.arrange.info_field[2].w > 0);
+
+    /* Rec: three modes, the current one ticked; choosing one sets it and closes the menu */
+    Rect rec = app.arrange.info_field[0];
+    CHECK(app.rec_mode == REC_MERGE);
+    app_mouse_down(&app, c.x + rec.x + 20, c.y + 6);
+    app_mouse_up(&app, c.x + rec.x + 20, c.y + 6);
+    CHECK(app.menubar.open >= 0 && strcmp(app.menubar.menus[app.menubar.open].title, "Record Mode") == 0);
+    app_draw(&app, &fb);
+    CHECK(app.menubar.drop.x == c.x + rec.x && app.menubar.drop.y == c.y + rect_bottom(rec));          /* from the field, not the menu bar */
+    CHECK(app.menubar.menus[app.menubar.open].items[1].checked && !app.menubar.menus[app.menubar.open].items[0].checked);
+    Rect item = app.menubar.item_rect[2];                                    /* Replace */
+    app_mouse_down(&app, item.x + 8, item.y + 4);
+    app_mouse_up(&app, item.x + 8, item.y + 4);
+    CHECK(app.rec_mode == REC_REPLACE && app.menubar.open == -1);
+
+    /* Snap and Quantize: their own menus, dropping from the field; a click on the field again, or away, closes it */
+    Rect snap = app.arrange.info_field[1], quant = app.arrange.info_field[2];
+    CHECK(rect_right(snap) <= quant.x + 4 && quant.x > snap.x);
+    app_mouse_down(&app, c.x + snap.x + 6, c.y + 6);
+    CHECK(app.menubar.open >= 0 && strcmp(app.menubar.menus[app.menubar.open].title, "Snap") == 0);
+    app_draw(&app, &fb);
+    CHECK(app.menubar.drop.x == c.x + snap.x);
+    item = app.menubar.item_rect[3];                                         /* 1/8 */
+    app_mouse_down(&app, item.x + 8, item.y + 4);
+    CHECK(app.snap.division == 8 && app.menubar.open == -1);
+    app_draw(&app, &fb);
+    app_mouse_down(&app, c.x + app.arrange.info_field[2].x + 6, c.y + 6);
+    CHECK(strcmp(app.menubar.menus[app.menubar.open].title, "Quantize") == 0);
+    app_mouse_down(&app, c.x + 300, c.y + 300);                              /* away: closes, and that click does nothing else */
+    CHECK(app.menubar.open == -1);
+
+    /* a pop-up near the bottom or right of a small window is slid back into it, and the strip shows the swing when it is on */
+    app_action(&app, A_SWING0 + 2);
+    app_draw(&app, &fb);
+    Fb small = {0};
+    fb_resize(&small, MIN_CANVAS_W, MIN_CANVAS_H);
+    app_draw(&app, &small);
+    app_mouse_down(&app, app.arrange.content.x + app.arrange.info_field[2].x + 6, 6);
+    app_draw(&app, &small);
+    CHECK(app.menubar.open >= 0 && app.menubar.drop.x >= 0 && rect_right(app.menubar.drop) + 1 <= small.w && rect_bottom(app.menubar.drop) + 1 <= small.h);
+    app_key(&app, SDLK_ESCAPE, 0);
+    fb_free(&small);
+
+    /* not while recording */
+    app.recording = 1;
+    app_mouse_down(&app, c.x + rec.x + 20, c.y + 6);
+    CHECK(app.menubar.open == -1);
+    app.recording = 0;
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* Track Delay: how long a track's gear takes to sound, per track, saved with the song; the slowest is sent on time and the rest held back. */
+static void test_track_delay(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app.tips.delay = 0.0;
+    app_draw(&app, &fb);
+    CHECK(app.song.tracks[3].latency_ms == 0);
+    app.arrange.selected = 3;
+    int depth = app.history.npast;
+
+    app_action(&app, A_TRACK_DELAY);
+    CHECK(wm_modal(&app.wm));
+    type(&app, "120");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[3].latency_ms == 120 && app.history.npast == depth + 1);
+    app_action(&app, A_TRACK_DELAY);
+    type(&app, "120");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.history.npast == depth + 1);                                 /* the same number: no undo step */
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.song.tracks[3].latency_ms == 0);
+    app_key(&app, SDLK_z, MOD_CMD | MOD_SHIFT);
+    CHECK(app.song.tracks[3].latency_ms == 120);
+    app_action(&app, A_TRACK_DELAY);
+    type(&app, "999");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[3].latency_ms == 500);                           /* the most there is */
+    app_action(&app, A_TRACK_DELAY);
+    type(&app, "30");
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(app.song.tracks[3].latency_ms == 500);
+
+    /* the next play hands every track's number to the player, and the slowest one decides when the position begins */
+    app.song.tracks[1].latency_ms = 200;
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.player.playing && app.player.nlatency == app.song.ntracks);
+    CHECK(app.player.latency_ms[3] == 500 && app.player.latency_ms[1] == 200 && app.player.latency_ms[0] == 0);
+    app_key(&app, SDLK_SPACE, 0);
+
+    /* it shows in the track's tooltip with its swing and output */
+    app.song.tracks[3].swing = 62;
+    snprintf(app.song.tracks[3].port, NAME_MAX_LEN, "Drum Machine");
+    app_draw(&app, &fb);
+    const char *tip = tip_at(&app, &fb, app.arrange.content.x + 70, row_py(&app, 3));
+    CHECK(has(tip, "Plays to Drum Machine") && has(tip, "Swing 62%") && has(tip, "Delay 500 ms"));
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* The wheel in List Edit, Cmd+wheel zoom in Arrange and Key Edit, Zoom to Fit, and Alt-dragging a track to copy it. */
+static void test_small_conveniences(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+
+    /* List Edit: the wheel scrolls three rows a notch and the list stays where the wheel put it, until a key or a click */
+    app_action(&app, A_LIST_EDIT);
+    Panel *lp = wm_find(&app.wm, PANEL_LIST);
+    ListEdit *l = lp->data;
+    app_draw(&app, &fb);
+    CHECK(l->first == 0 && !l->scrolled);
+    Rect lc = chrome_content(lp->rect);
+    app_wheel(&app, lc.x + 40, lc.y + 60, 0, -2);
+    CHECK(l->first == 6 && l->scrolled);
+    app_draw(&app, &fb);
+    CHECK(l->first == 6 && l->selected == 0);                               /* the selection is out of view, and the list did not snap back */
+    app_wheel(&app, lc.x + 40, lc.y + 60, 0, 1);
+    CHECK(l->first == 3);
+    app_wheel(&app, lc.x + 40, lc.y + 60, 0, 50);
+    CHECK(l->first == 0);                                                    /* held at the top */
+    app_wheel(&app, lc.x + 40, lc.y + 60, 0, -2000);
+    app_draw(&app, &fb);
+    CHECK(l->first > 0 && l->first < 2000);                                  /* and at the bottom */
+    app_key(&app, SDLK_UP, 0);                                              /* a key hands it back to the selection */
+    app_draw(&app, &fb);
+    CHECK(!l->scrolled && l->first <= l->selected);
+    wm_remove(&app.wm, lp);
+
+    /* Cmd+wheel zooms Arrange's time (the wheel alone scrolls), and a Key Edit under the pointer zooms its own */
+    app_draw(&app, &fb);
+    double ppt = app.arrange.px_per_tick;
+    app_set_mods(&app, MOD_CMD);
+    app_wheel(&app, app.arrange.content.x + 400, app.arrange.content.y + 200, 0, 1);
+    CHECK(app.arrange.px_per_tick > ppt);
+    app_wheel(&app, app.arrange.content.x + 400, app.arrange.content.y + 200, 0, -1);
+    app_wheel(&app, app.arrange.content.x + 400, app.arrange.content.y + 200, 0, -1);
+    CHECK(app.arrange.px_per_tick < ppt);
+    app_set_mods(&app, 0);
+    double now = app.arrange.px_per_tick;
+    app_wheel(&app, app.arrange.content.x + 400, app.arrange.content.y + 200, 0, 1);
+    CHECK(app.arrange.px_per_tick == now);
+    app_open_key_edit(&app, 0, 0);
+    Panel *kp = wm_find(&app.wm, PANEL_KEY);
+    KeyEdit *k = kp->data;
+    app_draw(&app, &fb);
+    double kz = k->px_per_tick;
+    int krow = k->row_h;
+    Rect kc = chrome_content(kp->rect);
+    app_set_mods(&app, MOD_CMD);
+    app_wheel(&app, kc.x + 200, kc.y + 120, 0, 1);
+    CHECK(k->px_per_tick > kz && app.arrange.px_per_tick == now);          /* Key Edit's time, not Arrange's */
+    app_set_mods(&app, MOD_CMD | MOD_SHIFT);
+    app_wheel(&app, kc.x + 200, kc.y + 120, 0, 1);
+    CHECK(k->row_h > krow);                                                 /* with Shift, its rows */
+    app_set_mods(&app, 0);
+    wm_remove(&app.wm, kp);
+
+    /* Zoom to Fit: the whole song and a bar of room, from the start; a longer song fits at a coarser zoom */
+    app_action(&app, A_ZOOM_FIT);
+    int want = song_length_ticks(&app.song) + app.song.ppqn * 4;
+    CHECK(app.arrange.view_ticks >= want && app.arrange.scroll_tick == 0);
+    double fit = app.arrange.px_per_tick;
+    CHECK(fit * 2 > 0 && (app.arrange.px_per_tick >= 0.04 || app.arrange.view_ticks >= want));
+    track_add_part(&app.song.tracks[0], 400000, 4000, "far");
+    app_draw(&app, &fb);
+    app_action(&app, A_ZOOM_FIT);
+    CHECK(app.arrange.px_per_tick < fit && app.arrange.scroll_tick == 0);
+
+    /* Alt-dragging a track by its name copies it instead of moving it */
+    app_draw(&app, &fb);
+    int nx = app.arrange.content.x + 60, depth = app.history.npast, count = app.song.ntracks;
+    app.arrange.last_name_time = 0;
+    app_set_mods(&app, MOD_ALT);
+    app_mouse_down(&app, nx, row_py(&app, 1));
+    app_mouse_move(&app, nx, row_py(&app, 3));
+    app_mouse_up(&app, nx, row_py(&app, 3));
+    app_set_mods(&app, 0);
+    CHECK(app.song.ntracks == count + 1 && app.history.npast == depth + 1);
+    CHECK(strcmp(app.song.tracks[1].name, "Bass") == 0 && strcmp(app.song.tracks[4].name, "Bass copy") == 0);   /* the original stays, a copy lands below Drums */
+    CHECK(app.song.tracks[4].nparts == app.song.tracks[1].nparts && app.arrange.selected == 4);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.song.ntracks == count);
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* Musical Typing: A W S E D F T G Y H U J K are a piano on the computer keyboard; Z X octave, C V velocity; it plays and it records. */
+static void test_musical_typing(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app.player.sink = capture_sink;
+    app_draw(&app, &fb);
+    CHECK(!app.typing && !menu_item(&app, A_TYPING)->checked);
+    CHECK(!app.prefs.clock_out && !menu_item(&app, A_CLOCK_OUT)->checked);
+    app_action(&app, A_CLOCK_OUT);
+    app_draw(&app, &fb);
+    CHECK(app.prefs.clock_out && menu_item(&app, A_CLOCK_OUT)->checked);
+    app_action(&app, A_CLOCK_OUT);
+    CHECK(!app.prefs.clock_out);
+    app_key(&app, SDLK_a, 0);                                              /* off: A is nothing in particular */
+    CHECK(g_nsent == 0 || g_sent[g_nsent - 1][0] != 0x90);
+    g_nsent = 0;
+
+    app_action(&app, A_TYPING);
+    app_draw(&app, &fb);
+    CHECK(app.typing && menu_item(&app, A_TYPING)->checked);
+    app.arrange.selected = 1;                                              /* the bass: channel 2 */
+    CHECK(app_key(&app, SDLK_a, 0) == 1);
+    CHECK(g_nsent == 1 && g_sent[0][0] == 0x91 && g_sent[0][1] == 60 && g_sent[0][2] == 100);
+    app_key(&app, SDLK_a, 0);                                              /* a key held is not struck again */
+    CHECK(g_nsent == 1);
+    app_key(&app, SDLK_w, 0);                                              /* a black key: C sharp */
+    CHECK(g_nsent == 2 && g_sent[1][1] == 61);
+    app_key_up(&app, SDLK_a);
+    CHECK(g_nsent == 3 && g_sent[2][0] == 0x81 && g_sent[2][1] == 60);
+    app_key_up(&app, SDLK_a);                                              /* no second off */
+    CHECK(g_nsent == 3);
+
+    /* the octave and velocity keys; a note ends as the note it began, even if the octave moved while it was held */
+    app_key(&app, SDLK_x, 0);
+    app_key(&app, SDLK_k, 0);                                              /* K is the C an octave above A: 72 + 12 */
+    CHECK(g_sent[g_nsent - 1][1] == 84);
+    app_key(&app, SDLK_z, 0); app_key(&app, SDLK_z, 0);
+    app_key_up(&app, SDLK_k);
+    CHECK(g_sent[g_nsent - 1][0] == 0x81 && g_sent[g_nsent - 1][1] == 84);
+    app_key(&app, SDLK_c, 0);
+    app_key(&app, SDLK_d, 0);
+    CHECK(g_sent[g_nsent - 1][2] == 84 && g_sent[g_nsent - 1][1] == 52);   /* octave 3: D is 50... E is 52 */
+    app_key(&app, SDLK_v, 0); app_key(&app, SDLK_v, 0); app_key(&app, SDLK_v, 0);
+    app_key(&app, SDLK_f, 0);
+    CHECK(g_sent[g_nsent - 1][2] == 127);
+    app_key_up(&app, SDLK_d); app_key_up(&app, SDLK_f); app_key_up(&app, SDLK_w);
+
+    /* the other letters are not shortcuts now (Q would quantize), Space still plays, and Esc ends it, letting go of what is held */
+    int depth = app.history.npast;
+    app_key(&app, SDLK_q, 0);
+    CHECK(app.history.npast == depth);
+    app_key(&app, SDLK_g, 0);
+    int before = g_nsent;
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(!app.typing && g_nsent == before + 1 && (g_sent[g_nsent - 1][0] & 0xF0) == 0x80);
+    app_draw(&app, &fb);
+    CHECK(!menu_item(&app, A_TYPING)->checked);
+    app_key(&app, SDLK_g, 0);                                              /* off again: nothing is sounded */
+    CHECK(g_nsent == before + 1);
+
+    /* with the toggle in the menu, off while holding: the held notes end then too */
+    app_action(&app, A_TYPING);
+    app_key(&app, SDLK_h, 0);
+    int held = g_nsent;
+    app_action(&app, A_TYPING);
+    CHECK(g_nsent == held + 1 && (g_sent[g_nsent - 1][0] & 0xF0) == 0x80);
+
+    /* recording from the keys: armed, playing, a note held a moment becomes a part on the selected track */
+    app_action(&app, A_TYPING);
+    app_update(&app);                                                      /* what was typed before is not part of the take */
+    app.rec_mode = REC_NEW;
+    app.armed = 1;
+    app.arrange.selected = 0;
+    int parts = app.song.tracks[0].nparts;
+    app.player.playhead = 7680;                                            /* past the end of the demo's parts */
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.recording);
+    sleep_ms(200);
+    app_key(&app, SDLK_j, 0);
+    sleep_ms(300);
+    app_key_up(&app, SDLK_j);
+    sleep_ms(100);
+    app_update(&app);
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(!app.recording && app.song.tracks[0].nparts == parts + 1);
+    const Part *rec = &app.song.tracks[0].parts[app.song.tracks[0].nparts - 1];
+    CHECK(rec->nnotes == 1 && rec->notes[0].pitch == (app.typing_octave + 1) * 12 + 11 && rec->notes[0].velocity == app.typing_velocity);
     fb_free(&fb);
     app_close(&app);
 }
@@ -8231,8 +8579,9 @@ int main(int argc, char **argv) {
     if (WANT("tkeys")) test_transport_keys();
     if (WANT("playopts")) test_play_options();
     if (WANT("markers")) test_markers();
-    if (WANT("ports")) { test_midi_ports(); test_track_output_display(); }
+    if (WANT("ports")) { test_midi_ports(); test_track_output_display(); test_track_delay(); }
     if (WANT("about")) test_about();
+    if (WANT("typing")) test_musical_typing();
     if (WANT("prefs")) test_preferences();
     if (WANT("mute")) test_mute_and_undo(&app, &fb);
     if (WANT("selection")) test_selection_and_menus(&app, &fb);
@@ -8256,8 +8605,8 @@ int main(int argc, char **argv) {
     if (WANT("arrdrag")) test_arrange_drag();
     if (WANT("arrscroll")) test_arrange_scrolling();
     if (WANT("arrtracks")) test_tracks_and_parts();
-    if (WANT("snap")) { test_snap(); test_auto_snap(); }
-    if (WANT("quantize")) { test_quantize(); test_swing(); }
+    if (WANT("snap")) { test_snap(); test_auto_snap(); test_info_strip_menus(); }
+    if (WANT("quantize")) { test_quantize(); test_swing(); test_track_swing(); }
     if (WANT("equant")) test_edit_quantize();
     if (WANT("tips")) { test_tooltips(); test_tooltip_timing(); }
     if (WANT("beep")) test_beep_settings();
@@ -8278,7 +8627,7 @@ int main(int argc, char **argv) {
     if (WANT("kzoom")) test_keyedit_zoom();
     if (WANT("edgescroll")) test_edge_scroll();
     if (WANT("grid")) test_arrange_bar_grid();
-    if (WANT("look")) { test_part_look(); test_part_shadow_and_dashes(); test_loop_handle_floor(); test_part_inversion(); test_part_name_clipped(); test_shorten_ghost_visible(); test_adjacent_notes(); test_band_survives_scrolling(); test_region_flags(); test_smpte(); test_track_drag(); }
+    if (WANT("look")) { test_part_look(); test_part_shadow_and_dashes(); test_loop_handle_floor(); test_part_inversion(); test_part_name_clipped(); test_shorten_ghost_visible(); test_adjacent_notes(); test_band_survives_scrolling(); test_region_flags(); test_smpte(); test_track_drag(); test_small_conveniences(); }
     if (WANT("cursor")) test_part_cursor();
     if (WANT("cycle")) { test_locators_and_cycle(); test_locator_flags(); }
     if (WANT("cyclerun")) test_cycle_playback();

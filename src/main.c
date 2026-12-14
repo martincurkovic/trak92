@@ -4,7 +4,7 @@
  *   miditrak --midi NAME                   send to the destination matching NAME
  *   miditrak --midi-in NAME                record from the source matching NAME
  *   miditrak --list-midi                   list MIDI destinations and sources, then exit
- *   miditrak --shot out.bmp [WxH] [N] [key] [drum] [list] [open] [save] [ask] [metro] [prefs] [master] [punch] [inspector] [tempo] [sig] [position] [partinfo] [drumsound] [tall] [zoomin] [zoomout] [autosnap] [selpart] [quantize] [picker] [keyzoom] [hover=X,Y]
+ *   miditrak --shot out.bmp [WxH] [N] [key] [drum] [list] [open] [save] [ask] [metro] [prefs] [master] [punch] [inspector] [tempo] [sig] [position] [partinfo] [drumsound] [tall] [zoomin] [zoomout] [autosnap] [selpart] [quantize] [picker] [popup] [keyzoom] [hover=X,Y]
  *                                           render one frame to a BMP, no window: size, menu N open,
  *                                           windows opened first (editors, file dialogs, the unsaved-changes alert)
  *   miditrak --bench                       time drawing, presenting and live-resize steps */
@@ -99,6 +99,7 @@ static int shot(const char *file, const char *path, int w, int h, int menu, int 
     if (editors & 1024) app_action(&app, A_PREFS);
     if (editors & 2048) app_open_master(&app);
     if (editors & 8192) { app.arrange.selected_part = 0; app_open_inspector(&app); }
+    if (editors & 16777216) { app_draw(&app, &fb); menubar_popup(&app.menubar, menubar_find(&app.menubar, "Quantize"), app.arrange.content.x + app.arrange.info_field[2].x, app.arrange.content.y + app.arrange.info_field[2].h); app.swing = 66; }   /* popup: the Quantize pop-up */
     if (editors & 4194304) app_action(&app, A_EDIT_QUANTIZE);
     if (editors & 8388608) { snprintf(app.song.tracks[1].port, NAME_MAX_LEN, "IAC Driver Bus 1"); app_action(&app, A_TRACK_OUTPUT); }   /* picker: a track with an output, and its dialog */
     if (editors & 16384) app_tempo_prompt(&app, -1);                                     /* the prompts and Part Info, to check their text fits */
@@ -201,6 +202,7 @@ int main(int argc, char **argv) {
                 else if (strcmp(argv[j], "tempo") == 0) editors |= 16384;
                 else if (strcmp(argv[j], "quantize") == 0) editors |= 4194304;
                 else if (strcmp(argv[j], "picker") == 0) editors |= 8388608;
+                else if (strcmp(argv[j], "popup") == 0) editors |= 16777216;
                 else if (strcmp(argv[j], "sig") == 0) editors |= 32768;
                 else if (strcmp(argv[j], "position") == 0) editors |= 65536;
                 else if (strcmp(argv[j], "partinfo") == 0) editors |= 131072;
@@ -286,6 +288,9 @@ int main(int argc, char **argv) {
                 app_key(&app, e.key.keysym.sym, mods);
                 break;
             }
+            case SDL_KEYUP:
+                app_key_up(&app, e.key.keysym.sym);
+                break;
             case SDL_MOUSEMOTION:
                 screen_to_logical(&screen, e.motion.x, e.motion.y, &lx, &ly);
                 app_mouse_move(&app, lx, ly);

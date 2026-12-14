@@ -84,8 +84,9 @@ reference only: describe what Cubase does, write our own code.
   locator then bar 1, 1 / 2 locators (Shift sets), 3-8 cue points (Shift stores), 9 last stop, `/` cycle.
   The top-row digits stay the nine cue points. `(` / `)` are Shift+9/0 on a Mac keyboard, so rewind and
   fast forward remain on the transport buttons.
-- [ ] **MIDI clock out + Song Position Pointer**, then clock **in** to follow another
-  machine [chapter 17, "Synchronization"]. **M** / **L**
+- [x] **MIDI clock out + Song Position Pointer** (Options > MIDI Clock Out; Start / Continue / Stop too).
+- [ ] MIDI clock **in**, to follow another machine [chapter 17, "Synchronization"]. **L**
+- [x] Musical Typing: the letter keys as a piano (Options menu). Still to do: key-up length shown while recording.
 - [x] **Tempo changes over time** ["The Master Track"]: the Master Track window lists them (add at the song position,
   edit, move, delete), the Tempo field follows the song position, all undoable and saved in the .mtk. Still to do: a
   graphical tempo curve, tempo markers on the Arrange ruler, the book's Master on/off switch. **S** / **M**
@@ -112,8 +113,8 @@ reference only: describe what Cubase does, write our own code.
 - [x] **Part resize and looping** by dragging the lower / upper right corner of a part (non-destructive; Unloop Parts).
 - [x] **Part mute** (Structure > Mute Parts; a muted part is still saved in a MIDI file, the mute itself is not).
 - [x] **Resizable editor windows** (grow box; each kind remembers its size) and **zoom in Arrange** (time, and track height).
-- [ ] Arrange zoom: add a zoom-to-fit and zoom with the mouse wheel (it is remembered in the preferences now). **S**
-- [ ] **Move and copy tracks by dragging** in the list (there are menu commands). **S**
+- [x] Arrange zoom: Zoom to Fit and Cmd+wheel (remembered in the preferences). **S**
+- [x] **Move and copy tracks by dragging** in the list (Alt copies). **S**
 - [x] **Inspector** [4.1-4.2]: non-destructive *play parameters* per track and part, applied at playback (and to an
   exported MIDI file), never to the stored data: Transpose, Velocity (offset), Compression (%), Length (%) and Delay
   (ticks; notes can't leave the part), typed in a floating Inspector window that follows the Arrange selection, saved
@@ -145,7 +146,7 @@ reference only: describe what Cubase does, write our own code.
 - [ ] **Toolbox**: pencil, eraser, scissors, glue, paintbrush (draw a run of notes). **M**
 - [ ] **Step input** from the keyboard: play a note, it is entered and the cursor advances. **M**
 - [ ] **Edit loop** and **realtime correction** (hear the loop while you edit). **M**
-- [ ] **Auditioning**: hear a note when you click it or the piano keys. **S**
+- [x] **Auditioning**: hear a sound when you press a piano key or a drum name. **S**
 
 ## Quantizing [chapter 15]
 
@@ -165,7 +166,7 @@ reference only: describe what Cubase does, write our own code.
 - [ ] List Edit: **display filter** (hide event types), **insert** an event, and the
   event types it should know: controller, pitch bend, channel / poly pressure, program
   change, text, mute and stop events ["The event list"]. **M**
-- [ ] List Edit: wheel scrolling, shift-select. **S**
+- [x] List Edit: wheel scrolling. Still to do: shift-select. **S**
 - [x] **Drum Map** [11.5]: per-sound input note, output note, channel and name, saved with the song (.mtk); a Drum
   Track flag; the map applied at play and export; converting a Drum Track back to MIDI (In / Out notes).
   - [ ] **Step input** from the keyboard (play a drum, it is entered and the cursor advances), and MIDI-in

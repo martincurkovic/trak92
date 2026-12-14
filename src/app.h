@@ -71,7 +71,10 @@ enum { A_FPS24 = 240, A_FPS25, A_FPS30 };
 
 /* Transport > Markers. Rename and Delete act on the marker at the song position (click its tag in the ruler to go there). */
 /* The diamond menu at the left of the menu bar. */
-enum { A_ABOUT = 260, A_MIDI_OUTPUT, A_MIDI_INPUT, A_TRACK_OUTPUT };
+/* Options > Musical Typing: the letter keys play notes on the selected track (and record, when recording). */
+enum { A_TYPING = 280 };
+
+enum { A_ABOUT = 260, A_MIDI_OUTPUT, A_MIDI_INPUT, A_TRACK_OUTPUT, A_TRACK_SWING, A_TRACK_DELAY, A_ZOOM_FIT, A_CLOCK_OUT };
 
 enum { A_MARKER_ADD = 250, A_MARKER_RENAME, A_MARKER_DELETE, A_MARKER_NEXT, A_MARKER_PREV };
 
@@ -96,6 +99,10 @@ typedef struct App {
     Wm wm;                      /* the floating editor windows over Arrange */
     int preview_track;          /* the track the sounding preview note belongs to, so its note-off goes to the same output */
     int preview_on, preview_pitch, preview_channel;   /* a note being auditioned from a keyboard or a drum name (see app_preview_note) */
+    int typing;                 /* Musical Typing is on */
+    int typing_octave, typing_velocity;   /* the octave A is the C of (C4 is middle C: note 60), and the velocity of what is typed */
+    int typing_pitch[128];      /* per key (its ASCII code): the note it started, or -1, so a key up ends the right one even after an octave change */
+    int typing_track;           /* the track the held notes belong to */
     int click_midi, click_beep; /* the metronome sounds as a MIDI note, as a beep, or both */
     ClickSettings click;        /* the MIDI click's channel, notes and velocities (the Metronome dialog) */
     int beep_accent_hz, beep_normal_hz;   /* the beep's pitch on the first beat of a bar, and on the others */
@@ -194,6 +201,8 @@ void app_wheel(App *app, int x, int y, int dx, int dy);   /* dy > 0: scroll up, 
 void app_set_mods(App *app, int mods);      /* the platform layer reports the modifier keys before mouse events */
 /* mods: MOD_CMD / MOD_SHIFT. Returns 1 if handled. */
 int  app_key(App *app, int key, int mods);
+/* A key came up: ends the note Musical Typing started with it. */
+void app_key_up(App *app, int key);
 
 /* Has the song changed since it was opened or saved? (Undo and redo count as changes,
  * so undoing back to the saved state still asks: wrong in the safe direction.) */

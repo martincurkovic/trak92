@@ -737,7 +737,127 @@ static void test_routes(void) {
     dispatcher_destroy(&d);
 }
 
+/* Per-track delays: a track's messages are held back by its own number of seconds, in order, the click by its own, and what a muted track
+ * had waiting is dropped, not sent late. */
+static void test_delays(void) {
+    double secs[] = {0.00, 0.05, 0.30, 0.35, 0.38, 0.40, 0.40};
+    uint8_t msgs[][3] = {{0x90, 60, 100}, {0x90, 70, 100}, {0x80, 60, 0}, {0x90, 62, 100}, {0x99, 76, 100}, {0x80, 62, 0}, {0x80, 70, 0}};
+    int tracks[] = {0, 1, 0, 0, -1, 0, 1};
+    Dispatcher d;
+    dispatcher_init(&d, mlog_sink, NULL);
+    dispatcher_prepare_mutes(&d, (uint8_t[]){0, 0}, 2);
+    dispatcher_prepare_delays(&d, (double[]){0.10, 0.0}, 2, 0.20);          /* track 0 100 ms, track 1 none, the click 200 ms */
+    m_n = 0;
+    Schedule sc = timed_events(secs, (const uint8_t (*)[3])msgs, tracks, 7);
+    double origin = clock_now() + 0.01;
+    CHECK(dispatcher_start(&d, &sc, origin));
+    sleep_ms(900);
+    dispatcher_join(&d);
+    CHECK(m_n == 7);                                                         /* nothing lost at the end: what was held is sent before it is done */
+    for (int i = 0; i < m_n; i++) {
+        double due = m_msg[i][1] == 70 ? (m_msg[i][0] == 0x90 ? 0.05 : 0.40) : 0;
+        (void)due;
+    }
+    int at60 = -1, at70 = -1, atclick = -1, at62on = -1, at60off = -1;
+    for (int i = 0; i < m_n; i++) {
+        if (m_msg[i][0] == 0x90 && m_msg[i][1] == 60) at60 = i;
+        if (m_msg[i][0] == 0x90 && m_msg[i][1] == 70) at70 = i;
+        if (m_msg[i][0] == 0x99) atclick = i;
+        if (m_msg[i][0] == 0x90 && m_msg[i][1] == 62) at62on = i;
+        if (m_msg[i][0] == 0x80 && m_msg[i][1] == 60) at60off = i;
+    }
+    CHECK(m_when[at60] - origin > 0.08 && m_when[at60] - origin < 0.16);          /* track 0: 0.00 + 0.10 */
+    CHECK(m_when[at70] - origin > 0.03 && m_when[at70] - origin < 0.09);          /* track 1: on time, 0.05 */
+    CHECK(m_when[atclick] - origin > 0.53 && m_when[atclick] - origin < 0.65);    /* the click: 0.38 + 0.20 */
+    CHECK(at60 < at60off && at60off < at62on + 1);                                /* one track's messages stay in order */
+    CHECK(m_when[at60off] - origin > 0.37 && m_when[at62on] - origin > 0.43);
+
+    /* a track silenced while it has messages waiting: they are dropped, and its note ends */
+    dispatcher_prepare_mutes(&d, (uint8_t[]){0, 0}, 2);
+    dispatcher_prepare_delays(&d, (double[]){0.0, 0.30}, 2, 0);
+    m_n = 0;
+    sc = timed_events(secs, (const uint8_t (*)[3])msgs, tracks, 7);
+    CHECK(dispatcher_start(&d, &sc, clock_now() + 0.01));
+    sleep_ms(150);                                                           /* 70's note-on (due at 0.05, held until 0.35) is waiting */
+    dispatcher_set_mute(&d, 1, 1);
+    sleep_ms(700);
+    dispatcher_join(&d);
+    CHECK(count_msg(0x90, 70) == 0);                                         /* never sounded: dropped */
+    CHECK(count_msg(0x80, 70) <= 1);                                         /* (a note-off for a note whose start was waiting is harmless) */
+
+    /* stopping drops what is waiting rather than sending it late */
+    dispatcher_prepare_mutes(&d, (uint8_t[]){0, 0}, 2);
+    dispatcher_prepare_delays(&d, (double[]){0.5, 0.5}, 2, 0);
+    m_n = 0;
+    sc = timed_events(secs, (const uint8_t (*)[3])msgs, tracks, 7);
+    CHECK(dispatcher_start(&d, &sc, clock_now() + 0.01));
+    sleep_ms(200);
+    dispatcher_stop(&d);
+    dispatcher_join(&d);
+    int before = m_n;
+    sleep_ms(500);
+    CHECK(m_n == before && count_msg(0x90, 60) == 0);
+    dispatcher_destroy(&d);
+}
+
+static int a_n[2];
+static void any_sink(void *ud, const uint8_t *msg, int len) { (void)msg; (void)len; a_n[(int)(intptr_t)ud]++; }
+
+/* MIDI clock: 24 a quarter note through the tempo map, with Start, or Song Position and Continue when it starts partway. */
+static void test_clock(void) {
+    Song s;
+    song_init(&s, 480);
+    s.tempos[0].bpm = 120.0;
+    Schedule sc = {0};
+    CHECK(schedule_add_clock(&sc, &s, 0, 1920, 1));                       /* one bar */
+    CHECK(sc.n == 1 + 96);
+    CHECK(sc.items[0].msg.len == 1 && sc.items[0].msg.b[0] == 0xFA && near(sc.items[0].seconds, 0.0) && sc.items[0].track == CLOCK_TRACK);
+    int clocks = 0;
+    for (int i = 1; i < sc.n; i++) { if (sc.items[i].msg.b[0] == 0xF8 && sc.items[i].msg.len == 1 && sc.items[i].track == CLOCK_TRACK) clocks++; }
+    CHECK(clocks == 96);
+    CHECK(fabs(sc.items[1].seconds - 0.0) < 1e-9 && fabs(sc.items[2].seconds - 0.5 / 24) < 1e-9 && fabs(sc.items[96].seconds - 95 * 0.5 / 24) < 1e-9);
+    schedule_free(&sc);
+
+    /* from partway: Song Position (in sixteenths: 960 ticks = 8) and Continue, then the clock from the next pulse on */
+    CHECK(schedule_add_clock(&sc, &s, 960, 1920, 1));
+    CHECK(sc.items[0].msg.b[0] == 0xF2 && sc.items[0].msg.len == 3 && sc.items[0].msg.b[1] == 8 && sc.items[0].msg.b[2] == 0);
+    CHECK(sc.items[1].msg.b[0] == 0xFB && sc.items[2].msg.b[0] == 0xF8 && near(sc.items[2].seconds, 0.0));
+    CHECK(sc.n == 2 + 48);
+    schedule_free(&sc);
+    CHECK(schedule_add_clock(&sc, &s, 10, 100, 0));                      /* between two pulses: the next one is 10 ticks on; and no start message */
+    CHECK(sc.items[0].msg.b[0] == 0xF8 && fabs(sc.items[0].seconds - (20 - 10) * 0.5 / 480) < 1e-9);
+    schedule_free(&sc);
+    CHECK(schedule_add_clock(&sc, &s, 0, 0, 0) && sc.n == 0);
+
+    /* a slower tempo from the second beat stretches the pulses */
+    CHECK(song_add_tempo(&s, 480, 60.0));
+    CHECK(schedule_add_clock(&sc, &s, 0, 960, 0));
+    CHECK(sc.n == 48 && fabs(sc.items[24].seconds - 0.5) < 1e-9 && fabs(sc.items[25].seconds - (0.5 + 1.0 / 24)) < 1e-9);
+    schedule_free(&sc);
+    song_free(&s);
+
+    /* the dispatcher sends clock to the default sink, not to a track's route, and a muted track does not silence it */
+    Dispatcher d;
+    dispatcher_init(&d, any_sink, (void *)(intptr_t)0);
+    dispatcher_prepare_mutes(&d, (uint8_t[]){1}, 1);
+    SinkRoute routes[1] = {{any_sink, (void *)(intptr_t)1}};
+    dispatcher_prepare_routes(&d, routes, 1);
+    memset(a_n, 0, sizeof a_n);
+    Schedule c = {0};
+    c.items = malloc(2 * sizeof *c.items);
+    c.n = c.cap = 2;
+    c.items[0] = (Timed){0.00, {0, 1, {0xF8, 0, 0}}, 0, CLOCK_TRACK, 0};
+    c.items[1] = (Timed){0.02, {0, 1, {0xF8, 0, 0}}, 1, CLOCK_TRACK, 0};
+    CHECK(dispatcher_start(&d, &c, clock_now() + 0.01));
+    sleep_ms(150);
+    dispatcher_join(&d);
+    CHECK(a_n[0] == 2 && a_n[1] == 0);
+    dispatcher_destroy(&d);
+}
+
 int main(void) {
+    test_clock();
+    test_delays();
     test_routes();
     test_click_settings();
     test_click_routing();

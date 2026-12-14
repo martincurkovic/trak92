@@ -1,4 +1,5 @@
 #include "mtk.h"
+#include "quantize.h"                                   /* SWING_MIN, SWING_MAX */
 
 #include <limits.h>
 #include <math.h>
@@ -176,6 +177,8 @@ uint8_t *mtk_write(const Song *song, const MtkMarks *marks, size_t *size) {
         put8(&b, (track->mute ? 1 : 0) | (track->solo ? 2 : 0) | (track->drum ? 4 : 0));
         put_string(&b, track->name);
         put_string(&b, track->port);                             /* appended: the output it plays to (empty: the default) */
+        put8(&b, track->swing >= SWING_MIN && track->swing <= SWING_MAX ? track->swing : 0);   /* appended: its own swing (0: the Quantize menu's) */
+        put16(&b, (uint32_t)(track->latency_ms < 0 ? 0 : track->latency_ms > 500 ? 500 : track->latency_ms));   /* appended: its output's delay */
         end(&b, at);
         write_play(&b, "TPLY", &track->play);
         for (int p = 0; p < track->nparts; p++) write_part(&b, &track->parts[p]);
@@ -321,6 +324,17 @@ static int read_track(Span in, Song *song, int *parts_left, const char **err) {
             if (!read_name(&body, &pos, track->name)) FAIL("truncated track name");
             if (pos < body.n && !read_name(&body, &pos, track->port)) FAIL("truncated track output");
             for (char *c = track->port; *c; c++) if ((unsigned char)*c < 32) *c = ' ';
+            if (pos < body.n) {
+                int sw = body.p[pos++];
+                if (sw != 0 && (sw < SWING_MIN || sw > SWING_MAX)) FAIL("a track's swing is out of range");
+                track->swing = sw;
+            }
+            if (pos + 2 <= body.n) {
+                int ms = (body.p[pos] << 8) | body.p[pos + 1];
+                pos += 2;
+                if (ms > 500) FAIL("a track's output delay is out of range");
+                track->latency_ms = ms;
+            }
         } else if (is(tag, "TPLY")) {
             if (!read_play(body, song->ppqn, &track->play, err)) return 0;
         } else if (is(tag, "PART")) {

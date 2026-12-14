@@ -21,12 +21,15 @@ typedef struct {
     const char *title;
     MenuItem items[MENU_MAX_ITEMS];
     int n;
+    int hidden;                         /* not in the bar: opened only as a pop-up from somewhere else */
 } Menu;
 
 typedef struct {
     Menu menus[MENU_MAX];
     int n;
     int open;                           /* index of the open menu, or -1 */
+    int anchor_menu;                    /* the menu that anchor belongs to */
+    int anchor_x, anchor_y;             /* where the open menu drops from, when it was opened from a field, not its title (anchor_y < 0: its title) */
     Rect title[MENU_MAX];
     Rect item_rect[MENU_MAX_ITEMS];
     int item_index[MENU_MAX_ITEMS];     /* into menus[open].items */
@@ -49,6 +52,10 @@ void menubar_draw_drop(MenuBar *m, Fb *fb, int mouse_x, int mouse_y);
 /* Returns 1 if the click belonged to the menus. *action is set (nonzero) when
  * an item was chosen. */
 int  menubar_press(MenuBar *m, int x, int y, int *action);
+/* The index of the menu with this title, or -1. */
+int  menubar_find(const MenuBar *m, const char *title);
+/* Open menu `index` as a pop-up with its top-left corner at (x, y), as from a field in the window. */
+void menubar_popup(MenuBar *m, int index, int x, int y);
 /* While a menu is open, sliding across the bar switches menus. */
 void menubar_motion(MenuBar *m, int x, int y);
 

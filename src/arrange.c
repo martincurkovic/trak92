@@ -402,6 +402,20 @@ void arrange_step_part(Arrange *a, const Song *song, int delta) {
 
 /* -- the whole window ----------------------------------------------------- */
 
+int arrange_zoom_fit(Arrange *a, const Song *song) {
+    int want = song_length_ticks(song) + song->ppqn * 4;                    /* the song, and a bar of room after it */
+    int pick = 0;
+    for (int i = 0; i < NTIME_ZOOMS; i++) {                                /* the finest zoom that still shows all of it */
+        int view = (int)((a->content.w - SCROLL_W - NAME_W) / TIME_ZOOMS[i]);
+        if (view >= want) pick = i;
+    }
+    int changed = TIME_ZOOMS[pick] != ppt(a) || a->scroll_tick != 0;
+    a->px_per_tick = TIME_ZOOMS[pick];
+    a->view_ticks = imax(1, (int)((a->content.w - SCROLL_W - NAME_W) / a->px_per_tick));
+    a->scroll_tick = 0;
+    return changed;
+}
+
 int arrange_can_zoom_time(const Arrange *a, int delta) {
     int at = 0;
     for (int i = 0; i < NTIME_ZOOMS; i++) if (TIME_ZOOMS[i] <= ppt(a) * 1.001) at = i;
@@ -540,12 +554,25 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
     p_text(p, NAME_W + 4, 4, "Rec", BLACK, 1);
     p_text(p, NAME_W + 4 + text_width("Rec", 1) + 8, 4, REC_NAMES[v->rec_mode], BLACK, 1);
     p_vline(p, NAME_W + 149, 0, INFO_H - 1, BLACK);
+    a->info_field[0] = rect_make(NAME_W, 0, 149, INFO_H - 1);                  /* each of the three is a pop-up menu when clicked */
+    a->info_field[1] = a->info_field[2] = rect_make(0, 0, 0, 0);
     int info_end = NAME_W + 156;                                               /* where the text in the strip ends so far */
     if (v->snap && v->quant) {
-        char grids[40];
-        snprintf(grids, sizeof grids, "Snap %s   Quantize %s", v->snap, v->quant);
-        p_text(p, NAME_W + 156, 4, grids, BLACK, 1);
-        info_end += text_width(grids, 1);
+        char snap_t[24], quant_t[40];
+        snprintf(snap_t, sizeof snap_t, "Snap %s", v->snap);
+        if (v->swing > 50) snprintf(quant_t, sizeof quant_t, "Quantize %s  Swing %d%%", v->quant, v->swing);
+        else snprintf(quant_t, sizeof quant_t, "Quantize %s", v->quant);
+        int sx = NAME_W + 156, qx = sx + text_width(snap_t, 1) + text_width("   ", 1);
+        p_text(p, sx, 4, snap_t, BLACK, 1);
+        p_text(p, qx, 4, quant_t, BLACK, 1);
+        a->info_field[1] = rect_make(sx - 3, 0, text_width(snap_t, 1) + 6, INFO_H - 1);
+        a->info_field[2] = rect_make(qx - 3, 0, text_width(quant_t, 1) + 6, INFO_H - 1);
+        info_end = qx + text_width(quant_t, 1);
+    }
+    if (v->typing_text) {                                                      /* Musical Typing: the octave and velocity, in the middle of the strip */
+        int tx = info_end + 14;
+        p_text(p, tx, 4, v->typing_text, BLACK, 1);
+        info_end = tx + text_width(v->typing_text, 1);
     }
     if (v->time_text) {                                                        /* the SMPTE readout, at the right, when there is room */
         char t[40];
@@ -654,9 +681,13 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         pen_tip(p, rect_make(COL_NAME - 3, l.header.y, COL_CHN - COL_NAME + 3, list_h), tip_text(TIP_ARR_COL_NAME));
         for (int row = 0; row < a->visible_rows && a->first_track + row < song->ntracks; row++) {       /* a track's own output, where it is not the default */
             const Track *tr = &song->tracks[a->first_track + row];
-            if (!tr->port[0]) continue;
-            char tip[TIP_TEXT];
-            snprintf(tip, sizeof tip, "%.30s\nPlays to %.50s", tr->name, tr->port);
+            if (!tr->port[0] && !tr->swing && !tr->latency_ms) continue;
+            char tip[TIP_TEXT], more[80] = "";
+            size_t at = 0;
+            if (tr->port[0]) at += (size_t)snprintf(more + at, sizeof more - at, "Plays to %.40s", tr->port);
+            if (tr->swing) at += (size_t)snprintf(more + at, sizeof more - at, "%sSwing %d%%", at ? "; " : "", tr->swing);
+            if (tr->latency_ms) snprintf(more + at, sizeof more - at, "%sDelay %d ms", at ? "; " : "", tr->latency_ms);
+            snprintf(tip, sizeof tip, "%.30s\n%s", tr->name, more);
             pen_tip(p, rect_make(COL_NAME - 3, l.rows.y + row * row_h(a), COL_CHN - COL_NAME + 3, row_h(a)), tip);
         }
         pen_tip(p, rect_make(COL_CHN, l.header.y, NAME_W - COL_CHN, list_h), tip_text(TIP_ARR_COL_CHAN));
@@ -1058,6 +1089,11 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
     if (rect_contains(l.vbar, lx, ly)) { scroll_bar_press(a, song, &l, 1, lx, ly); return none; }
     if (rect_contains(l.hbar, lx, ly)) { scroll_bar_press(a, song, &l, 0, lx, ly); return none; }
 
+    if (ly < INFO_H) {                                              /* the info strip: its Rec, Snap and Quantize fields open pop-up menus */
+        for (int i = 0; i < 3; i++)
+            if (a->info_field[i].w > 0 && rect_contains(a->info_field[i], lx, ly))
+                return (ArrangeEvent){AR_OPEN_MENU, i, 0, c.x + a->info_field[i].x, c.y + rect_bottom(a->info_field[i])};
+    }
     if (lx >= NAME_W && rect_contains(l.header, lx, ly)) {         /* the ruler: click to go there, drag to set the locators */
         for (int i = 0; i < a->nmarker_rects; i++)                  /* a marker's tag: go to the marker, exactly */
             if (rect_contains(a->marker_rect[i], lx, ly)) return (ArrangeEvent){AR_SEEK, 0, 0, a->marker_tick[i], 0};
@@ -1271,7 +1307,7 @@ ArrangeEvent arrange_mouse_up(Arrange *a, int mods) {
     if (a->drag == DRAG_TRIMSTART && a->drag_moved && a->drag_dlength)
         e = (ArrangeEvent){AR_TRIM_PARTS, 0, 0, a->drag_dlength, 0};
     if (a->drag == DRAG_TRACK && a->drag_moved && a->track_to != a->track_from)
-        e = (ArrangeEvent){AR_MOVE_TRACK, a->track_from, 0, a->track_to, 0};
+        e = (ArrangeEvent){AR_MOVE_TRACK, a->track_from, 0, a->track_to, (mods & ARR_MOD_ALT) ? 1 : 0};
     if ((a->drag == DRAG_RESIZE || a->drag == DRAG_LOOP) && a->drag_moved && a->drag_dlength)
         e = (ArrangeEvent){a->drag == DRAG_LOOP ? AR_LOOP_PARTS : AR_RESIZE_PARTS, 0, 0, a->drag_dlength, 0};
     if (a->drag == DRAG_BAND && !a->drag_moved && a->empty_press_track && a->empty_double) {   /* the second click of a double */

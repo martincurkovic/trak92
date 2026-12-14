@@ -38,8 +38,10 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
     if (!eventlist_build(&app->song, &rows, &n)) return;
     int visible = visible_rows(h);
     l->selected = n ? imax(0, imin(l->selected, n - 1)) : 0;
-    if (l->selected < l->first) l->first = l->selected;
-    if (l->selected >= l->first + visible) l->first = l->selected - visible + 1;
+    if (!l->scrolled) {                                       /* the selection stays in view, unless the wheel has taken the list elsewhere */
+        if (l->selected < l->first) l->first = l->selected;
+        if (l->selected >= l->first + visible) l->first = l->selected - visible + 1;
+    }
     l->first = imax(0, imin(l->first, imax(0, n - visible)));
 
     pen_fill(pen, 0, 0, w, LIST_HEADER_H - 2, FACE);
@@ -79,6 +81,7 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
     App *app = vapp;
     ListEdit *l = p->data;
     if (y < LIST_HEADER_H) return 0;
+    l->scrolled = 0;
     Row *rows;
     int n;
     if (!eventlist_build(&app->song, &rows, &n)) return 0;
@@ -120,6 +123,7 @@ static int key_down(Panel *p, void *vapp, int key, int mods) {
     App *app = vapp;
     ListEdit *l = p->data;
     if (mods & MOD_CMD) return 0;
+    l->scrolled = 0;
     Row *rows;
     int n;
     if (!eventlist_build(&app->song, &rows, &n)) return 0;
@@ -171,6 +175,20 @@ static int key_down(Panel *p, void *vapp, int key, int mods) {
     }
 }
 
+static void wheel(Panel *p, void *vapp, int x, int y, int dx, int dy) {
+    (void)x; (void)y; (void)dx;
+    App *app = vapp;
+    ListEdit *l = p->data;
+    Row *rows;
+    int n;
+    if (!eventlist_build(&app->song, &rows, &n)) return;
+    free(rows);
+    Rect c = chrome_content(p->rect);
+    int visible = visible_rows(c.h);
+    l->first = imax(0, imin(l->first - dy * 3, imax(0, n - visible)));      /* three rows a notch */
+    l->scrolled = 1;
+}
+
 static void song_replaced(Panel *p) {
     ListEdit *l = p->data;
     l->editing = 0;                  /* the row being typed into may no longer exist */
@@ -187,6 +205,7 @@ Panel *listedit_new(Rect rect) {
     p->draw = draw;
     p->mouse_down = mouse_down;
     p->key_down = key_down;
+    p->wheel = wheel;
     p->song_replaced = song_replaced;
     return p;
 }

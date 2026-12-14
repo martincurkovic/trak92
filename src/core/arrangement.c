@@ -46,6 +46,11 @@ int arr_duplicate_track(Song *s, int track) {
     if (!song_add_track(s, name, s->tracks[track].channel)) return -1;
     Track *copy = &s->tracks[s->ntracks - 1], *src = &s->tracks[track];   /* the add may have moved the array */
     copy->mute = src->mute;
+    copy->drum = src->drum;                                  /* what makes it the same kind of track: the drum map, play parameters, output, swing and delay */
+    copy->play = src->play;
+    copy->swing = src->swing;
+    copy->latency_ms = src->latency_ms;
+    memcpy(copy->port, src->port, sizeof copy->port);
     for (int i = 0; i < src->nparts; i++) {
         Part *p = track_add_part(copy, src->parts[i].start, src->parts[i].length, src->parts[i].name);
         Part clone;

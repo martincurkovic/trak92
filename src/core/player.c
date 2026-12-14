@@ -17,6 +17,20 @@ void player_free(Player *p) {
     free(p->routes);
     p->routes = NULL;
     p->nroutes = 0;
+    free(p->latency_ms);
+    p->latency_ms = NULL;
+    p->nlatency = 0;
+}
+
+void player_set_latencies(Player *p, const int *milliseconds, int n) {
+    free(p->latency_ms);
+    p->latency_ms = NULL;
+    p->nlatency = 0;
+    if (!milliseconds || n <= 0) return;
+    p->latency_ms = malloc((size_t)n * sizeof *p->latency_ms);
+    if (!p->latency_ms) return;
+    memcpy(p->latency_ms, milliseconds, (size_t)n * sizeof *p->latency_ms);
+    p->nlatency = n;
 }
 
 void player_set_sink(Player *p, SinkFn sink, void *ud) {
@@ -95,6 +109,13 @@ int player_play(Player *p, const Song *song, int allow_empty) {
         content += loop.n;
     }
     if (content == 0 && !allow_empty) goto fail;
+    if (p->clock) {                                          /* after the check: the clock alone does not make an empty song playable */
+        if (!schedule_add_clock(&first, song, p->start_tick, p->looping ? p->loop_end : horizon, 1)) goto fail;
+        if (p->looping) {                                    /* back round the loop: the position and Continue again */
+            if (!schedule_add_clock(&loop, song, p->loop_start, p->loop_end, 1)) goto fail;
+            schedule_sort(&loop);
+        }
+    }
 
     p->pre_roll = 0.0;
     if (!schedule_add_precount(&first, song, p->start_tick, p->precount_bars, &p->click, &p->pre_roll)) goto fail;
@@ -116,8 +137,23 @@ int player_play(Player *p, const Song *song, int allow_empty) {
     dispatcher_prepare_routes(&p->disp, p->routes, p->nroutes);
     free(silenced);
     silenced = NULL;
-    p->origin = clock_now();
-    if (!dispatcher_start_loop(&p->disp, &first, &loop, first_len, p->looping ? p->loop_seconds : 0.0, p->origin)) goto fail;
+    /* The song position runs from `origin`; the MIDI goes out `latency` earlier, so that what is heard (after the synth's delay)
+     * lines up with the position, and with what is recorded against it. Starting now, the position starts `latency` from now. */
+    int slowest = 0;
+    for (int t = 0; t < song->ntracks && t < p->nlatency; t++) if (p->latency_ms[t] > slowest) slowest = p->latency_ms[t];
+    if (slowest > 500) slowest = 500;
+    double *hold = song->ntracks > 0 ? calloc((size_t)song->ntracks, sizeof *hold) : NULL;
+    if (hold) for (int t = 0; t < song->ntracks; t++) {
+        int own = t < p->nlatency ? p->latency_ms[t] : 0;
+        own = own < 0 ? 0 : own > 500 ? 500 : own;
+        hold[t] = (slowest - own) / 1000.0;                      /* the others wait for the slowest */
+    }
+    dispatcher_prepare_delays(&p->disp, hold, song->ntracks, slowest / 1000.0);
+    free(hold);
+    double latency = slowest / 1000.0;
+    double sent_from = clock_now();
+    p->origin = sent_from + latency;
+    if (!dispatcher_start_loop(&p->disp, &first, &loop, first_len, p->looping ? p->loop_seconds : 0.0, sent_from)) goto fail;
     p->playing = 1;
     return 1;
 fail:
@@ -132,6 +168,7 @@ void player_stop(Player *p, const Song *song, int rewind) {
     dispatcher_stop(&p->disp);
     dispatcher_join(&p->disp);
     player_panic(p);
+    if (p->clock && p->playing) p->sink(p->sink_ud, (const uint8_t[]){0xFC}, 1);       /* Stop, for the gear that follows */
     p->playing = 0;
     p->playhead = rewind ? 0.0 : position;
 }

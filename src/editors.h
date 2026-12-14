@@ -164,6 +164,7 @@ typedef struct {
 
 typedef struct {
     int selected, first, column;
+    int scrolled;                /* the wheel has moved the list: it stays there instead of following the selection, until a key or click */
     int editing;                 /* typing a value */
     char buffer[12];
 } ListEdit;

@@ -19,7 +19,7 @@
 /* Seconds early to send. 0: C has no interpreter overhead to absorb. */
 #define DISPATCH_EARLY 0.0
 
-/* track: the song track a message comes from, or -1 for the click, which no mute silences.
+/* track: the song track a message comes from, -1 for the click, which no mute silences, or CLOCK_TRACK for MIDI clock.
  * accent: 1 on the click's first beat of a bar, so the beep can tell the two apart whatever notes the
  * MIDI click was given. Nothing else uses it. */
 typedef struct { double seconds; Event msg; int seq; int track; int accent; } Timed;
@@ -56,6 +56,12 @@ void schedule_shift(Schedule *s, double seconds);   /* add to every item's time 
 /* Metronome: a click on every beat in [start_tick, end_tick), accented on bar 1.
  * `click` is the Metronome setting, or NULL for the defaults. */
 int  schedule_add_clicks(Schedule *s, const Song *song, int start_tick, int end_tick, const ClickSettings *click);
+/* MIDI clock for the gear that follows: a timing clock (0xF8) 24 times a quarter note in [start_tick, end_tick), placed through the
+ * tempo map so a tempo change speeds it up as it should. With `with_start`, at its start the message that sets the receiver
+ * going: Start (0xFA) when start_tick is 0, else a Song Position Pointer (0xF2, in sixteenths) and Continue (0xFB). Tagged track
+ * CLOCK_TRACK: always sent to the default output, never silenced or held back. */
+#define CLOCK_TRACK (-2)
+int  schedule_add_clock(Schedule *s, const Song *song, int start_tick, int end_tick, int with_start);
 void schedule_sort(Schedule *s);       /* stable, by seconds */
 void schedule_free(Schedule *s);
 
@@ -66,6 +72,7 @@ typedef void (*SinkFn)(void *ud, const uint8_t *msg, int len);
 /* Where one track's messages go, when it is not to the dispatcher's own sink: sink NULL means the default one. */
 typedef struct { SinkFn sink; void *ud; } SinkRoute;
 
+struct Delayed;
 typedef struct Dispatcher {
     SinkFn sink;
     void *sink_ud;
@@ -78,6 +85,11 @@ typedef struct Dispatcher {
     uint8_t *seen;            /* the dispatcher's own copy of mute[], to notice changes */
     uint8_t *held;            /* per track, channel and pitch: notes it has started and not yet ended */
     int nmute;
+    double *delay;            /* per track, seconds a message waits after it is due (the others' latency less its own); see dispatcher_prepare_delays */
+    int ndelay;
+    double click_delay;       /* the same for the click, which belongs to no track */
+    struct Delayed *pending;  /* messages held back until their time, for those delays */
+    int npending;
     SinkRoute *route;         /* per track, a copy made by dispatcher_prepare_routes; NULL: everything to `sink` */
     int nroute;
     double first_len, loop_len;
@@ -98,6 +110,9 @@ void dispatcher_prepare_mutes(Dispatcher *d, const uint8_t *muted, int ntracks);
 /* Before starting: where each track's messages go (copied; a track with sink NULL, or past n, uses the dispatcher's sink). The release of
  * a silenced track's held notes goes the same way. */
 void dispatcher_prepare_routes(Dispatcher *d, const SinkRoute *routes, int n);
+/* Before starting: per track, how many seconds to hold each message after it is due, and the same for the click (copied; a track past n
+ * has none). This is how hardware latency is made up for: the tracks whose gear is slower are sent on time, the others later. */
+void dispatcher_prepare_delays(Dispatcher *d, const double *seconds, int n, double click_seconds);
 /* While playing: silence or restore one track. Safe from any thread. */
 void dispatcher_set_mute(Dispatcher *d, int track, int muted);
 int  dispatcher_is_muted(const Dispatcher *d, int track);

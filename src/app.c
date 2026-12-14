@@ -28,7 +28,7 @@ _Static_assert(REC_NEW == OD_NEW && REC_MERGE == OD_MERGE && REC_REPLACE == OD_R
                "the UI's record modes and the engine's must agree");
 
 enum { PK_NONE, PK_TRACK_NAME, PK_PART_NAME, PK_CHANNEL, PK_REPEAT, PK_QUANTIZE, PK_BEEP, PK_METRONOME,
-       PK_DRUM_SOUND, PK_DRUM_NAME, PK_DRUM_VELOCITY, PK_TEMPO_CHANGE, PK_SIG_CHANGE, PK_PART_POSITION, PK_MARKER };      /* what a prompt is asking */
+       PK_DRUM_SOUND, PK_DRUM_NAME, PK_DRUM_VELOCITY, PK_TEMPO_CHANGE, PK_SIG_CHANGE, PK_PART_POSITION, PK_MARKER, PK_TRACK_SWING, PK_TRACK_DELAY };      /* what a prompt is asking */
 
 #define PROMPT_TEXT 80                   /* what one prompt field can hold: room to spare */
 
@@ -129,6 +129,16 @@ static void build_routes(App *app) {
     free(routes);
 }
 
+/* How long each track's gear takes to sound, for the player (see player_set_latencies). */
+static void build_latencies(App *app) {
+    int n = app->song.ntracks;
+    int *ms = n > 0 ? calloc((size_t)n, sizeof *ms) : NULL;
+    if (n > 0 && !ms) { player_set_latencies(&app->player, NULL, 0); return; }
+    for (int t = 0; t < n; t++) ms[t] = app->song.tracks[t].latency_ms;
+    player_set_latencies(&app->player, ms, n);
+    free(ms);
+}
+
 /* Send one message as a track would: to its own output if it has one, else the default. */
 static void send_on_track(App *app, int track, const uint8_t *msg, int len) {
     if (track >= 0 && track < app->song.ntracks && app->song.tracks[track].port[0]) {
@@ -187,6 +197,9 @@ int app_init(App *app, const AppOptions *options) {
     apply_marks(app, &marks);
     app->snap = app->quant = (NoteValue){16, 0, 0};
     app->strength = 50;
+    app->typing_octave = 4;
+    app->typing_velocity = 100;
+    for (int i = 0; i < 128; i++) app->typing_pitch[i] = -1;
     app->last_start = -1;
     app->swing = SWING_MIN;
     app->new_velocity = 100;
@@ -276,6 +289,7 @@ int app_init(App *app, const AppOptions *options) {
     menu_add_separator(view);
     menu_add(view, "Zoom In", "Cmd +", A_ZOOM_IN);
     menu_add(view, "Zoom Out", "Cmd -", A_ZOOM_OUT);
+    menu_add(view, "Zoom to Fit", "", A_ZOOM_FIT);
     menu_add(view, "Taller Tracks", "Shift Cmd +", A_TALLER);
     menu_add(view, "Shorter Tracks", "Shift Cmd -", A_SHORTER);
 
@@ -285,6 +299,7 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(opt, "Record: Replace", "", A_MODE_REPLACE);
     menu_add_separator(opt);
     menu_add(opt, "Record Arm", "R", A_ARM);
+    menu_add(opt, "Musical Typing", "", A_TYPING);
     menu_add(opt, "Metronome", "M", A_METRO);
     menu_add(opt, "Metronome...", "", A_METRONOME_DIALOG);
     menu_add(opt, "Click: Beep", "", A_CLICK_BEEP);
@@ -292,6 +307,7 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(opt, "Beep Pitch...", "", A_BEEP_PITCH);
     menu_add(opt, "MIDI Output...", "", A_MIDI_OUTPUT);
     menu_add(opt, "MIDI Input...", "", A_MIDI_INPUT);
+    menu_add(opt, "MIDI Clock Out", "", A_CLOCK_OUT);
     menu_add_separator(opt);
     menu_add(opt, "Hover Help", "", A_TIPS);
     menu_add_separator(opt);
@@ -368,6 +384,8 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(st, "Rename Track...", "", A_RENAME_TRACK);
     menu_add(st, "Track Channel...", "", A_TRACK_CHANNEL);
     menu_add(st, "Track Output...", "", A_TRACK_OUTPUT);
+    menu_add(st, "Track Swing...", "", A_TRACK_SWING);
+    menu_add(st, "Track Delay...", "", A_TRACK_DELAY);
     menu_add_separator(st);
     menu_add(st, "New Part", "Cmd P", A_NEW_PART);
     menu_add(st, "Rename Part...", "", A_RENAME_PART);
@@ -390,6 +408,14 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(drums, "Name Sound...", "", A_DRUM_NAME);
     menu_add(drums, "Standard Drum Map", "", A_DRUM_STANDARD);
 
+    Menu *recmode = menubar_add(mb, "Record Mode");          /* not in the bar: the pop-up from the Rec field of the info strip */
+    if (recmode) {
+        recmode->hidden = 1;
+        menu_add(recmode, "New Part", "", A_MODE_NEW);
+        menu_add(recmode, "Overdub", "", A_MODE_MERGE);
+        menu_add(recmode, "Replace", "", A_MODE_REPLACE);
+    }
+
     Menu *about = menubar_add(mb, "");                       /* an empty title is the diamond menu: drawn first, whatever its place in this list */
     menu_add(about, "About Miditrak...", "", A_ABOUT);
 
@@ -410,8 +436,11 @@ static void part_position(App *app);
 static void apply_part_position(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]);
 static void apply_part_filter(App *app, const PartFilter *filter);
 
+static void typing_release_all(App *app);
+
 void app_close(App *app) {
     app_preview_stop(app);
+    typing_release_all(app);
     app_save_prefs(app);
     stop(app, 0);                                      /* a take in progress is kept, not lost */
     player_free(&app->player);
@@ -534,6 +563,7 @@ int app_animating(const App *app) { return app->player.playing || app_midi_out_l
 int app_waiting_for_tip(const App *app) { return tips_waiting(&app->tips, clock_now()); }
 
 static int selection_start(const App *app);
+static void typing_set(App *app, int on);
 static void open_picker(App *app, int kind, int track);
 static int edit_map(App *app, int (*fn)(Song *, const void *), const void *arg);
 static void tell(App *app, const char *message);
@@ -574,6 +604,8 @@ static void sync_menus(App *app) {
     menubar_set_checked(mb, A_SNAP_TRIPLET, app->snap.triplet);
     menubar_set_checked(mb, A_SNAP_DOTTED, app->snap.dotted);
     menubar_set_checked(mb, A_SNAP_AUTO, app->snap_auto);
+    menubar_set_checked(mb, A_TYPING, app->typing);
+    menubar_set_checked(mb, A_CLOCK_OUT, app->prefs.clock_out);
     menubar_set_checked(mb, A_FPS24, app->prefs.frame_rate == 24);
     menubar_set_checked(mb, A_FPS25, app->prefs.frame_rate != 24 && app->prefs.frame_rate != 30);
     menubar_set_checked(mb, A_FPS30, app->prefs.frame_rate == 30);
@@ -633,6 +665,8 @@ static void sync_menus(App *app) {
     menubar_set_disabled(mb, A_RENAME_TRACK, tracks == 0);
     menubar_set_disabled(mb, A_TRACK_CHANNEL, tracks == 0);
     menubar_set_disabled(mb, A_TRACK_OUTPUT, tracks == 0 || app->recording);
+    menubar_set_disabled(mb, A_TRACK_SWING, tracks == 0 || app->recording);
+    menubar_set_disabled(mb, A_TRACK_DELAY, tracks == 0 || app->recording);
     menubar_set_disabled(mb, A_MIDI_OUTPUT, app->recording);
     menubar_set_disabled(mb, A_MIDI_INPUT, app->recording);
     menubar_set_disabled(mb, A_TRACK_UP, tracks == 0 || sel <= 0);
@@ -669,6 +703,8 @@ void app_draw(App *app, Fb *fb) {
     tips_begin(&app->tips);                                 /* the regions are registered again as things are drawn */
     app->wm.tips = &app->tips;
 
+    char typing_text[32];
+    snprintf(typing_text, sizeof typing_text, "Keys C%d v%d", app->typing_octave, app->typing_velocity);
     char time_text[16];
     app_smpte_text(app, app->player.playhead, time_text, sizeof time_text);
     char snap_label[12], quant_label[12];
@@ -676,14 +712,14 @@ void app_draw(App *app, Fb *fb) {
     else note_value_name(app->snap, snap_label, sizeof snap_label);
     note_value_name(app->quant, quant_label, sizeof quant_label);
     ArrangeView view = {
-        .snap = snap_label, .quant = quant_label,
+        .snap = snap_label, .quant = quant_label, .swing = app->swing,
         .song = &app->song, .title = app->title, .playhead = app->player.playhead,
         .playing = app->player.playing, .armed = app->armed, .recording = app->recording,
         .metronome = app->metronome, .rec_mode = app->rec_mode,
         .counting_in = player_counting_in(&app->player), .cycle = app->cycle,
         .punch_in = app->punch_in, .punch_out = app->punch_out,
         .punch_wait = app->recording && app->record_exact && app->player.playhead < app->record_start,
-        .time_text = time_text, .midi_in_lit = app_midi_in_lit(app), .midi_out_lit = app_midi_out_lit(app),
+        .typing_text = app->typing ? typing_text : NULL, .time_text = time_text, .midi_in_lit = app_midi_in_lit(app), .midi_out_lit = app_midi_out_lit(app),
         .left = app->left_loc, .right = app->right_loc, .snap_ticks = app_snap_for_zoom(app, app->arrange.px_per_tick),
         .cue = app->cue, .ncue = CUE_POINTS, .markers = app->markers, .nmarkers = app->nmarkers, .tips = &app->tips,
         .tempo_edit = app->editing_tempo ? app->tempo_buf : NULL,
@@ -787,7 +823,9 @@ static void play(App *app) {
     int punching = !app->cycle;
     if (app->armed && punching && app->punch_in) app->player.playhead = app->left_loc;
     /* An armed song may be empty: recording into silence is the whole point. */
+    app->player.clock = app->prefs.clock_out != 0;
     build_routes(app);
+    build_latencies(app);
     int started = player_play(&app->player, &app->song, app->armed);
     if (started) app->last_start = (int)app->player.start_tick;
     if (started && app->armed) begin_recording(app);
@@ -821,6 +859,21 @@ static void play_from(App *app, int tick) {
 /* -- choosing outputs and inputs ---------------------------------------------------------------------------------------- */
 
 enum { PICK_NONE = 0, PICK_OUTPUT, PICK_INPUT, PICK_TRACK };
+
+typedef struct { int track, swing; } SwingEdit;
+static int track_swing_fn(Song *s, const void *arg) {
+    const SwingEdit *e = arg;
+    if (e->track < 0 || e->track >= s->ntracks || s->tracks[e->track].swing == e->swing) return 0;
+    s->tracks[e->track].swing = e->swing;
+    return 1;
+}
+
+static int track_delay_fn(Song *s, const void *arg) {
+    const SwingEdit *e = arg;
+    if (e->track < 0 || e->track >= s->ntracks || s->tracks[e->track].latency_ms == e->swing) return 0;
+    s->tracks[e->track].latency_ms = e->swing;               /* (SwingEdit's second number: milliseconds here) */
+    return 1;
+}
 
 typedef struct { int track; char name[MIDI_NAME_MAX]; } PortEdit;
 static int port_edit_fn(Song *s, const void *arg) {
@@ -927,6 +980,70 @@ static void apply_pick(App *app, int row) {
     } else if (app->pick_kind == PICK_TRACK) {
         app_set_track_port(app, app->pick_track, name);
     }
+}
+
+/* -- musical typing: the computer keyboard as a piano ------------------------------------------------------------------------ */
+
+/* A W S E D F T G Y H U J K O L P are the notes from C (the white ones on the home row, the black ones above them, as on a piano), Z and X
+ * take the octave down and up, C and V the velocity. The notes go where a keyboard's would: to the selected track's output, and
+ * into the recording when one is being made (they are put in the same inbox the MIDI input uses). */
+static int typing_offset(int key) {
+    switch (key) {
+    case SDLK_a: return 0;  case SDLK_w: return 1;  case SDLK_s: return 2;  case SDLK_e: return 3;  case SDLK_d: return 4;
+    case SDLK_f: return 5;  case SDLK_t: return 6;  case SDLK_g: return 7;  case SDLK_y: return 8;  case SDLK_h: return 9;
+    case SDLK_u: return 10; case SDLK_j: return 11; case SDLK_k: return 12; case SDLK_o: return 13; case SDLK_l: return 14;
+    case SDLK_p: return 15;
+    default: return -1;
+    }
+}
+
+static void typed_note(App *app, int track, int pitch, int on) {
+    if (track < 0 || track >= app->song.ntracks || pitch < 0 || pitch > 127) return;
+    const Track *t = &app->song.tracks[track];
+    uint8_t raw[3] = {(uint8_t)((on ? 0x90 : 0x80) | (t->channel & 15)), (uint8_t)pitch, (uint8_t)(on ? app->typing_velocity : 0)};
+    Event sound = {0, 3, {raw[0], raw[1], raw[2]}};
+    if (t->drum) drum_map_apply(&app->song.drum_map, &sound);          /* what is heard goes through the drum map; what is recorded is the key */
+    send_on_track(app, track, sound.b, 3);
+    inbox_push(&app->inbox, clock_now(), raw, 3);
+}
+
+static void typing_release_all(App *app) {
+    for (int k = 0; k < 128; k++)
+        if (app->typing_pitch[k] >= 0) { typed_note(app, app->typing_track, app->typing_pitch[k], 0); app->typing_pitch[k] = -1; }
+}
+
+static void typing_set(App *app, int on) {
+    if (!on) typing_release_all(app);
+    app->typing = on != 0;
+}
+
+/* A key with Musical Typing on: 1 if it was one of its keys (and so is not a shortcut). */
+static int typing_key(App *app, int key, int mods) {
+    if (!app->typing || (mods & MOD_CMD)) return 0;
+    if (key == SDLK_ESCAPE) { typing_set(app, 0); return 1; }
+    int offset = typing_offset(key);
+    if (offset >= 0 && key < 128) {
+        int track = app->arrange.selected;
+        if (track < 0 || track >= app->song.ntracks) track = 0;
+        int pitch = (app->typing_octave + 1) * 12 + offset;
+        if (pitch > 127) return 1;
+        if (app->typing_pitch[key] >= 0) return 1;                      /* already down */
+        app->typing_track = track;
+        app->typing_pitch[key] = pitch;
+        typed_note(app, track, pitch, 1);
+        return 1;
+    }
+    if (key == SDLK_z) { if (app->typing_octave > -1) app->typing_octave--; return 1; }
+    if (key == SDLK_x) { if (app->typing_octave < 8) app->typing_octave++; return 1; }
+    if (key == SDLK_c) { app->typing_velocity = app->typing_velocity > 17 ? app->typing_velocity - 16 : 1; return 1; }
+    if (key == SDLK_v) { app->typing_velocity = app->typing_velocity < 112 ? app->typing_velocity + 16 : 127; return 1; }
+    return key >= SDLK_a && key <= SDLK_z;                              /* the other letters are not shortcuts while typing */
+}
+
+void app_key_up(App *app, int key) {
+    if (key < 0 || key >= 128 || app->typing_pitch[key] < 0) return;
+    typed_note(app, app->typing_track, app->typing_pitch[key], 0);
+    app->typing_pitch[key] = -1;
 }
 
 /* The Play button, Space and Return: from where the song is, unless Preferences says Play starts from the selection or from the last
@@ -1164,7 +1281,8 @@ static void quantize(App *app, int action) {
             const int *only = targets[i].nnotes > 0 ? targets[i].notes : NULL;
             int n = targets[i].nnotes;
             /* With Swing on, a note can be moved to its line and back out again: count what really changed, not the moves. */
-            int swung = app->swing > SWING_MIN && (action == A_OVER_QUANTIZE || action == A_NOTE_ON_QUANTIZE || action == A_ITERATIVE_QUANTIZE);
+            int swing = app->song.tracks[targets[i].track].swing ? app->song.tracks[targets[i].track].swing : app->swing;   /* the track's own, or the menu's */
+            int swung = swing > SWING_MIN && (action == A_OVER_QUANTIZE || action == A_NOTE_ON_QUANTIZE || action == A_ITERATIVE_QUANTIZE);
             int *before = swung && part->nnotes > 0 ? malloc((size_t)part->nnotes * sizeof *before) : NULL;
             if (before) for (int j = 0; j < part->nnotes; j++) before[j] = part->notes[j].tick;
             int moves = changed;
@@ -1176,7 +1294,7 @@ static void quantize(App *app, int action) {
             default: break;
             }
             if (swung) {
-                quantize_swing(part, grid, app->swing, only, n);                             /* then every second step later */
+                quantize_swing(part, grid, swing, only, n);                                  /* then every second step later */
                 changed = moves;
                 if (before) for (int j = 0; j < part->nnotes; j++) if (part->notes[j].tick != before[j]) changed++;
             }
@@ -1244,6 +1362,19 @@ static void move_track_to(App *app, int from, int to) {
     int ok = arr_move_track(&app->song, from, to) >= 0;
     if (ok) select_track(app, to);
     end_edit(app, ok);
+}
+
+/* A copy of track `from` (with its parts) put where a drag to place `to` would put it: the original stays. */
+static void copy_track_to(App *app, int from, int to) {
+    if (from < 0 || from >= app->song.ntracks || to < 0 || to >= app->song.ntracks || !begin_edit(app)) return;
+    int made = arr_duplicate_track(&app->song, from);
+    int ok = made >= 0;
+    if (ok) {
+        int want = to > from ? to + 1 : to;                    /* below the track it was dropped on if moving down, above it if moving up */
+        if (want != made) ok = arr_move_track(&app->song, made, want) >= 0;
+        if (ok) select_track(app, want);
+    }
+    end_edit(app, made >= 0);
 }
 
 static void move_track(App *app, int delta) { move_track_to(app, app->arrange.selected, app->arrange.selected + delta); }
@@ -1473,9 +1604,9 @@ static void metronome_dialog(App *app) {
 static void preferences_dialog(App *app) {
     app->editing_tempo = 0;
     app->menubar.open = -1;
-    wm_add(&app->wm, prefsdialog_new(app->canvas_w, app->canvas_h, app->tips.enabled,
-                                     app->prefs.remember_zoom, app->prefs.reverse_scroll, app->prefs.play_last, app->prefs.play_selection,
-                                     app->prefs.autosave_minutes));
+    PrefsValues now = {app->tips.enabled, app->prefs.remember_zoom, app->prefs.reverse_scroll, app->prefs.play_last,
+                       app->prefs.play_selection, app->prefs.autosave_minutes};
+    wm_add(&app->wm, prefsdialog_new(app->canvas_w, app->canvas_h, &now));
 }
 
 static void apply_drum_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]);
@@ -1538,6 +1669,17 @@ static void apply_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEX
         break;
     }
     case PK_MARKER: marker_apply(app, text[0]); break;
+    case PK_TRACK_DELAY: {
+        int v = atoi(text[0]);
+        edit_map(app, track_delay_fn, &(SwingEdit){track, v < 0 ? 0 : v > 500 ? 500 : v});   /* the same shape: a track and a number */
+        break;
+    }
+    case PK_TRACK_SWING: {
+        int v = atoi(text[0]);
+        if (v != 0) v = v < SWING_MIN ? SWING_MIN : v > SWING_MAX ? SWING_MAX : v;        /* 0 or a real amount; 1-49 become straight (50) */
+        edit_map(app, track_swing_fn, &(SwingEdit){track, v});
+        break;
+    }
     case PK_REPEAT: {
         PartRef refs[ARR_MAX_SEL + 1];
         int n = selected_parts(app, refs, ARR_MAX_SEL + 1), copies = atoi(text[0]);
@@ -2453,15 +2595,15 @@ static void pump(App *app) {
     int prefs_answer = prefs ? prefsdialog_result(prefs) : 0;
     if (prefs_answer) {
         if (prefs_answer > 0) {
-            int tips = 1, remember = 1, reverse = 0, play_last = 0, play_selection = 0, minutes = 0;
-            prefsdialog_values(prefs, &tips, &remember, &reverse, &play_last, &play_selection, &minutes);
-            app->tips.enabled = tips != 0;
+            PrefsValues got = {1, 1, 0, 0, 0, 0};
+            prefsdialog_values(prefs, &got);
+            app->tips.enabled = got.tips != 0;
             if (!app->tips.enabled) tips_dismiss(&app->tips);
-            app->prefs.remember_zoom = remember != 0;
-            app->prefs.reverse_scroll = reverse != 0;
-            app->prefs.play_last = play_last != 0;
-            app->prefs.play_selection = play_selection != 0;
-            app->prefs.autosave_minutes = minutes;
+            app->prefs.remember_zoom = got.remember_zoom != 0;
+            app->prefs.reverse_scroll = got.reverse_scroll != 0;
+            app->prefs.play_last = got.play_last != 0;
+            app->prefs.play_selection = got.play_selection != 0;
+            app->prefs.autosave_minutes = got.autosave_minutes;
             app->last_autosave = clock_now();               /* a fresh interval for a new setting */
             app_save_prefs(app);
         }
@@ -2565,6 +2707,8 @@ void app_action(App *app, int action) {
                   "Plain C and SDL2. The type is ChiKareGo2 by Giles Booth (CC BY 4.0), a recreation of Chicago. "
                   "Not affiliated with Apple or Steinberg.");
         break;
+    case A_TYPING: typing_set(app, !app->typing); break;
+    case A_CLOCK_OUT: app->prefs.clock_out = !app->prefs.clock_out; app_save_prefs(app); break;
     case A_MARKER_ADD: if (!app->recording && app->nmarkers < MARKER_MAX) marker_prompt(app, -1); break;
     case A_MARKER_RENAME: { int i = marker_at(app); if (i >= 0) marker_prompt(app, i); break; }
     case A_MARKER_DELETE: {
@@ -2609,6 +2753,22 @@ void app_action(App *app, int action) {
     case A_TRACK_CHANNEL: edit_channel(app); break;
     case A_MIDI_OUTPUT: open_picker(app, PICK_OUTPUT, -1); break;
     case A_MIDI_INPUT: open_picker(app, PICK_INPUT, -1); break;
+    case A_TRACK_SWING:
+        if (app->arrange.selected >= 0 && app->arrange.selected < app->song.ntracks && !app->recording) {
+            char initial[8];
+            snprintf(initial, sizeof initial, "%d", app->song.tracks[app->arrange.selected].swing);
+            app->prompt_track = app->arrange.selected;
+            ask_text(app, PK_TRACK_SWING, "Track Swing", "Swing, 50-74 (0: as in the Quantize menu):", initial, 2, 1);
+        }
+        break;
+    case A_TRACK_DELAY:
+        if (app->arrange.selected >= 0 && app->arrange.selected < app->song.ntracks && !app->recording) {
+            char initial[8];
+            snprintf(initial, sizeof initial, "%d", app->song.tracks[app->arrange.selected].latency_ms);
+            app->prompt_track = app->arrange.selected;
+            ask_text(app, PK_TRACK_DELAY, "Track Delay", "Send early by (ms, 0-500; for slow gear):", initial, 3, 1);
+        }
+        break;
     case A_TRACK_OUTPUT: if (app->arrange.selected >= 0 && app->arrange.selected < app->song.ntracks) open_picker(app, PICK_TRACK, app->arrange.selected); break;
     case A_NEW_PART: new_part(app); break;
     case A_RENAME_PART: rename_part(app); break;
@@ -2617,6 +2777,7 @@ void app_action(App *app, int action) {
     case A_GLUE: glue_parts(app); break;
     case A_UNLOOP: unloop_parts(app); break;
     case A_PART_MUTE: mute_parts(app); break;
+    case A_ZOOM_FIT: if (arrange_zoom_fit(&app->arrange, &app->song) && app->prefs.remember_zoom) app_save_prefs(app); break;
     case A_ZOOM_IN: case A_ZOOM_OUT: {
         int delta = action == A_ZOOM_IN ? 1 : -1;
         Panel *top = wm_top(&app->wm);
@@ -2707,6 +2868,14 @@ static void handle_mouse_down(App *app, int x, int y) {
     case AR_OPEN_PART: app_open_key_edit(app, e.index, e.part); break;
     case AR_SEEK: if (!app->recording) seek(app, e.tick); break;
     case AR_RENAME_TRACK: rename_track(app); break;
+    case AR_OPEN_MENU: {                                       /* a field of the info strip: its menu drops from the field */
+        static const char *const menu_of[3] = {"Record Mode", "Snap", "Quantize"};
+        if (e.index >= 0 && e.index < 3 && !app->recording) {
+            app->editing_tempo = 0;
+            menubar_popup(&app->menubar, menubar_find(&app->menubar, menu_of[e.index]), e.tick, e.tick2);
+        }
+        break;
+    }
     case AR_EDIT_CHANNEL: edit_channel(app); break;
     case AR_EDIT_TEMPO:
         if (!app->recording) { app->editing_tempo = 1; app->tempo_buf[0] = 0; }
@@ -2725,7 +2894,7 @@ void app_mouse_up(App *app, int x, int y) {
     if (dragged_loop && app->cycle) restart_if_playing(app);      /* the new loop, once, not on every pixel */
     if (e.kind == AR_MOVE_PARTS) move_selected_parts(app, e.tick, e.tick2, e.index);
     if (e.kind == AR_TRIM_PARTS) trim_selected_parts(app, e.tick);
-    if (e.kind == AR_MOVE_TRACK) move_track_to(app, e.index, e.tick);
+    if (e.kind == AR_MOVE_TRACK) { if (e.tick2) copy_track_to(app, e.index, e.tick); else move_track_to(app, e.index, e.tick); }
     if (e.kind == AR_NEW_PART_AT) new_part_at(app, e.index, e.tick);
     if (e.kind == AR_RESIZE_PARTS || e.kind == AR_LOOP_PARTS) resize_selected_parts(app, e.tick, e.kind == AR_LOOP_PARTS);
     wm_mouse_up(&app->wm, app, x, y);
@@ -2736,6 +2905,14 @@ void app_wheel(App *app, int x, int y, int dx, int dy) {
     app->mouse_x = x;
     app->mouse_y = y;
     if (app->prefs.reverse_scroll) { dx = -dx; dy = -dy; }
+    if ((app->mods & MOD_CMD) && dy != 0 && !wm_modal(&app->wm)) {          /* Cmd and the wheel zoom what is under the pointer */
+        Panel *over = wm_panel_at(&app->wm, x, y);
+        if (over && over->kind == PANEL_KEY) { keyedit_zoom(app, over, dy > 0 ? 1 : -1, (app->mods & MOD_SHIFT) != 0); return; }
+        if (!over) {
+            if (arrange_zoom_time(&app->arrange, dy > 0 ? 1 : -1) && app->prefs.remember_zoom) app_save_prefs(app);
+            return;
+        }
+    }
     if (!wm_wheel(&app->wm, app, x, y, dx, dy) && !wm_modal(&app->wm)) arrange_wheel(&app->arrange, &app->song, dx, dy);
 }
 
@@ -2782,6 +2959,7 @@ int app_key(App *app, int k, int mods) {
 }
 
 static int handle_key(App *app, int key, int mods) {
+    if (typing_key(app, key, mods)) return 1;
     if (app->editing_tempo && !(mods & MOD_CMD)) { tempo_key(app, key); return 1; }
     if (key == SDLK_ESCAPE && app->menubar.open >= 0) {
         app->menubar.open = -1;

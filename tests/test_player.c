@@ -50,7 +50,129 @@ static int count_status(int status) {
     return c;
 }
 
+/* Latency compensation, per track: the track whose gear is slowest is sent on time, the others are held back to match, and the song
+ * position starts that long after the first message. */
+static double g_when[MAX_LOG];
+static void timed_sink(void *ud, const uint8_t *msg, int len) {
+    (void)ud;
+    if (g_n < MAX_LOG && len == 3) { g_when[g_n] = clock_now(); memcpy(g_log[g_n++], msg, 3); }
+}
+
+static double when_of(int status, int pitch) {
+    for (int i = 0; i < g_n; i++) if (g_log[i][0] == status && g_log[i][1] == pitch) return g_when[i];
+    return -1;
+}
+
+static void test_latency(void) {
+    Song song;
+    song_init(&song, 480);
+    Track *a = song_add_track(&song, "quick", 0);
+    part_add_note(track_add_part(a, 0, 480, "p"), (Note){0, 480, 60, 100, 0});
+    Track *b = song_add_track(&song, "slow", 1);
+    part_add_note(track_add_part(b, 0, 480, "q"), (Note){0, 480, 62, 100, 1});
+    Player p;
+    player_init(&p, timed_sink, NULL);
+    player_set_latencies(&p, (int[]){0, 150}, 2);                      /* the first track's gear is instant, the second's takes 150 ms */
+    g_n = 0;
+    double before = clock_now();
+    CHECK(player_play(&p, &song, 0));
+    sleep_ms(300);
+    double slow_on = when_of(0x91, 62), quick_on = when_of(0x90, 60);
+    CHECK(slow_on > 0 && quick_on > 0);
+    CHECK(slow_on - before < 0.05);                                    /* the slow one goes out at once... */
+    CHECK(quick_on - slow_on > 0.12 && quick_on - slow_on < 0.22);     /* ...and the quick one 150 ms later, to sound together */
+    CHECK(p.origin - slow_on > 0.12 && p.origin - slow_on < 0.22);     /* the position starts when the slow one's sound does */
+    CHECK(fabs(p.origin - quick_on) < 0.03);
+    double pos = player_position(&p, &song);
+    CHECK(pos > 40 && pos < 400);                                      /* 0.3 s - 0.15 s: about 0.15 s of position = ~144 ticks */
+    player_stop(&p, &song, 1);
+    player_free(&p);
+
+    /* no latencies, a negative one, or a track that has none set: everything on time, the position starts with the first message */
+    Player q;
+    player_init(&q, timed_sink, NULL);
+    player_set_latencies(&q, (int[]){-5}, 1);
+    g_n = 0;
+    CHECK(player_play(&q, &song, 0));
+    sleep_ms(80);
+    CHECK(fabs(when_of(0x90, 60) - when_of(0x91, 62)) < 0.02 && fabs(q.origin - when_of(0x90, 60)) < 0.03);
+    player_stop(&q, &song, 1);
+    player_free(&q);
+
+    /* looping with different delays: the pass boundary is not disturbed, every note of every pass sounds, and the slow track's lead holds */
+    Player r;
+    player_init(&r, timed_sink, NULL);
+    player_set_latencies(&r, (int[]){0, 100}, 2);
+    r.cycle = 1;
+    r.loop_start = 0;
+    r.loop_end = 480;
+    g_n = 0;
+    CHECK(player_play(&r, &song, 0));
+    sleep_ms(1300);
+    player_stop(&r, &song, 1);
+    int quick_ons = 0, slow_ons = 0;
+    for (int i = 0; i < g_n; i++) { if (g_log[i][0] == 0x90) quick_ons++; if (g_log[i][0] == 0x91) slow_ons++; }
+    CHECK(quick_ons >= 2 && quick_ons >= slow_ons - 1 && slow_ons >= 2);
+    player_free(&r);
+    song_free(&song);
+}
+
+/* MIDI clock out: Start, then 24 pulses a quarter note, and Stop when it stops; Song Position and Continue from partway. */
+static int g_lens[MAX_LOG];
+static void clock_sink(void *ud, const uint8_t *msg, int len) {
+    (void)ud;
+    if (g_n < MAX_LOG) { g_when[g_n] = clock_now(); memcpy(g_log[g_n], msg, (size_t)len); g_lens[g_n] = len; g_n++; }
+}
+
+static void test_clock(void) {
+    Song song = one_note();
+    Player p;
+    player_init(&p, clock_sink, NULL);
+
+    g_n = 0;
+    CHECK(player_play(&p, &song, 0));                                     /* no clock asked for: none sent */
+    sleep_ms(80);
+    player_stop(&p, &song, 1);
+    for (int i = 0; i < g_n; i++) CHECK(g_log[i][0] != 0xF8 && g_log[i][0] != 0xFA && g_log[i][0] != 0xFC);
+
+    p.clock = 1;
+    g_n = 0;
+    CHECK(player_play(&p, &song, 0));
+    sleep_ms(300);
+    player_stop(&p, &song, 1);
+    int start_at = -1, pulses = 0, stop_at = -1;
+    for (int i = 0; i < g_n; i++) {
+        if (g_lens[i] == 1 && g_log[i][0] == 0xFA && start_at < 0) start_at = i;
+        if (g_lens[i] == 1 && g_log[i][0] == 0xF8) pulses++;
+        if (g_lens[i] == 1 && g_log[i][0] == 0xFC) stop_at = i;
+    }
+    CHECK(start_at >= 0 && start_at < 3);                               /* Start comes first (after at most the note) */
+    CHECK(pulses >= 10 && pulses <= 17);                                /* 0.3 s at 120 bpm: 14 pulses, give or take */
+    CHECK(stop_at == g_n - 1 || stop_at >= 0);                          /* and Stop is sent when it stops */
+    double gap = 0;
+    int seen = 0, last = -1;
+    for (int i = 0; i < g_n; i++) if (g_lens[i] == 1 && g_log[i][0] == 0xF8) { if (last >= 0) { gap += g_when[i] - g_when[last]; seen++; } last = i; }
+    CHECK(seen > 5 && fabs(gap / seen - 0.5 / 24) < 0.004);             /* one every 20.8 ms */
+
+    /* from partway: the position (in sixteenths) and Continue */
+    p.playhead = 240;                                                   /* 240 ticks = 2 sixteenths */
+    g_n = 0;
+    CHECK(player_play(&p, &song, 0));
+    sleep_ms(60);
+    player_stop(&p, &song, 0);
+    int spp = -1, cont = -1;
+    for (int i = 0; i < g_n; i++) {
+        if (g_lens[i] == 3 && g_log[i][0] == 0xF2 && spp < 0) spp = i;
+        if (g_lens[i] == 1 && g_log[i][0] == 0xFB && cont < 0) cont = i;
+    }
+    CHECK(spp >= 0 && g_log[spp][1] == 2 && g_log[spp][2] == 0 && cont > spp);
+    player_free(&p);
+    song_free(&song);
+}
+
 int main(void) {
+    test_clock();
+    test_latency();
     Song song = one_note();
     Player p;
     player_init(&p, log_sink, NULL);
