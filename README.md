@@ -335,10 +335,12 @@ Drum Edit, or otherwise the selected part in Arrange (every part of the track if
 |---|---|---|
 | Over Quantize | Q | every start to its nearest line; a chord (starts within about a 64th) moves as one onto the same line |
 | Note-On Quantize | W | each start to its own nearest line; a chord can be pulled apart |
-| Iterative Quantize | E | each start moves Strength % (25/50/75/100) of the way, so repeating it closes in without arriving |
+| Iterative Quantize | E | each start moves Strength % (50 or 100 from the menu, anything from Edit Quantize) of the way, so repeating it closes in without arriving |
+| Quantize Lengths | | every note's end to its nearest line (a note never ends before it starts); starts stay put |
+| Fixed Length | | every note exactly one Quantize value long |
 | Delete Doubles | | of notes with the same pitch, channel and start, keep the longest |
 
-**Edit Quantize...** (Quantize menu) types the Iterative strength (0-100 %, not only the 25/50/75/100 presets) and
+**Edit Quantize...** (Quantize menu) types the Iterative strength (0-100 %, not only the 50 and 100 presets in the menu) and
 "Don't Quantize": notes already within that many ticks of a line are left alone, and the **Swing** amount. Tab moves
 between the fields.
 

@@ -62,6 +62,30 @@ int quantize_note_on(Part *p, int grid, const int *indices, int n) {
     return changed;
 }
 
+int quantize_lengths(Part *p, int grid, const int *indices, int n) {
+    if (grid <= 0) return 0;
+    int changed = 0;
+    for (int i = 0, total = indices ? n : p->nnotes; i < total; i++) {
+        int k = indices ? indices[i] : i;
+        if (k < 0 || k >= p->nnotes) continue;
+        Note *note = &p->notes[k];
+        int end = editing_snap(note->tick + note->length, grid);
+        if (end <= note->tick) end = (note->tick / grid + 1) * grid;
+        if (end - note->tick != note->length) { note->length = end - note->tick; changed++; }
+    }
+    return changed;
+}
+
+int quantize_fixed_length(Part *p, int grid, const int *indices, int n) {
+    if (grid <= 0) return 0;
+    int changed = 0;
+    for (int i = 0, total = indices ? n : p->nnotes; i < total; i++) {
+        int k = indices ? indices[i] : i;
+        if (k >= 0 && k < p->nnotes && p->notes[k].length != grid) { p->notes[k].length = grid; changed++; }
+    }
+    return changed;
+}
+
 int quantize_swing(Part *p, int grid, int swing, const int *indices, int n) {
     if (grid <= 0) return 0;
     if (swing > SWING_MAX) swing = SWING_MAX;

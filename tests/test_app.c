@@ -2222,12 +2222,12 @@ static void test_snap(void) {
     Menu *snap = &app.menubar.menus[5], *quant = &app.menubar.menus[6];
     CHECK(strcmp(snap->title, "Snap") == 0 && strcmp(quant->title, "Quantize") == 0);
     CHECK(snap->items[4].checked && !snap->items[3].checked);          /* 1/16 */
-    CHECK(quant->items[9].checked && quant->items[16].checked);        /* value 1/16, strength 50% */
+    CHECK(quant->items[11].checked && quant->items[17].checked);       /* value 1/16, strength 50% */
     app_action(&app, A_SNAP_DIV0 + 3);                                 /* 1/8 */
     app_action(&app, A_QUANT_DIV0 + 2);                                /* 1/4 */
     app_draw(&app, &fb);
     CHECK(app_snap_ticks(&app) == 240 && app_quantize_ticks(&app) == 480);
-    CHECK(snap->items[3].checked && !snap->items[4].checked && quant->items[7].checked);
+    CHECK(snap->items[3].checked && !snap->items[4].checked && quant->items[9].checked);
     app_action(&app, A_SNAP_TRIPLET);
     CHECK(app_snap_ticks(&app) == 160 && app.snap.triplet);
     app_action(&app, A_SNAP_DOTTED);                                   /* the two exclude each other */
@@ -2237,9 +2237,10 @@ static void test_snap(void) {
     app_action(&app, A_QUANT_TRIPLET);
     CHECK(app_quantize_ticks(&app) == 320 && !app.snap.triplet);       /* the two settings are independent */
     app_action(&app, A_QUANT_TRIPLET);
-    app_action(&app, A_STRENGTH_75);
+    app_action(&app, A_STRENGTH_100);
     app_draw(&app, &fb);
-    CHECK(app.strength == 75 && quant->items[17].checked && !quant->items[16].checked);
+    CHECK(app.strength == 100 && quant->items[18].checked && !quant->items[17].checked);
+    app_action(&app, A_STRENGTH_50);
 
     /* the info strip says what they are; every combination draws */
     for (int i = 0; i < NOTE_VALUE_COUNT; i++) {
@@ -2482,7 +2483,7 @@ static void test_quantize(void) {
     set_bass(&app, t3, p3, 2);
     app_key(&app, SDLK_e, 0);                                          /* 50%: 100 -> 110 */
     CHECK(ticks_are(bass_part(&app), (int[]){110, 110}, 2));
-    app_action(&app, A_STRENGTH_25);
+    app.strength = 25;                                                 /* typed in Edit Quantize; no menu preset any more */
     app_key(&app, SDLK_e, 0);                                          /* 25% of the 10 left: 2.5 -> 3 */
     CHECK(ticks_are(bass_part(&app), (int[]){113, 113}, 2));
     app_action(&app, A_STRENGTH_100);
@@ -2501,6 +2502,24 @@ static void test_quantize(void) {
     CHECK(bass_part(&app)->notes[0].length == 100);
     app_action(&app, A_QUANT_TRIPLET);
     app_action(&app, A_QUANT_DIV0 + 4);
+
+    /* Quantize Lengths and Fixed Length (the grid is a sixteenth here: 120 ticks) */
+    int tl[] = {0, 100};
+    int pl[] = {60, 62};
+    set_bass(&app, tl, pl, 2);
+    bass_part(&app)->notes[0].length = 70;
+    bass_part(&app)->notes[1].length = 130;
+    int l0 = app.history.npast;
+    app_action(&app, A_QUANTIZE_LENGTHS);
+    CHECK(app.history.npast == l0 + 1 && bass_part(&app)->notes[0].length == 120 && bass_part(&app)->notes[1].tick + bass_part(&app)->notes[1].length == 240);
+    app_action(&app, A_QUANTIZE_LENGTHS);                              /* nothing left to change: no step */
+    CHECK(app.history.npast == l0 + 1);
+    app_action(&app, A_FIXED_LENGTH);
+    CHECK(app.history.npast == l0 + 2 && bass_part(&app)->notes[0].length == 120 && bass_part(&app)->notes[1].length == 120);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(bass_part(&app)->notes[1].tick + bass_part(&app)->notes[1].length == 240);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(bass_part(&app)->notes[0].length == 70);
 
     /* Delete Doubles */
     int t5[] = {120, 120, 120, 240};

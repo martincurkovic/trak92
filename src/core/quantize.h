@@ -5,7 +5,7 @@
  *
  * Every operation takes optional note indices (NULL = every note in the part) and returns how
  * many notes it changed, so the caller can drop an undo step for a no-op. None of them touch
- * note lengths, and none move a note before the start of its part. */
+ * note lengths (except Quantize Lengths and Fixed Length, which touch nothing else), and none move a note before the start of its part. */
 #ifndef CORE_QUANTIZE_H
 #define CORE_QUANTIZE_H
 
@@ -38,6 +38,11 @@ int quantize_iterative(Part *p, int grid, int strength, int dont, const int *ind
 #define SWING_MIN 50
 #define SWING_MAX 74
 int quantize_swing(Part *p, int grid, int swing, const int *indices, int n);
+/* Quantize Lengths: every note's end (start + length) goes to its nearest grid line; a note that would end at or before its own
+ * start ends on the next line instead, so no note disappears. Starts stay where they are. Returns how many changed. */
+int quantize_lengths(Part *p, int grid, const int *indices, int n);
+/* Fixed Length: every note is exactly `grid` ticks long. Returns how many changed. */
+int quantize_fixed_length(Part *p, int grid, const int *indices, int n);
 /* Delete Doubles: of notes with the same pitch, channel and start, keep one (the longest). Returns
  * how many were removed. Note indices are not stable afterwards. */
 int quantize_delete_doubles(Part *p);

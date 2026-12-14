@@ -158,7 +158,7 @@ reference only: describe what Cubase does, write our own code.
 - [ ] **Analytic Quantize** (finds the grid for you: eighths and triplets in one part) and **Match
   Quantize** (use another part's timing as the grid), **Auto Quantize** while recording. **M** each
 - [ ] **Undo Quantize** that survives other edits (ordinary undo covers the common case). **S**
-- [ ] Quantize *lengths* (note ends) and a "fixed length" option. **S**
+- [x] Quantize *lengths* (note ends) and a "fixed length" option.
 - [ ] **Groove Quantize**, "your own grooves" ["Creative Groove Quantizing"]. **L**
 
 ## List Edit and Drum Edit ["The List Editor", chapter 11 "The Drum Editor"]

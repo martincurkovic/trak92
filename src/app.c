@@ -360,14 +360,14 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(quant, "Note-On Quantize", "W", A_NOTE_ON_QUANTIZE);
     menu_add(quant, "Iterative Quantize", "E", A_ITERATIVE_QUANTIZE);
     menu_add(quant, "Delete Doubles", "", A_DELETE_DOUBLES);
+    menu_add(quant, "Quantize Lengths", "", A_QUANTIZE_LENGTHS);
+    menu_add(quant, "Fixed Length", "", A_FIXED_LENGTH);
     menu_add_separator(quant);
     for (int i = 0; i < NOTE_VALUE_COUNT; i++) menu_add(quant, quant_names[i], "", A_QUANT_DIV0 + i);
     menu_add(quant, "Triplet", "", A_QUANT_TRIPLET);
     menu_add(quant, "Dotted", "", A_QUANT_DOTTED);
     menu_add_separator(quant);
-    menu_add(quant, "Strength: 25%", "", A_STRENGTH_25);
     menu_add(quant, "Strength: 50%", "", A_STRENGTH_50);
-    menu_add(quant, "Strength: 75%", "", A_STRENGTH_75);
     menu_add(quant, "Strength: 100%", "", A_STRENGTH_100);
     menu_add_separator(quant);
     static const char *const swing_names[SWING_PRESET_COUNT] = {                  /* a menu keeps the pointer: these must outlive this function */
@@ -612,9 +612,7 @@ static void sync_menus(App *app) {
     menubar_set_checked(mb, A_QUANT_TRIPLET, app->quant.triplet);
     menubar_set_checked(mb, A_QUANT_DOTTED, app->quant.dotted);
     for (int i = 0; i < SWING_PRESET_COUNT; i++) menubar_set_checked(mb, A_SWING0 + i, app->swing == SWING_PRESETS[i]);
-    menubar_set_checked(mb, A_STRENGTH_25, app->strength == 25);
     menubar_set_checked(mb, A_STRENGTH_50, app->strength == 50);
-    menubar_set_checked(mb, A_STRENGTH_75, app->strength == 75);
     menubar_set_checked(mb, A_STRENGTH_100, app->strength == 100);
     menubar_set_checked(mb, A_ZOOM1, app->zoom == 1);
     menubar_set_checked(mb, A_ZOOM2, app->zoom == 2);
@@ -1291,6 +1289,8 @@ static void quantize(App *app, int action) {
             case A_NOTE_ON_QUANTIZE: changed += quantize_note_on(part, grid, only, n); break;
             case A_ITERATIVE_QUANTIZE: changed += quantize_iterative(part, grid, app->strength, app->dont_quantize, only, n); break;
             case A_DELETE_DOUBLES: changed += quantize_delete_doubles(part); break;
+            case A_QUANTIZE_LENGTHS: changed += quantize_lengths(part, grid, only, n); break;
+            case A_FIXED_LENGTH: changed += quantize_fixed_length(part, grid, only, n); break;
             default: break;
             }
             if (swung) {
@@ -2796,7 +2796,7 @@ void app_action(App *app, int action) {
         break;
     }
     case A_DELETE_PARTS: delete_parts(app); break;
-    case A_OVER_QUANTIZE: case A_NOTE_ON_QUANTIZE: case A_ITERATIVE_QUANTIZE: case A_DELETE_DOUBLES:
+    case A_OVER_QUANTIZE: case A_NOTE_ON_QUANTIZE: case A_ITERATIVE_QUANTIZE: case A_DELETE_DOUBLES: case A_QUANTIZE_LENGTHS: case A_FIXED_LENGTH:
         quantize(app, action);
         break;
     case A_SNAP_TRIPLET: app->snap_auto = 0; toggle_modifier(&app->snap, 1); break;
@@ -2816,9 +2816,7 @@ void app_action(App *app, int action) {
         app_save_prefs(app);
         break;
     case A_PREFS: preferences_dialog(app); break;
-    case A_STRENGTH_25: app->strength = 25; break;
     case A_STRENGTH_50: app->strength = 50; break;
-    case A_STRENGTH_75: app->strength = 75; break;
     case A_STRENGTH_100: app->strength = 100; break;
     case A_COUNT_OFF: app->precount = 0; break;
     case A_COUNT_1: app->precount = 1; break;

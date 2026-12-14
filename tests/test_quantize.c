@@ -218,7 +218,36 @@ static void test_swing(void) {
     drop(&r);
 }
 
+static void test_lengths(void) {
+    int t[] = {0, 100, 250, 480};
+    Part p = make(t, 4);                                            /* all 100 long; ends 100, 200, 350, 580; grid 120 */
+    p.notes[1].length = 130;                                        /* ends at 230 -> 240 */
+    p.notes[2].length = 90;                                         /* ends at 340 -> 360 */
+    p.notes[3].length = 10;                                         /* ends at 490 -> 480 would be the start: next line, 600 */
+    CHECK(quantize_lengths(&p, 120, NULL, 0) == 4);
+    CHECK(p.notes[0].length == 120 && p.notes[1].tick + p.notes[1].length == 240 && p.notes[2].tick + p.notes[2].length == 360);
+    CHECK(p.notes[3].tick == 480 && p.notes[3].length == 120);     /* never zero or negative */
+    CHECK(p.notes[1].tick == 100 && p.notes[2].tick == 250);       /* starts stay put */
+    CHECK(quantize_lengths(&p, 120, NULL, 0) == 0);                /* again: nothing to do */
+    int only[] = {0, 2};
+    p.notes[0].length = 70; p.notes[1].length = 50;
+    CHECK(quantize_lengths(&p, 120, only, 2) == 1 && p.notes[0].length == 120 && p.notes[1].length == 50);   /* note 2 was already on a line */
+    CHECK(quantize_lengths(&p, 0, NULL, 0) == 0);
+    drop(&p);
+
+    int u[] = {0, 77, 300};
+    Part q = make(u, 3);
+    CHECK(quantize_fixed_length(&q, 60, NULL, 0) == 3);
+    for (int i = 0; i < 3; i++) CHECK(q.notes[i].length == 60);
+    CHECK(quantize_fixed_length(&q, 60, NULL, 0) == 0);
+    int one[] = {1, 9};
+    CHECK(quantize_fixed_length(&q, 90, one, 2) == 1 && q.notes[1].length == 90 && q.notes[0].length == 60);
+    CHECK(q.notes[1].tick == 77);
+    drop(&q);
+}
+
 int main(void) {
+    test_lengths();
     test_values();
     test_note_on();
     test_over();
