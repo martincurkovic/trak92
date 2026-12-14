@@ -141,8 +141,8 @@ reference only: describe what Cubase does, write our own code.
 - [x] **Time ruler** under the info strip: song bars and beats, the region's start and end, and loop points
 - [x] **Velocity**: a velocity lane under the grid (drag the bars), typed Len / Pitch / Vel in the info strip, and a
   velocity for new notes.
-- [ ] **Controller display** ["The Controller Display"]: the same lane for any controller, pitch bend and program
-  change, with a menu to choose what it shows, and drawing a curve with the mouse. **L**
+- [x] **Controller display** ["The Controller Display"]: the lane shows velocity, pitch bend, channel pressure or any controller, with a pop-up
+  to choose, click / drag / pencil / slope / delete. Still to do: program change, moving an event in time, selecting several. **M**
 - [ ] **Toolbox**: pencil, eraser, scissors, glue, paintbrush (draw a run of notes). **M**
 - [ ] **Step input** from the keyboard: play a note, it is entered and the cursor advances. **M**
 - [ ] **Edit loop** and **realtime correction** (hear the loop while you edit). **M**

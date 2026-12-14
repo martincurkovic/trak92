@@ -28,7 +28,7 @@ _Static_assert(REC_NEW == OD_NEW && REC_MERGE == OD_MERGE && REC_REPLACE == OD_R
                "the UI's record modes and the engine's must agree");
 
 enum { PK_NONE, PK_TRACK_NAME, PK_PART_NAME, PK_CHANNEL, PK_REPEAT, PK_QUANTIZE, PK_BEEP, PK_METRONOME,
-       PK_DRUM_SOUND, PK_DRUM_NAME, PK_DRUM_VELOCITY, PK_TEMPO_CHANGE, PK_SIG_CHANGE, PK_PART_POSITION, PK_MARKER, PK_TRACK_SWING, PK_TRACK_DELAY };      /* what a prompt is asking */
+       PK_DRUM_SOUND, PK_DRUM_NAME, PK_DRUM_VELOCITY, PK_TEMPO_CHANGE, PK_SIG_CHANGE, PK_PART_POSITION, PK_MARKER, PK_TRACK_SWING, PK_TRACK_DELAY, PK_LANE_CC };      /* what a prompt is asking */
 
 #define PROMPT_TEXT 80                   /* what one prompt field can hold: room to spare */
 
@@ -44,6 +44,10 @@ static void set_title(App *app, const char *path) {
 
 /* The File menu's recent files, from the preferences (newest first), with Quit at the end. Rebuilt rather
  * than fixed slots, so the menu never shows empty rows. */
+/* The controllers the lane menu names, and so the numbers lane_name knows (Mod Wheel, Breath, Volume, Pan, Expression, Sustain, Reverb, Chorus). */
+#define LANE_NAMED 8
+static const int LANE_CCS[LANE_NAMED] = {1, 2, 7, 10, 11, 64, 91, 93};
+
 static void sync_recent_menu(App *app) {
     Menu *file = &app->menubar.menus[0];
     file->n = FILE_FIXED;
@@ -416,6 +420,24 @@ int app_init(App *app, const AppOptions *options) {
         menu_add(recmode, "Replace", "", A_MODE_REPLACE);
     }
 
+    Menu *lane = menubar_add(mb, "Lane");                    /* not in the bar: the pop-up from the label of Key Edit's lane */
+    if (lane) {
+        lane->hidden = 1;
+        static char names[3 + LANE_NAMED][24];
+        lane_long_name((Lane){LANE_VELOCITY, 0}, names[0], sizeof names[0]);
+        lane_long_name((Lane){LANE_BEND, 0}, names[1], sizeof names[1]);
+        lane_long_name((Lane){LANE_PRESSURE, 0}, names[2], sizeof names[2]);
+        menu_add(lane, names[0], "", A_LANE_VELOCITY);
+        menu_add(lane, names[1], "", A_LANE_BEND);
+        menu_add(lane, names[2], "", A_LANE_PRESSURE);
+        menu_add_separator(lane);
+        for (int i = 0; i < LANE_NAMED; i++) {
+            lane_long_name((Lane){LANE_CONTROLLER, LANE_CCS[i]}, names[3 + i], sizeof names[3 + i]);
+            menu_add(lane, names[3 + i], "", A_LANE_CC0 + i);
+        }
+        menu_add(lane, "Other Controller...", "", A_LANE_OTHER);
+    }
+
     Menu *about = menubar_add(mb, "");                       /* an empty title is the diamond menu: drawn first, whatever its place in this list */
     menu_add(about, "About Miditrak...", "", A_ABOUT);
 
@@ -570,6 +592,7 @@ static void tell(App *app, const char *message);
 static void apply_pick(App *app, int row);
 static int song_position(const App *app);
 static void ask_text(App *app, int kind, const char *title, const char *label, const char *initial, int maxlen, int numeric);
+
 static int marker_at(const App *app);
 static int marker_after(const App *app);
 static int marker_before(const App *app);
@@ -606,6 +629,15 @@ static void sync_menus(App *app) {
     menubar_set_checked(mb, A_SNAP_AUTO, app->snap_auto);
     menubar_set_checked(mb, A_TYPING, app->typing);
     menubar_set_checked(mb, A_CLOCK_OUT, app->prefs.clock_out);
+    Panel *kp = wm_find(&app->wm, PANEL_KEY);
+    Lane now = keyedit_lane(wm_top(&app->wm) && wm_top(&app->wm)->kind == PANEL_KEY ? wm_top(&app->wm) : kp);
+    menubar_set_checked(mb, A_LANE_VELOCITY, now.kind == LANE_VELOCITY);
+    menubar_set_checked(mb, A_LANE_BEND, now.kind == LANE_BEND);
+    menubar_set_checked(mb, A_LANE_PRESSURE, now.kind == LANE_PRESSURE);
+    for (int i = 0; i < LANE_NAMED; i++) menubar_set_checked(mb, A_LANE_CC0 + i, now.kind == LANE_CONTROLLER && now.cc == LANE_CCS[i]);
+    int named = 0;
+    for (int i = 0; i < LANE_NAMED; i++) if (now.cc == LANE_CCS[i]) named = 1;
+    menubar_set_checked(mb, A_LANE_OTHER, now.kind == LANE_CONTROLLER && !named);
     menubar_set_checked(mb, A_FPS24, app->prefs.frame_rate == 24);
     menubar_set_checked(mb, A_FPS25, app->prefs.frame_rate != 24 && app->prefs.frame_rate != 30);
     menubar_set_checked(mb, A_FPS30, app->prefs.frame_rate == 30);
@@ -1669,6 +1701,14 @@ static void apply_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEX
         break;
     }
     case PK_MARKER: marker_apply(app, text[0]); break;
+    case PK_LANE_CC: {
+        Panel *top = NULL;
+        for (Panel *q = wm_find(&app->wm, PANEL_KEY); q; q = NULL)           /* the one the question was asked from, if it is still open */
+            top = editor_edits(q, app->prompt_track, app->prompt_part) ? q : NULL;
+        int v = atoi(text[0]);
+        if (top) keyedit_set_lane(top, (Lane){LANE_CONTROLLER, v < 0 ? 0 : v > 127 ? 127 : v});
+        break;
+    }
     case PK_TRACK_DELAY: {
         int v = atoi(text[0]);
         edit_map(app, track_delay_fn, &(SwingEdit){track, v < 0 ? 0 : v > 500 ? 500 : v});   /* the same shape: a track and a number */
@@ -2708,6 +2748,23 @@ void app_action(App *app, int action) {
                   "Not affiliated with Apple or Steinberg.");
         break;
     case A_TYPING: typing_set(app, !app->typing); break;
+    case A_LANE_VELOCITY: case A_LANE_BEND: case A_LANE_PRESSURE: {
+        Panel *top = wm_top(&app->wm);
+        if (top && top->kind == PANEL_KEY)
+            keyedit_set_lane(top, action == A_LANE_BEND ? (Lane){LANE_BEND, 0} : action == A_LANE_PRESSURE ? (Lane){LANE_PRESSURE, 0} : (Lane){LANE_VELOCITY, 0});
+        break;
+    }
+    case A_LANE_OTHER: {
+        Panel *top = wm_top(&app->wm);
+        if (!top || top->kind != PANEL_KEY) break;
+        char now[8];
+        Lane l = keyedit_lane(top);
+        snprintf(now, sizeof now, "%d", l.kind == LANE_CONTROLLER ? l.cc : 1);
+        app->prompt_track = ((const KeyEdit *)top->data)->track;                  /* which Key Edit the answer is for */
+        app->prompt_part = ((const KeyEdit *)top->data)->part;
+        ask_text(app, PK_LANE_CC, "Controller Lane", "Controller number (0-127):", now, 3, 1);
+        break;
+    }
     case A_CLOCK_OUT: app->prefs.clock_out = !app->prefs.clock_out; app_save_prefs(app); break;
     case A_MARKER_ADD: if (!app->recording && app->nmarkers < MARKER_MAX) marker_prompt(app, -1); break;
     case A_MARKER_RENAME: { int i = marker_at(app); if (i >= 0) marker_prompt(app, i); break; }
@@ -2832,6 +2889,10 @@ void app_action(App *app, int action) {
         } else if (action >= A_SNAP_DIV0 && action < A_SNAP_DIV0 + NOTE_VALUE_COUNT) { app->snap.division = NOTE_DIVISIONS[action - A_SNAP_DIV0]; app->snap_auto = 0; }
         else if (action >= A_SWING0 && action < A_SWING0 + SWING_PRESET_COUNT) app->swing = SWING_PRESETS[action - A_SWING0];
         else if (action >= A_QUANT_DIV0 && action < A_QUANT_DIV0 + NOTE_VALUE_COUNT) app->quant.division = NOTE_DIVISIONS[action - A_QUANT_DIV0];
+        else if (action >= A_LANE_CC0 && action <= A_LANE_CC_LAST) {
+            Panel *top = wm_top(&app->wm);
+            if (top && top->kind == PANEL_KEY) keyedit_set_lane(top, (Lane){LANE_CONTROLLER, LANE_CCS[action - A_LANE_CC0]});
+        }
         break;
     }
 }

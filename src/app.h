@@ -75,6 +75,10 @@ enum { A_FPS24 = 240, A_FPS25, A_FPS30 };
 /* Options > Musical Typing: the letter keys play notes on the selected track (and record, when recording). */
 enum { A_TYPING = 280 };
 
+/* Key Edit's lane pop-up: what the lane under the grid shows. A_LANE_CC0 + i is the i-th of the named controllers (see LANE_CCS in
+ * app.c), A_LANE_OTHER asks for a controller number. */
+enum { A_LANE_VELOCITY = 300, A_LANE_BEND, A_LANE_PRESSURE, A_LANE_CC0, A_LANE_CC_LAST = A_LANE_CC0 + 7, A_LANE_OTHER };
+
 enum { A_ABOUT = 260, A_MIDI_OUTPUT, A_MIDI_INPUT, A_TRACK_OUTPUT, A_TRACK_SWING, A_TRACK_DELAY, A_ZOOM_FIT, A_CLOCK_OUT };
 
 enum { A_MARKER_ADD = 250, A_MARKER_RENAME, A_MARKER_DELETE, A_MARKER_NEXT, A_MARKER_PREV };

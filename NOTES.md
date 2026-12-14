@@ -379,3 +379,9 @@ appended to the track's TINF (after the output name; 0 is "the Quantize menu's",
 - **Musical Typing sends through the same paths as real input**: the sounding note goes out via the selected track's route, and the same
   bytes are pushed into the input inbox so recording needs no second way in. A key's note is remembered per key, so an octave
   change while it is held still ends the right note.
+- **Controller lanes are views of Part.events, not a new data type.** A `Lane` (core/lanes.c) says which events count (kind and
+  controller number, any channel) and how to read and write a value; nothing is stored beyond the events themselves, so playback, Part
+  Info's filter, the .mtk and SMF needed no change. A lane edit adds, changes or removes ordinary events, and "no change" must
+  not leave an undo step (`ctrl_apply` checks first; the slope pushes up front and drops the step if the events came back equal).
+  The selected event is an index into `events`, valid only while that event still matches the lane (checked on use, cleared when
+  the song is replaced).

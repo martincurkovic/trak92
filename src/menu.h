@@ -8,7 +8,7 @@
 
 #define MENU_BAR_H 20
 #define MENU_MAX_ITEMS 40
-#define MENU_MAX 12
+#define MENU_MAX 16
 
 typedef struct {
     const char *label;

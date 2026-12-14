@@ -400,6 +400,15 @@ plays).
   pressed to the pointer (the bars in between lie on the line); both act on every note in reach, not just the selected ones, and
   a stroke is one undo step. Drag the strip's top edge
   up or down to make the lane taller or shorter (the grid gives up or takes back the room; it is a view setting, not an edit).
+- **Controller lanes:** click the lane's name (Vel, with a small arrow) to choose what it shows: **Velocity**, **Pitch Bend**, **Channel
+  Pressure**, a named controller (Mod Wheel, Breath, Volume, Pan, Expression, Sustain, Reverb, Chorus) or **Other Controller...** by
+  number. The others show the part's events of that kind, any channel, as a bar each at the event's time (a bend's bars hang from the
+  middle, which is its centre, and stick to it when you are close). Click empty lane to make an event at the nearest snap step, on the
+  track's channel, and drag to set its value; click a bar (within a few pixels) to grab it instead; the clicked one is grey in an
+  outline and **Delete** removes it. **Alt** and drag draws freehand (an event on every snap step the pointer crosses) and **Alt+Shift**
+  lays a straight ramp from the press to the pointer, which you can lengthen or shorten while you hold the button. A stroke is one undo
+  step. They are ordinary events in the part: they play, are filtered by Part Info, and are saved in the .mtk and
+  in a MIDI file like any other.
 - **Typed values:** in the info strip, click Len, Pitch or Vel and type a number (digits, Backspace; Return applies,
   Esc or a click elsewhere gives up). It applies to every selected note; Pitch only when exactly one is selected.
   With nothing selected the Vel field reads "New Vel" and sets the velocity of the notes you draw (default 100).
@@ -440,6 +449,7 @@ keyboard, per-sound quantize, the book's four fixed levels per sound, reordering
       player.c         the transport: play / stop / position, via a SinkFn
       history.c        snapshot undo
       editing.c        note edits: snap, insert, remove, transpose, nudge
+      lanes.c          controller lanes: which events a lane shows, and setting, removing and ramping them
       quantize.c       note values (the grids) and Over / Note-On / Iterative Quantize, Delete Doubles
       arrangement.c    tracks and parts as containers: move, copy, repeat, split, glue, the clipboard
       drums.c          General MIDI drum names
@@ -540,8 +550,8 @@ the dialog or `./build/miditrak song.mtk` (or a .mid).
 Known limits:
 - Mute and solo are live, but any other edit made while the song is playing (notes, parts, tracks) is heard from
   the next play: the running schedule was built from the old song.
-- Key Edit has no lane yet for controllers other than velocity (pitch bend, mod wheel ...), and each new Key Edit
-  window opens at the default zoom.
+- Controller lanes cannot move an event in time or select several at once, and a part's controllers that are not shown stay as they were;
+  each new Key Edit window opens at the default zoom and on the Velocity lane.
 - There is no merge (Cubase's Ctrl+Alt drag) or toolbox yet in Arrange.
 - Recording while cycling does not play back the earlier passes on the next one (Cubase's
   "Mix cycle" does); the take appears when you stop. There is no Punch cycle mode yet.

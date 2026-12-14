@@ -1,5 +1,7 @@
 /* The app layer end to end, without a window: draw it, click what it drew, and
  * check the engine did the right thing. */
+/* Every test function is noinline on purpose: each holds its own App (over 100 KB), and when the compiler folds them into main, as -O2 will,
+ * their frames add up past the 8 MB stack and AddressSanitizer aborts in app_init. */
 #include <SDL_keycode.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -50,7 +52,7 @@ static void click_mute(App *app, int track) {
     app_mouse_up(app, 0, 0);
 }
 
-static void test_transport(App *app, Fb *fb) {
+static __attribute__((noinline)) void test_transport(App *app, Fb *fb) {
     app_draw(app, fb);                                        /* lays out the buttons */
     CHECK(!app->player.playing && app->player.playhead == 0);
 
@@ -109,7 +111,7 @@ static void test_transport(App *app, Fb *fb) {
     CHECK(!app->metronome && !app->player.metronome);
 }
 
-static void test_mute_and_undo(App *app, Fb *fb) {
+static __attribute__((noinline)) void test_mute_and_undo(App *app, Fb *fb) {
     app_draw(app, fb);
     CHECK(!history_can_undo(&app->history));
     click_mute(app, 1);
@@ -138,7 +140,7 @@ static void test_mute_and_undo(App *app, Fb *fb) {
     app->song.tracks[1].mute = 0;
 }
 
-static void test_selection_and_menus(App *app, Fb *fb) {
+static __attribute__((noinline)) void test_selection_and_menus(App *app, Fb *fb) {
     app_draw(app, fb);
     Rect c = app->arrange.content;
     app_mouse_down(app, c.x + 80, c.y + ROWS_Y + 2 * ROW_H + 4);          /* the name column of track 3 */
@@ -163,7 +165,7 @@ static void test_selection_and_menus(App *app, Fb *fb) {
     CHECK(app->menubar.menus[3].items[2].checked && !app->menubar.menus[3].items[1].checked);
 }
 
-static void test_dimmed_items(void) {
+static __attribute__((noinline)) void test_dimmed_items(void) {
     /* a fresh app has nothing to undo: Undo is dimmed, clicking it does nothing and the
      * menu stays open (it never "chooses" a disabled item) */
     App app;
@@ -204,7 +206,7 @@ static void test_dimmed_items(void) {
     app_close(&app);
 }
 
-static void test_robust_drawing(void) {
+static __attribute__((noinline)) void test_robust_drawing(void) {
     /* every window size down to the minimum, and a song far taller than the window */
     App app;
     AppOptions opt = {NULL, NULL, NULL, 0, NULL, NULL};
@@ -329,7 +331,7 @@ static int ntracks_of(const char *name) {
     return n;
 }
 
-static void test_files(void) {
+static __attribute__((noinline)) void test_files(void) {
     make_files_dir();
     write_song("one.mtk", 4);
     App app;
@@ -582,7 +584,7 @@ static int file_starts(const char *name, const char *magic) {
     return got == strlen(magic) && memcmp(head, magic, got) == 0;
 }
 
-static void test_export_format0(void) {
+static __attribute__((noinline)) void test_export_format0(void) {
     make_files_dir();
     write_song("one.mtk", 4);
     App app;
@@ -682,7 +684,7 @@ static void save_as_named(App *app, const char *name) {
     app_key(app, SDLK_RETURN, 0);
 }
 
-static void test_song_format(void) {
+static __attribute__((noinline)) void test_song_format(void) {
     make_files_dir();
     App app;
     Fb fb = {0};
@@ -810,7 +812,7 @@ static void test_song_format(void) {
     remove_files_dir();
 }
 
-static void test_merge_and_revert(void) {
+static __attribute__((noinline)) void test_merge_and_revert(void) {
     make_files_dir();
     write_song("one.mtk", 4);
     write_song("small.mtk", 2);
@@ -980,7 +982,7 @@ static void take(App *app, int mode, double from, int with_note, int hold_ms) {
     app->armed = 0;
 }
 
-static void test_recording_modes(void) {
+static __attribute__((noinline)) void test_recording_modes(void) {
     App app;
     CHECK(app_init(&app, &(AppOptions){NULL, NULL, NULL, 0, NULL, NULL}));
     Fb fb = {0};
@@ -1086,7 +1088,7 @@ static void test_recording_modes(void) {
     app_close(&app);
 }
 
-static void test_tempo_editing(void) {
+static __attribute__((noinline)) void test_tempo_editing(void) {
     App app;
     CHECK(app_init(&app, &(AppOptions){NULL, NULL, NULL, 0, NULL, NULL}));
     Fb fb = {0};
@@ -1174,7 +1176,7 @@ static void test_tempo_editing(void) {
     app_close(&app);
 }
 
-static void test_arm_box_and_readout(void) {
+static __attribute__((noinline)) void test_arm_box_and_readout(void) {
     App app;
     CHECK(app_init(&app, &(AppOptions){NULL, NULL, NULL, 0, NULL, NULL}));
     Fb fb = {0};
@@ -1201,7 +1203,7 @@ static void test_arm_box_and_readout(void) {
 
 /* Real MIDI in: a CoreMIDI source we create feeds the app's input; the recorded tick
  * must match where the clock was when we sent it. */
-static void test_recording_from_real_midi(void) {
+static __attribute__((noinline)) void test_recording_from_real_midi(void) {
     if (!coremidi_works(20)) return;                  /* an OS outage: skipped loudly, not a failure */
     MidiOut *keyboard = midiout_open_virtual("miditrak-e2e-keyboard");
     CHECK(keyboard != NULL);
@@ -1275,7 +1277,7 @@ static void fresh_app(App *app, Fb *fb) {
 
 /* -- preferences, recent files and auto save ------------------------------------------------------ */
 
-static void test_preferences(void) {
+static __attribute__((noinline)) void test_preferences(void) {
     make_files_dir();
     char prefs[400], backup[400], song[400];
     in_dir(prefs, sizeof prefs, "preferences");
@@ -1379,7 +1381,7 @@ static void test_preferences(void) {
 
 /* -- the numeric keypad's transport keys ----------------------------------------------------------- */
 
-static void test_transport_keys(void) {
+static __attribute__((noinline)) void test_transport_keys(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -1471,7 +1473,7 @@ static void test_transport_keys(void) {
     app_close(&app);
 }
 
-static void test_key_edit(void) {
+static __attribute__((noinline)) void test_key_edit(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -1615,7 +1617,7 @@ static void test_key_edit(void) {
     app_close(&app);
 }
 
-static void test_panels_follow_the_song(void) {
+static __attribute__((noinline)) void test_panels_follow_the_song(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -1655,7 +1657,7 @@ static void test_panels_follow_the_song(void) {
     app_close(&app);
 }
 
-static void test_drum_edit(void) {
+static __attribute__((noinline)) void test_drum_edit(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -1722,7 +1724,7 @@ static void test_drum_edit(void) {
     app_close(&app);
 }
 
-static void test_list_edit(void) {
+static __attribute__((noinline)) void test_list_edit(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -1821,7 +1823,7 @@ static void test_list_edit(void) {
     app_close(&app);
 }
 
-static void test_window_dragging(void) {
+static __attribute__((noinline)) void test_window_dragging(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -1885,7 +1887,7 @@ static int ruler_x(App *app, int tick) { return app->arrange.content.x + NAME_W 
 static int ruler_y(App *app) { return app->arrange.content.y + HEADER_Y; }
 
 /* Each locator flag can be dragged on its own along the ruler; a press elsewhere on the ruler still sets both. */
-static void test_locator_flags(void) {
+static __attribute__((noinline)) void test_locator_flags(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -1940,7 +1942,7 @@ static void test_locator_flags(void) {
     app_close(&app);
 }
 
-static void test_locators_and_cycle(void) {
+static __attribute__((noinline)) void test_locators_and_cycle(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -2035,7 +2037,7 @@ static void test_locators_and_cycle(void) {
     app_close(&app);
 }
 
-static void test_cycle_playback(void) {
+static __attribute__((noinline)) void test_cycle_playback(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -2079,7 +2081,7 @@ static void test_cycle_playback(void) {
     app_close(&app);
 }
 
-static void test_count_in_and_loop_recording(void) {
+static __attribute__((noinline)) void test_count_in_and_loop_recording(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -2210,7 +2212,7 @@ static int ticks_are(const Part *p, const int *want, int n) {
     return 1;
 }
 
-static void test_snap(void) {
+static __attribute__((noinline)) void test_snap(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -2316,7 +2318,7 @@ static void test_snap(void) {
 }
 
 /* Swing (Quantize menu): Q, W and E then push every second step later; Off by default; set from the menu or Edit Quantize. */
-static void test_swing(void) {
+static __attribute__((noinline)) void test_swing(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -2390,7 +2392,7 @@ static void test_swing(void) {
 }
 
 /* A track's own swing: the Quantize on that track uses it instead of the menu's; one undo step; 50 is "straight" even when the menu swings. */
-static void test_track_swing(void) {
+static __attribute__((noinline)) void test_track_swing(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -2447,7 +2449,7 @@ static void test_track_swing(void) {
     app_close(&app);
 }
 
-static void test_quantize(void) {
+static __attribute__((noinline)) void test_quantize(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -2619,7 +2621,7 @@ static int nselected(App *app) {
     return arrange_selection(&app->arrange, &app->song, refs, ARR_MAX_SEL + 1);
 }
 
-static void test_arrange_selection(void) {
+static __attribute__((noinline)) void test_arrange_selection(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -2727,7 +2729,7 @@ static void test_arrange_selection(void) {
     app_close(&app);
 }
 
-static void test_arrange_drag(void) {
+static __attribute__((noinline)) void test_arrange_drag(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -2813,7 +2815,7 @@ static void test_arrange_drag(void) {
     app_close(&app);
 }
 
-static void test_arrange_scrolling(void) {
+static __attribute__((noinline)) void test_arrange_scrolling(void) {
     App app;
     Fb fb = {0};
     CHECK(app_init(&app, &(AppOptions){NULL, NULL, NULL, 0, NULL, NULL}));
@@ -2952,7 +2954,7 @@ static int count_parts(App *app) {
     return n;
 }
 
-static void test_tracks_and_parts(void) {
+static __attribute__((noinline)) void test_tracks_and_parts(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -3178,7 +3180,7 @@ static int note_selected(App *app, Panel *p, int note) {
     return 0;
 }
 
-static void test_keyedit_view(void) {
+static __attribute__((noinline)) void test_keyedit_view(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -3297,7 +3299,7 @@ static void test_keyedit_view(void) {
     app_close(&app);
 }
 
-static void test_keyedit_selection_and_groups(void) {
+static __attribute__((noinline)) void test_keyedit_selection_and_groups(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -3443,7 +3445,7 @@ static void test_keyedit_selection_and_groups(void) {
     app_close(&app);
 }
 
-static void test_keyedit_resize_and_clipboard(void) {
+static __attribute__((noinline)) void test_keyedit_resize_and_clipboard(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -3604,7 +3606,7 @@ static void test_keyedit_resize_and_clipboard(void) {
 
 /* -- mute and solo while playing ---------------------------------------------------------------- */
 
-static void test_live_mute_and_solo(void) {
+static __attribute__((noinline)) void test_live_mute_and_solo(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -3672,7 +3674,7 @@ static void test_live_mute_and_solo(void) {
     app_close(&app);
 }
 
-static void test_cue_points(void) {
+static __attribute__((noinline)) void test_cue_points(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -3734,6 +3736,172 @@ static void test_cue_points(void) {
     app_close(&app);
 }
 
+/* -- Key Edit: controller lanes ------------------------------------------------------------------- */
+
+static int lane_count(const Part *part, Lane lane) {
+    int n = 0;
+    for (int i = 0; i < part->nevents; i++) n += lane_matches(lane, &part->events[i]);
+    return n;
+}
+
+/* Where a lane event at `tick` is drawn (panel-local x) and the y for a value on a lane of the default height. */
+static int ctrl_test_x(const KeyEdit *k, int tick) { return KEY_W + (int)floor((tick - k->first_tick) * k->px_per_tick) + 1; }
+static int ctrl_test_y(const Panel *p, const KeyEdit *k, Lane lane, int value) {
+    Rect c = chrome_content(p->rect);
+    int lh = k->lane_h > 0 ? k->lane_h : KEY_LANE_H;
+    return c.h - KEY_SCROLL - 2 - (int)((long)value * (lh - 8) / lane_max(lane));
+}
+static const Event *lane_event_at(const Part *part, Lane lane, int tick) {
+    int i = lane_find(part, lane, tick, 0);
+    return i < 0 ? NULL : &part->events[i];
+}
+
+static __attribute__((noinline)) void test_controller_lanes(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    Panel *p = open_key(&app, 1, 0);
+    KeyEdit *k = p->data;
+    Part *part = &app.song.tracks[1].parts[0];
+    app_draw(&app, &fb);
+    Rect c = chrome_content(p->rect);
+    int snap = app_snap_for_zoom(&app, k->px_per_tick), ch = app.song.tracks[1].channel;
+    Lane mod = {LANE_CONTROLLER, 1}, bend = {LANE_BEND, 0};
+    int events0 = part->nevents;
+    CHECK(k->lane.kind == LANE_VELOCITY && k->lane_sel == -1);
+
+    /* the label opens a pop-up of lanes; choosing one changes the lane, and the pop-up shows which is chosen */
+    kdown(&app, p, 10, c.h - KEY_SCROLL - 10);
+    kup(&app, p, 10, c.h - KEY_SCROLL - 10);
+    CHECK(app.menubar.open >= 0 && strcmp(app.menubar.menus[app.menubar.open].title, "Lane") == 0);
+    app_draw(&app, &fb);
+    CHECK(menu_item(&app, A_LANE_VELOCITY)->checked && !menu_item(&app, A_LANE_BEND)->checked);
+    app.menubar.open = -1;
+    app_action(&app, A_LANE_CC0);
+    CHECK(keyedit_lane(p).kind == LANE_CONTROLLER && keyedit_lane(p).cc == 1);
+    app_draw(&app, &fb);
+    CHECK(menu_item(&app, A_LANE_CC0)->checked && !menu_item(&app, A_LANE_VELOCITY)->checked);
+    char label[16];
+    lane_name(k->lane, label, sizeof label);
+    CHECK(strcmp(label, "Mod") == 0);
+
+    /* a click on empty lane makes an event at the nearest step, on the track's channel, and a drag sets its value */
+    int depth = app.history.npast, t1 = 4 * snap;
+    kdown(&app, p, ctrl_test_x(k, t1), ctrl_test_y(p, k, mod, 100));
+    CHECK(k->drag == KD_CTRL && part->nevents == events0 + 1 && lane_count(part, mod) == 1);
+    const Event *e = lane_event_at(part, mod, t1);
+    CHECK(e && abs(lane_value(e) - 100) <= 4 && (e->b[0] & 15) == ch && e->b[0] >> 4 == 0xB && e->b[1] == 1);
+    CHECK(k->lane_sel >= 0 && k->lane_sel < part->nevents);
+    kmove(&app, p, ctrl_test_x(k, t1) + 1, ctrl_test_y(p, k, mod, 60));
+    e = lane_event_at(part, mod, t1);
+    CHECK(e && abs(lane_value(e) - 60) <= 4 && lane_count(part, mod) == 1);
+    kup(&app, p, ctrl_test_x(k, t1), ctrl_test_y(p, k, mod, 60));
+    CHECK(app.history.npast == depth + 1 && k->drag == KD_NONE);        /* the click and the drag are one undo step */
+
+    /* a click on that bar grabs it instead of making another */
+    kdown(&app, p, ctrl_test_x(k, t1), ctrl_test_y(p, k, mod, 10));
+    kup(&app, p, ctrl_test_x(k, t1), ctrl_test_y(p, k, mod, 10));
+    e = lane_event_at(part, mod, t1);
+    CHECK(lane_count(part, mod) == 1 && e && abs(lane_value(e) - 10) <= 4 && app.history.npast == depth + 2);
+
+    /* Delete removes the selected event, and undo brings it back */
+    app_draw(&app, &fb);
+    app_key(&app, SDLK_DELETE, 0);
+    CHECK(lane_count(part, mod) == 0 && part->nevents == events0 && app.history.npast == depth + 3);
+    app_key(&app, SDLK_z, MOD_CMD);
+    part = &app.song.tracks[1].parts[0];
+    CHECK(lane_count(part, mod) == 1);
+
+    /* Alt: the pencil sets an event on every step the pointer crosses, with the height of the line it travelled */
+    depth = app.history.npast;
+    app.mods = MOD_ALT;
+    kdown(&app, p, ctrl_test_x(k, 0), ctrl_test_y(p, k, mod, 20));
+    CHECK(k->drag == KD_CTRL_PENCIL);
+    kmove(&app, p, ctrl_test_x(k, 8 * snap), ctrl_test_y(p, k, mod, 100));
+    kup(&app, p, ctrl_test_x(k, 8 * snap), ctrl_test_y(p, k, mod, 100));
+    app.mods = 0;
+    part = &app.song.tracks[1].parts[0];
+    CHECK(lane_count(part, mod) == 9 && app.history.npast == depth + 1);   /* steps 0 .. 8; the one at step 4 was changed, not doubled */
+    const Event *first = lane_event_at(part, mod, 0), *last = lane_event_at(part, mod, 8 * snap), *mid = lane_event_at(part, mod, 4 * snap);
+    CHECK(first && last && mid && lane_value(first) < lane_value(mid) && lane_value(mid) < lane_value(last) && abs(lane_value(last) - 100) <= 4);
+
+    /* Alt+Shift: a slope from the press to the pointer, laid again from what was there before at every move, so shortening it takes events back */
+    depth = app.history.npast;
+    int before = lane_count(part, mod);
+    app.mods = MOD_ALT | MOD_SHIFT;
+    kdown(&app, p, ctrl_test_x(k, 12 * snap), ctrl_test_y(p, k, mod, 0));
+    CHECK(k->drag == KD_CTRL_SLOPE);
+    kmove(&app, p, ctrl_test_x(k, 20 * snap), ctrl_test_y(p, k, mod, 127));
+    part = &app.song.tracks[1].parts[0];
+    CHECK(lane_count(part, mod) == before + 9);
+    kmove(&app, p, ctrl_test_x(k, 14 * snap), ctrl_test_y(p, k, mod, 127));
+    part = &app.song.tracks[1].parts[0];
+    CHECK(lane_count(part, mod) == before + 3);                          /* steps 12, 13, 14 */
+    kup(&app, p, ctrl_test_x(k, 14 * snap), ctrl_test_y(p, k, mod, 127));
+    app.mods = 0;
+    CHECK(app.history.npast == depth + 1);
+    app_key(&app, SDLK_z, MOD_CMD);
+    part = &app.song.tracks[1].parts[0];
+    CHECK(lane_count(part, mod) == before);
+    app.mods = MOD_ALT | MOD_SHIFT;                                      /* a slope that changes nothing is no undo step */
+    depth = app.history.npast;
+    kdown(&app, p, ctrl_test_x(k, 0), ctrl_test_y(p, k, mod, 20));
+    kup(&app, p, ctrl_test_x(k, 0), ctrl_test_y(p, k, mod, 20));
+    app.mods = 0;
+    CHECK(app.history.npast <= depth + 1);
+
+    /* a bend lane: its own events, hanging from the middle; the controller's are not in it */
+    app_action(&app, A_LANE_BEND);
+    app_draw(&app, &fb);
+    CHECK(keyedit_lane(p).kind == LANE_BEND && k->lane_sel == -1);
+    int mods_before = lane_count(part, mod);
+    kdown(&app, p, ctrl_test_x(k, 4 * snap), ctrl_test_y(p, k, bend, BEND_CENTER));
+    kup(&app, p, ctrl_test_x(k, 4 * snap), ctrl_test_y(p, k, bend, BEND_CENTER));
+    part = &app.song.tracks[1].parts[0];
+    e = lane_event_at(part, bend, 4 * snap);
+    CHECK(e && lane_value(e) == BEND_CENTER && (e->b[0] & 0xF0) == 0xE0 && lane_count(part, mod) == mods_before);   /* near the middle it sticks to it */
+    kdown(&app, p, ctrl_test_x(k, 6 * snap), ctrl_test_y(p, k, bend, 16383));
+    kup(&app, p, ctrl_test_x(k, 6 * snap), ctrl_test_y(p, k, bend, 16383));
+    e = lane_event_at(part, bend, 6 * snap);
+    CHECK(e && lane_value(e) >= 16383 - 130);
+    app_draw(&app, &fb);                                                  /* it draws */
+
+    /* what the part plays includes them: the controllers and the bends are messages like any other */
+    Event *msgs;
+    int nmsgs;
+    CHECK(part_messages(part, &msgs, &nmsgs));
+    int ccs = 0, bends = 0;
+    for (int i = 0; i < nmsgs; i++) { ccs += (msgs[i].b[0] & 0xF0) == 0xB0 && msgs[i].b[1] == 1; bends += (msgs[i].b[0] & 0xF0) == 0xE0; }
+    CHECK(ccs == lane_count(part, mod) && bends == 2);
+    free(msgs);
+
+    /* pressure, and any controller by number through the prompt */
+    app_action(&app, A_LANE_PRESSURE);
+    CHECK(keyedit_lane(p).kind == LANE_PRESSURE);
+    app_action(&app, A_LANE_OTHER);
+    CHECK(wm_modal(&app.wm));
+    app_key(&app, SDLK_2, 0); app_key(&app, SDLK_1, 0);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(keyedit_lane(p).kind == LANE_CONTROLLER && keyedit_lane(p).cc == 21);
+    lane_name(keyedit_lane(p), label, sizeof label);
+    CHECK(strcmp(label, "CC 21") == 0);
+    app_draw(&app, &fb);
+    CHECK(menu_item(&app, A_LANE_OTHER) != NULL);
+    app_action(&app, A_LANE_VELOCITY);
+    CHECK(keyedit_lane(p).kind == LANE_VELOCITY);
+
+    /* an undo that replaces the song leaves the lane's event selection harmless */
+    app_action(&app, A_LANE_CC0);
+    kdown(&app, p, ctrl_test_x(k, 30 * snap), ctrl_test_y(p, k, mod, 50));
+    kup(&app, p, ctrl_test_x(k, 30 * snap), ctrl_test_y(p, k, mod, 50));
+    CHECK(k->lane_sel >= 0);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(k->lane_sel == -1);
+    app_key(&app, SDLK_DELETE, 0);                                         /* nothing selected: it is not an event delete */
+    fb_free(&fb);
+    app_close(&app);
+}
+
 /* -- Key Edit: velocity lane and typed info fields ------------------------------------------------ */
 
 /* The lane y for a velocity (inverse of what the editor does), within the panel. */
@@ -3742,7 +3910,7 @@ static int lane_y_for(const Panel *p, int velocity) {
     return c.h - KEY_SCROLL - 2 - velocity * (KEY_LANE_H - 8) / 127;
 }
 
-static void test_keyedit_velocity(void) {
+static __attribute__((noinline)) void test_keyedit_velocity(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -3970,7 +4138,7 @@ static void test_keyedit_velocity(void) {
     app_close(&app);
 }
 
-static void test_edit_quantize(void) {
+static __attribute__((noinline)) void test_edit_quantize(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -4042,7 +4210,7 @@ static const char *tip_at(App *app, Fb *fb, int x, int y) {
 
 static int has(const char *text, const char *needle) { return text && strstr(text, needle) != NULL; }
 
-static void test_tooltips(void) {
+static __attribute__((noinline)) void test_tooltips(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -4100,7 +4268,7 @@ static void test_tooltips(void) {
     const char *under = tip_at(&app, &fb, kc.x + KEY_W + 40, kc.y + KEY_TOP + 30);
     CHECK(has(under, "draw a note") && !has(under, "Drag across parts"));
     CHECK(has(tip_at(&app, &fb, kc.x + 20, kc.y + KEY_TOP + 40), "Keyboard"));
-    CHECK(has(tip_at(&app, &fb, kc.x + KEY_W + 20, kc.y + kc.h - KEY_SCROLL - 10), "Velocity"));
+    CHECK(has(tip_at(&app, &fb, kc.x + KEY_W + 20, kc.y + kc.h - KEY_SCROLL - 10), "what it shows"));
     CHECK(has(tip_at(&app, &fb, kc.x + kc.w - 8, kc.y + 100), "Scroll the pitches"));
     CHECK(has(tip_at(&app, &fb, kc.x + KEY_W + 60, kc.y + kc.h - 6), "Scroll through the part"));
     /* the typeable info fields, with and without a selection */
@@ -4197,7 +4365,7 @@ static void test_tooltips(void) {
     app_close(&app);
 }
 
-static void test_tooltip_timing(void) {
+static __attribute__((noinline)) void test_tooltip_timing(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -4250,7 +4418,7 @@ static void fake_pitches(void *ud, int accent_hz, int normal_hz) {
 static int click_to_midi(App *app) { return atomic_load(&app->player.disp.click_midi); }
 static int click_to_beep(App *app) { return atomic_load(&app->player.disp.click_beep); }
 
-static void test_beep_settings(void) {
+static __attribute__((noinline)) void test_beep_settings(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -4360,7 +4528,7 @@ static void test_beep_settings(void) {
 /* -- the Metronome dialog ---------------------------------------------------------------------------- */
 
 /* Key Edit's time ruler: the region's start and end, and where a loop starts over. */
-static void test_keyedit_ruler(void) {
+static __attribute__((noinline)) void test_keyedit_ruler(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -4435,7 +4603,7 @@ static void test_keyedit_ruler(void) {
 
 /* -- the Master Track and tempo changes ------------------------------------------------------------------- */
 
-static void test_tempo_changes(void) {
+static __attribute__((noinline)) void test_tempo_changes(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -4651,7 +4819,7 @@ static unsigned field_hash(const Fb *fb, Rect r) {
     return h;
 }
 
-static void test_time_signatures(void) {
+static __attribute__((noinline)) void test_time_signatures(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -4912,7 +5080,7 @@ static App *punch_app(App *app, Fb *fb) {
     return app;
 }
 
-static void test_punch_by_hand(void) {
+static __attribute__((noinline)) void test_punch_by_hand(void) {
     App app;
     Fb fb = {0};
     punch_app(&app, &fb);
@@ -4988,7 +5156,7 @@ static void test_punch_by_hand(void) {
     app_close(&app);
 }
 
-static void test_punch_replace_range(void) {
+static __attribute__((noinline)) void test_punch_replace_range(void) {
     App app;
     Fb fb = {0};
     punch_app(&app, &fb);
@@ -5028,7 +5196,7 @@ static void test_punch_replace_range(void) {
     app_close(&app);
 }
 
-static void test_automatic_punch(void) {
+static __attribute__((noinline)) void test_automatic_punch(void) {
     App app;
     Fb fb = {0};
     punch_app(&app, &fb);
@@ -5197,7 +5365,7 @@ static void capture_sink(void *ud, const uint8_t *msg, int len) {
 }
 
 /* Clicking a piano key in Key Edit, or a sound's name in Drum Edit, sounds it for as long as the button is held. */
-static void test_preview_notes(void) {
+static __attribute__((noinline)) void test_preview_notes(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -5272,7 +5440,7 @@ static void test_preview_notes(void) {
     app_close(&app);
 }
 
-static void test_inspector(void) {
+static __attribute__((noinline)) void test_inspector(void) {
     TaggedEvent *ev_for_patch;
     App app;
     Fb fb = {0};
@@ -5508,7 +5676,7 @@ static int track_triples(const App *app, int track, int *out, int max) {
     return k;
 }
 
-static void test_freeze_play(void) {
+static __attribute__((noinline)) void test_freeze_play(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -5632,7 +5800,7 @@ static void select_part(App *app, int track, int part) {
 }
 
 /* A prompt label wider than its column is drawn in the small face instead of running into the next column. */
-static void test_prompt_long_label(void) {
+static __attribute__((noinline)) void test_prompt_long_label(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -5655,7 +5823,7 @@ static void test_prompt_long_label(void) {
     app_close(&app);
 }
 
-static void test_part_info(void) {
+static __attribute__((noinline)) void test_part_info(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -5780,7 +5948,7 @@ static void test_part_info(void) {
     app_close(&app);
 }
 
-static void test_part_position(void) {
+static __attribute__((noinline)) void test_part_position(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -5893,7 +6061,7 @@ static int sent(const App *app, int track, int pitch, int channel) {
     return count;
 }
 
-static void test_drum_map(void) {
+static __attribute__((noinline)) void test_drum_map(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -6083,7 +6251,7 @@ static void test_drum_map(void) {
     app_close(&app);
 }
 
-static void test_metronome_dialog(void) {
+static __attribute__((noinline)) void test_metronome_dialog(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -6144,7 +6312,7 @@ static void test_metronome_dialog(void) {
 
 /* -- Arrange: dragging a part's end to resize it, or to loop it ---------------------------------------- */
 
-static void test_part_ends(void) {
+static __attribute__((noinline)) void test_part_ends(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -6268,7 +6436,7 @@ static void drag_grow_box(App *app, Panel *p, int dx, int dy) {
     app_mouse_up(app, x + dx, y + dy);
 }
 
-static void test_editor_resize(void) {
+static __attribute__((noinline)) void test_editor_resize(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -6330,7 +6498,7 @@ static void test_editor_resize(void) {
 
 /* -- taller and shorter tracks ---------------------------------------------------------------------- */
 
-static void test_track_height(void) {
+static __attribute__((noinline)) void test_track_height(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -6415,7 +6583,7 @@ static void test_track_height(void) {
 
 /* -- zooming along time ----------------------------------------------------------------------------- */
 
-static void test_time_zoom(void) {
+static __attribute__((noinline)) void test_time_zoom(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -6515,7 +6683,7 @@ static const MenuItem *menu_item(App *app, int action) {
 
 /* Key Edit zooms along time and in pitch rows, in the same steps as Arrange, and the front view is the
  * one the View menu and its keys act on. */
-static void test_keyedit_zoom(void) {
+static __attribute__((noinline)) void test_keyedit_zoom(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -6610,7 +6778,7 @@ static void test_keyedit_zoom(void) {
 
 /* Dragging to the edge of either view scrolls it, and the thing being dragged keeps up with the view.
  * The app wakes while a button is held, which is what gives the scroll its own steps. */
-static void test_edge_scroll(void) {
+static __attribute__((noinline)) void test_edge_scroll(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -6723,7 +6891,7 @@ static int black_run(const Fb *fb, int x, int y, int dx, int dy, int n) {
 }
 
 /* The grid behind the parts: a dotted line under each track, a dotted line on every beat, a solid line at each bar. */
-static void test_arrange_bar_grid(void) {
+static __attribute__((noinline)) void test_arrange_bar_grid(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -6767,7 +6935,7 @@ static int dash_pixels(const App *app, const Fb *fb, int track) {
     return black;
 }
 
-static void test_part_shadow_and_dashes(void) {
+static __attribute__((noinline)) void test_part_shadow_and_dashes(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -6789,7 +6957,7 @@ static void test_part_shadow_and_dashes(void) {
 }
 
 /* The loop handle (upper right of a part) only lengthens: dragged back it stops at the pattern, never cutting into the part. */
-static void test_loop_handle_floor(void) {
+static __attribute__((noinline)) void test_loop_handle_floor(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -6823,7 +6991,7 @@ static void test_loop_handle_floor(void) {
 }
 
 /* Parts have a two-pixel frame; a selected part is inverted (black, with white lettering and dashes); a muted one is a checkerboard. */
-static void test_part_inversion(void) {
+static __attribute__((noinline)) void test_part_inversion(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -6849,7 +7017,7 @@ static void test_part_inversion(void) {
 }
 
 /* A long part name is cut off by the part's own frame, not drawn over what is beside it. */
-static void test_part_name_clipped(void) {
+static __attribute__((noinline)) void test_part_name_clipped(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -6873,7 +7041,7 @@ static void test_part_name_clipped(void) {
 }
 
 /* Dragging a selected (black) part shorter: what is being cut off shows as a checkerboard, and the new end has a white edge. */
-static void test_shorten_ghost_visible(void) {
+static __attribute__((noinline)) void test_shorten_ghost_visible(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -6897,7 +7065,7 @@ static void test_shorten_ghost_visible(void) {
 }
 
 /* The velocity lane can be made taller or shorter by dragging its top edge; bars, clicks and the grid follow. */
-static void test_lane_resize(void) {
+static __attribute__((noinline)) void test_lane_resize(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -6978,7 +7146,7 @@ static void test_lane_resize(void) {
 }
 
 /* The velocity lane's tools: Alt is a pencil (every bar the pointer crosses takes the height under it), Alt and Shift a straight slope. */
-static void test_lane_pencil_and_slope(void) {
+static __attribute__((noinline)) void test_lane_pencil_and_slope(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -7061,7 +7229,7 @@ static void test_lane_pencil_and_slope(void) {
 }
 
 /* Snap > Auto: the finest division the zoom leaves room for, per view; the grid shows the snap divisions once they are wide enough. */
-static void test_auto_snap(void) {
+static __attribute__((noinline)) void test_auto_snap(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -7134,7 +7302,7 @@ static int lamp_black(const App *app, const Fb *fb, int which) {              /*
     return black;
 }
 
-static void test_midi_lamps(void) {
+static __attribute__((noinline)) void test_midi_lamps(void) {
     if (!coremidi_works(20)) return;
     MidiOut *keyboard = midiout_open_virtual("miditrak-lamp-keyboard");
     CHECK(keyboard != NULL);
@@ -7207,7 +7375,7 @@ static void test_midi_lamps(void) {
 }
 
 /* Transport > Play from Last Start and Play from Selection. */
-static void test_play_options(void) {
+static __attribute__((noinline)) void test_play_options(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -7290,7 +7458,7 @@ static void test_play_options(void) {
 }
 
 /* Notes that touch (four 16ths in a row) are drawn with a gap, so each can be seen. */
-static void test_adjacent_notes(void) {
+static __attribute__((noinline)) void test_adjacent_notes(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -7317,7 +7485,7 @@ static void test_adjacent_notes(void) {
 }
 
 /* A rubber band keeps its starting corner in the music, not on the screen: while the view scrolls at an edge it stays where it began. */
-static void test_band_survives_scrolling(void) {
+static __attribute__((noinline)) void test_band_survives_scrolling(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -7368,7 +7536,7 @@ static void test_band_survives_scrolling(void) {
 }
 
 /* The region's flags in Key Edit's ruler can be dragged: the start trims the part, the end sets its length; one undo step each. */
-static void test_region_flags(void) {
+static __attribute__((noinline)) void test_region_flags(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -7435,7 +7603,7 @@ static void test_region_flags(void) {
 }
 
 /* The SMPTE readout (hh:mm:ss:ff at 24, 25 or 30 frames) of the song position, through the tempo map. */
-static void test_smpte(void) {
+static __attribute__((noinline)) void test_smpte(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -7479,7 +7647,7 @@ static void test_smpte(void) {
 }
 
 /* Markers: named places at the top of the ruler, kept with the document; Transport > Add/Rename/Delete Marker, next and previous. */
-static void test_markers(void) {
+static __attribute__((noinline)) void test_markers(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -7557,7 +7725,7 @@ static void test_markers(void) {
 }
 
 /* A track can be dragged up or down by its name; a bar shows where it will land; one undo step. */
-static void test_track_drag(void) {
+static __attribute__((noinline)) void test_track_drag(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -7624,7 +7792,7 @@ static void test_track_drag(void) {
 }
 
 /* The diamond menu at the left of the menu bar holds About; its alert names the program and the version. */
-static void test_about(void) {
+static __attribute__((noinline)) void test_about(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -7639,7 +7807,7 @@ static void test_about(void) {
     app_mouse_up(&app, 7, 8);
     CHECK(app.menubar.open == diamond);
     app_draw(&app, &fb);
-    CHECK(app.menubar.drop.x == 0 && app.menubar.n == 11);                    /* the pop-up menu for the record mode is one of them, unseen */
+    CHECK(app.menubar.drop.x == 0 && app.menubar.n == 12);                    /* the pop-up menus (record mode, lane) are among them, unseen */
     app_key(&app, SDLK_ESCAPE, 0);
     CHECK(app.menubar.open == -1);
 
@@ -7673,7 +7841,7 @@ static int heard_offs(Inbox *q) {
 
 /* Per-track outputs, end to end through CoreMIDI: two destinations of our own receive what each track plays; what you play goes to
  * the selected track's output; the default output can be changed; and the choices are saved and picked in the dialogs. */
-static void test_midi_ports(void) {
+static __attribute__((noinline)) void test_midi_ports(void) {
     if (!coremidi_works(20)) return;
     static Inbox qa, qb, qk;
     inbox_init(&qa); inbox_init(&qb); inbox_init(&qk);
@@ -7811,7 +7979,7 @@ static void test_midi_ports(void) {
 }
 
 /* A track with an output of its own says so: under its name on tall tracks, and in its tooltip. */
-static void test_track_output_display(void) {
+static __attribute__((noinline)) void test_track_output_display(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -7842,7 +8010,7 @@ static void test_track_output_display(void) {
 }
 
 /* The Rec, Snap and Quantize fields of Arrange's info strip are pop-up menus: they drop from the field, and choose as the menus do. */
-static void test_info_strip_menus(void) {
+static __attribute__((noinline)) void test_info_strip_menus(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -7902,7 +8070,7 @@ static void test_info_strip_menus(void) {
 }
 
 /* Track Delay: how long a track's gear takes to sound, per track, saved with the song; the slowest is sent on time and the rest held back. */
-static void test_track_delay(void) {
+static __attribute__((noinline)) void test_track_delay(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -7953,7 +8121,7 @@ static void test_track_delay(void) {
 }
 
 /* The wheel in List Edit, Cmd+wheel zoom in Arrange and Key Edit, Zoom to Fit, and Alt-dragging a track to copy it. */
-static void test_small_conveniences(void) {
+static __attribute__((noinline)) void test_small_conveniences(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -8040,7 +8208,7 @@ static void test_small_conveniences(void) {
 }
 
 /* Musical Typing: A W S E D F T G Y H U J K are a piano on the computer keyboard; Z X octave, C V velocity; it plays and it records. */
-static void test_musical_typing(void) {
+static __attribute__((noinline)) void test_musical_typing(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -8131,7 +8299,7 @@ static void test_musical_typing(void) {
     app_close(&app);
 }
 
-static void test_part_look(void) {
+static __attribute__((noinline)) void test_part_look(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -8166,7 +8334,7 @@ static void test_part_look(void) {
 }
 
 /* The pointer says what a drag from the end of a part would do, since nothing is drawn there. */
-static void test_part_cursor(void) {
+static __attribute__((noinline)) void test_part_cursor(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -8238,7 +8406,7 @@ static void test_part_cursor(void) {
 
 /* -- part mute ---------------------------------------------------------------------------------------- */
 
-static void test_part_mute(void) {
+static __attribute__((noinline)) void test_part_mute(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -8298,7 +8466,7 @@ static void test_part_mute(void) {
 
 /* -- double-clicks, trimming starts, part drag autoscroll ---------------------------------------------- */
 
-static void test_key_double_click(void) {
+static __attribute__((noinline)) void test_key_double_click(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -8358,7 +8526,7 @@ static void test_key_double_click(void) {
     app_close(&app);
 }
 
-static void test_key_trim_start(void) {
+static __attribute__((noinline)) void test_key_trim_start(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -8448,7 +8616,7 @@ static void test_key_trim_start(void) {
     app_close(&app);
 }
 
-static void test_arrange_new_and_trim(void) {
+static __attribute__((noinline)) void test_arrange_new_and_trim(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -8523,7 +8691,7 @@ static void test_arrange_new_and_trim(void) {
     app_close(&app);
 }
 
-static void test_arrange_drag_autoscroll(void) {
+static __attribute__((noinline)) void test_arrange_drag_autoscroll(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
@@ -8601,6 +8769,7 @@ int main(int argc, char **argv) {
     if (WANT("ports")) { test_midi_ports(); test_track_output_display(); test_track_delay(); }
     if (WANT("about")) test_about();
     if (WANT("typing")) test_musical_typing();
+    if (WANT("lanes")) test_controller_lanes();
     if (WANT("prefs")) test_preferences();
     if (WANT("mute")) test_mute_and_undo(&app, &fb);
     if (WANT("selection")) test_selection_and_menus(&app, &fb);

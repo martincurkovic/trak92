@@ -16,6 +16,7 @@
 #include "chrome.h"
 #include "core/bars.h"
 #include "core/editing.h"
+#include "core/lanes.h"
 #include "core/scheduler.h"          /* clock_now, for double-click timing */
 #include "editors.h"
 #include "tip_text.h"
@@ -67,6 +68,22 @@ static int velocity_at(const KeyEdit *k, int h, int y) {                       /
     int bottom = h - KEY_SCROLL - 2;
     int v = (int)lround((double)(bottom - y) * 127 / (lane_h(k) - 8));
     return v < 1 ? 1 : v > 127 ? 127 : v;
+}
+
+/* The other lanes: controller, bend and pressure events, a bar each at the event's tick. The scale is the lane's own (0 .. lane_max), and
+ * a bend's bars hang from the middle of the lane, which is the centre. */
+static int ctrl_px(const KeyEdit *k, int value) { return (int)((long)value * (lane_h(k) - 8) / lane_max(k->lane)); }
+static int ctrl_at(const KeyEdit *k, int h, int y) {
+    int bottom = h - KEY_SCROLL - 2, max = lane_max(k->lane);
+    int v = (int)lround((double)(bottom - y) * max / (lane_h(k) - 8));
+    v = v < 0 ? 0 : v > max ? max : v;
+    if (k->lane.kind == LANE_BEND && abs(v - BEND_CENTER) * 100 < max * 4) v = BEND_CENTER;       /* near the middle it sticks there */
+    return v;
+}
+static int ctrl_x(const KeyEdit *k, const Event *e) { return KEY_W + (int)floor((e->tick - k->first_tick) * ppt(k)); }
+static int ctrl_lane(const KeyEdit *k) { return k->lane.kind != LANE_VELOCITY; }
+static int ctrl_sel_ok(const KeyEdit *k, const Part *part) {
+    return ctrl_lane(k) && k->lane_sel >= 0 && k->lane_sel < part->nevents && lane_matches(k->lane, &part->events[k->lane_sel]);
 }
 
 /* -- the view ------------------------------------------------------------------ */
@@ -184,8 +201,8 @@ static int *selection_list(const Panel *p, const Part *part, int *n) {
 /* -- drags -------------------------------------------------------------------------- */
 
 static void end_drag(KeyEdit *k) {
-    free(k->orig); free(k->drag_idx);
-    k->orig = NULL; k->drag_idx = NULL;
+    free(k->orig); free(k->drag_idx); free(k->ctrl_orig);
+    k->orig = NULL; k->drag_idx = NULL; k->ctrl_orig = NULL; k->nctrl_orig = 0;
     k->norig = k->ndrag = 0;
     k->drag = KD_NONE;
     k->drag_pushed = 0;
@@ -374,6 +391,125 @@ static void drag_slope(App *app, KeyEdit *k, int h, int x, int y) {
     free(want);
 }
 
+/* -- controller lane editing ----------------------------------------------------------------------------------------------------- */
+
+static int ctrl_channel(const App *app, const KeyEdit *k) { return app->song.tracks[k->track].channel; }
+
+/* Set the lane to `vals[i]` at `ticks[i]`, as one undo step for the whole stroke (recorded when something really changes). */
+static void ctrl_apply(App *app, KeyEdit *k, const int *ticks, const int *vals, int n) {
+    Part *part = part_of(app, k);
+    if (!part) return;
+    int need = 0;
+    for (int i = 0; i < n && !need; i++) {
+        int at = lane_find(part, k->lane, ticks[i], 0);
+        if (at < 0 || lane_value(&part->events[at]) != vals[i]) need = 1;
+    }
+    if (!need) return;
+    if (!k->drag_pushed) {
+        if (!app_push_undo(app)) return;
+        k->drag_pushed = 1;
+        part = part_of(app, k);
+    }
+    for (int i = 0; i < n; i++) lane_set(part, k->lane, ctrl_channel(app, k), ticks[i], vals[i]);
+}
+
+/* The grabbed event takes the value under the pointer. */
+static void drag_ctrl(App *app, KeyEdit *k, int h, int y) {
+    Part *part = part_of(app, k);
+    if (!part || k->ctrl_idx < 0 || k->ctrl_idx >= part->nevents || !lane_matches(k->lane, &part->events[k->ctrl_idx])) { end_drag(k); return; }
+    int v = ctrl_at(k, h, y);
+    if (lane_value(&part->events[k->ctrl_idx]) == v) return;
+    if (!k->drag_pushed) {
+        if (!app_push_undo(app)) return;
+        k->drag_pushed = 1;
+        part = part_of(app, k);
+    }
+    Event *e = &part->events[k->ctrl_idx];
+    *e = lane_event(k->lane, e->b[0] & 0x0F, e->tick, v);
+}
+
+/* Freehand: every snap step the pointer crossed since it last moved gets the value under the line it travelled. */
+static void ctrl_pencil(App *app, KeyEdit *k, int h, int x, int y) {
+    int snap = imax(1, app_snap_for_zoom(app, ppt(k)));
+    int ta = tick_at(k, k->pen_x), tb = tick_at(k, x), lo = imin(ta, tb), hi = imax(ta, tb);
+    int cap = (hi - lo) / snap + 2, n = 0;
+    int *ticks = malloc((size_t)cap * sizeof *ticks), *vals = malloc((size_t)cap * sizeof *vals);
+    if (!ticks || !vals) { free(ticks); free(vals); return; }
+    if (x == k->pen_x) {                                                 /* the press: the step nearest the pointer */
+        ticks[n] = imax(0, editing_snap(tb, snap));
+        vals[n++] = ctrl_at(k, h, y);
+    } else {
+        for (int t = (lo + snap - 1) / snap * snap; t <= hi && n < cap; t += snap) {
+            if (t < 0) continue;
+            int at = tb == ta ? y : k->pen_y + (int)lround((double)(t - ta) * (y - k->pen_y) / (tb - ta));
+            ticks[n] = t;
+            vals[n++] = ctrl_at(k, h, at);
+        }
+    }
+    ctrl_apply(app, k, ticks, vals, n);
+    free(ticks);
+    free(vals);
+    k->pen_x = x;
+    k->pen_y = y;
+}
+
+/* The slope: put the part's events back as they were, then lay a ramp from where the button went down to the pointer. */
+static void ctrl_slope(App *app, KeyEdit *k, int h, int x, int y) {
+    Part *part = part_of(app, k);
+    if (!part) { end_drag(k); return; }
+    part->nevents = 0;
+    for (int i = 0; i < k->nctrl_orig; i++) part_add_event(part, k->ctrl_orig[i]);
+    k->lane_sel = -1;
+    int snap = imax(1, app_snap_for_zoom(app, ppt(k)));
+    int t0 = imax(0, editing_snap(tick_at(k, k->press_x), snap)), t1 = imax(0, editing_snap(tick_at(k, x), snap));
+    lane_ramp(part, k->lane, ctrl_channel(app, k), t0, ctrl_at(k, h, k->press_y), t1, ctrl_at(k, h, y), snap);
+}
+
+static void ctrl_press(App *app, KeyEdit *k, int h, int x, int y) {
+    Part *part = part_of(app, k);
+    if (!part) return;
+    int snap = imax(1, app_snap_for_zoom(app, ppt(k)));
+    if (app->mods & MOD_ALT) {                                           /* Alt: the pencil; Alt and Shift: the slope */
+        k->press_x = k->pen_x = x;
+        k->press_y = k->pen_y = y;
+        if (app->mods & MOD_SHIFT) {
+            if (!app_push_undo(app)) return;
+            part = part_of(app, k);
+            k->ctrl_orig = malloc((size_t)(part->nevents > 0 ? part->nevents : 1) * sizeof *k->ctrl_orig);
+            if (!k->ctrl_orig) { app_drop_undo(app); return; }
+            memcpy(k->ctrl_orig, part->events, (size_t)part->nevents * sizeof *k->ctrl_orig);
+            k->nctrl_orig = part->nevents;
+            k->drag_pushed = 1;
+            k->drag = KD_CTRL_SLOPE;
+            ctrl_slope(app, k, h, x, y);
+        } else {
+            k->drag = KD_CTRL_PENCIL;
+            ctrl_pencil(app, k, h, x, y);
+        }
+        return;
+    }
+    int best = -1, best_d = 4;                                           /* a bar within a few pixels is grabbed */
+    for (int i = 0; i < part->nevents; i++) {
+        if (!lane_matches(k->lane, &part->events[i])) continue;
+        int d = abs(ctrl_x(k, &part->events[i]) + 1 - x);
+        if (d < best_d) { best_d = d; best = i; }
+    }
+    if (best < 0) {                                                      /* empty: a new event at the nearest step */
+        int tick = imax(0, editing_snap(tick_at(k, x), snap));
+        if (tick >= part->length || !app_push_undo(app)) return;
+        k->drag_pushed = 1;
+        part = part_of(app, k);
+        lane_set(part, k->lane, ctrl_channel(app, k), tick, ctrl_at(k, h, y));
+        best = lane_find(part, k->lane, tick, 0);
+    }
+    k->lane_sel = best;
+    k->ctrl_idx = best;
+    int pushed = k->drag_pushed;
+    k->drag = KD_CTRL;
+    k->drag_pushed = pushed;
+    drag_ctrl(app, k, h, y);                                             /* a click sets the height at once */
+}
+
 static void update_band(KeyEdit *k, const Part *part, int x, int y) {
     /* The corner where the press was is held in ticks and pitch, not pixels, so a view scrolling at the edge carries it along. */
     int ax = KEY_W + (int)lround((k->band_tick - k->first_tick) * ppt(k));
@@ -535,12 +671,38 @@ static void draw_lane(App *app, KeyEdit *k, const Part *part, Pen *pen, int w, i
     pen_hline(pen, 0, lane.y, w - KEY_SCROLL, BLACK);
     pen_fill(pen, 0, lane.y + 1, KEY_W, lane.h - 1, FACE);
     pen_vline(pen, KEY_W, lane.y, lane.h, BLACK);
-    pen_text_small(pen, 4, lane.y + 4, "Vel", BLACK);
-    pen_text_small(pen, 4, lane.y + 14, "127", BLACK);
-    static const int guides[] = {64, 127};                     /* dotted lines at half and full velocity */
-    for (int g = 0; g < 2; g++)
-        for (int x = KEY_W + 2; x < w - KEY_SCROLL; x += 6) pen_pixel(pen, x, lane.y + lane.h - 2 - bar_px(k, guides[g]), BLACK);
-    for (int i = 0; i < part->nnotes; i++) {
+    char label[16];
+    lane_name(k->lane, label, sizeof label);
+    pen_text_small(pen, 4, lane.y + 4, label, BLACK);
+    for (int d = 0; d < 3; d++) pen_hline(pen, KEY_W - 11 + d, lane.y + 5 + d, 5 - 2 * d, BLACK);    /* a small arrow: this opens a menu */
+    pen_text_small(pen, 4, lane.y + 14, k->lane.kind == LANE_BEND ? "+" : "127", BLACK);
+    if (k->lane.kind == LANE_BEND) pen_text_small(pen, 4, lane.y + lane.h - 12, "-", BLACK);
+    static const int guides[] = {64, 127};                     /* dotted lines at half and full velocity (for a bend: at the centre) */
+    for (int g = 0; g < 2; g++) {
+        if (k->lane.kind == LANE_BEND && g == 0) {
+            for (int x = KEY_W + 2; x < w - KEY_SCROLL; x += 6) pen_pixel(pen, x, lane.y + lane.h - 2 - ctrl_px(k, BEND_CENTER), BLACK);
+            continue;
+        }
+        if (k->lane.kind == LANE_BEND) continue;
+        for (int x = KEY_W + 2; x < w - KEY_SCROLL; x += 6)
+            pen_pixel(pen, x, lane.y + lane.h - 2 - (ctrl_lane(k) ? ctrl_px(k, guides[g]) : bar_px(k, guides[g])), BLACK);
+    }
+    if (ctrl_lane(k)) {
+        for (int i = 0; i < part->nevents; i++) {
+            const Event *e = &part->events[i];
+            if (!lane_matches(k->lane, e)) continue;
+            int x = ctrl_x(k, e);
+            if (x < KEY_W || x + 3 >= w - KEY_SCROLL) continue;
+            int base = lane.y + lane.h - 2, top = base - ctrl_px(k, lane_value(e)), y0 = top, y1 = base;
+            if (k->lane.kind == LANE_BEND) { int mid = base - ctrl_px(k, BEND_CENTER); y0 = imin(top, mid); y1 = imax(top, mid); }
+            int bh = imax(1, y1 - y0);
+            if (i == k->lane_sel) {
+                pen_fill(pen, x, y0, 3, bh, FACE);
+                pen_frame(pen, rect_make(x, y0, 3, bh), BLACK);
+            } else pen_fill(pen, x, y0, 3, bh, BLACK);
+        }
+    }
+    for (int i = 0; i < part->nnotes && !ctrl_lane(k); i++) {
         Rect r = keyedit_note_rect(k, &part->notes[i]);
         if (r.x < KEY_W || r.x + 3 >= w - KEY_SCROLL) continue;
         int bh = imax(1, bar_px(k, part->notes[i].velocity)), by = lane.y + lane.h - 2 - bh;
@@ -848,6 +1010,7 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
         return 1;
     }
     k->edit_field = -1;                                        /* a click anywhere else abandons what was being typed */
+    k->lane_sel = -1;
     KeyDrag flag = (KeyDrag)region_flag_at(k, part, x, y);
     if (flag != KD_NONE) {                                      /* a flag in the ruler: drag it to move the region's start or end */
         k->drag = flag;
@@ -860,6 +1023,12 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
         k->drag = KD_LANE_SIZE;
         return 1;
     }
+    if (x >= 0 && x < KEY_W && y > h - KEY_SCROLL - lane_h(k) && y < h - KEY_SCROLL) {   /* the lane's label: choose what it shows */
+        Rect c = chrome_content(p->rect);
+        menubar_popup(&app->menubar, menubar_find(&app->menubar, "Lane"), c.x + KEY_W, c.y + h - KEY_SCROLL - lane_h(k));
+        return 1;
+    }
+    if (ctrl_lane(k) && rect_contains(lane_rect(k, w, h), x, y)) { ctrl_press(app, k, h, x, y); return 1; }
     if ((app->mods & MOD_ALT) && rect_contains(lane_rect(k, w, h), x, y)) {      /* Alt: the pencil; Alt and Shift: the slope */
         if (!begin_drag(p, k, part, (app->mods & MOD_SHIFT) ? KD_SLOPE : KD_PENCIL, -1)) return 1;
         k->press_x = k->pen_x = x;
@@ -969,6 +1138,9 @@ static void mouse_move(Panel *p, void *vapp, int x, int y) {
         break;
     }
     case KD_VELOCITY: { int w, h; content_size(p, &w, &h); drag_velocity(app, k, h, y); break; }
+    case KD_CTRL: { int w, h; content_size(p, &w, &h); drag_ctrl(app, k, h, y); break; }
+    case KD_CTRL_PENCIL: { int w, h; content_size(p, &w, &h); ctrl_pencil(app, k, h, x, y); break; }
+    case KD_CTRL_SLOPE: { int w, h; content_size(p, &w, &h); ctrl_slope(app, k, h, x, y); break; }
     case KD_PENDING:
         if (abs(x - k->press_x) < DRAG_SLOP && abs(y - k->press_y) < DRAG_SLOP) break;
         k->drag = KD_BAND;
@@ -1019,6 +1191,9 @@ static void mouse_up(Panel *p, void *vapp, int x, int y) {
         return;
     }
     if (k->drag == KD_PREVIEW) app_preview_stop(app);
+    if (k->drag == KD_CTRL_SLOPE && part && k->drag_pushed && part->nevents == k->nctrl_orig &&
+        (k->nctrl_orig == 0 || memcmp(part->events, k->ctrl_orig, (size_t)k->nctrl_orig * sizeof *part->events) == 0))
+        app_drop_undo(app);                                              /* a slope that came to nothing is no undo step */
     end_drag(k);
 }
 
@@ -1116,6 +1291,14 @@ static int key_down(Panel *p, void *vapp, int key, int mods) {
         free(selected);
         return handled;
     }
+    if ((key == SDLK_DELETE || key == SDLK_BACKSPACE) && ctrl_sel_ok(k, part)) {      /* the selected controller event */
+        if (app_push_undo(app)) {
+            part = part_of(app, k);
+            lane_remove(part, k->lane_sel);
+            k->lane_sel = -1;
+        }
+        return 1;
+    }
     int n;
     int *idx = selection_list(p, part, &n);
     if (!idx) return 0;
@@ -1211,7 +1394,18 @@ static int valid(const Panel *p, const void *vapp) {
 static void song_replaced(Panel *p) {
     KeyEdit *k = p->data;
     clear_selection(k);                      /* indices into the old song mean nothing now */
+    k->lane_sel = -1;
     end_drag(k);
+}
+
+Lane keyedit_lane(const Panel *p) { return p && p->kind == PANEL_KEY ? ((const KeyEdit *)p->data)->lane : (Lane){LANE_VELOCITY, 0}; }
+
+void keyedit_set_lane(Panel *p, Lane lane) {
+    if (!p || p->kind != PANEL_KEY) return;
+    KeyEdit *k = p->data;
+    end_drag(k);
+    k->lane = lane;
+    k->lane_sel = -1;
 }
 
 static void destroy(Panel *p) {
@@ -1234,6 +1428,8 @@ Panel *keyedit_new(Rect rect, int track, int part) {
     KeyEdit *k = calloc(1, sizeof *k);
     if (!p || !k) { free(k); free(p); return NULL; }
     k->track = track; k->part = part; k->selected = -1;
+    k->lane_sel = -1;
+    k->ctrl_idx = -1;
     k->edit_field = -1;
     k->top_pitch = 80;
     k->row_h = KEY_ROW_H;

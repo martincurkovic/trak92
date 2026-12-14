@@ -6,6 +6,7 @@
 #ifndef EDITORS_H
 #define EDITORS_H
 
+#include "core/lanes.h"
 #include "core/model.h"
 #include "wm.h"
 
@@ -37,7 +38,7 @@ int editor_edits(const Panel *p, int track, int part);
 #define KEY_LANE_H 44            /* the velocity lane under the grid */
 #define KEY_PX_PER_TICK 0.08     /* the default horizontal zoom; see keyedit_zoom */
 
-typedef enum { KD_NONE, KD_PENDING, KD_BAND, KD_MOVE, KD_RESIZE, KD_TRIMSTART, KD_PREVIEW, KD_LANE_SIZE, KD_REGION_START, KD_REGION_END, KD_PENCIL, KD_SLOPE, KD_VELOCITY, KD_VTHUMB, KD_HTHUMB } KeyDrag;
+typedef enum { KD_NONE, KD_PENDING, KD_BAND, KD_MOVE, KD_RESIZE, KD_TRIMSTART, KD_PREVIEW, KD_LANE_SIZE, KD_REGION_START, KD_REGION_END, KD_PENCIL, KD_SLOPE, KD_VELOCITY, KD_VTHUMB, KD_HTHUMB, KD_CTRL, KD_CTRL_PENCIL, KD_CTRL_SLOPE } KeyDrag;
 
 /* The fields of the info strip that can be typed into. */
 enum { KF_LENGTH, KF_PITCH, KF_VELOCITY, KF_COUNT };
@@ -57,7 +58,11 @@ typedef struct {
     int preview_pitch;           /* KD_PREVIEW: the key held down */
     int pen_x, pen_y;            /* KD_PENCIL: where the pointer was, so a fast drag still sets every bar it crossed */
     int region_target;           /* KD_REGION_*: where the dragged flag would go, in ticks of the part (a start: how far it moves; an end: the new length) */
-    int lane_h;                  /* the velocity lane's height, dragged by its top edge (0: KEY_LANE_H) */
+    int lane_h;                  /* the lane's height, dragged by its top edge (0: KEY_LANE_H) */
+    Lane lane;                   /* what the lane under the grid shows: velocity (the zero value), or a controller, bend or pressure */
+    int lane_sel;                /* the selected controller event (an index into the part's events), or -1; set by keyedit_new */
+    int ctrl_idx;                /* KD_CTRL: the event being dragged */
+    Event *ctrl_orig; int nctrl_orig;   /* KD_CTRL_SLOPE: the part's events as they were when the stroke began */
     int grab_note, grab_tick, grab_pitch;   /* MOVE / RESIZE: the note held, and where in it */
     int drag_pushed;             /* an undo step was recorded for this drag */
     Note *orig; int norig;       /* the part's notes as they were when the drag began */
@@ -75,6 +80,10 @@ typedef struct {
     int click_x, click_y, click_note;
     int double_click;            /* the press now held is the second of a double-click */
 } KeyEdit;
+
+/* The lane under the grid, and choosing it (the Lane pop-up). Changing it drops the event selection. */
+Lane keyedit_lane(const Panel *p);
+void keyedit_set_lane(Panel *p, Lane lane);
 
 Rect keyedit_note_rect(const KeyEdit *k, const Note *n);        /* panel-local, through the scroll */
 /* The pointer's shape over Key Edit at canvas point (x, y): the trim cursor (ARR_CURSOR_TRIM, from arrange.h) over either end of a
