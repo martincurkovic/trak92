@@ -72,7 +72,7 @@ static Layout layout(int w, int h) {
 }
 
 /* Ticks to a content x (and back), through the horizontal scroll. */
-static const double TIME_ZOOMS[] = {0.005, 0.01, 0.02, 0.04, 0.08, 0.16, 0.32};
+static const double TIME_ZOOMS[] = {0.00125, 0.0025, 0.005, 0.01, 0.02, 0.04, 0.08, 0.16, 0.32};
 #define NTIME_ZOOMS ((int)(sizeof TIME_ZOOMS / sizeof *TIME_ZOOMS))
 static double ppt(const Arrange *a) { return a->px_per_tick > 0 ? a->px_per_tick : PX_PER_TICK_DEFAULT; }
 #define PX_PER_TICK ppt(a)

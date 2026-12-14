@@ -107,7 +107,8 @@ dispatcher repeats the pass by itself, so the loop does not stutter and cannot d
 outside the loop jumps to its left end; starting inside it plays on and then wraps. A note held
 across the loop end is released at it. The Transport menu also has Go to Left / Right Locator.
 
-**Zoom and window size.** View > **Zoom In / Zoom Out** (Cmd+] / Cmd+[) changes how much time Arrange shows, and
+**Zoom and window size.** View > **Zoom In / Zoom Out** (Cmd+] / Cmd+[) changes how much time Arrange shows (five steps out, down to 32 times the
+default stretch of time, and three in), and
 **Taller Tracks / Shorter Tracks** (Cmd+= / Cmd+-) changes the height of the tracks. A bigger track makes the zones at a part's
 end bigger too, which helps when you are looping or resizing. With Key Edit in front the same two commands zoom
 *its* time axis and its pitch rows (the piano keys get taller), so what you edit is what zooms. All of them step

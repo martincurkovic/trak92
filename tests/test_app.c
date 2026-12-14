@@ -6263,20 +6263,20 @@ static void test_time_zoom(void) {
         }
     CHECK(view && view->items[zin].disabled && !view->items[zout].disabled);
     for (int i = 0; i < 10; i++) { app_action(&app, A_ZOOM_OUT); app_draw(&app, &fb); }
-    CHECK(app.arrange.px_per_tick == 0.005 && view->items[zout].disabled && !view->items[zin].disabled);
+    CHECK(app.arrange.px_per_tick == 0.00125 && view->items[zout].disabled && !view->items[zin].disabled);
     CHECK(app.arrange.view_ticks > 4 * ticks_at_default);
     CHECK(app.arrange.scroll_tick >= 0);
 
     /* the keyboard: Cmd ] and Cmd [ */
     app_key(&app, SDLK_RIGHTBRACKET, MOD_CMD);
-    CHECK(app.arrange.px_per_tick == 0.01);
+    CHECK(app.arrange.px_per_tick == 0.0025);
     app_key(&app, SDLK_LEFTBRACKET, MOD_CMD);
-    CHECK(app.arrange.px_per_tick == 0.005);
+    CHECK(app.arrange.px_per_tick == 0.00125);
     app_key(&app, SDLK_LEFTBRACKET, 0);                                   /* without Cmd it is still "set left locator" */
-    CHECK(app.arrange.px_per_tick == 0.005);
+    CHECK(app.arrange.px_per_tick == 0.00125);
 
     /* what is in the middle stays in the middle while zooming (before the draw clamps the scroll to the song) */
-    for (int i = 0; i < 3; i++) app_action(&app, A_ZOOM_IN);              /* 0.04 */
+    for (int i = 0; i < 5; i++) app_action(&app, A_ZOOM_IN);              /* 0.04 */
     app_draw(&app, &fb);
     app.arrange.scroll_tick = 6000;
     int centre = app.arrange.scroll_tick + app.arrange.view_ticks / 2;
