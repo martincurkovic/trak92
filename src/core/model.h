@@ -1,0 +1,83 @@
+/* Song model. No SDL, no UI: this directory is the engine.
+ *
+ * Everything is measured in ticks. Wall-clock time appears only in the tempo
+ * map functions, and nowhere else is it allowed to.
+ *
+ * Notes are first class (a piano roll edits notes). Controllers and everything
+ * else live in Event as raw channel-voice bytes. part_messages() merges both
+ * for playback and saving.
+ *
+ * Ownership: a Song owns all of its arrays. song_clone() is a deep copy, which
+ * is what undo uses. Functions that allocate return NULL / 0 on out-of-memory
+ * and leave the song valid. */
+#ifndef CORE_MODEL_H
+#define CORE_MODEL_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#define DEFAULT_PPQN 480
+#define DEFAULT_BPM 120.0
+#define NAME_MAX_LEN 64
+
+/* A raw channel-voice message at a tick: status in b[0], len is 2 or 3. */
+typedef struct { int tick; uint8_t len; uint8_t b[3]; } Event;
+
+typedef struct {
+    int tick, length;            /* relative to the part */
+    uint8_t pitch, velocity, channel;   /* channel is 0-15 */
+} Note;
+
+typedef struct {
+    int start, length;           /* ticks, on the arrange page */
+    char name[NAME_MAX_LEN];
+    Event *events; int nevents, cevents;
+    Note *notes; int nnotes, cnotes;
+} Part;
+
+typedef struct {
+    char name[NAME_MAX_LEN];
+    int channel;                 /* default for an empty track, 0-15 */
+    int mute;
+    Part *parts; int nparts, cparts;
+} Track;
+
+typedef struct { int tick; double bpm; } Tempo;
+
+/* Invariant: tempos is sorted by tick, non-empty, and tempos[0].tick == 0.
+ * song_init and smf_read establish it; code that edits tempos keeps it. */
+typedef struct {
+    int ppqn;
+    Track *tracks; int ntracks, ctracks;
+    Tempo *tempos; int ntempos, ctempos;
+} Song;
+
+int  song_init(Song *s, int ppqn);          /* 1 on success */
+void song_free(Song *s);
+int  song_clone(Song *dst, const Song *src);
+
+Track *song_add_track(Song *s, const char *name, int channel);
+Part  *track_add_part(Track *t, int start, int length, const char *name);
+int    part_add_note(Part *p, Note n);
+int    part_add_event(Part *p, Event e);
+int    song_add_tempo(Song *s, int tick, double bpm);   /* keeps the invariant */
+
+static inline int note_end(const Note *n) { return n->tick + n->length; }
+static inline int part_end(const Part *p) { return p->start + p->length; }
+int song_length_ticks(const Song *s);
+
+/* Everything a part plays as events relative to the part, offs before ons at the
+ * same tick (a note ending where the next begins must send its off first).
+ * Caller frees *out. */
+int part_messages(const Part *p, Event **out, int *n);
+/* Every playable message of unmuted tracks, in absolute ticks, stable-sorted by
+ * time. Caller frees *out. */
+int song_events_absolute(const Song *s, Event **out, int *n);
+
+/* Tempo map: ticks <-> seconds honouring tempo changes. */
+double song_seconds_at(const Song *s, double tick);
+double song_tick_at(const Song *s, double seconds);
+double song_seconds_per_tick(const Song *s, double bpm);
+double song_bpm_at(const Song *s, int tick);            /* the tempo in force at a tick */
+
+#endif

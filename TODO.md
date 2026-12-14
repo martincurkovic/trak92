@@ -1,0 +1,167 @@
+# TODO
+
+What to build next, taken from *The Complete Cubase Handbook* (Weyers, 1992; the
+Atari and Mac editions, the Mac version is chapter 20). Section numbers or titles in
+brackets point into the book. Size is a guess: **S** an afternoon, **M** a day or
+two, **L** a week.
+
+Tick a box when the feature works *and* has a test. Keep the handbook as a behavioural
+reference only: describe what Cubase does, write our own code.
+
+## Suggested order
+
+1. ~~Count-in, locators and cycle recording~~ (done; Mix cycle and Punch cycle remain).
+2. ~~Snap value + the quantize family~~ (done; Analytic / Match / Groove remain).
+3. Track and part handling in Arrange (new/delete/rename tracks, move, copy, repeat,
+   split, glue, clipboard). Without these you cannot arrange, only record.
+4. Key Edit completeness: multi-select, resize, controller display.
+5. Chase events and live mute/solo, the correctness items that make playback from the
+   middle of a song sound right.
+
+## Done
+
+- [x] Arrange page, transport bar, tempo typing, Click (metronome)
+- [x] Recording with thru; New Part / Overdub / Replace (the book's Overdub and Replace)
+- [x] Key Edit, Drum Edit, List Edit as floating windows
+- [x] Standard MIDI File load/save; New / Open / Save / Save As; unsaved-change prompts
+- [x] Snapshot undo; window drag/raise/modal; zoom 1-3x
+- [x] Snap value and Quantize value (1/1-1/64, triplet, dotted); Over, Note-On and Iterative
+  Quantize; Delete Doubles
+- [x] Count-in (Off / 1 / 2 / 4 bars), left/right locators, cycle playback and cycle recording
+  (one take covering the loop), click-the-ruler to move the song position
+
+## Transport and recording
+
+- [x] **Count-in (Precount)** [2.6]. Still to do: the book's Metronome dialog (click while
+  playing / recording / count-in only, a choice of click sound or note). **S**
+- [x] **Left and right locators** ["The locators"], shown in the transport bar and on the
+  ruler. Still to do: type a position into the fields; locator combinations saved and recalled. **S**
+- [x] **Cycle mode** [3.2]: playback loops between the locators, with no stutter.
+  - [ ] *Mix cycle*: a take is recorded over the loop (done), but the earlier passes are not
+    played back on the next pass the way the book describes. Needs a way to hand the
+    dispatcher a new loop schedule at the wrap. **M**
+  - [ ] *Punch cycle*: playing something replaces from that point to the right locator. **M**
+- [ ] **Punch in / out** [2.12.6]: manual (press record while playing, again to punch
+  out) then automatic between the locators. **M**
+- [ ] **Solo** and **recording mutes** ["Mute and Solo", "Recording mutes"]. **S**
+- [ ] **Mutes and edits take effect live** while playing. Today they apply from the next
+  play. Needs the schedule rebuilt around held notes without cutting them. **M**
+- [ ] **Chase events** ["Chase Events"]: starting mid-song, first send the last
+  program change, bank select, volume, pan, pitch bend and sustain so the synth is in
+  the right state. **M**
+- [ ] **Cue points** ["Cue points"]: store and jump to song positions. **S**
+- [x] Click the ruler to move the song position.
+- [ ] **Follow Song** (the view scrolls with the playhead); needs Arrange scrolling. **S**
+- [ ] Transport keys as in the book's keypad table: Enter record, 0 / Space play, 1 / 2
+  rewind / fast forward, 3 / 9 left / right locator, `/` cycle, `*` record. **S**
+- [ ] **MIDI clock out + Song Position Pointer**, then clock **in** to follow another
+  machine [chapter 17, "Synchronization"]. **M** / **L**
+- [ ] Tempo changes over time: a graphical Master Track, insert tempo and time-signature
+  changes. The model already supports tempo maps; the UI edits only the first. **M** ["The Master Track"]
+- [ ] Time-signature changes and a Signature field that is not static. **M**
+
+## Arrange: tracks and parts [chapters 2-4]
+
+- [ ] **New / delete / rename track**, change a track's MIDI channel and instrument name,
+  type a part name. **S**
+- [ ] **Move and copy tracks** ["Moving Tracks", "Copying Tracks"]. **S**
+- [ ] **Select parts**: shift-click, rubber band (a band only needs to *touch* a part;
+  Shift lets you pick abutting ones) ["Selecting Parts"]. **S**
+- [ ] **Move and copy parts by dragging**; dropping below the last track makes a new
+  track; dragging past the right edge scrolls. **M**
+- [ ] **Repeat parts** (Cmd+K): N consecutive copies [3.10]. **S**
+- [ ] **Merge parts** (drag one onto another with a modifier: notes merge at the drop
+  position, or replace in Replace mode) ["Merging Parts"]. **M**
+- [ ] **Clipboard**: cut / copy / paste parts at the song position; later notes and
+  events in the editors [4.2.10]. **M**
+- [ ] **Toolbox** [3.13]: pencil (draw a part between locators), eraser, scissors
+  (split), glue (join), magnifier, part-mute. A tear-off palette as on the Mac [20.10]. **M**
+- [ ] **Scrolling and zoom in Arrange**, horizontal and vertical ["Part Display" zoom, chapter 2]. The scroll bars
+  are drawn but not interactive. **M**
+- [ ] **Inspector** ["The Inspector"]: non-destructive *play parameters* per track and part. Each
+  one applies at playback, never to the stored data:
+  - [ ] Transpose, Velocity (offset), Compression (%) **S** each
+  - [ ] Length (%), Delay (ticks; notes can't leave the part) **S** each
+  - [ ] Program change / bank select / volume sent at the start **S**
+  - [ ] "Freeze play parameters" (bake them into the data) **S**
+- [ ] **Part Info** [4.2.8]: exclude event types (aftertouch, controllers...) from a
+  part's playback; edit the part's start and length numerically. **S**
+- [ ] Ghost parts ["Ghost Parts"]; Groups and realtime groups ["Group Tracks"]. **L**, low priority.
+
+## Key Edit ["The Key Editor"]
+
+- [ ] **Resize a note by dragging its edge.** **S**
+- [ ] **Multi-note selection**: shift-click, rubber band; transpose / nudge / delete the
+  selection. **M**
+- [ ] **Vertical scroll** (now fixed to pitches 80 and below) and **zoom**. **S**
+- [ ] **Controller display** ["The Controller Display"]: bars under the grid for velocity, then pitch bend,
+  mod wheel and any controller; draw with the mouse. **L**
+- [ ] **Toolbox**: pencil, eraser, scissors, glue, paintbrush (draw a run of notes). **M**
+- [ ] **Step input** from the keyboard: play a note, it is entered and the cursor advances. **M**
+- [ ] **Edit loop** and **realtime correction** (hear the loop while you edit). **M**
+- [ ] **Info bar** with the selected note's position, length, pitch, velocity, editable. **S**
+- [ ] Copy / paste notes via the clipboard. **S**
+
+## Quantizing [chapter 15]
+
+- [x] **Snap value** ["You've got the power - Snap!"] and a separate **Quantize value**, with
+  triplet and dotted. Still to do: the book's number-key entry (1-7, T, .) and a pop-up on the info line.
+- [x] **Over Quantize**, **Note-On Quantize**, **Iterative Quantize** (strength; the "Don't Quantize"
+  window is in the engine but not yet in a dialog) and **Delete Doubles**.
+- [ ] **Edit Quantize dialog**: strength and Don't Quantize as typed values rather than four presets. **S**
+- [ ] **Analytic Quantize** (finds the grid for you: eighths and triplets in one part) and **Match
+  Quantize** (use another part's timing as the grid), **Auto Quantize** while recording. **M** each
+- [ ] **Undo Quantize** that survives other edits (ordinary undo covers the common case). **S**
+- [ ] Quantize *lengths* (note ends) and a "fixed length" option. **S**
+- [ ] **Groove Quantize**, "your own grooves" ["Creative Groove Quantizing"]. **L**
+
+## List Edit and Drum Edit ["The List Editor", chapter 11 "The Drum Editor"]
+
+- [ ] List Edit: **display filter** (hide event types), **insert** an event, and the
+  event types it should know: controller, pitch bend, channel / poly pressure, program
+  change, text, mute and stop events ["The event list"]. **M**
+- [ ] List Edit: wheel scrolling, shift-select. **S**
+- [ ] **Drum Map** [11.5]: per-sound input note, output note, channel and name, saved
+  with the song; **step input**; convert between maps. **M** / **L**
+- [ ] Drum Edit: **Info line** (position, velocity), per-hit velocity. **S**
+
+## Files and housekeeping ["Data Management"]
+
+- [ ] **SMF format 0 import** that splits one track by channel into tracks; **export as
+  format 0** ["Standard MIDI Files"]. **S**
+- [ ] **Merge file into song** (load without replacing). **S**
+- [ ] **Auto save** and a recent-files list; **Revert**. **S**
+- [ ] **Preferences** ["Useful: the Preferences"]: default record mode, thru on / off, mouse speeder. **S**
+- [ ] **Value entry the Mac way** [20.10]: double-click a value to type; click the
+  top / bottom edge to raise / lower it (there is no right mouse button on a Mac). **S**
+- [ ] **About box with free events / parts** as the book describes [20.5], a nod to the
+  memory-constrained original. **S**
+- [ ] Bundled Chicago-style font [NOTES: Visual reference]. Needs a licence check first
+  (ChicagoFLF is public domain; Apple's Chicago is not redistributable). **S**
+
+## Input processing ["Special Functions", chapter 13]
+
+- [ ] **Input filter** (drop aftertouch, a channel...) and **input split / layer** ["Useful: the Preferences"]. **M**
+- [ ] **Multirecord** (several tracks recorded at once by channel). **M**
+- [ ] **Logical editor / transformer** [chapter 13]: select events by criteria and
+  transform them (transpose, scale velocity, invert, random...) with presets. **L**
+- [ ] **MIDI Mixer** [chapter 12]: faders / pan / mutes that send controllers, can be
+  recorded as events, with snapshots. **L**
+
+## Out of scope
+
+Chosen not to build, because they do not fit a MIDI-only, no-notation, simple tool:
+
+- Score editor, notation, page layout and printing [chapter 16]
+- SMPTE / MIDI Time Code / VITC / MIDEX synchronisation and the dongle / copy-protection
+  chapters [chapters 17, 19, 20.4]
+- M*ROS, the MIDI Processor and the Interactive Phrase Synthesizer (IPS) [chapters 18, 19]
+- Atari-specific hardware and the Switcher; Macintosh MIDI Manager [chapters 19, 20]
+- Audio, plug-ins
+
+## Known bugs / rough edges
+
+- [ ] A CoreMIDI `-304` can refuse a client for minutes at a time (OS behaviour; see
+  README). The app retries for 2 s and then carries on silently with a message.
+- [ ] Untested on the original target hardware (old ThinkPads / Linux): there is no
+  Linux MIDI backend.

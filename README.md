@@ -1,177 +1,218 @@
 # midi-sequencer
 
 A MIDI-only linear sequencer in the spirit of Cubase 1.x/2.x (Atari ST and 68k
-Mac, 1989–1993). No audio, no plugins, no notation. Fast on old hardware.
+Mac, 1989-1993), with a Mac System 7 look. No audio, no plugins, no notation.
+Plain C11 + SDL2, macOS only, about 175 KB plus the system SDL library.
 
-Working title. The folder is deliberately generic until the project earns a name.
+Working title. See `NOTES.md` for the goals and decisions, and `TODO.md` for what is next.
 
-## Status
+## Build and run
 
-Working, and usable for simple work: arrange page with transport bar, Key Edit
-(piano roll), Drum Edit (step grid), List Edit (every event, editable), MIDI
-recording with a metronome and three record modes, working menus, Standard MIDI
-File load/save, and snapshot undo.
+Needs SDL2 (`brew install sdl2`) and the Xcode command-line tools.
 
-Not there yet: multi-note selection, resizing a note by dragging its edge,
-tempo changes over time, cycle recording, MIDI clock sync.
+    make              build ./build/mseq
+    make test         engine + pure-logic + app tests; no window needed
+    make SAN=1        UBSan on the app, AddressSanitizer on the tests
+    make clean        do this after switching SAN on or off: make does not
+                      track flags, and mixed objects fail to link
 
-## Requirements
+    ./build/mseq                         run, with a built-in four-bar demo song
+    ./build/mseq song.mid                open a file
+    ./build/mseq --midi NAME             send to the MIDI destination matching NAME
+    ./build/mseq --midi-in NAME          record from the source matching NAME
+    ./build/mseq --list-midi             list destinations and sources
 
-- Python 3.9 or newer
-- `uv` (recommended) or plain pip
-- Linux: SDL2 and ALSA (`libsdl2-2.0-0`, `libasound2`), usually already present
-- macOS / Windows: nothing extra
+    ./build/mseq --shot out.bmp 640x480  render one frame to a BMP, no window
+    ./build/mseq --shot out.bmp 640x480 3   ... with menu 3 (Options) open
+    ./build/mseq --shot out.bmp 640x480 key drum list open save ask
+                                         ... with windows open: editors, the Open and
+                                         Save As dialogs, the unsaved-changes alert
+    ./build/mseq --bench                 time draw / present / live-resize steps
 
-## Setup and run
+By default the app offers a virtual MIDI output called "midi-sequencer" (point a
+synth at it) and a virtual input called "midi-sequencer in". Do not route the
+output back into the input: thru would feed back.
 
-```sh
-uv sync
-uv run python -m ui.app                 # open the arrange page
-uv run python -m ui.app --list          # list MIDI outputs
-uv run python -m ui.app --midi IAC       # send to a named port
-```
+## Using it
 
-On launch it opens a virtual MIDI port called `midi-sequencer`, so you can route
-it to a synth without configuring anything.
+**Keys:** Space play/stop, Esc stop, Home rewind, R arm, M metronome, C cycle, Q / W / E quantize,
+`[` / `]` set the left / right locator to the song position,
+Cmd+Z / Shift+Cmd+Z undo/redo, Cmd+N/O/S/Shift+S new/open/save/save as,
+Cmd+1/2/3 zoom, Cmd+Q quit. Esc also closes a menu.
 
-### Arrange
+**Transport bar** (along the bottom): return to zero, back and forward one bar, stop, play,
+record-arm, Click (metronome). Click the tempo field and type a tempo (20-300);
+Return commits, Esc cancels; it is undoable. In Arrange, click `A` to arm a track,
+`M` to mute it (mute takes effect on the next play), double-click a part to open Key Edit.
 
-| Key | Action |
+**Locators and cycle:** the locators mark a stretch of the song (bars 1-5 to begin with; they are
+not saved in the file). Click the ruler to move the song position; drag along it to set the
+locators to the beats you cover. The Left and Right fields show them, and flags and a bar mark
+them on the ruler. Cycle (the button, C, or Transport > Cycle) loops between them: the
+dispatcher repeats the pass by itself, so the loop does not stutter and cannot drift. Starting
+outside the loop jumps to its left end; starting inside it plays on and then wraps. A note held
+across the loop end is released at it. The Transport menu also has Go to Left / Right Locator.
+
+**Recording:** arm with R or the red button (the A box picks the track), press Space,
+play, press Space again. Where the take goes is Options > Record:
+
+- **New Part**: every take becomes its own part.
+- **Overdub** (default): the take is added to the part under the playhead.
+- **Replace**: notes that start inside the recorded range are removed first, then the take
+  is added. Recording nothing over a range erases it, so silence is a valid take. A note
+  that starts before the range and sustains into it is left alone; controllers are never erased.
+
+Incoming notes are echoed to the output (thru), so you hear yourself.
+
+**Count-in:** Transport > Count-in: Off / 1 / 2 / 4 bars of click before a recording starts, at the
+tempo in force there (the Info shows COUNT while it runs). Plain playback has none. A note played
+less than a beat before the song starts is kept and lands on the first beat; earlier ones are dropped.
+
+**Recording while cycling:** every pass goes into one take, which covers the whole loop however far
+in you started. A note held across the loop end lasts to the end of the loop. Overdub, Replace and
+New Part apply when you stop, as usual.
+
+**Files** (File menu): New, Open, Save, Save As. The dialogs are drawn by the app, in the
+same System 7 style as everything else. Click selects, double-click opens a folder or file;
+Return answers the heavy-outlined button, Esc cancels. Cmd+Up goes to the enclosing folder,
+Cmd+Down enters the selected one. Open: type a letter to jump to a file, Backspace goes up a
+folder. Save As: type the name (".mid" is added if you leave it off); choosing an existing
+file asks before replacing. Folders and .mid/.midi files are listed; the wheel scrolls.
+Anything that would throw away unsaved changes (New, Open, Quit, a file dropped on the
+window) asks first: Save / Don't Save / Cancel. A dialog is modal: the menu bar, Arrange and
+every key but the dialog's are out of reach. Undoing back to the saved state still counts
+as changed (the safe way to be wrong).
+
+**Snap and Quantize** are two separate settings, as in Cubase, each a note value from 1/1 to 1/64
+with a triplet or dotted modifier (the two exclude each other). Both are shown in the Arrange info
+strip. **Snap** (the Snap menu) is where the mouse puts things: the grid in Key Edit (drawn as dotted
+lines when it is wide enough to read), the length of a note you draw, how far the arrows nudge, List
+Edit's - / +, and Drum Edit's columns (kept between an eighth of a beat and two beats). Everything
+scales with the file's resolution (ppqn). **Quantize** (the Quantize menu) moves notes to the Quantize
+value; it works on the selected note in Key Edit (or the whole part if none is selected), the part in
+Drum Edit, or otherwise the selected part in Arrange (every part of the track if none is):
+
+| Function | Key | What it does |
+|---|---|---|
+| Over Quantize | Q | every start to its nearest line; a chord (starts within about a 64th) moves as one onto the same line |
+| Note-On Quantize | W | each start to its own nearest line; a chord can be pulled apart |
+| Iterative Quantize | E | each start moves Strength % (25/50/75/100) of the way, so repeating it closes in without arriving |
+| Delete Doubles | | of notes with the same pitch, channel and start, keep the longest |
+
+None of them change note lengths. Each is one undo step (Cmd+Z is also the book's "Undo Quantize"), and
+does nothing, and leaves no undo step, if no note would move.
+
+**Editors** (View menu, or double-click a part for Key Edit; every edit is one undo step):
+
+| Editor | How |
 |---|---|
-| `Space` | play / stop |
-| `Esc` | stop |
-| `Home` | return to zero |
-| double-click a part | open it in Key Edit |
-| click `A` | arm that track for recording |
-| click `M` | mute that track |
-| `Ctrl/Cmd+L` | open List Edit |
-| `Ctrl/Cmd+D` | open Drum Edit for the selected part |
-| `R` | arm / disarm recording |
-| `M` | metronome on / off |
-| `Ctrl/Cmd+Z`, `Shift+Ctrl/Cmd+Z` | undo, redo |
-| `Ctrl/Cmd+1/2/3` | zoom |
-| `Ctrl/Cmd+O`, `Ctrl/Cmd+S` | open, save |
-| `Ctrl/Cmd+Q` | quit |
-
-### Key Edit
-
-| Key | Action |
-|---|---|
-| click empty grid | insert a note |
-| click a note | select it |
-| drag a note | move it (time and pitch) |
-| `Up` / `Down` | transpose the selection |
-| `Left` / `Right` | nudge by one grid step |
-| `Delete` | delete the selection |
-| `Q` | quantise the part |
-
-## Transport bar
-
-Across the top of the arrange window:
-
-| Button | Action |
-|---|---|
-| `|◀` | return to zero and stop |
-| `◀◀` / `▶▶` | back / forward one bar |
-| `■` | stop |
-| `▶` | play / stop |
-| `●` | arm recording (inverts when armed) |
-| metronome | click on / off (inverts when on) |
-
-Click the tempo field and type a new tempo; `Enter` commits, `Esc` cancels.
-Tempo is clamped to 20–300 bpm and the change is undoable.
-
-## Recording
-
-1. Click the part on the track you want to record into, to select that track.
-2. Press `R`. The status bar shows `ARM 01`.
-3. Press `Space`. Recording begins at the playhead and the status shows `REC 01`.
-4. Play. Note marks appear on the track as they arrive.
-5. `Space` or `Esc` stops. The take becomes a part called `Rec`.
-
-`M` turns on a metronome: accented click on the first beat of each bar, plain
-clicks on the other three, on channel 10.
-
-The default input is a virtual port called `midi-sequencer in`, so another
-application can send to it. `--midi-in PORT` uses a real one instead. Incoming
-notes are echoed to the output while `thru` is on, so you hear yourself.
-
-Don't route the app's own output back into its input — `thru` would feed back.
-
-### Where a take goes
-
-Options → Record: New Part / Record: Overdub / Record: Replace. The active mode
-is ticked in the menu, and the status bar shows it while armed.
-
-- **New Part** — every take becomes its own part, leaving everything else alone.
-- **Overdub** (default) — the take is added to the part under the playhead.
-- **Replace** — notes that *start* inside the recorded range are removed first,
-  then the take is added. Recording nothing over a range erases it, so silence
-  is a valid take.
-
-Two deliberate limits: a note that starts before the range and sustains into it
-is left alone rather than trimmed, and controllers are never erased by Replace.
-
-### Drum Edit
-
-One row per drum sound, one column per sixteenth. Click a cell to add a hit,
-click it again to remove it. The core kit (kick through ride) is always shown,
-so you can add a sound the part does not use yet.
-
-| Key | Action |
-|---|---|
-| arrows | move the cell cursor |
-| `Space` / `Enter` | add or remove a hit |
-
-### List Edit
-
-One row per note or event, across the whole song, in time order.
-
-| Key | Action |
-|---|---|
-| `Up` / `Down`, `PgUp` / `PgDn` | move the selection |
-| `Left` / `Right` | choose a column |
-| digits | start editing that value, `Enter` commits |
-| `Delete` | delete the row |
-| `-` / `+` | nudge the position by one grid step |
-
-## Test
-
-```sh
-uv run pytest
-uv run python -m tools.jitter_report
-```
-
-`jitter_report` is the important one. It measures how tightly Python can dispatch
-MIDI on the machine you are sitting at. Run it on the ThinkPad before trusting
-any of this. p99 is the number that matters: how late the worst 1-in-100 notes is.
+| Key Edit | click empty grid to draw a note, drag to move, arrows transpose/nudge, Delete removes, Q / W / E quantise |
+| Drum Edit (Cmd+D) | click a cell to toggle a hit; arrows move the cursor, Space/Return toggles. One row per drum sound, one column per sixteenth; the core kit is always shown |
+| List Edit (Cmd+L) | arrows move, a digit starts editing the column (Return commits, Esc cancels), Delete removes the row, - / + nudge it one grid step |
 
 ## Layout
 
-```
-seqcore/    engine. No pygame, no UI imports, no wall-clock time except TempoMap.
-ui/         pygame-ce front end. All drawing in logical pixels, integer-scaled.
-tools/      standalone measuring tools
-tests/      engine tests, including the jitter assertion
-assets/fonts/  drop a TTF/OTF here (see README in that folder)
-```
+    src/core/        THE ENGINE. No SDL, no UI includes.
+      model.c          Song / Track / Part / Note / Event, tempo map
+      smf.c            Standard MIDI File read + write (bounds-checked)
+      scheduler.c      schedule building, metronome, the dispatcher thread
+      player.c         the transport: play / stop / position, via a SinkFn
+      history.c        snapshot undo
+      editing.c        note edits: snap, insert, remove, transpose, nudge, quantize
+      drums.c          General MIDI drum names
+      eventlist.c      the flat event view List Edit shows, and editing a row
+      recording.c      pairs incoming note-ons/offs into a take (pure)
+      overdub.c        where a take goes: new part / overdub / replace (pure)
+      inbox.c          lock-free queue from the MIDI thread to the UI thread
+      midiout_macos.c  CoreMIDI output (virtual port or a named destination)
+      midiin_macos.c   CoreMIDI input: timestamps, queues, and echoes (thru)
+    src/geometry.c   window <-> canvas <-> zoom rules (pure, tested)
+    src/gfx.c        framebuffer + primitives + 5x7 bitmap text (pure, tested)
+    src/font.c       the font, one ASCII-art line per glyph
+    src/screen.c     SDL window, texture, zoom, live-resize repaint
+    src/menu.c       menu bar and pull-downs
+    src/chrome.c     window frame, title bar, scroll bars, and the Pen (draw relative to a window)
+    src/wm.c         floating windows: z-order, drag, close, modal; knows nothing about the app
+    src/alert.c      the modal alert: a message and up to three buttons
+    src/filedialog.c the Open / Save As dialog; reports an answer, the app acts on it
+    src/keyedit.c    Key Edit: piano roll
+    src/drumedit.c   Drum Edit: step grid
+    src/listedit.c   List Edit: every event as a row
+    src/arrange.c    the Arrange window: a view over a Song; reports clicks as events
+    src/app.c        song + history + transport + menus; draws into an Fb
+    src/demo.c       the built-in four-bar song
+    src/main.c       event loop, CLI, --shot, --bench
+    tests/           one small C program per area (tests/check.h is the whole harness)
 
-## Design notes
+## Decisions
 
-- Logical resolution is 1024×768, the native panel size of the target hardware.
-  The window is resizable; the canvas redraws at whatever size fits, in whole
-  logical pixels, so nothing is ever scaled fractionally.
-- Tempo changes are handled in `TempoMap`; everything else is ticks.
-- The transport spins the last millisecond before each event rather than trusting
-  `sleep()` granularity. That is what buys sub-millisecond timing from Python.
+- The canvas is window / zoom logical pixels, drawn at an exact integer multiple
+  with nearest-neighbour, so pixels are crisp squares on Retina too.
+- Window minimum size = 320x240 x zoom, so zoom is never silently lowered.
+- No vsync. We draw only when something changed, so there is no loop to pace, and
+  with vsync each step of a window drag waited a whole refresh.
+- macOS freezes the main loop during an edge drag; an SDL event watch repaints
+  from inside it (screen.c, `watch`).
+- Do not link AddressSanitizer into the SDL app: libSDL2's initializer aborts at
+  load time on macOS, before main().
+- **The dispatcher thread asks for real-time scheduling** (`realtime_policy` in
+  scheduler.c) plus `mach_wait_until` for sleeping. Measured on a busy desktop:
+  ordinary priority gave p99 0.2-7 ms; with it, p99 <= 0.007 ms, max <= 0.035 ms.
+  Do not remove it as "unneeded complexity".
+- The engine reaches MIDI only through a `SinkFn`, so the player is tested with a
+  fake sink and the CoreMIDI path with a loopback (tests/test_midiout.c).
+- Dialogs only report. `alert_result` / `filedialog_result` give an answer and the app
+  (`pump` in app.c) removes the panel and acts, so a panel never frees itself from inside
+  its own callback, and the file logic (New / Open / Save / the questions they ask) is
+  in one place and testable without a window.
+- "Unsaved" is `history.edits != saved_edits`, a counter bumped by every push, undo and
+  redo. No dirty flag to forget to set at each of the places that edit the song.
+- `Arrange` never edits the song. A click comes back as an `ArrangeEvent` and the
+  app acts on it, so undo lives in exactly one place.
+- Mute changes take effect on the next play: rebuilding
+  a running schedule would cut every other track's held notes.
+- SMF input is untrusted: every read is bounds-checked, and test_smf.c feeds the
+  reader 20,000 corrupted files under AddressSanitizer.
 
-## Fonts
+## Measured (M1 MacBook Air, Retina, 1024x768 canvas = 2048x1536 pixels)
 
-The UI looks for `assets/fonts/ChicagoFLF.ttf` or `assets/fonts/Sysfont.otf` and
-falls back to pygame's bundled default. See `assets/fonts/README.txt`.
+    draw 0.4 ms   present 5.2 ms   live-resize step 8.2 ms
+    MIDI dispatch jitter (600 events, 1 ms grid): p99 <= 0.007 ms, max <= 0.035 ms
+    player -> CoreMIDI -> input callback, end to end: worst error ~0.2 ms
+
+(While the Python prototype still existed, its writer and this one produced byte-identical
+files for the demo song.)
+
+## CoreMIDI flakiness (read before chasing a "bug")
+
+macOS's MIDI server starts on demand and exits when idle. Twice during development
+`MIDIClientCreate` returned -304 instantly, even for a bare 20-line probe program,
+and it cleared by itself minutes later. Cause not pinned down. The libraries retry
+for 2 s and then report the code ("CoreMIDI error -304; playing silently"). The
+CoreMIDI tests probe the raw API first (tests/coremidi_probe.c): if the OS itself
+refuses, they print a loud SKIPPED and pass; if raw CoreMIDI works and ours does
+not, that is a real failure.
+
+## Status
+
+Working and usable for simple work: Arrange, the transport, recording (three modes) with
+thru and a metronome, Key / Drum / List Edit, file dialogs, snapshot undo. Open a file with
+the dialog or `./build/mseq file.mid`.
+
+Known limits:
+- An edit made while the song is playing is heard from the next play (the running
+  schedule was built from the old song; rebuilding it would cut held notes).
+- Key Edit shows pitches 80 and below and does not scroll; Drum Edit and List Edit scroll.
+- Notes cannot be resized by dragging an edge, and there is no multi-note selection.
+- Arrange does not scroll, and neither does the wheel in List Edit.
+- Recording while cycling does not play back the earlier passes on the next one (Cubase's
+  "Mix cycle" does); the take appears when you stop. There is no Punch cycle mode yet.
+- The locators and cycle are fixed to a 4/4 grid and are not saved with the song.
+- The UI edits only the first tempo; the model supports tempo changes over time.
+
+The list of what to build next, taken from the Cubase handbook, is in `TODO.md`.
 
 ## Licence
 
-TBD. Dependencies: pygame-ce is LGPL-2.1+, python-rtmidi is MIT. Keeping both as
-ordinary dependencies (not vendored or statically linked) leaves you free to
-licence this code however you like.
+TBD. SDL2 is zlib-licensed and linked dynamically, so it leaves you free to licence this
+code however you like. CoreMIDI is part of macOS.
