@@ -53,6 +53,9 @@ int  arr_loop_parts(Song *s, const PartRef *refs, int n, int dlength);
 /* Turn loops into real notes and events (as part_flatten); parts that are not looped are left alone. Returns how
  * many were unlooped, or -1 on out-of-memory (some may have been). */
 int  arr_unloop_parts(Song *s, const PartRef *refs, int n);
+/* Mute (mode 1) or unmute (0) the parts; mode -1 toggles: if every listed part is muted they are all unmuted,
+ * otherwise they are all muted. Returns how many parts changed. */
+int  arr_mute_parts(Song *s, const PartRef *refs, int n, int mode);
 /* `copies` consecutive copies after each part (each starts where the one before it ends). The
  * originals keep their indices. Returns how many parts were added. */
 int  arr_repeat_parts(Song *s, const PartRef *refs, int n, int copies);

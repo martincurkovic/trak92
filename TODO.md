@@ -81,7 +81,7 @@ reference only: describe what Cubase does, write our own code.
 - [ ] **Toolbox** [3.13]: pencil, eraser, scissors, glue, magnifier, part-mute as clickable tools, with the
   tear-off palette as on the Mac [20.10]. (Split and glue exist as commands.) **M**
 - [x] **Part resize and looping** by dragging the lower / upper right corner of a part (non-destructive; Unloop Parts).
-- [ ] **Part mute** ("Part Mute"). **S**
+- [x] **Part mute** (Structure > Mute Parts; a muted part is still saved in a MIDI file, the mute itself is not).
 - [x] **Resizable editor windows** (grow box; each kind remembers its size) and **zoom in Arrange** (time, and track height).
 - [ ] Arrange zoom: remember it in a preference, add a zoom-to-fit and zoom with the mouse wheel. **S**
 - [ ] **Move and copy tracks by dragging** in the list (there are menu commands). **S**

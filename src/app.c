@@ -190,6 +190,7 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(st, "Split at Song Position", "Cmd B", A_SPLIT);
     menu_add(st, "Glue Parts", "Cmd J", A_GLUE);
     menu_add(st, "Unloop Parts", "", A_UNLOOP);
+    menu_add(st, "Mute Parts", "", A_PART_MUTE);
     menu_add(st, "Delete Parts", "Del", A_DELETE_PARTS);
     menu_add_separator(st);
     menu_add(st, "Solo Track", "S", A_SOLO);
@@ -329,6 +330,10 @@ static void sync_menus(App *app) {
     menubar_set_disabled(mb, A_SPLIT, nsel == 0);
     menubar_set_disabled(mb, A_GLUE, nsel < 2);
     menubar_set_disabled(mb, A_UNLOOP, nloops == 0);
+    int nmuted = 0;
+    for (int i = 0; i < nsel; i++) nmuted += app->song.tracks[refs[i].track].parts[refs[i].part].mute != 0;
+    menubar_set_disabled(mb, A_PART_MUTE, nsel == 0);
+    menubar_set_checked(mb, A_PART_MUTE, nsel > 0 && nmuted == nsel);
     menubar_set_disabled(mb, A_ZOOM_IN, app->arrange.px_per_tick >= 0.32);
     menubar_set_disabled(mb, A_ZOOM_OUT, app->arrange.px_per_tick <= 0.005);
     menubar_set_disabled(mb, A_TALLER, app->arrange.row_h >= 64);
@@ -683,6 +688,16 @@ static void resize_selected_parts(App *app, int dlength, int loop) {
     if (n == 0 || !begin_edit(app)) return;
     int changed = loop ? arr_loop_parts(&app->song, refs, n, dlength) : arr_resize_parts(&app->song, refs, n, dlength);
     end_edit(app, changed > 0);
+}
+
+/* Part mute is not a structure change: no part moves, so the editors stay open. While playing, the new
+ * schedule is built from where the song is, so the change is heard at once. */
+static void mute_parts(App *app) {
+    PartRef refs[ARR_MAX_SEL + 1];
+    int n = selected_parts(app, refs, ARR_MAX_SEL + 1);
+    if (n == 0 || !begin_edit(app)) return;
+    if (arr_mute_parts(&app->song, refs, n, -1) > 0) restart_if_playing(app);
+    else app_drop_undo(app);
 }
 
 static void unloop_parts(App *app) {
@@ -1276,6 +1291,7 @@ void app_action(App *app, int action) {
     case A_SPLIT: split_parts(app); break;
     case A_GLUE: glue_parts(app); break;
     case A_UNLOOP: unloop_parts(app); break;
+    case A_PART_MUTE: mute_parts(app); break;
     case A_ZOOM_IN: case A_ZOOM_OUT: arrange_zoom_time(&app->arrange, action == A_ZOOM_IN ? 1 : -1); break;
     case A_TALLER: case A_SHORTER:
         arrange_set_row_height(&app->arrange, action == A_TALLER ? 1 : -1);

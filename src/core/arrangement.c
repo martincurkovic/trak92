@@ -264,6 +264,22 @@ int arr_unloop_parts(Song *s, const PartRef *refs, int n) {
     return done;
 }
 
+int arr_mute_parts(Song *s, const PartRef *refs, int n, int mode) {
+    int count, changed = 0;
+    PartRef *list = valid_desc(s, refs, n, &count);
+    if (!list) return 0;
+    if (mode < 0) {
+        mode = 0;
+        for (int i = 0; i < count; i++) if (!s->tracks[list[i].track].parts[list[i].part].mute) mode = 1;
+    }
+    for (int i = 0; i < count; i++) {
+        Part *p = &s->tracks[list[i].track].parts[list[i].part];
+        if ((p->mute != 0) != (mode != 0)) { p->mute = mode != 0; changed++; }
+    }
+    free(list);
+    return changed;
+}
+
 int arr_repeat_parts(Song *s, const PartRef *refs, int n, int copies) {
     int count, added = 0;
     if (copies < 1) return 0;
@@ -298,6 +314,7 @@ int arr_split_parts(Song *s, const PartRef *refs, int n, int tick) {
         memset(&right, 0, sizeof right);
         right.start = tick;
         right.length = left->length - cut;
+        right.mute = left->mute;
         memcpy(right.name, left->name, sizeof right.name);
         /* Build the right part first, touching nothing in the left: if memory runs out, the part is as it was. */
         int ok = 1;
@@ -365,6 +382,9 @@ int arr_glue_parts(Song *s, const PartRef *refs, int n) {
                 absorbed++;
             }
             b->length = end - b->start;
+            int all_muted = 1;                                        /* the result is muted only if everything in it was */
+            for (int k = i; k < j; k++) if (!t->parts[list[k].part].mute) all_muted = 0;
+            b->mute = all_muted;
             for (int k = i; k < j; k++)                               /* highest first: indices stay valid */
                 if (list[k].part != base) remove_part(t, list[k].part);
         }

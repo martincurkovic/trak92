@@ -33,6 +33,7 @@ typedef struct {
  * only [0, loop_len), played again and again until the part ends (the part may be many times longer). */
 typedef struct {
     int start, length;           /* ticks, on the arrange page */
+    int mute;                    /* a muted part is not played (it is still saved in a MIDI file, which cannot hold the mute) */
     int loop_len;                /* 0: not looped; otherwise the length of the repeating pattern (< length to have any effect) */
     char name[NAME_MAX_LEN];
     Event *events; int nevents, cevents;

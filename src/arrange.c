@@ -554,7 +554,7 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
             Rect block = part_rect(a, &l, part, i);
             if (rect_right(block) < NAME_W || block.x >= view_w) continue;
             p_fillr(p, block, WHITE);
-            if (!track_audible(song, i)) p_dither(p, rect_inflate(block, -1, -1));    /* muted, or not soloed while another is */
+            if (!track_audible(song, i) || part->mute) p_dither(p, rect_inflate(block, -1, -1));    /* muted, or not soloed while another is */
             p_frame(p, block, BLACK);
             if (arrange_is_selected(a, i, j)) p_frame(p, rect_inflate(block, -1, -1), BLACK);
             p_text(p, block.x + 4, block.y + 2, part->name, BLACK, 1);

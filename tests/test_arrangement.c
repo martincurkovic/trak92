@@ -499,6 +499,52 @@ static void test_loop_edits(void) {
     song_free(&s); song_free(&t); song_free(&g); song_free(&h); song_free(&r);
 }
 
+static void test_mute_parts(void) {
+    Song s = make();
+    PartRef one = {0, 0}, both[] = {{0, 0}, {0, 1}}, other = {1, 0};
+    Event *m;
+    int n;
+    TaggedEvent *tev;
+
+    /* a muted part is not played, but is still there for a saved file */
+    CHECK(song_events_tagged(&s, 0, &tev, &n) && n == 12);                         /* a1: 3 notes + 2 events; a2: 1 note; b1: 1 note */
+    int all = n;
+    free(tev);
+    CHECK(arr_mute_parts(&s, &one, 1, 1) == 1 && s.tracks[0].parts[0].mute);
+    CHECK(song_events_tagged(&s, 0, &tev, &n) && n == all - (3 * 2 + 2));              /* a1's messages are gone from playback */
+    for (int i = 0; i < n; i++) CHECK(tev[i].e.tick >= 0);
+    free(tev);
+    CHECK(part_messages(&s.tracks[0].parts[0], &m, &n) && n == 3 * 2 + 2);              /* but the part itself still has them */
+    free(m);
+    CHECK(song_events_absolute(&s, &m, &n) && n == all - (3 * 2 + 2));
+    free(m);
+    CHECK(arr_mute_parts(&s, &one, 1, 1) == 0);                                          /* already muted: nothing changed */
+
+    /* toggling: all muted unmutes, otherwise everything mutes */
+    CHECK(arr_mute_parts(&s, both, 2, -1) == 1 && s.tracks[0].parts[1].mute && s.tracks[0].parts[0].mute);   /* mixed: mute the rest */
+    CHECK(arr_mute_parts(&s, both, 2, -1) == 2 && !s.tracks[0].parts[0].mute && !s.tracks[0].parts[1].mute);  /* all muted: unmute */
+    CHECK(arr_mute_parts(&s, &other, 1, 0) == 0);
+    PartRef bad = {7, 7};
+    CHECK(arr_mute_parts(&s, &bad, 1, 1) == 0 && arr_mute_parts(&s, NULL, 0, 1) == 0);
+
+    /* copies and splits keep the mute; a glue is muted only if everything in it was */
+    arr_mute_parts(&s, &one, 1, 1);
+    CHECK(arr_repeat_parts(&s, &one, 1, 1) == 1 && s.tracks[0].parts[2].mute);
+    CHECK(arr_split_parts(&s, &one, 1, 500) == 1 && s.tracks[0].parts[3].mute && s.tracks[0].parts[0].mute);
+    Song g = make();
+    arr_mute_parts(&g, &one, 1, 1);
+    CHECK(arr_glue_parts(&g, both, 2) == 1 && !g.tracks[0].parts[0].mute);                 /* one was playing: the result plays */
+    Song g2 = make();
+    arr_mute_parts(&g2, both, 2, 1);
+    CHECK(arr_glue_parts(&g2, both, 2) == 1 && g2.tracks[0].parts[0].mute);
+    Song cl;
+    CHECK(song_clone(&cl, &s) && cl.tracks[0].parts[0].mute);
+    song_free(&cl);
+    song_free(&g);
+    song_free(&g2);
+    song_free(&s);
+}
+
 int main(void) {
     test_tracks();
     test_delete_and_new();
@@ -508,6 +554,7 @@ int main(void) {
     test_glue();
     test_clipboard();
     test_merge_song();
+    test_mute_parts();
     test_resize();
     test_loop();
     test_loop_edits();

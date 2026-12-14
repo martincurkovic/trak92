@@ -118,6 +118,9 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
   `part_messages`, so loops need no special case there; operations that move notes between parts (split, glue) call
   `part_flatten` first. A looped part is capped at 65536 repeats. Loops are not stored in a MIDI file (it has no parts), so
   they are written as the notes they play and a reload gives one long part.
+- **Part mute is playback only.** `song_events_tagged` skips muted parts; `part_messages` (what a saved file is made
+  from) does not, so saving never loses a muted part's notes, but a MIDI file cannot hold the mute, so reloading unmutes.
+  Muting while playing restarts the schedule from the current position (unlike a track mute, which is live).
 - **Zoom is in steps, per view.** Arrange's time zoom (`px_per_tick`) and track height (`row_h`) are one of a few fixed
   values, so nothing is ever drawn at a fractional size and the ruler labels stay readable (it labels every 2nd, 4th... bar
   when bars get narrow). Window zoom (`Zoom 1x..3x`) is separate: it scales everything, including text.

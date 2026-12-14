@@ -284,6 +284,7 @@ int song_events_tagged(const Song *s, int audible_only, TaggedEvent **out, int *
             const Part *p = &s->tracks[i].parts[j];
             Event *msgs;
             int count;
+            if (p->mute) continue;                                  /* playback only: part_messages (and so a saved file) still has it */
             if (!part_messages(p, &msgs, &count)) { free(items); return 0; }
             if (k + count > cap) {                                  /* a looped part can be many times its stored size */
                 int want = cap ? cap : 256;

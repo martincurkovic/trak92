@@ -4078,6 +4078,66 @@ static void test_time_zoom(void) {
     app_close(&app);
 }
 
+/* -- part mute ---------------------------------------------------------------------------------------- */
+
+static void test_part_mute(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    int depth = app.history.npast;
+    Menu *st = NULL;
+    int item = -1;
+    for (int m = 0; m < app.menubar.n && item < 0; m++)
+        for (int i = 0; i < app.menubar.menus[m].n; i++)
+            if (app.menubar.menus[m].items[i].action == A_PART_MUTE) { st = &app.menubar.menus[m]; item = i; }
+    CHECK(item >= 0 && st->items[item].disabled);                          /* nothing selected */
+    app_action(&app, A_PART_MUTE);
+    CHECK(app.history.npast == depth);                                      /* and nothing happens, and no empty undo step */
+
+    click_part(&app, 0, 0);
+    app_draw(&app, &fb);
+    CHECK(!st->items[item].disabled && !st->items[item].checked);
+    app_open_key_edit(&app, 0, 0);
+    int windows = app.wm.n;
+    app_action(&app, A_PART_MUTE);
+    CHECK(app.song.tracks[0].parts[0].mute && app.history.npast == depth + 1);
+    CHECK(app.wm.n == windows);                                             /* no part moved: the editor stays */
+    app_draw(&app, &fb);
+    CHECK(st->items[item].checked);
+    app_action(&app, A_PART_MUTE);
+    CHECK(!app.song.tracks[0].parts[0].mute);
+    app_action(&app, A_PART_MUTE);
+    CHECK(app.song.tracks[0].parts[0].mute);
+
+    /* heard at once: muting while playing leaves that part's notes out of what is sent from then on */
+    app_key(&app, SDLK_z, MOD_CMD);
+    app_key(&app, SDLK_z, MOD_CMD);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(!app.song.tracks[0].parts[0].mute);                               /* undo walks back through the three toggles */
+    wm_remove(&app.wm, wm_find(&app.wm, PANEL_KEY));                        /* (it covers the parts) */
+    click_part(&app, 0, 0);                                                 /* (undo cleared the selection) */
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.player.playing);
+    app_action(&app, A_PART_MUTE);
+    CHECK(app.player.playing && app.song.tracks[0].parts[0].mute);
+    app_key(&app, SDLK_SPACE, 0);
+
+    /* not while recording */
+    click_part(&app, 0, 0);
+    app_action(&app, A_PART_MUTE);                                          /* unmute again */
+    app.armed = 1;
+    app_key(&app, SDLK_SPACE, 0);
+    app_action(&app, A_PART_MUTE);
+    CHECK(!app.song.tracks[0].parts[0].mute);
+    app_key(&app, SDLK_SPACE, 0);
+    app.armed = 0;
+
+    fb_free(&fb);
+    app_close(&app);
+}
+
 int main(int argc, char **argv) {
     const char *only = argc > 1 ? argv[1] : NULL;     /* e.g. `test_app files,e2e` to run part of it */
 #define WANT(name) (!only || strstr(only, name))
@@ -4116,6 +4176,7 @@ int main(int argc, char **argv) {
     if (WANT("ends")) test_part_ends();
     if (WANT("resize")) test_editor_resize();
     if (WANT("height")) test_track_height();
+    if (WANT("pmute")) test_part_mute();
     if (WANT("tzoom")) test_time_zoom();
     if (WANT("cycle")) test_locators_and_cycle();
     if (WANT("cyclerun")) test_cycle_playback();

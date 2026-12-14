@@ -72,6 +72,7 @@ name to rename it, or its channel to change it (every note on the track moves to
 | Split at Song Position | Cmd+B | notes starting before the cut stay left; a held note keeps its length |
 | Glue Parts | Cmd+J | joins the selected parts of each track into the earliest one |
 | Unloop Parts | | turns a looped part's repeats into real notes (see below) |
+| Mute Parts | | silences the selected parts (a dithered part is muted); choose it again to unmute. Takes effect at once while playing |
 | Cut / Copy / Paste | Cmd+X / C / V | paste puts the earliest part at the song position, on the selected track |
 | Select All | Cmd+A | |
 
