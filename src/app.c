@@ -138,6 +138,8 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(opt, "Click: MIDI Note", "", A_CLICK_MIDI);
     menu_add(opt, "Beep Pitch...", "", A_BEEP_PITCH);
     menu_add_separator(opt);
+    menu_add(opt, "Hover Help", "", A_TIPS);
+    menu_add_separator(opt);
     menu_add(opt, "Zoom 1x", "Cmd 1", A_ZOOM1);
     menu_add(opt, "Zoom 2x", "Cmd 2", A_ZOOM2);
     menu_add(opt, "Zoom 3x", "Cmd 3", A_ZOOM3);
@@ -296,6 +298,7 @@ static void sync_menus(App *app) {
     menubar_set_checked(mb, A_METRO, app->metronome);
     menubar_set_checked(mb, A_CLICK_BEEP, app->click_beep && !app->beep_failed);
     menubar_set_checked(mb, A_CLICK_MIDI, app->click_midi);
+    menubar_set_checked(mb, A_TIPS, app->tips.enabled);
     menubar_set_disabled(mb, A_CLICK_BEEP, app->beep_failed);
     menubar_set_disabled(mb, A_BEEP_PITCH, app->beep_failed);
     menubar_set_checked(mb, A_CYCLE, app->cycle);
@@ -1398,6 +1401,10 @@ void app_action(App *app, int action) {
     case A_CLICK_MIDI: app->click_midi = !app->click_midi; apply_click(app); break;
     case A_BEEP_PITCH: beep_pitch_dialog(app); break;
     case A_METRONOME_DIALOG: metronome_dialog(app); break;
+    case A_TIPS:
+        app->tips.enabled = !app->tips.enabled;
+        if (!app->tips.enabled) tips_dismiss(&app->tips);       /* a tip that is up goes with it */
+        break;
     case A_STRENGTH_25: app->strength = 25; break;
     case A_STRENGTH_50: app->strength = 50; break;
     case A_STRENGTH_75: app->strength = 75; break;

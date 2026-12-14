@@ -180,8 +180,8 @@ reference only: describe what Cubase does, write our own code.
 
 ## Polish
 
-- [x] **Tooltips**, as above. Still to do: tips on the menu bar items and the file dialog's buttons; a preference to
-  turn them off (the `enabled` flag exists); the toolbox buttons when they exist.
+- [x] **Tooltips**, as above. Still to do: tips on the menu bar items and the file dialog's buttons; the toolbox
+  buttons when they exist. Options > Hover Help turns them off and on.
 
 ## Out of scope
 

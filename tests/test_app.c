@@ -265,6 +265,7 @@ static void write_song(const char *name, int ntracks) {
 }
 
 static int count_kind(App *app, int kind);
+static const MenuItem *menu_item(App *app, int action);
 
 static int modal_kind(App *app) {
     if (wm_find(&app->wm, PANEL_ALERT)) return PANEL_ALERT;
@@ -3642,6 +3643,19 @@ static void test_tooltips(void) {
     for (int i = 0; i < fb.w * fb.h; i++) differing += fb.px[i] != before.px[i];
     CHECK(differing > 200);
     fb_free(&before);
+
+    /* Options > Hover Help turns them off and on, and the menu says which */
+    const MenuItem *hover = menu_item(&app, A_TIPS);
+    app_draw(&app, &fb);
+    CHECK(hover && hover->checked && app.tips.enabled);
+    app_action(&app, A_TIPS);
+    app_draw(&app, &fb);
+    CHECK(!app.tips.enabled && !hover->checked);
+    CHECK(tip_at(&app, &fb, c.x + 250, row) == NULL);
+    app_action(&app, A_TIPS);
+    app_draw(&app, &fb);
+    CHECK(app.tips.enabled && hover->checked);
+    CHECK(tip_at(&app, &fb, c.x + 250, row) != NULL);
 
     /* many tracks and parts fill the table without overflowing it */
     CHECK(arr_ensure_tracks(&app.song, 60));

@@ -44,6 +44,7 @@ parts, scroll bars, and the Key, Drum and List Edit controls. It stays while you
 goes away when you click or press a key (until the pointer moves again), and is never shown while a menu is down or a
 dialog is up, or through a window to what is underneath it. All the text is in one file, `src/tips.def`, one line per
 tip, so it can be read through and edited without touching any code (`test_tips` checks it is complete and fits).
+Options > **Hover Help** turns them off and on (it has a check mark when they are on).
 
 **Keys:** Space play/stop, Esc stop, Home rewind, R arm, M metronome, C cycle, Q / W / E quantize,
 `[` / `]` set the left / right locator to the song position,
