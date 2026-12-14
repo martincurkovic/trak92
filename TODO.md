@@ -51,7 +51,8 @@ reference only: describe what Cubase does, write our own code.
 - [x] **Chase events** ["Chase Events"]: starting mid-song, the last program change, bank select, controllers,
   pitch bend and channel pressure are sent first. Still to do: a choice of which kinds to chase, and resetting
   controllers on stop. **S**
-- [ ] **Cue points** ["Cue points"]: store and jump to song positions. **S**
+- [x] **Cue points** ["Cue points"]: nine, stored with Shift+digit and jumped to with the digit. Still to do: saving them
+  with the song, and the book's "go to last stop position". **S**
 - [x] Click the ruler to move the song position.
 - [x] **Follow Song** while playing.
 - [ ] Transport keys as in the book's keypad table: Enter record, 0 / Space play, 1 / 2

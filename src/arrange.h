@@ -36,6 +36,8 @@ typedef struct {
     int cycle;              /* looping between the locators */
     int left, right;        /* locators, in ticks */
     const char *snap, *quant;   /* "1/16", "1/8T": shown in the info strip */
+    const int *cue;         /* cue points in ticks, -1 where unset (CUE_POINTS of them), or NULL */
+    int ncue;
     int snap_ticks;         /* what dragging a part snaps to */
     const char *tempo_edit; /* text being typed into the tempo field, or NULL */
     const Event *capture;   /* what has been recorded so far, absolute ticks (note-ons are shown) */

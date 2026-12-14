@@ -50,6 +50,7 @@ int app_init(App *app, const AppOptions *options) {
     set_title(app, app->path);
     app->left_loc = 0;
     app->right_loc = app->song.ppqn * 4 * 4;           /* bars 1-5: the first thing most people loop */
+    for (int i = 0; i < CUE_POINTS; i++) app->cue[i] = -1;
     app->snap = app->quant = (NoteValue){16, 0, 0};
     app->strength = 50;
 
@@ -308,6 +309,7 @@ void app_draw(App *app, Fb *fb) {
         .metronome = app->metronome, .rec_mode = app->rec_mode,
         .counting_in = player_counting_in(&app->player), .cycle = app->cycle,
         .left = app->left_loc, .right = app->right_loc, .snap_ticks = app_snap_ticks(app),
+        .cue = app->cue, .ncue = CUE_POINTS,
         .tempo_edit = app->editing_tempo ? app->tempo_buf : NULL,
         .capture = app->capture, .ncapture = app->ncapture,
         .active = app->wm.n == 0,
@@ -412,6 +414,13 @@ static void set_locators(App *app, int left, int right) {
     if (right < left + beat) right = left + beat;
     app->left_loc = left;
     app->right_loc = right;
+}
+
+/* Cue points: Shift+digit stores the song position, the digit goes there. */
+static void cue_key(App *app, int n, int store) {
+    if (n < 0 || n >= CUE_POINTS) return;
+    if (store) { app->cue[n] = song_position(app); return; }
+    if (app->cue[n] >= 0 && !app->recording) seek(app, app->cue[n]);
 }
 
 static void toggle_cycle(App *app) {
@@ -889,6 +898,7 @@ static void replace_song(App *app, Song *song, const char *path) {
     set_title(app, app->path);
     app->left_loc = 0;
     app->right_loc = app->song.ppqn * 4 * 4;
+    for (int i = 0; i < CUE_POINTS; i++) app->cue[i] = -1;
 }
 
 static void perform(App *app, int then, const char *path) {
@@ -1221,7 +1231,10 @@ static int handle_key(App *app, int key, int mods) {
         case SDLK_LEFT: arrange_step_part(&app->arrange, &app->song, -1); return 1;
         case SDLK_RIGHT: arrange_step_part(&app->arrange, &app->song, 1); return 1;
         case SDLK_DELETE: case SDLK_BACKSPACE: app_action(app, A_DELETE_PARTS); return 1;
-        default: break;
+        default:
+            if (key >= SDLK_1 && key <= SDLK_9) { cue_key(app, key - SDLK_1, (mods & MOD_SHIFT) != 0); return 1; }
+            if (key >= SDLK_KP_1 && key <= SDLK_KP_9) { cue_key(app, key - SDLK_KP_1, (mods & MOD_SHIFT) != 0); return 1; }
+            break;
         }
     }
     switch (key) {

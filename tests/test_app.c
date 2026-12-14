@@ -2818,6 +2818,68 @@ static void test_live_mute_and_solo(void) {
     app_close(&app);
 }
 
+static void test_cue_points(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    for (int i = 0; i < CUE_POINTS; i++) CHECK(app.cue[i] == -1);
+    int depth = app.history.npast;
+
+    /* Shift+digit stores the song position, the digit goes there */
+    app.player.playhead = 1920;
+    app_key(&app, SDLK_3, MOD_SHIFT);
+    app.player.playhead = 5000;
+    app_key(&app, SDLK_KP_9, MOD_SHIFT);
+    CHECK(app.cue[2] == 1920 && app.cue[8] == 5000 && app.cue[0] == -1);
+    app.player.playhead = 0;
+    app_key(&app, SDLK_3, 0);
+    CHECK(app.player.playhead == 1920);
+    app_key(&app, SDLK_KP_9, 0);
+    CHECK(app.player.playhead == 5000);
+    app_key(&app, SDLK_1, 0);                                        /* an unset cue point does nothing */
+    CHECK(app.player.playhead == 5000 && app.history.npast == depth);
+
+    /* while playing, a cue point stores where the song is now and jumping carries on playing from the new place */
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.player.playing);
+    sleep_ms(60);
+    app_update(&app);
+    app_key(&app, SDLK_5, MOD_SHIFT);
+    CHECK(app.cue[4] >= 5000 && app.cue[4] < 5000 + 400);
+    app_key(&app, SDLK_3, 0);
+    CHECK(app.player.playing && app.player.start_tick == 1920);
+    app_key(&app, SDLK_SPACE, 0);
+
+    /* the flags are drawn on the ruler, and a cue point beyond the view or under it is harmless */
+    app_draw(&app, &fb);
+    app.cue[0] = 99999999;
+    app_draw(&app, &fb);
+    app.cue[0] = -1;
+
+    /* not while recording, not while typing a tempo, not with an editor open (the editor's keys win) */
+    app.player.playhead = 0;
+    app.recording = 1;
+    app_key(&app, SDLK_3, 0);
+    CHECK(app.player.playhead == 0);
+    app.recording = 0;
+    app.editing_tempo = 1;
+    app.tempo_buf[0] = 0;
+    app_key(&app, SDLK_3, 0);
+    CHECK(app.player.playhead == 0 && app.tempo_buf[0] == '3');
+    app.editing_tempo = 0;
+    app_open_list_edit(&app);
+    app_key(&app, SDLK_3, 0);
+    CHECK(app.player.playhead == 0);
+    wm_remove(&app.wm, wm_find(&app.wm, PANEL_LIST));
+
+    /* a new or opened document forgets them */
+    app_action(&app, A_NEW);
+    CHECK(app.cue[2] == -1 && app.cue[8] == -1);
+
+    fb_free(&fb);
+    app_close(&app);
+}
+
 int main(int argc, char **argv) {
     const char *only = argc > 1 ? argv[1] : NULL;     /* e.g. `test_app files,e2e` to run part of it */
 #define WANT(name) (!only || strstr(only, name))
@@ -2836,6 +2898,7 @@ int main(int argc, char **argv) {
     if (WANT("dimmed")) test_dimmed_items();
     if (WANT("robust")) test_robust_drawing();
     if (WANT("files")) test_files();
+    if (WANT("cue")) test_cue_points();
     if (WANT("solo")) test_live_mute_and_solo();
     if (WANT("kview")) test_keyedit_view();
     if (WANT("ksel")) test_keyedit_selection_and_groups();

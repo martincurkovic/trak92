@@ -431,6 +431,16 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         fb_set_clip(fb, c);
     }
 
+    /* Cue points: a small numbered flag at the foot of the ruler. */
+    for (int i = 0; v->cue && i < v->ncue; i++) {
+        if (v->cue[i] < 0) continue;
+        int x = x_of(a, v->cue[i]);
+        if (x < NAME_W || x + 7 >= view_w) continue;
+        char digit[2] = {(char)('1' + i), 0};
+        p_fill(p, x, rect_bottom(l.header) - 11, 7, 10, BLACK);
+        p_text(p, x + 1, rect_bottom(l.header) - 10, digit, WHITE, 1);
+    }
+
     /* Column rules run the full height of the list; rows themselves are not ruled. */
     static const int rules[] = {COL_M, COL_C, COL_NAME - 3, COL_CHN, NAME_W};
     for (int i = 0; i < 5; i++) p_vline(p, rules[i], l.header.y, rect_bottom(l.rows) - l.header.y, BLACK);

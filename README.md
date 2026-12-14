@@ -79,6 +79,10 @@ dispatcher repeats the pass by itself, so the loop does not stutter and cannot d
 outside the loop jumps to its left end; starting inside it plays on and then wraps. A note held
 across the loop end is released at it. The Transport menu also has Go to Left / Right Locator.
 
+**Cue points:** with no editor open, Shift+1 to Shift+9 store the song position as cue point 1-9 and the plain digit
+(or keypad digit) jumps there, carrying on playing if the song is. They show as numbered flags at the foot of the
+ruler. Like the locators they belong to the session, not the file, and a new or opened document forgets them.
+
 **Recording:** arm with R or the red button (the A box picks the track), press Space,
 play, press Space again. Where the take goes is Options > Record:
 
