@@ -6609,6 +6609,114 @@ static void test_part_shadow_and_dashes(void) {
     app_close(&app);
 }
 
+/* The loop handle (upper right of a part) only lengthens: dragged back it stops at the pattern, never cutting into the part. */
+static void test_loop_handle_floor(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    int depth = app.history.npast, len = app.song.tracks[0].parts[0].length;
+    int x = part_px(&app, len) - 3, y = row_py(&app, 0) - 4;
+    app_mouse_down(&app, x, y);
+    CHECK(app.arrange.drag == DRAG_LOOP);
+    app_mouse_move(&app, x - 120, y);                                      /* well back inside the part */
+    CHECK(app.arrange.drag_dlength == 0);
+    app_draw(&app, &fb);
+    app_mouse_up(&app, x - 120, y);
+    CHECK(app.song.tracks[0].parts[0].length == len && app.history.npast == depth);
+
+    app_mouse_down(&app, x, y);                                            /* out: it loops */
+    app_mouse_move(&app, x + 80, y);
+    app_mouse_up(&app, x + 80, y);
+    Part *p = &app.song.tracks[0].parts[0];
+    int looped_len = p->length;
+    CHECK(looped_len > len && p->loop_len == len && app.history.npast == depth + 1);
+
+    app_draw(&app, &fb);
+    x = part_px(&app, looped_len) - 3;
+    app_mouse_down(&app, x, y);                                            /* and back past the first pass: it stops there */
+    app_mouse_move(&app, x - 400, y);
+    CHECK(app.arrange.drag_dlength == len - looped_len);
+    app_mouse_up(&app, x - 400, y);
+    p = &app.song.tracks[0].parts[0];
+    CHECK(p->length == len && p->loop_len == len);
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* Parts have a two-pixel frame; a selected part is inverted (black, with white lettering and dashes); a muted one is a checkerboard. */
+static void test_part_inversion(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    Rect c = app.arrange.content;
+    int rh = app.arrange.row_h, x0 = c.x + 170, mid = x0 + 150;
+    int y0 = c.y + 31 + 2;                                                  /* the first part's top edge; the second's is rh further */
+    CHECK(fb.px[(y0 + 6) * fb.w + x0] == BLACK && fb.px[(y0 + 6) * fb.w + x0 + 1] == BLACK);   /* a frame two pixels thick */
+    CHECK(fb.px[(y0 + 6) * fb.w + x0 + 2] == WHITE && fb.px[(y0 + 6) * fb.w + mid] == WHITE);  /* and a white inside */
+    arrange_select(&app.arrange, &(PartRef){0, 0}, 1);
+    app_draw(&app, &fb);
+    CHECK(fb.px[(y0 + 6) * fb.w + mid] == BLACK && fb.px[(y0 + 6) * fb.w + x0 + 5] == BLACK);   /* inverted */
+    CHECK(fb.px[(y0 + rh + 6) * fb.w + mid] == WHITE);                     /* the next part is not */
+    int white = 0;
+    for (int x = x0 + 3; x < x0 + 30; x++) for (int y = y0 + 2; y < y0 + 10; y++) if (fb.px[y * fb.w + x] == WHITE) white++;
+    CHECK(white > 0);                                                       /* the name is white on it */
+    app.song.tracks[0].parts[0].mute = 1;                                   /* muted and selected: neither plain black nor white */
+    app_draw(&app, &fb);
+    int blacks = 0, whites = 0;
+    for (int x = mid; x < mid + 20; x++) { if (fb.px[(y0 + 6) * fb.w + x] == BLACK) blacks++; else whites++; }
+    CHECK(blacks > 5 && whites > 5);
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* A long part name is cut off by the part's own frame, not drawn over what is beside it. */
+static void test_part_name_clipped(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    Part *tiny = track_add_part(&app.song.tracks[1], 20000, 300, "WWWWWWWWWWWWWWWWWWWWWWWW");   /* 12 px wide */
+    CHECK(tiny != NULL);
+    app_draw(&app, &fb);
+    Rect c = app.arrange.content;
+    int rh = app.arrange.row_h, right = c.x + 170 + (int)(tiny->start * 0.04) + (int)(tiny->length * 0.04);
+    int y0 = c.y + 31 + rh, w = 80;
+    uint32_t *before = malloc((size_t)(w * rh) * sizeof *before);
+    CHECK(before != NULL);
+    for (int y = 0; y < rh; y++) for (int x = 0; x < w; x++) before[y * w + x] = fb.px[(y0 + y) * fb.w + right + 3 + x];
+    tiny->name[0] = 0;
+    app_draw(&app, &fb);
+    int diff = 0;
+    for (int y = 0; y < rh; y++) for (int x = 0; x < w; x++) if (before[y * w + x] != fb.px[(y0 + y) * fb.w + right + 3 + x]) diff++;
+    CHECK(diff == 0);                                                       /* the lettering did not spill out */
+    free(before);
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* Dragging a selected (black) part shorter: what is being cut off shows as a checkerboard, and the new end has a white edge. */
+static void test_shorten_ghost_visible(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    arrange_select(&app.arrange, &(PartRef){0, 0}, 1);
+    app_draw(&app, &fb);
+    int len = app.song.tracks[0].parts[0].length;
+    int x = part_px(&app, len) - 3, y = row_py(&app, 0) + 3, ym = row_py(&app, 0);
+    app_mouse_down(&app, x, y);
+    CHECK(app.arrange.drag == DRAG_RESIZE);
+    app_mouse_move(&app, x - 100, y);
+    app_draw(&app, &fb);
+    int blacks = 0, whites = 0;
+    for (int xx = x - 90; xx < x - 10; xx++) { if (fb.px[ym * fb.w + xx] == BLACK) blacks++; else if (fb.px[ym * fb.w + xx] == WHITE) whites++; }
+    CHECK(blacks > 10 && whites > 10);                                      /* the cut-off stretch alternates */
+    int edge_white = 0;
+    for (int xx = x - 108; xx < x - 92; xx++) if (fb.px[ym * fb.w + xx] == WHITE) edge_white++;
+    CHECK(edge_white > 0);                                                  /* and the new end is outlined in white inside the black part */
+    app_mouse_up(&app, x - 100, y);
+    fb_free(&fb);
+    app_close(&app);
+}
+
 static void test_part_look(void) {
     App app;
     Fb fb = {0};
@@ -7119,7 +7227,7 @@ int main(int argc, char **argv) {
     if (WANT("kzoom")) test_keyedit_zoom();
     if (WANT("edgescroll")) test_edge_scroll();
     if (WANT("grid")) test_arrange_bar_grid();
-    if (WANT("look")) { test_part_look(); test_part_shadow_and_dashes(); }
+    if (WANT("look")) { test_part_look(); test_part_shadow_and_dashes(); test_loop_handle_floor(); test_part_inversion(); test_part_name_clipped(); test_shorten_ghost_visible(); }
     if (WANT("cursor")) test_part_cursor();
     if (WANT("cycle")) { test_locators_and_cycle(); test_locator_flags(); }
     if (WANT("cyclerun")) test_cycle_playback();

@@ -277,7 +277,8 @@ int arr_loop_parts(Song *s, const PartRef *refs, int n, int dlength) {
     for (int i = 0; i < count; i++) {
         Part *p = &s->tracks[list[i].track].parts[list[i].part];
         long length = (long)p->length + dlength;
-        if (length < 1) length = 1;
+        long least = part_is_looped(p) ? p->loop_len : p->length;                 /* the loop handle never cuts into the pattern */
+        if (length < least) length = least;
         if (length > INT_MAX / 2) length = INT_MAX / 2;
         if (length > p->length && !part_is_looped(p)) p->loop_len = p->length;      /* what it was is what repeats */
         else if (length <= p->length && !part_is_looped(p)) p->loop_len = 0;

@@ -456,7 +456,7 @@ static void ghost_rect(const Arrange *a, const Song *song, const Layout *l, cons
  * It needs room under the name, so only parts on tall tracks have it (Structure > Taller Tracks, or a part on a track made
  * taller); the repeats of a looped part show it again. */
 #define NOTES_MIN_BLOCK_H 24
-static void draw_part_notes(Pen *p, const Arrange *a, const Part *part, Rect block, int view_w) {
+static void draw_part_notes(Pen *p, const Arrange *a, const Part *part, Rect block, int view_w, uint32_t ink) {
     if (block.h < NOTES_MIN_BLOCK_H || part->nnotes == 0) return;
     int lo = 127, hi = 0;
     for (int i = 0; i < part->nnotes; i++) { lo = imin(lo, part->notes[i].pitch); hi = imax(hi, part->notes[i].pitch); }
@@ -474,7 +474,7 @@ static void draw_part_notes(Pen *p, const Arrange *a, const Part *part, Rect blo
             x0 = imax(x0, x_lo);
             x1 = imin(imax(x1, x0 + 1), x_hi + 1);
             int y = top + (hi > lo ? (hi - n->pitch) * (rows - 1) / (hi - lo) : rows / 2);
-            p_fill(p, x0, y, x1 - x0, 1, BLACK);
+            p_fill(p, x0, y, x1 - x0, 1, ink);
         }
     }
 }
@@ -679,19 +679,31 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
             const Part *part = &t->parts[j];
             Rect block = part_rect(a, &l, part, i);
             if (rect_right(block) < NAME_W || block.x >= view_w) continue;
-            p_fillr(p, block, WHITE);
+            /* A part is a white block in a two-pixel frame; the selected ones are inverted, black with white lettering. A muted part is
+             * a checkerboard (inverted when selected, with the name on a white tab so it can be read). */
+            int selected = arrange_is_selected(a, i, j), silent = !track_audible(song, i) || part->mute;
+            uint32_t ink = selected && !silent ? WHITE : BLACK;
+            p_fillr(p, block, selected && !silent ? BLACK : WHITE);
             if (part_is_looped(part)) {                                   /* the first pass is the part; the repeats are grey */
                 int rx = x_of(a, part->start + part->loop_len);
                 if (rx < block.x + 1) rx = block.x + 1;
                 if (rect_right(block) - 1 > rx) p_fill(p, rx, block.y + 1, rect_right(block) - 1 - rx, block.h - 2, FACE);
             }
-            draw_part_notes(p, a, part, block, view_w);
-            if (!track_audible(song, i) || part->mute) p_dither(p, rect_inflate(block, -1, -1));    /* muted, or not soloed while another is */
+            draw_part_notes(p, a, part, block, view_w, ink);
+            if (silent) {                                                 /* muted, or not soloed while another is */
+                Rect in = rect_inflate(block, -1, -1);
+                if (!selected) p_dither(p, in);
+                else for (int y = in.y; y < rect_bottom(in); y++)         /* the same checkerboard the other way round */
+                    for (int x = in.x; x < rect_right(in); x++) p_fill(p, x, y, 1, 1, ((x + p->ox + y + p->oy) & 1) ? BLACK : WHITE);
+            }
             p_frame(p, block, BLACK);
+            p_frame(p, rect_inflate(block, -1, -1), BLACK);
             p_vline(p, rect_right(block), block.y + 1, block.h, BLACK);                          /* a one-pixel shadow, right and below: */
             p_hline(p, block.x + 1, rect_bottom(block), block.w, BLACK);                          /* the part stands out from the grid */
-            if (arrange_is_selected(a, i, j)) p_frame(p, rect_inflate(block, -1, -1), BLACK);
-            pen_text_small(p, block.x + 4, block.y + 2, part->name, BLACK);    /* the small face: a part is only 14 px tall */
+            fb_set_clip(fb, rect_clip(parts_area, rect_make(p->ox + block.x + 2, p->oy + block.y + 2, block.w - 4, block.h - 4)));   /* a long name stops at the part's frame */
+            if (selected && silent) p_fill(p, block.x + 3, block.y + 2, text_width_small(part->name) + 3, 8, WHITE);
+            pen_text_small(p, block.x + 4, block.y + 2, part->name, ink);    /* the small face: a part is only 14 px tall */
+            fb_set_clip(fb, parts_area);
             if (part_is_looped(part) && part->loop_len * PX_PER_TICK >= 4) {      /* where the pattern starts over */
                 int k = a->scroll_tick > part->start ? (a->scroll_tick - part->start) / part->loop_len : 1;
                 for (k = k < 1 ? 1 : k; (long)k * part->loop_len < part->length; k++) {
@@ -761,12 +773,17 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
             Part grown = song->tracks[refs[k].track].parts[refs[k].part];
             Rect now = part_rect(a, &l, &grown, refs[k].track);
             if (a->drag == DRAG_TRIMSTART) { grown.start += a->drag_dlength; grown.length = imax(1, grown.length - a->drag_dlength); }
-            else grown.length = imax(1, grown.length + a->drag_dlength);
+            else grown.length = imax(a->drag == DRAG_LOOP ? part_pattern_len(&grown) : 1, grown.length + a->drag_dlength);
             Rect g = part_rect(a, &l, &grown, refs[k].track);
             if (g.y < l.rows.y || g.y >= rect_bottom(l.rows)) continue;
             if (g.w > now.w && a->drag == DRAG_TRIMSTART) p_dither(p, rect_make(g.x, g.y, now.x - g.x, g.h));
             else if (g.w > now.w) p_dither(p, rect_make(rect_right(now), g.y, g.w - now.w, g.h));
+            else if (g.w < now.w) {                                       /* shorter: the part being cut off is a checkerboard, so it shows on a selected (black) part */
+                if (a->drag == DRAG_TRIMSTART) p_dither(p, rect_make(now.x, g.y, g.x - now.x, g.h));
+                else p_dither(p, rect_make(rect_right(g), g.y, now.w - g.w, g.h));
+            }
             p_frame(p, g, BLACK);
+            if (g.w < now.w && g.w > 4) p_frame(p, rect_inflate(g, -1, -1), WHITE);   /* and the new outline has a white side too */
         }
         fb_set_clip(fb, c);
     }
@@ -839,6 +856,7 @@ static void update_end_drag(Arrange *a, const Song *song, int lx) {
     int snap = a->snap_ticks > 0 ? a->snap_ticks : song->ppqn / 4, end = part_end(main);
     int target = snap_to(end + tick_of(a, lx) - a->press_tick, snap);
     int least = imin(snap, main->length);
+    if (a->drag == DRAG_LOOP) least = part_pattern_len(main);                 /* the loop handle stops at the pattern */
     a->drag_dlength = imax(target - end, least - main->length);
     note_reach(a, song);
 }

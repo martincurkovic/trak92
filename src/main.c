@@ -4,7 +4,7 @@
  *   miditrak --midi NAME                   send to the destination matching NAME
  *   miditrak --midi-in NAME                record from the source matching NAME
  *   miditrak --list-midi                   list MIDI destinations and sources, then exit
- *   miditrak --shot out.bmp [WxH] [N] [key] [drum] [list] [open] [save] [ask] [metro] [prefs] [master] [punch] [inspector] [tempo] [sig] [position] [partinfo] [drumsound] [tall] [zoomin] [zoomout] [keyzoom] [hover=X,Y]
+ *   miditrak --shot out.bmp [WxH] [N] [key] [drum] [list] [open] [save] [ask] [metro] [prefs] [master] [punch] [inspector] [tempo] [sig] [position] [partinfo] [drumsound] [tall] [zoomin] [zoomout] [selpart] [keyzoom] [hover=X,Y]
  *                                           render one frame to a BMP, no window: size, menu N open,
  *                                           windows opened first (editors, file dialogs, the unsaved-changes alert)
  *   miditrak --bench                       time drawing, presenting and live-resize steps */
@@ -80,6 +80,10 @@ static int shot(const char *file, const char *path, int w, int h, int menu, int 
     app_draw(&app, &fb);                   /* once, so the canvas size is known before windows open */
     if (editors & 64) { app_action(&app, A_TALLER); app_action(&app, A_TALLER); }        /* tall: tracks 32 pixels high */
     if (editors & 524288) { for (int i = 0; i < 8; i++) app_action(&app, A_ZOOM_OUT); app_draw(&app, &fb); }   /* zoomout: as far out as it goes */
+    if (editors & 1048576) {                                                       /* selpart: the first part selected, the third muted and selected */
+        app.song.tracks[2].parts[0].mute = 1;
+        arrange_select(&app.arrange, (PartRef[]){{0, 0}, {2, 0}}, 2);
+    }
     if (editors & 128) { app_action(&app, A_ZOOM_IN); app_draw(&app, &fb); }            /* zoomin: twice as wide */
     if (editors & 1) app_open_key_edit(&app, app.arrange.selected, 0);
     if (editors & 2) app_open_drum_edit(&app, app.song.ntracks > 3 ? 3 : 0, 0);
@@ -186,6 +190,7 @@ int main(int argc, char **argv) {
                 else if (strcmp(argv[j], "punch") == 0) editors |= 4096;
                 else if (strcmp(argv[j], "inspector") == 0) editors |= 8192;
                 else if (strcmp(argv[j], "zoomout") == 0) editors |= 524288;
+                else if (strcmp(argv[j], "selpart") == 0) editors |= 1048576;
                 else if (strcmp(argv[j], "tempo") == 0) editors |= 16384;
                 else if (strcmp(argv[j], "sig") == 0) editors |= 32768;
                 else if (strcmp(argv[j], "position") == 0) editors |= 65536;

@@ -52,8 +52,9 @@ int  arr_resize_parts(Song *s, const PartRef *refs, int n, int dlength);
  * shortened); a looped part is made real first (part_flatten). Returns how many parts changed. */
 int  arr_trim_parts(Song *s, const PartRef *refs, int n, int dstart);
 /* The same, but lengthening repeats the part: what the part was becomes the pattern (loop_len), played again
- * until the new end. Dragging a looped part's end changes how many repeats there are. Shortening is the same as
- * arr_resize_parts. Returns how many parts changed length. */
+ * until the new end. Dragging a looped part's end changes how many repeats there are. Shortening stops at the
+ * pattern (a looped part's loop_len, else the part's own length); going shorter than that is what arr_resize_parts, the
+ * lower handle, is for. Returns how many parts changed length. */
 int  arr_loop_parts(Song *s, const PartRef *refs, int n, int dlength);
 /* Turn loops into real notes and events (as part_flatten); parts that are not looped are left alone. Returns how
  * many were unlooped, or -1 on out-of-memory (some may have been). */

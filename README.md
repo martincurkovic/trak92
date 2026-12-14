@@ -67,7 +67,7 @@ selected track) take effect at once while the song plays: a silenced track stops
 restarts, and a restored one plays from its next event. While anything is soloed only the soloed tracks sound,
 and a muted track stays silent even if soloed. Muted parts are dimmed, and a soloed track shows an S.
 
-**Arrange: tracks and parts.** A part has a one-pixel shadow so it stands out from the grid, and on taller tracks (View > Taller Tracks) it shows its notes as dashes, as long as each note and as high as its pitch within the part. Click a part to select it (double-click opens Key Edit); Shift-click adds
+**Arrange: tracks and parts.** A part is a white block in a two-pixel frame with a one-pixel shadow; the selected ones are inverted (black, with white lettering and dashes), and a muted one is a checkerboard (inverted too when selected, its name on a white tab). A name too long for its part stops at the part's frame. On taller tracks (View > Taller Tracks) it shows its notes as dashes, as long as each note and as high as its pitch within the part. Click a part to select it (double-click opens Key Edit); Shift-click adds
 or removes one; drag across empty space for a rubber band that picks every part it touches (Shift keeps
 what was selected). Double-click empty space in a track to make a new blank part there: one bar long, from the bar line
 the click is in, and cut short rather than overlap a neighbour (it is also in Structure > New Part, which uses the
@@ -123,7 +123,7 @@ only hidden, and comes back if you lengthen it again. Over the **upper** half it
 makes the part longer by *repeating* it: what it held becomes the pattern, played over and over until the new end. The
 first pass is drawn as the part itself and the repeats in grey, with a line where the pattern starts over. The cursor
 stays as it is for the whole drag, and is the ordinary arrow over menus, windows and dialogs. Dragging a looped part's end changes how many repeats
-there are; editing the part in Key or Drum Edit shows and edits one pass of the pattern, and every repeat follows.
+there are (the upper handle stops at the first pass: it never cuts into the part itself, which the lower handle is for); editing the part in Key or Drum Edit shows and edits one pass of the pattern, and every repeat follows.
 The end snaps to the Snap grid, and all selected parts change together. Split and Glue turn a loop into real notes
 first (so does **Unloop Parts**). A song (.mtk) keeps loops as they are; an exported MIDI file has none, so they are
 written out there as the notes they play.

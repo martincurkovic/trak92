@@ -395,18 +395,22 @@ static void test_loop(void) {
     CHECK(count_status(m, n, 0x80) == 5);                                           /* every note ends */
     free(m);
 
-    /* dragging the end back down to the pattern or below is a plain shortening, and the loop is not "on" any more */
-    CHECK(arr_loop_parts(&s, &a1, 1, -600) == 1 && p->length == 900);
-    CHECK(!part_is_looped(p) && p->loop_len == 1000);                               /* still remembered: dragging it out again loops it */
-    CHECK(part_messages(p, &m, &n) && count_status(m, n, 0x90) == 2 && count_status(m, n, 0x80) == 2);
+    /* dragging the loop handle back stops at the pattern: it never cuts into the part itself (that is the lower handle's job) */
+    CHECK(arr_loop_parts(&s, &a1, 1, -600) == 1 && p->length == 1000);
+    CHECK(!part_is_looped(p) && p->loop_len == 1000);                               /* one pass: the loop is not "on" any more */
+    CHECK(arr_loop_parts(&s, &a1, 1, -300) == 0 && p->length == 1000);             /* and it stays there */
+    CHECK(arr_loop_parts(&s, &a1, 1, -100000) == 0 && p->length == 1000);
+    CHECK(part_messages(p, &m, &n) && count_status(m, n, 0x90) == 3 && count_status(m, n, 0x80) == 3);
     free(m);
-    CHECK(arr_loop_parts(&s, &a1, 1, 2100) == 1 && p->length == 3000 && p->loop_len == 900);   /* from the shortened pattern */
-    CHECK(part_messages(p, &m, &n) && count_status(m, n, 0x90) == 2 * 3 + 1);                 /* three whole passes of two notes, and 300 ticks of a fourth */
+    CHECK(arr_loop_parts(&s, &a1, 1, 2000) == 1 && p->length == 3000 && p->loop_len == 1000);  /* dragging it out again loops it */
+    CHECK(part_messages(p, &m, &n) && count_status(m, n, 0x90) == 3 * 3);                      /* three whole passes of three notes */
     free(m);
+    CHECK(arr_loop_parts(&s, &a1, 1, -1500) == 1 && p->length == 1500 && p->loop_len == 1000);   /* back to part of the second pass, no further than one */
+    CHECK(arr_loop_parts(&s, &a1, 1, -1500) == 1 && p->length == 1000);
 
     /* the plain resize leaves a live loop alone and clears a dead one */
-    CHECK(arr_resize_parts(&s, &a1, 1, 900) == 1 && p->length == 3900 && p->loop_len == 900);
-    CHECK(arr_resize_parts(&s, &a1, 1, -3500) == 1 && p->length == 400 && p->loop_len == 900);
+    CHECK(arr_loop_parts(&s, &a1, 1, 2900) == 1 && p->length == 3900 && p->loop_len == 1000);
+    CHECK(arr_resize_parts(&s, &a1, 1, -3500) == 1 && p->length == 400 && p->loop_len == 1000);
     CHECK(arr_resize_parts(&s, &a1, 1, 600) == 1 && p->length == 1000 && p->loop_len == 0);     /* the dead loop was dropped, not revived */
 
     /* an empty part loops to nothing and a loop of a single tick is bounded */
