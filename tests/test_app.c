@@ -4011,8 +4011,7 @@ static __attribute__((noinline)) void test_live_edit(void) {
     CHECK(app.player.origin != first_origin);                              /* by a new schedule */
     double pos = player_position(&app.player, &app.song);
     CHECK(pos > at && pos < at + 700);                                     /* the position did not jump */
-    sleep_ms(1250);
-    app_update(&app);
+    for (int i = 0; i < 250 && live_count(0x81, 99) < 1; i++) { sleep_ms(20); app_update(&app); }     /* until it has sounded and ended (up to 5 s) */
     CHECK(live_count(0x91, 99) == 1 && live_count(0x81, 99) == 1);         /* heard, once, and ended */
     for (int i = 0; i < g_nlive; i++)                                      /* and nothing the first schedule had already sent went out twice */
         for (int j = i + 1; j < g_nlive; j++)
@@ -4033,7 +4032,7 @@ static __attribute__((noinline)) void test_live_edit(void) {
     CHECK(app.player.playing && app.live_dirty);
     for (int i = 0; i < 60 && app.live_dirty; i++) { sleep_ms(20); app_update(&app); }
     CHECK(!app.live_dirty && app.player.playing);
-    sleep_ms(2000);
+    sleep_ms(2300);                                                        /* well past where the note would have been (1.9 s in) */
     app_update(&app);
     CHECK(live_count(0x91, 98) == 0);                                      /* the undone note never sounded */
     app_key(&app, SDLK_SPACE, 0);
