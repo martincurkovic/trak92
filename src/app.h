@@ -76,6 +76,7 @@ typedef struct App {
     MenuBar menubar;
     Arrange arrange;
     Wm wm;                      /* the floating editor windows over Arrange */
+    int preview_on, preview_pitch, preview_channel;   /* a note being auditioned from a keyboard or a drum name (see app_preview_note) */
     int click_midi, click_beep; /* the metronome sounds as a MIDI note, as a beep, or both */
     ClickSettings click;        /* the MIDI click's channel, notes and velocities (the Metronome dialog) */
     int beep_accent_hz, beep_normal_hz;   /* the beep's pitch on the first beat of a bar, and on the others */
@@ -189,6 +190,11 @@ void app_open_drum_edit(App *app, int track, int part);
  * velocity of the hit at `tick` (or, where there is none, of new hits). Each opens a prompt; the answer is applied
  * by the app, as one undo step. */
 void app_drum_sound_prompt(App *app, int track, int pitch);
+/* Hear a note: sound `pitch` (an input note, on a Drum Track) on the output as the track's part would play it, on the channel the
+ * part's notes use (the track's if it has none), at the velocity new notes get. It sounds until app_preview_stop, which the
+ * app also calls when the mouse button is up. Starting another note ends the one sounding. */
+void app_preview_note(App *app, int track, int part, int pitch);
+void app_preview_stop(App *app);
 void app_drum_velocity_prompt(App *app, int track, int part, int pitch, int tick);
 /* The pointer's shape for where it is now (an ARR_CURSOR_* value): the arrow everywhere except over the loop and trim
  * zones at the right end of a part in Arrange, and never over a menu, a window or a dialog. */

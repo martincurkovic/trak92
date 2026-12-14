@@ -706,6 +706,12 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
     int w, h;
     content_size(p, &w, &h);
     end_drag(k);
+    if (x < KEY_W && y >= KEY_TOP && y < h - KEY_SCROLL - KEY_LANE_H) {   /* a piano key: hear it for as long as it is held */
+        k->drag = KD_PREVIEW;
+        k->preview_pitch = pitch_at(k, y);
+        app_preview_note(app, k->track, k->part, k->preview_pitch);
+        return 1;
+    }
     if (y < KEY_INFO_H) {                                      /* the info strip: a click on a field starts typing into it */
         int was = k->edit_field;
         k->edit_field = -1;
@@ -803,6 +809,11 @@ static void mouse_move(Panel *p, void *vapp, int x, int y) {
     case KD_MOVE: drag_move(app, k, x, y); break;
     case KD_RESIZE: drag_resize(app, k, x); break;
     case KD_TRIMSTART: drag_trim_start(app, k, x); break;
+    case KD_PREVIEW: {                                         /* sliding over the keys plays each one */
+        int pitch = imax(0, imin(127, pitch_at(k, y)));
+        if (pitch != k->preview_pitch) { k->preview_pitch = pitch; app_preview_note(app, k->track, k->part, pitch); }
+        break;
+    }
     case KD_VELOCITY: { int w, h; content_size(p, &w, &h); drag_velocity(app, k, h, y); break; }
     case KD_PENDING:
         if (abs(x - k->press_x) < DRAG_SLOP && abs(y - k->press_y) < DRAG_SLOP) break;
@@ -844,6 +855,7 @@ static void mouse_up(Panel *p, void *vapp, int x, int y) {
             k->click_time = clock_now(); k->click_x = x; k->click_y = y; k->click_note = k->grab_note;
         }
     }
+    if (k->drag == KD_PREVIEW) app_preview_stop(app);
     end_drag(k);
 }
 

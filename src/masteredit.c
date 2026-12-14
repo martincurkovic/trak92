@@ -109,7 +109,7 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
         char pos[32], value[16];
         song_pos_text(song, rows[row].tick, pos, sizeof pos);
         if (rows[row].index == 0) snprintf(pos + strlen(pos), sizeof pos - strlen(pos), "  (start)");
-        if (rows[row].kind == MASTER_TEMPO) snprintf(value, sizeof value, "%.1f", song->tempos[rows[row].index].bpm);
+        if (rows[row].kind == MASTER_TEMPO) snprintf(value, sizeof value, "%.2f", song->tempos[rows[row].index].bpm);
         else if (song->nsigs) snprintf(value, sizeof value, "%d/%d", song->sigs[rows[row].index].num, song->sigs[rows[row].index].den);
         else snprintf(value, sizeof value, "4/4");
         pen_text(pen, 8, y + 2, pos, ink, 1);

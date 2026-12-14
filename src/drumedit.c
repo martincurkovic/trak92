@@ -216,6 +216,11 @@ static void toggle(App *app, DrumEdit *d) {
     else if (editing_insert_note(part, tick, pitch, d->step_ticks, app->new_velocity, channel_of(part)) < 0) app_drop_undo(app);
 }
 
+static void mouse_up(Panel *p, void *vapp, int x, int y) {
+    (void)p; (void)x; (void)y;
+    app_preview_stop(vapp);
+}
+
 static int mouse_down(Panel *p, void *vapp, int x, int y) {
     App *app = vapp;
     DrumEdit *d = p->data;
@@ -239,6 +244,7 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
         int row = d->first_row + (y - DRUM_HEADER_H) / DRUM_ROW_H;
         if (row >= nrows) return 0;
         d->sel_row = row;
+        app_preview_note(app, d->track, d->part, rows[row]);        /* hear the sound while the name is held */
         double now = clock_now();
         if (d->last_label_row == row + 1 && now - d->last_label_time < 0.4) {
             d->last_label_row = 0;
@@ -287,6 +293,7 @@ Panel *drumedit_new(Rect rect, int track, int part) {
     p->data = d;
     p->draw = draw;
     p->mouse_down = mouse_down;
+    p->mouse_up = mouse_up;
     p->key_down = key_down;
     p->valid = valid;
     return p;

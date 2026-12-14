@@ -1,6 +1,6 @@
-/* The Preferences dialog: the two switches and the auto-save interval. Like the other dialogs it only
+/* The Preferences dialog: the three switches and the auto-save interval. Like the other dialogs it only
  * records an answer; the app reads it with prefsdialog_values and applies it. A checkbox is a small box
- * and its label, which is also a click target; Tab moves between the three controls and Space flips a
+ * and its label, which is also a click target; Tab moves between the four controls and Space flips a
  * switch, as one would expect. */
 #include <SDL_keycode.h>
 #include <stdio.h>
@@ -13,7 +13,7 @@
 #include "menu.h"
 
 #define WIDTH 400
-#define HEIGHT 176
+#define HEIGHT 202
 #define BUTTON_W 76
 #define BUTTON_H 22
 #define BOX 11
@@ -22,10 +22,10 @@
 #define AUTO_SAVE_LABEL "Auto save every"
 
 typedef struct {
-    int tips, remember;
+    int tips, remember, reverse;
     char buf[8];                     /* the auto save field, as typed */
     int fresh;                       /* it is as offered: the first digit replaces it */
-    int focus;                       /* 0 tips, 1 remember, 2 minutes */
+    int focus;                       /* 0 tips, 1 remember, 2 reverse scroll, 3 minutes */
     int result;                      /* 0 open, 1 OK, -1 cancelled */
     int pressed, inside;
 } PrefsDialog;
@@ -35,7 +35,7 @@ enum { BTN_NONE = 0, BTN_CANCEL, BTN_OK };
 static int row_y(int which) { return 22 + which * 26; }
 static Rect box_rect(int which) { return rect_make(12, row_y(which) + 1, BOX, BOX); }
 static Rect row_rect(int which) { return rect_make(12, row_y(which), 340, 15); }
-static Rect minute_rect(void) { return rect_make(12 + text_width(AUTO_SAVE_LABEL, 1) + 8, row_y(2) - 2, FIELD_W, FIELD_H); }
+static Rect minute_rect(void) { return rect_make(12 + text_width(AUTO_SAVE_LABEL, 1) + 8, row_y(3) - 2, FIELD_W, FIELD_H); }
 static Rect ok_rect(int w, int h) { return rect_make(w - 12 - BUTTON_W, h - 12 - BUTTON_H, BUTTON_W, BUTTON_H); }
 static Rect cancel_rect(int w, int h) { return rect_make(w - 12 - BUTTON_W - 18 - BUTTON_W, h - 12 - BUTTON_H, BUTTON_W, BUTTON_H); }
 
@@ -56,15 +56,16 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
     checkbox(pen, 0, "Hover help", pr->tips, pr->focus == 0);
     checkbox(pen, 1, "Remember the Arrange zoom", pr->remember, pr->focus == 1);
 
-    int y = row_y(2);
+    checkbox(pen, 2, "Reverse the scroll direction", pr->reverse, pr->focus == 2);
+    int y = row_y(3);
     pen_text(pen, 12, y + 4, AUTO_SAVE_LABEL, BLACK, 1);
     Rect f = minute_rect();
     pen_fillr(pen, f, WHITE);
     pen_frame(pen, f, BLACK);
-    if (pr->focus == 2) pen_frame(pen, rect_inflate(f, -2, -2), BLACK);
+    if (pr->focus == 3) pen_frame(pen, rect_inflate(f, -2, -2), BLACK);
     char shown[16];
-    snprintf(shown, sizeof shown, "%s%s", pr->buf, pr->focus == 2 ? "_" : "");
-    int inverted = pr->focus == 2 && pr->fresh && pr->buf[0];
+    snprintf(shown, sizeof shown, "%s%s", pr->buf, pr->focus == 3 ? "_" : "");
+    int inverted = pr->focus == 3 && pr->fresh && pr->buf[0];
     if (inverted) pen_fill(pen, f.x + 4, f.y + 2, text_width(pr->buf, 1) + 4, FIELD_H - 4, BLACK);
     pen_text(pen, f.x + 6, f.y + 4, shown, inverted ? WHITE : BLACK, 1);
     pen_text(pen, rect_right(f) + 8, y + 4, "minutes (0 = off, 2-30)", BLACK, 1);
@@ -86,14 +87,15 @@ static int button_at(const Panel *p, int x, int y) {
 static void toggle(PrefsDialog *pr, int which) {
     if (which == 0) pr->tips = !pr->tips;
     else if (which == 1) pr->remember = !pr->remember;
+    else if (which == 2) pr->reverse = !pr->reverse;
     pr->focus = which;
 }
 
 static int mouse_down(Panel *p, void *app, int x, int y) {
     (void)app;
     PrefsDialog *pr = p->data;
-    for (int i = 0; i < 2; i++) if (rect_contains(row_rect(i), x, y)) { toggle(pr, i); return 1; }
-    if (rect_contains(minute_rect(), x, y)) { pr->focus = 2; return 1; }
+    for (int i = 0; i < 3; i++) if (rect_contains(row_rect(i), x, y)) { toggle(pr, i); return 1; }
+    if (rect_contains(minute_rect(), x, y)) { pr->focus = 3; return 1; }
     int b = button_at(p, x, y);
     pr->pressed = b;
     pr->inside = b != BTN_NONE;
@@ -123,10 +125,10 @@ static int key_down(Panel *p, void *app, int key, int mods) {
     else if (key == SDLK_RETURN || key == SDLK_KP_ENTER) pr->result = 1;
     else if (key == SDLK_TAB || key == SDLK_DOWN || key == SDLK_UP) {
         int back = key == SDLK_UP || (key == SDLK_TAB && (mods & MOD_SHIFT));
-        pr->focus = (pr->focus + (back ? 2 : 1)) % 3;
-    } else if (key == SDLK_SPACE && pr->focus < 2) {
+        pr->focus = (pr->focus + (back ? 3 : 1)) % 4;
+    } else if (key == SDLK_SPACE && pr->focus < 3) {
         toggle(pr, pr->focus);
-    } else if (pr->focus == 2) {
+    } else if (pr->focus == 3) {
         size_t len = strlen(pr->buf);
         if (key == SDLK_BACKSPACE || key == SDLK_DELETE) {
             if (pr->fresh) pr->buf[0] = 0;
@@ -146,11 +148,12 @@ static int key_down(Panel *p, void *app, int key, int mods) {
     return 1;
 }
 
-Panel *prefsdialog_new(int canvas_w, int canvas_h, int tips, int remember_zoom, int autosave_minutes) {
+Panel *prefsdialog_new(int canvas_w, int canvas_h, int tips, int remember_zoom, int reverse_scroll, int autosave_minutes) {
     PrefsDialog *pr = calloc(1, sizeof *pr);
     if (!pr) return NULL;
     pr->tips = tips != 0;
     pr->remember = remember_zoom != 0;
+    pr->reverse = reverse_scroll != 0;
     snprintf(pr->buf, sizeof pr->buf, "%d", autosave_minutes);
     pr->fresh = 1;
     pr->focus = 0;
@@ -174,7 +177,7 @@ int prefsdialog_result(const Panel *p) {
     return ((const PrefsDialog *)p->data)->result;
 }
 
-void prefsdialog_values(const Panel *p, int *tips, int *remember_zoom, int *autosave_minutes) {
+void prefsdialog_values(const Panel *p, int *tips, int *remember_zoom, int *reverse_scroll, int *autosave_minutes) {
     if (!p) return;
     const PrefsDialog *pr = p->data;
     int minutes = atoi(pr->buf);
@@ -183,5 +186,6 @@ void prefsdialog_values(const Panel *p, int *tips, int *remember_zoom, int *auto
     if (minutes > 30) minutes = 30;
     if (tips) *tips = pr->tips;
     if (remember_zoom) *remember_zoom = pr->remember;
+    if (reverse_scroll) *reverse_scroll = pr->reverse;
     if (autosave_minutes) *autosave_minutes = minutes;
 }

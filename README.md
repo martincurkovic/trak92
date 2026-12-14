@@ -100,7 +100,8 @@ since they find their part by position; List Edit stays open.
 
 **Locators and cycle:** the locators mark a stretch of the song (bars 1-5 to begin with; they are
 not saved in the file). Click the ruler to move the song position; drag along it to set the
-locators to the beats you cover. The Left and Right fields show them, and flags and a bar mark
+locators to the beats you cover, or drag one flag on its own to move just that locator (to a beat, never past the
+other). The Left and Right fields show them, and flags and a bar mark
 them on the ruler. Cycle (the button, C, or Transport > Cycle) loops between them: the
 dispatcher repeats the pass by itself, so the loop does not stutter and cannot drift. Starting
 outside the loop jumps to its left end; starting inside it plays on and then wraps. A note held
@@ -246,14 +247,14 @@ enters the selected one. Open: type a letter to jump to a file, Backspace goes u
 Open lists songs and MIDI files, and the wheel scrolls.
 
 **Export MIDI File...** saves a copy as a Standard MIDI File (format 1: a tempo track and a track per song track) and
-**Export Format 0...** as format 0 (the tempo map and every track merged, in time order, into one track), which many
+**Export MIDI File (One Track)...** as format 0 (the tempo map and every track merged, in time order, into one track), which many
 hardware players want. An export asks before replacing a file like Save As does, but it is a copy: the document keeps
 its name and its unsaved-changes state. A MIDI file cannot hold loops, mutes, solo, the locators or the cue points, so
 loops are written as the notes they play and the rest is left out (format 0 also has no track boundaries or names).
 **Format 0 on the way in:** opening one that uses several channels gives a track per channel ("Channel 3"; "Drums" for
 channel 10) so you can work on them separately; format 1 tracks are read as they are, whatever channels a track mixes.
 
-**Merge File...** (a song or a MIDI file) adds its tracks below the current ones, as one undo step: the song's own tempo map
+**Import MIDI File...** (a MIDI file, or a song) adds its tracks below the current ones, as one undo step: the song's own tempo map
 stays, a file with a different resolution is scaled so its music keeps its timing, and nothing is asked about unsaved
 changes since nothing is thrown away. **Revert** goes back to the last saved version of the open file (after asking),
 and is dimmed for an untitled song or one with no changes.
@@ -263,7 +264,8 @@ window) asks first: Save / Don't Save / Cancel. A dialog is modal: the menu bar,
 every key but the dialog's are out of reach. Undoing back to the saved state still counts
 as changed (the safe way to be wrong).
 
-**Preferences...** (Options) has three settings: **Hover Help** on or off, **Remember the Arrange zoom**, and
+**Preferences...** (Options) has these settings: **Hover Help** on or off, **Remember the Arrange zoom**, **Reverse the
+scroll direction** (the wheel and trackpad scroll the other way, in Arrange and in the editors) and
 **Auto save** every 2-30 minutes (0 turns it off). They are kept in a plain text file,
 `~/Library/Application Support/Miditrak/preferences`, together with the recent-file list; with no home directory
 none of it is written. **Auto save** writes a backup copy of a song with unsaved changes to the same folder
@@ -306,6 +308,8 @@ plays).
   and stops at the edges (tick 0, pitch 0 and 127). Drag either end of a note to change its length (the pointer becomes the trim cursor there): the right end moves the end,
   the left end moves the start with the end staying put. With several selected they all change by the same amount. Each is
   one undo step.
+- Click a piano key, or slide over the keys, to hear it for as long as the button is held (on the channel the part's notes use;
+  through the drum map on a Drum Track), and the same for a sound's name in Drum Edit.
 - Arrows transpose (Shift: an octave) and nudge the whole selection; Delete removes it.
 - Cmd+C / X / V copy, cut and paste notes (pasted at the song position, spaced as they were, and left selected).
   While Key Edit is in front the Edit menu is about notes; otherwise it is about parts.
@@ -389,7 +393,7 @@ keyboard, per-sound quantize, the book's four fixed levels per sound, reordering
     src/arrange.c    the Arrange window: a view over a Song (scrolling, selection, drag); reports clicks as events
     src/prompt.c     the modal text prompt: one to six fields, typed values (rename, channel, repeat, Metronome)
     src/prefs.c      the preferences file: tips, zoom, auto save, recent files (pure, tested)
-    src/prefsdialog.c the Preferences dialog: two switches and the auto-save interval
+    src/prefsdialog.c the Preferences dialog: three switches and the auto-save interval
     src/app.c        song + history + transport + menus; draws into an Fb
     src/demo.c       the built-in four-bar song
     src/main.c       event loop, CLI, --shot, --bench

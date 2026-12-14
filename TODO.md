@@ -48,7 +48,7 @@ reference only: describe what Cubase does, write our own code.
 - [x] A Preferences dialog (hover help, remembered Arrange zoom, auto save), a preferences file, a backup copy on
   auto save, and the File menu's recent files
 - [x] **Our own song format, `.mtk`** (chunked, versioned, forward-compatible, tested against corrupted files): Save and
-  Auto save write it, Open reads it or a MIDI file by content, and Export MIDI File / Export Format 0 write SMF. It
+  Auto save write it, Open reads it or a MIDI file by content, and Export MIDI File / Export MIDI File (One Track) write SMF. It
   holds loops, part / track mute and solo, and the locators and cue points
 - [x] The drum map and Drum Tracks (Drum Edit shows the map's sounds, names and where they go), and Drum Edit's info line
   with per-hit velocity; see the List and Drum Edit section
@@ -179,7 +179,7 @@ reference only: describe what Cubase does, write our own code.
 
 - [x] **SMF format 0 import** (split by channel) and **export as format 0** ["Standard MIDI Files"]. Still to do:
   choosing whether to split on loading, and keeping track names (format 0 has none).
-- [x] **Merge file into song** (File > Merge File...): a song or MIDI file's tracks added below, scaled to this song's resolution.
+- [x] **Merge file into song** (File > Import MIDI File...): a song or MIDI file's tracks added below, scaled to this song's resolution.
 - [x] **Revert** to the last saved version.
 - [x] **Auto save** (a backup copy every 2-30 minutes, never the document) and a recent-files list in the File menu.
 - [x] **Preferences** ["Useful: the Preferences"]: a dialog for hover help, remembering the Arrange zoom and auto

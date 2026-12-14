@@ -4,7 +4,7 @@
  *   miditrak --midi NAME                   send to the destination matching NAME
  *   miditrak --midi-in NAME                record from the source matching NAME
  *   miditrak --list-midi                   list MIDI destinations and sources, then exit
- *   miditrak --shot out.bmp [WxH] [N] [key] [drum] [list] [open] [save] [ask] [metro] [prefs] [master] [punch] [inspector] [tall] [zoomin] [keyzoom] [hover=X,Y]
+ *   miditrak --shot out.bmp [WxH] [N] [key] [drum] [list] [open] [save] [ask] [metro] [prefs] [master] [punch] [inspector] [tempo] [sig] [position] [partinfo] [drumsound] [tall] [zoomin] [keyzoom] [hover=X,Y]
  *                                           render one frame to a BMP, no window: size, menu N open,
  *                                           windows opened first (editors, file dialogs, the unsaved-changes alert)
  *   miditrak --bench                       time drawing, presenting and live-resize steps */
@@ -90,6 +90,11 @@ static int shot(const char *file, const char *path, int w, int h, int menu, int 
     if (editors & 1024) app_action(&app, A_PREFS);
     if (editors & 2048) app_open_master(&app);
     if (editors & 8192) { app.arrange.selected_part = 0; app_open_inspector(&app); }
+    if (editors & 16384) app_tempo_prompt(&app, -1);                                     /* the prompts and Part Info, to check their text fits */
+    if (editors & 32768) app_signature_prompt(&app, -1);
+    if (editors & 65536) { arrange_select(&app.arrange, &(PartRef){0, 0}, 1); app_action(&app, A_PART_POSITION); }
+    if (editors & 131072) { arrange_select(&app.arrange, &(PartRef){0, 0}, 1); app_action(&app, A_PART_INFO); }
+    if (editors & 262144) app_drum_sound_prompt(&app, 3, 36);
     if (editors & 4096) { app_action(&app, A_PUNCH_IN); app.armed = 1; }              /* punch: Punch In on and Record armed */
     if (editors & 512) {                                   /* keyzoom: Key Edit one step in along time and in pitch */
         Panel *key = wm_find(&app.wm, PANEL_KEY);
@@ -179,6 +184,11 @@ int main(int argc, char **argv) {
                 else if (strcmp(argv[j], "master") == 0) editors |= 2048;
                 else if (strcmp(argv[j], "punch") == 0) editors |= 4096;
                 else if (strcmp(argv[j], "inspector") == 0) editors |= 8192;
+                else if (strcmp(argv[j], "tempo") == 0) editors |= 16384;
+                else if (strcmp(argv[j], "sig") == 0) editors |= 32768;
+                else if (strcmp(argv[j], "position") == 0) editors |= 65536;
+                else if (strcmp(argv[j], "partinfo") == 0) editors |= 131072;
+                else if (strcmp(argv[j], "drumsound") == 0) editors |= 262144;
                 else if (strncmp(argv[j], "hover=", 6) == 0) sscanf(argv[j] + 6, "%d,%d", &hx, &hy);
                 else menu = atoi(argv[j]);
             }

@@ -178,7 +178,7 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
   `MtkMarks` and the `MARK` chunk. Save and Save As write `.mtk`; Open sniffs the first bytes (`MThd` or `MTKF`), not the
   extension. A song opened from a MIDI file has no path of its own (`App.origin` remembers the file, only to title the
   window and to propose a name and folder), so Save cannot overwrite the MIDI file with a lossy copy. Auto save writes
-  `Backup.mtk`. Export MIDI File / Export Format 0 are copies, as before.
+  `Backup.mtk`. Export MIDI File / Export MIDI File (One Track) are copies, as before.
 - **The drum map is applied at playback and export, never to the stored notes.** The handbook keeps drum notes in 64
   fixed internal slots and has the map translate in and out; that scheme exists only because of its own file format. Here
   a Drum Track's notes keep the pitch they were recorded with, which *is* the sound's input note (so Key and List Edit

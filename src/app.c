@@ -162,8 +162,8 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(file, "Save", "Cmd S", A_SAVE);
     menu_add(file, "Save As...", "Shift Cmd S", A_SAVE_AS);
     menu_add(file, "Export MIDI File...", "", A_EXPORT_MIDI);
-    menu_add(file, "Export Format 0...", "", A_EXPORT0);
-    menu_add(file, "Merge File...", "", A_MERGE);
+    menu_add(file, "Export MIDI File (One Track)...", "", A_EXPORT0);
+    menu_add(file, "Import MIDI File...", "", A_MERGE);
     menu_add(file, "Revert", "", A_REVERT);
     menu_add_separator(file);
     /* Quit, and the recent files before it, are put back by sync_recent_menu: the list changes while it runs. */
@@ -299,6 +299,7 @@ static void apply_part_position(App *app, const char text[PROMPT_MAX_FIELDS][PRO
 static void apply_part_filter(App *app, const PartFilter *filter);
 
 void app_close(App *app) {
+    app_preview_stop(app);
     app_save_prefs(app);
     stop(app, 0);                                      /* a take in progress is kept, not lost */
     player_free(&app->player);
@@ -380,6 +381,7 @@ void app_update(App *app) {
         finish_recording(app, app->record_end);
         app->armed = 0;
     }
+    if (app->preview_on && !app->mouse_down) app_preview_stop(app);       /* the button went up somewhere we did not see */
     /* A drag held at an edge scrolls its view; the notes or parts follow the pointer. */
     if (app->mouse_down && !wm_modal(&app->wm)) {
         if (app->arrange.drag != DRAG_NONE)
@@ -1085,7 +1087,7 @@ static void preferences_dialog(App *app) {
     app->editing_tempo = 0;
     app->menubar.open = -1;
     wm_add(&app->wm, prefsdialog_new(app->canvas_w, app->canvas_h, app->tips.enabled,
-                                     app->prefs.remember_zoom, app->prefs.autosave_minutes));
+                                     app->prefs.remember_zoom, app->prefs.reverse_scroll, app->prefs.autosave_minutes));
 }
 
 static void apply_drum_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]);
@@ -1298,7 +1300,7 @@ void app_tempo_prompt(App *app, int index) {
     char bar_text[12], beat_text[4], tempo_text[16];
     snprintf(bar_text, sizeof bar_text, "%d", at.bar + 1);
     snprintf(beat_text, sizeof beat_text, "%d", at.beat + 1);
-    snprintf(tempo_text, sizeof tempo_text, "%.1f", index >= 0 ? s->tempos[index].bpm : song_bpm_at(s, tick));
+    snprintf(tempo_text, sizeof tempo_text, "%.2f", index >= 0 ? s->tempos[index].bpm : song_bpm_at(s, tick));
     app->editing_tempo = 0;
     app->menubar.open = -1;
     app->prompt_track = index;
@@ -1356,6 +1358,26 @@ static int param_edit_fn(Song *s, const void *arg) {
 
 /* Bank, Program and Volume are heard as they are chosen (the book: so a patch can be picked by ear): what the part (or track)
  * sends at its start goes to the output at once. */
+void app_preview_stop(App *app) {
+    if (!app->preview_on) return;
+    app->preview_on = 0;
+    if (app->player.sink) app->player.sink(app->player.sink_ud, (uint8_t[]){(uint8_t)(0x80 | app->preview_channel), (uint8_t)app->preview_pitch, 0}, 3);
+}
+
+void app_preview_note(App *app, int track, int part, int pitch) {
+    app_preview_stop(app);
+    if (!app->player.sink || track < 0 || track >= app->song.ntracks || pitch < 0 || pitch > 127) return;
+    const Track *t = &app->song.tracks[track];
+    int channel = t->channel;
+    if (part >= 0 && part < t->nparts && t->parts[part].nnotes > 0) channel = t->parts[part].notes[0].channel;
+    Event e = {0, 3, {(uint8_t)(0x90 | (channel & 15)), (uint8_t)pitch, (uint8_t)(app->new_velocity > 0 ? app->new_velocity : 80)}};
+    if (t->drum) drum_map_apply(&app->song.drum_map, &e);
+    app->player.sink(app->player.sink_ud, e.b, 3);
+    app->preview_on = 1;
+    app->preview_pitch = e.b[1];
+    app->preview_channel = e.b[0] & 15;
+}
+
 static void audition_patch(App *app, int track, int part) {
     if (!app->player.sink) return;
     Event ev[64];
@@ -1563,8 +1585,8 @@ static void tempo_key(App *app, int key) {
     else if (key >= SDLK_KP_1 && key <= SDLK_KP_9) digit = key - SDLK_KP_1 + 1;
     else if (key == SDLK_KP_0) digit = 0;
 
-    if (digit >= 0 && n + 1 < 6) { app->tempo_buf[n] = (char)('0' + digit); app->tempo_buf[n + 1] = 0; }
-    else if ((key == SDLK_PERIOD || key == SDLK_KP_PERIOD) && n + 1 < 6) { app->tempo_buf[n] = '.'; app->tempo_buf[n + 1] = 0; }
+    if (digit >= 0 && n + 1 < 7) { app->tempo_buf[n] = (char)('0' + digit); app->tempo_buf[n + 1] = 0; }
+    else if ((key == SDLK_PERIOD || key == SDLK_KP_PERIOD) && n + 1 < 7) { app->tempo_buf[n] = '.'; app->tempo_buf[n + 1] = 0; }
     else if (key == SDLK_BACKSPACE && n) app->tempo_buf[n - 1] = 0;
     else if (key == SDLK_RETURN || key == SDLK_KP_ENTER) {
         app_commit_tempo(app, app->tempo_buf);
@@ -1894,8 +1916,8 @@ static void merge_file(App *app, const char *path) {
     if (app->recording) return;
     Song src;
     const char *err = NULL;
-    if (!mtk_open_any(path, &src, NULL, NULL, &err)) { notice(app, "merge", path, err); return; }
-    if (src.ntracks == 0) { song_free(&src); notice(app, "merge", path, "the file has no tracks"); return; }
+    if (!mtk_open_any(path, &src, NULL, NULL, &err)) { notice(app, "import", path, err); return; }
+    if (src.ntracks == 0) { song_free(&src); notice(app, "import", path, "the file has no tracks"); return; }
     if (!app_push_undo(app)) { song_free(&src); return; }
     int first = app->song.ntracks, added = arr_merge_song(&app->song, &src);
     song_free(&src);
@@ -2024,11 +2046,12 @@ static void pump(App *app) {
     int prefs_answer = prefs ? prefsdialog_result(prefs) : 0;
     if (prefs_answer) {
         if (prefs_answer > 0) {
-            int tips = 1, remember = 1, minutes = 0;
-            prefsdialog_values(prefs, &tips, &remember, &minutes);
+            int tips = 1, remember = 1, reverse = 0, minutes = 0;
+            prefsdialog_values(prefs, &tips, &remember, &reverse, &minutes);
             app->tips.enabled = tips != 0;
             if (!app->tips.enabled) tips_dismiss(&app->tips);
             app->prefs.remember_zoom = remember != 0;
+            app->prefs.reverse_scroll = reverse != 0;
             app->prefs.autosave_minutes = minutes;
             app->last_autosave = clock_now();               /* a fresh interval for a new setting */
             app_save_prefs(app);
@@ -2270,6 +2293,7 @@ void app_mouse_up(App *app, int x, int y) {
 void app_wheel(App *app, int x, int y, int dx, int dy) {
     app->mouse_x = x;
     app->mouse_y = y;
+    if (app->prefs.reverse_scroll) { dx = -dx; dy = -dy; }
     if (!wm_wheel(&app->wm, app, x, y, dx, dy) && !wm_modal(&app->wm)) arrange_wheel(&app->arrange, &app->song, dx, dy);
 }
 

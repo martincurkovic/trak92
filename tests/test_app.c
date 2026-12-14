@@ -589,7 +589,7 @@ static void test_export_format0(void) {
     fresh_in_files(&app, &fb, NULL);
 
     /* File > Export Format 0 opens a save dialog with a suggested name; the document is untouched by it */
-    CHECK(strcmp(app.menubar.menus[0].items[4].label, "Save As...") == 0 && strcmp(app.menubar.menus[0].items[6].label, "Export Format 0...") == 0);
+    CHECK(strcmp(app.menubar.menus[0].items[4].label, "Save As...") == 0 && strcmp(app.menubar.menus[0].items[6].label, "Export MIDI File (One Track)...") == 0);
     app_action(&app, A_EXPORT0);
     CHECK(modal_kind(&app) == PANEL_FILE && app.exporting);
     CHECK(strcmp(filedialog_name(wm_find(&app.wm, PANEL_FILE)), "Untitled (format 0).mid") == 0);
@@ -826,7 +826,7 @@ static void test_merge_and_revert(void) {
     App app;
     Fb fb = {0};
     fresh_in_files(&app, &fb, "one.mtk");
-    CHECK(strcmp(app.menubar.menus[0].items[7].label, "Merge File...") == 0 && strcmp(app.menubar.menus[0].items[8].label, "Revert") == 0);
+    CHECK(strcmp(app.menubar.menus[0].items[7].label, "Import MIDI File...") == 0 && strcmp(app.menubar.menus[0].items[8].label, "Revert") == 0);
 
     /* Merge File: choose a file, its tracks are added below; the document keeps its name; one undo step */
     int depth = app.history.npast;
@@ -1108,6 +1108,16 @@ static void test_tempo_editing(void) {
     app_key(&app, SDLK_RETURN, 0);
     CHECK(app.song.tempos[0].bpm == 95.7);
 
+    /* two decimal places: typed, kept, shown in the field and in the Master Track list */
+    click_rect(&app, app.arrange.tempo_field);
+    app_key(&app, SDLK_1, 0); app_key(&app, SDLK_2, 0); app_key(&app, SDLK_3, 0); app_key(&app, SDLK_PERIOD, 0);
+    app_key(&app, SDLK_4, 0); app_key(&app, SDLK_5, 0);
+    CHECK(strcmp(app.tempo_buf, "123.45") == 0);
+    app_key(&app, SDLK_6, 0);                                              /* a third decimal does not fit */
+    CHECK(strcmp(app.tempo_buf, "123.45") == 0);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tempos[0].bpm >= 123.45 && app.song.tempos[0].bpm < 123.46);
+
     /* clamped to 20..300 */
     app_commit_tempo(&app, "9000");
     CHECK(app.song.tempos[0].bpm == 300.0);
@@ -1291,6 +1301,7 @@ static void test_preferences(void) {
     app_mouse_up(&app, c.x + 16, c.y + 22 + 6);
     app_mouse_down(&app, c.x + 16, c.y + 22 + 26 + 6);
     app_mouse_up(&app, c.x + 16, c.y + 22 + 26 + 6);
+    app_key(&app, SDLK_TAB, 0);                               /* reverse scroll */
     app_key(&app, SDLK_TAB, 0);                               /* the minutes field */
     app_key(&app, SDLK_5, 0);
     app_key(&app, SDLK_RETURN, 0);
@@ -1864,6 +1875,62 @@ static int near_d(double a, double b) { return a - b < 1e-6 && b - a < 1e-6; }
 static int ruler_x(App *app, int tick) { return app->arrange.content.x + NAME_W + (int)(tick * 0.04); }
 static int ruler_y(App *app) { return app->arrange.content.y + HEADER_Y; }
 
+/* Each locator flag can be dragged on its own along the ruler; a press elsewhere on the ruler still sets both. */
+static void test_locator_flags(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    int beat = app.song.ppqn;
+    app.left_loc = 2 * beat * 4;                                       /* bar 3 */
+    app.right_loc = 4 * beat * 4;                                      /* bar 5 */
+    app_draw(&app, &fb);
+    int y = ruler_y(&app);
+    int before_pos = (int)app.player.playhead;
+
+    /* the left flag: only the left locator moves, to a beat, and the song position stays */
+    int xl = ruler_x(&app, app.left_loc) + 2;                          /* on the flag, just right of its line */
+    app_mouse_down(&app, xl, y);
+    CHECK(app.arrange.drag == DRAG_LOC_LEFT);
+    app_mouse_move(&app, ruler_x(&app, 1 * beat * 4), y);
+    app_mouse_up(&app, ruler_x(&app, 1 * beat * 4), y);
+    CHECK(app.left_loc == 1 * beat * 4 && app.right_loc == 4 * beat * 4);
+    CHECK((int)app.player.playhead == before_pos);
+
+    /* the right flag */
+    app_draw(&app, &fb);
+    int xr = ruler_x(&app, app.right_loc) - 2;                         /* on the flag, just left of its line */
+    app_mouse_down(&app, xr, y);
+    CHECK(app.arrange.drag == DRAG_LOC_RIGHT);
+    app_mouse_move(&app, ruler_x(&app, 6 * beat * 4), y);
+    app_mouse_up(&app, ruler_x(&app, 6 * beat * 4), y);
+    CHECK(app.left_loc == 1 * beat * 4 && app.right_loc == 6 * beat * 4);
+
+    /* they cannot cross: pulled past the other one, a flag stops a beat short of it */
+    app_draw(&app, &fb);
+    xl = ruler_x(&app, app.left_loc) + 2;
+    app_mouse_down(&app, xl, y);
+    app_mouse_move(&app, ruler_x(&app, 9 * beat * 4), y);
+    app_mouse_up(&app, ruler_x(&app, 9 * beat * 4), y);
+    CHECK(app.left_loc == app.right_loc - beat && app.right_loc == 6 * beat * 4);
+
+    /* a wobble on a flag changes nothing; a press away from the flags is the old behaviour: it sets both and seeks */
+    app_draw(&app, &fb);
+    int l0 = app.left_loc, r0 = app.right_loc;
+    xr = ruler_x(&app, app.right_loc) - 2;
+    app_mouse_down(&app, xr, y);
+    app_mouse_move(&app, xr + 1, y);
+    app_mouse_up(&app, xr + 1, y);
+    CHECK(app.left_loc == l0 && app.right_loc == r0);
+    int far1 = ruler_x(&app, 8 * beat * 4), far2 = ruler_x(&app, 12 * beat * 4);
+    app_mouse_down(&app, far1, y);
+    CHECK(app.arrange.drag == DRAG_RULER);
+    app_mouse_move(&app, far2, y);
+    app_mouse_up(&app, far2, y);
+    CHECK(app.left_loc == 8 * beat * 4 && app.right_loc == 12 * beat * 4);
+    fb_free(&fb);
+    app_close(&app);
+}
+
 static void test_locators_and_cycle(void) {
     App app;
     Fb fb = {0};
@@ -1916,9 +1983,9 @@ static void test_locators_and_cycle(void) {
 
     /* the ruler: a click moves the song position (to a sixteenth) ... */
     app_draw(&app, &fb);
-    app_mouse_down(&app, ruler_x(&app, 2000), ruler_y(&app));
-    app_mouse_up(&app, ruler_x(&app, 2000), ruler_y(&app));
-    CHECK(app.player.playhead == 2040 && app.left_loc == 1920);   /* 2000 snaps to the nearest sixteenth; locators untouched */
+    app_mouse_down(&app, ruler_x(&app, 2410), ruler_y(&app));
+    app_mouse_up(&app, ruler_x(&app, 2410), ruler_y(&app));
+    CHECK(app.player.playhead == 2400 && app.left_loc == 1920);   /* 2410 snaps to the nearest sixteenth; locators untouched (a press on a flag takes hold of it instead) */
     app_mouse_down(&app, ruler_x(&app, 3000), ruler_y(&app));
     app_mouse_move(&app, ruler_x(&app, 3000) + 2, ruler_y(&app));  /* a wobble is not a drag */
     CHECK(app.left_loc == 1920 && app.right_loc == 5760);
@@ -2608,6 +2675,24 @@ static void test_arrange_scrolling(void) {
     app_wheel(&app, 400, 150, 0, -100);
     CHECK(app.arrange.first_track == 30 - rows);
     app_draw(&app, &fb);
+
+    /* Reverse the scroll direction: the same wheel turns scroll the other way, both axes */
+    app.arrange.first_track = 5;
+    app.prefs.reverse_scroll = 1;
+    app_wheel(&app, 400, 150, 0, -2);
+    CHECK(app.arrange.first_track == 3);
+    app_wheel(&app, 400, 150, 0, 1);
+    CHECK(app.arrange.first_track == 4);
+    app.arrange.scroll_tick = 4 * app.song.ppqn;
+    app_wheel(&app, 400, 150, 1, 0);                                    /* sideways: back in time normally, forward when reversed */
+    CHECK(app.arrange.scroll_tick == 5 * app.song.ppqn);
+    app.prefs.reverse_scroll = 0;
+    app_wheel(&app, 400, 150, 1, 0);
+    CHECK(app.arrange.scroll_tick == 4 * app.song.ppqn);
+    app.arrange.first_track = 0;
+    app.arrange.scroll_tick = 0;
+    app_wheel(&app, 400, 150, 0, -100);
+    CHECK(app.arrange.first_track == 30 - rows);
 
     /* hit-testing follows the scroll: a click selects the track drawn there */
     app_wheel(&app, 400, 150, 0, 100);
@@ -4951,6 +5036,72 @@ static void capture_sink(void *ud, const uint8_t *msg, int len) {
     if (g_nsent < 64) { memcpy(g_sent[g_nsent], msg, (size_t)len); g_sent_len[g_nsent++] = len; }
 }
 
+/* Clicking a piano key in Key Edit, or a sound's name in Drum Edit, sounds it for as long as the button is held. */
+static void test_preview_notes(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app.player.sink = capture_sink;
+    app_open_key_edit(&app, 1, 0);                                       /* the bass, on channel 2 */
+    Panel *p = wm_find(&app.wm, PANEL_KEY);
+    KeyEdit *k = p->data;
+    app_draw(&app, &fb);
+    const Part *part = &app.song.tracks[1].parts[0];
+    int channel = part->notes[0].channel, pitch = part->notes[0].pitch;
+    Rect r = keyedit_note_rect(k, &part->notes[0]);
+
+    g_nsent = 0;
+    kdown(&app, p, 10, r.y + 2);                                         /* the key at that note's height */
+    CHECK(k->drag == KD_PREVIEW && app.preview_on);
+    CHECK(g_nsent == 1 && g_sent[0][0] == (0x90 | channel) && g_sent[0][1] == pitch && g_sent[0][2] > 0);
+    kmove(&app, p, 10, r.y + 2 - 11);                                    /* slide up a key: one off, one on */
+    CHECK(g_nsent == 3 && g_sent[1][0] == (0x80 | channel) && g_sent[1][1] == pitch);
+    CHECK(g_sent[2][0] == (0x90 | channel) && g_sent[2][1] == pitch + 1);
+    kmove(&app, p, 12, r.y + 2 - 11);                                    /* the same key: nothing new */
+    CHECK(g_nsent == 3);
+    kup(&app, p, 12, r.y + 2 - 11);
+    CHECK(!app.preview_on && g_nsent == 4 && g_sent[3][0] == (0x80 | channel) && g_sent[3][1] == pitch + 1);
+    CHECK(app.history.npast == 0 && k->drag == KD_NONE && app.song.tracks[1].parts[0].nnotes == part->nnotes);   /* it edits nothing */
+
+    /* a release the panel never saw does not leave the note hanging */
+    g_nsent = 0;
+    kdown(&app, p, 10, r.y + 2);
+    app.mouse_down = 0;
+    app_update(&app);
+    CHECK(!app.preview_on && g_nsent == 2 && g_sent[1][0] == (0x80 | channel));
+
+    /* Drum Edit: the name of a sound, through the drum map when the track has one */
+    app_open_drum_edit(&app, 3, 0);
+    Panel *dp = wm_find(&app.wm, PANEL_DRUM);
+    CHECK(dp != NULL);
+    app_draw(&app, &fb);
+    Rect dc = chrome_content(dp->rect);
+    DrumEdit *d = dp->data;
+    int rows[128], n = drumedit_rows(&app.song, 3, &app.song.tracks[3].parts[0], rows);
+    CHECK(n > 0);
+    g_nsent = 0;
+    app_mouse_down(&app, dc.x + 20, dc.y + DRUM_HEADER_H + 4);
+    CHECK(g_nsent == 1 && (g_sent[0][0] & 0xF0) == 0x90 && g_sent[0][1] == rows[d->first_row]);
+    app_mouse_up(&app, dc.x + 20, dc.y + DRUM_HEADER_H + 4);
+    CHECK(g_nsent == 2 && (g_sent[1][0] & 0xF0) == 0x80 && g_sent[1][1] == rows[d->first_row]);
+    d->last_label_row = 0;                                               /* not the second click of a double */
+    app.song.tracks[3].drum = 1;                                         /* with a map that re-aims the sound */
+    CHECK(drum_map_add(&app.song.drum_map, rows[d->first_row], 70, 5, "x") >= 0);
+    g_nsent = 0;
+    app_mouse_down(&app, dc.x + 20, dc.y + DRUM_HEADER_H + 4);
+    CHECK(g_nsent == 1 && g_sent[0][0] == (0x90 | 5) && g_sent[0][1] == 70);
+    app_mouse_up(&app, dc.x + 20, dc.y + DRUM_HEADER_H + 4);
+    CHECK(g_nsent == 2 && g_sent[1][0] == (0x80 | 5) && g_sent[1][1] == 70);
+
+    /* no output, no sound, no stuck state */
+    app.player.sink = NULL;
+    app_preview_note(&app, 1, 0, 60);
+    CHECK(!app.preview_on);
+    app.player.sink = capture_sink;                                      /* the player expects one when it stops */
+    fb_free(&fb);
+    app_close(&app);
+}
+
 static void test_inspector(void) {
     TaggedEvent *ev_for_patch;
     App app;
@@ -5308,6 +5459,30 @@ static void select_part(App *app, int track, int part) {
     arrange_select_none(&app->arrange);
     app->arrange.selected = track;
     app->arrange.selected_part = part;
+}
+
+/* A prompt label wider than its column is drawn in the small face instead of running into the next column. */
+static void test_prompt_long_label(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    const PromptField fields[] = {
+        {"Channel (1-16, 0 = as recorded):", "1", 3}, {"", "2", 3}, {"Short", "3", 3}, {"Short", "4", 3}};
+    Panel *p = prompt_fields_new(app.canvas_w, app.canvas_h, "Long", fields, 4, 1);
+    CHECK(p && wm_add(&app.wm, p));
+    app_draw(&app, &fb);
+    Rect c = chrome_content(p->rect);
+    int colw = (c.w - 24 - 12) / 2, x2 = c.x + 12 + colw + 12;
+    int dirty = 0;
+    for (int y = c.y + 34 - 15; y < c.y + 34 - 3; y++)
+        for (int x = x2; x < x2 + colw; x++) if (fb.px[y * fb.w + x] != FACE) dirty++;
+    CHECK(dirty == 0);                                                    /* the second column's label row is empty */
+    int ink = 0;
+    for (int y = c.y + 34 - 15; y < c.y + 34 - 3; y++)
+        for (int x = c.x + 12; x < c.x + 12 + colw; x++) if (fb.px[y * fb.w + x] == BLACK) ink++;
+    CHECK(ink > 0);                                                       /* and the long label is there */
+    fb_free(&fb);
+    app_close(&app);
 }
 
 static void test_part_info(void) {
@@ -6900,8 +7075,9 @@ int main(int argc, char **argv) {
     if (WANT("drummap")) test_drum_map();
     if (WANT("master")) test_tempo_changes();
     if (WANT("sigs")) test_time_signatures();
-    if (WANT("partinfo")) { test_part_info(); test_part_position(); }
+    if (WANT("partinfo")) { test_part_info(); test_part_position(); test_prompt_long_label(); }
     if (WANT("inspector")) { test_inspector(); test_freeze_play(); }
+    if (WANT("preview")) test_preview_notes();
     if (WANT("punch")) { test_punch_by_hand(); test_punch_replace_range(); test_automatic_punch(); }
     if (WANT("ruler")) test_keyedit_ruler();
     if (WANT("ends")) test_part_ends();
@@ -6914,7 +7090,7 @@ int main(int argc, char **argv) {
     if (WANT("grid")) test_arrange_bar_grid();
     if (WANT("look")) test_part_look();
     if (WANT("cursor")) test_part_cursor();
-    if (WANT("cycle")) test_locators_and_cycle();
+    if (WANT("cycle")) { test_locators_and_cycle(); test_locator_flags(); }
     if (WANT("cyclerun")) test_cycle_playback();
     if (WANT("countin")) test_count_in_and_loop_recording();
     if (WANT("modes")) test_recording_modes();

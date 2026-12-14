@@ -40,11 +40,11 @@ int    prompt_field_result(const Panel *p, int index, char *out, size_t size);
 
 /* -- Preferences ------------------------------------------------------------- */
 
-/* Hover help, remembering the Arrange zoom, and the auto-save interval, with OK and Cancel. */
-Panel *prefsdialog_new(int canvas_w, int canvas_h, int tips, int remember_zoom, int autosave_minutes);
+/* Hover help, remembering the Arrange zoom, reversing the scroll direction, and the auto-save interval, with OK and Cancel. */
+Panel *prefsdialog_new(int canvas_w, int canvas_h, int tips, int remember_zoom, int reverse_scroll, int autosave_minutes);
 int    prefsdialog_result(const Panel *p);          /* 0 while open, 1 OK, -1 cancelled */
-/* The answers, once answered (or while open): 1/0 for the two switches, 0-30 for the minutes. */
-void   prefsdialog_values(const Panel *p, int *tips, int *remember_zoom, int *autosave_minutes);
+/* The answers, once answered (or while open): 1/0 for the three switches, 0-30 for the minutes. */
+void   prefsdialog_values(const Panel *p, int *tips, int *remember_zoom, int *reverse_scroll, int *autosave_minutes);
 
 /* -- Part Info ---------------------------------------------------------------- */
 

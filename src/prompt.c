@@ -61,7 +61,8 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
     for (int i = 0; i < pr->nfields; i++) {
         const Field *fd = &pr->field[i];
         Rect f = field_rect(content.w, pr->nfields, i);
-        pen_text(pen, f.x, f.y - 15, fd->label, BLACK, 1);
+        if (text_width(fd->label, 1) <= f.w + 8) pen_text(pen, f.x, f.y - 15, fd->label, BLACK, 1);
+        else pen_text_small(pen, f.x, f.y - 12, fd->label, BLACK);                  /* too long for its column: the small face, never cut off */
         pen_fillr(pen, f, WHITE);
         pen_frame(pen, f, BLACK);
         if (i == pr->focus && pr->nfields > 1) pen_frame(pen, rect_inflate(f, -2, -2), BLACK);    /* which one is typed into */

@@ -12,6 +12,7 @@
 typedef struct {
     int tips;                       /* hover help on */
     int remember_zoom;              /* keep the Arrange zoom for next time */
+    int reverse_scroll;             /* the wheel and trackpad scroll the other way (for "natural" scrolling) */
     double arrange_zoom;            /* pixels per tick, one of Arrange's steps; 0: the default */
     int autosave_minutes;           /* 0 off, else 2-30 (the book's range) */
     char recent[PREFS_MAX_RECENT][PREFS_PATH_MAX];   /* newest first */

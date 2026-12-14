@@ -55,6 +55,7 @@ typedef enum {
 /* index: the track, or the button; part: for AR_OPEN_PART, a double-click on a part.
  * AR_SEEK: a click on the ruler, to song position `tick`. AR_LOCATORS: dragging along the
  * ruler, which sets the locators to tick..tick2 (snapped to beats, tick < tick2).
+ * AR_LOCATORS: also from dragging one flag of the pair on its own, the other staying where it is.
  * AR_NEW_PART_AT: a double-click on empty space in track `index`, at song position `tick`: make a part there.
  * AR_MOVE_PARTS: the selected parts were dragged by `tick` ticks and `tick2` tracks; index is 1 to copy
  * (Alt held when released). AR_RESIZE_PARTS / AR_LOOP_PARTS: the selected parts' ends were dragged by `tick` ticks (from
@@ -62,7 +63,7 @@ typedef enum {
  * (from the left edge of a part). AR_RENAME_TRACK / AR_EDIT_CHANNEL: a double-click on a track's name / channel. */
 typedef struct { ArrangeEventKind kind; int index; int part; int tick, tick2; } ArrangeEvent;
 
-typedef enum { DRAG_NONE, DRAG_RULER, DRAG_PARTS, DRAG_BAND, DRAG_VTHUMB, DRAG_HTHUMB, DRAG_RESIZE, DRAG_LOOP, DRAG_TRIMSTART } ArrangeDrag;
+typedef enum { DRAG_NONE, DRAG_RULER, DRAG_PARTS, DRAG_BAND, DRAG_VTHUMB, DRAG_HTHUMB, DRAG_RESIZE, DRAG_LOOP, DRAG_TRIMSTART, DRAG_LOC_LEFT, DRAG_LOC_RIGHT } ArrangeDrag;
 
 typedef struct {
     int selected;           /* selected (record) track */
@@ -92,6 +93,7 @@ typedef struct {
     ArrangeDrag drag;                 /* a press in progress */
     int press_x, press_y, press_tick, press_row;
     int drag_moved, drag_dtick, drag_dtrack;     /* DRAG_PARTS: where it would drop */
+    int loc_left, loc_right;          /* the locators as last drawn (ticks; right <= left: none shown), so a press on a flag can find it */
     int drag_reach;                   /* DRAG_PARTS / RESIZE / LOOP: the furthest end a part has been taken to in this drag */
     int drag_dlength;                 /* DRAG_RESIZE / DRAG_LOOP: how much longer (or shorter) the ends would become;
                                          DRAG_TRIMSTART: how much later the starts would be */

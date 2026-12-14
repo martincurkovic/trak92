@@ -11,7 +11,7 @@
 #define WIDTH 360
 #define MARGIN 16
 #define LINE_H 15
-#define MAX_LINES 8
+#define MAX_LINES 12
 #define BUTTON_H 22
 #define BUTTON_GAP 14
 #define MIN_BUTTON_W 64
