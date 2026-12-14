@@ -84,6 +84,7 @@ typedef struct App {
     char title[256];
     int armed, metronome, rec_mode;
     int mods;                   /* modifier keys held at the last mouse event (MOD_*) */
+    int new_velocity;           /* the velocity of notes drawn in Key Edit */
     Clip clip;                  /* the parts last cut or copied */
     Note *note_clip; int nnote_clip;   /* the notes last cut or copied in Key Edit, ticks from the first */
     int prompt_kind;            /* what the prompt on screen is for (PK_*) */

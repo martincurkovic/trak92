@@ -2342,10 +2342,10 @@ static void test_keyedit_view(void) {
     CHECK(k->top_pitch == 80);                                       /* until it is first drawn */
     app_draw(&app, &fb);
     Rect c = chrome_content(p->rect);
-    int rows = (c.h - KEY_INFO_H - KEY_SCROLL) / KEY_ROW_H;
+    int rows = (c.h - KEY_INFO_H - KEY_LANE_H - KEY_SCROLL) / KEY_ROW_H;
     CHECK(k->top_pitch >= 100 && k->top_pitch - rows + 1 <= 90);
     Rect r = keyedit_note_rect(k, &app.song.tracks[2].parts[0].notes[0]);
-    CHECK(r.y >= KEY_INFO_H && r.y + r.h <= c.h - KEY_SCROLL);       /* both are on screen */
+    CHECK(r.y >= KEY_INFO_H && r.y + r.h <= c.h - KEY_SCROLL - KEY_LANE_H);   /* both are on screen */
     wm_remove(&app.wm, p);
     NoteSpec low[] = {{0, 480, 5}, {480, 480, 20}};
     set_notes(&app, low, 2);
@@ -2355,7 +2355,7 @@ static void test_keyedit_view(void) {
     app_draw(&app, &fb);
     CHECK(k->top_pitch - rows + 1 <= 5);
     r = keyedit_note_rect(k, &app.song.tracks[2].parts[0].notes[0]);
-    CHECK(r.y >= KEY_INFO_H && r.y + r.h <= c.h - KEY_SCROLL);
+    CHECK(r.y >= KEY_INFO_H && r.y + r.h <= c.h - KEY_SCROLL - KEY_LANE_H);
     wm_remove(&app.wm, p);
 
     /* an ordinary part stays where it always was */
@@ -2392,14 +2392,14 @@ static void test_keyedit_view(void) {
     k->first_tick = 0;
     app_draw(&app, &fb);
     int w = c.w, h = c.h;
-    int vx = w - KEY_SCROLL / 2, vtop = KEY_INFO_H, vbottom = h - KEY_SCROLL;
+    int vx = w - KEY_SCROLL / 2, vtop = KEY_INFO_H, vbottom = h - KEY_SCROLL - KEY_LANE_H;
     kdown(&app, p, vx, vtop + 4); kup(&app, p, 0, 0);                 /* the up arrow: toward higher pitches */
     CHECK(k->top_pitch == 81);
     kdown(&app, p, vx, vbottom - 4); kup(&app, p, 0, 0);
     CHECK(k->top_pitch == 80);
     app_draw(&app, &fb);
     kdown(&app, p, vx, vbottom - 30); kup(&app, p, 0, 0);            /* below the thumb: a page down */
-    CHECK(k->top_pitch == rows - 1);                                 /* a page down, stopping where pitch 0 is at the bottom */
+    CHECK(k->top_pitch == (80 - (rows - 1) > rows - 1 ? 80 - (rows - 1) : rows - 1));   /* a page down, but never past pitch 0 at the bottom */
     int hy = h - KEY_SCROLL / 2;
     kdown(&app, p, w - KEY_SCROLL - 6, hy); kup(&app, p, 0, 0);       /* the right arrow */
     CHECK(k->first_tick == app.song.ppqn);
@@ -2409,7 +2409,7 @@ static void test_keyedit_view(void) {
     app_draw(&app, &fb);
     k->top_pitch = 127;
     app_draw(&app, &fb);
-    ScrollGeom g = chrome_vscroll_geom(rect_make(w - KEY_SCROLL, KEY_INFO_H, KEY_SCROLL, h - KEY_INFO_H - KEY_SCROLL),
+    ScrollGeom g = chrome_vscroll_geom(rect_make(w - KEY_SCROLL, KEY_INFO_H, KEY_SCROLL, h - KEY_INFO_H - KEY_LANE_H - KEY_SCROLL),
                                        0.0, (double)rows / 128);
     kdown(&app, p, vx, g.thumb_pos + 3);
     CHECK(k->drag == KD_VTHUMB);
@@ -2880,6 +2880,242 @@ static void test_cue_points(void) {
     app_close(&app);
 }
 
+/* -- Key Edit: velocity lane and typed info fields ------------------------------------------------ */
+
+/* The lane y for a velocity (inverse of what the editor does), within the panel. */
+static int lane_y_for(const Panel *p, int velocity) {
+    Rect c = chrome_content(p->rect);
+    return c.h - KEY_SCROLL - 2 - velocity * (KEY_LANE_H - 8) / 127;
+}
+
+static void test_keyedit_velocity(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    NoteSpec specs[] = {{480, 480, 60}, {1920, 240, 64}, {1920, 240, 67}, {4000, 480, 72}};     /* notes 1 and 2 are a chord */
+    Part *part = set_notes(&app, specs, 4);
+    part->notes[0].velocity = 90;
+    part->notes[1].velocity = 50;
+    part->notes[2].velocity = 70;
+    part->notes[3].velocity = 20;
+    app_open_key_edit(&app, 2, 0);
+    Panel *p = wm_find(&app.wm, PANEL_KEY);
+    KeyEdit *k = p->data;
+    app_draw(&app, &fb);
+    Rect c = chrome_content(p->rect);
+    int depth = app.history.npast;
+    int bx[4];
+    for (int i = 0; i < 4; i++) bx[i] = keyedit_note_rect(k, &part->notes[i]).x + 1;
+
+    /* the lane draws a bar per note: solid black while unselected, hollow while selected */
+    int lane_bottom = c.h - KEY_SCROLL - 3;
+    CHECK(fb.px[(c.y + lane_bottom) * fb.w + c.x + bx[0]] == BLACK);
+    {
+        int only[] = {0};
+        select_notes(&app, p, only, 1);
+        app_draw(&app, &fb);
+        CHECK(fb.px[(c.y + lane_bottom - 10) * fb.w + c.x + bx[0]] == WHITE);        /* the middle of the hollow bar */
+    }
+    app_key(&app, SDLK_ESCAPE, 0);
+
+    /* a click on a bar sets its velocity at once, and selects the note; the whole press is one undo step */
+    kdown(&app, p, bx[0], lane_y_for(p, 64));
+    CHECK(part->notes[0].velocity >= 62 && part->notes[0].velocity <= 66);
+    CHECK(note_selected(&app, p, 0) && nsel(&app, p) == 1 && app.history.npast == depth + 1);
+    kmove(&app, p, bx[0], lane_y_for(p, 100));
+    kmove(&app, p, bx[0], lane_y_for(p, 110));
+    CHECK(part->notes[0].velocity >= 108 && part->notes[0].velocity <= 112);
+    kup(&app, p, bx[0], lane_y_for(p, 110));
+    CHECK(app.history.npast == depth + 1 && k->drag == KD_NONE);
+    app_key(&app, SDLK_z, MOD_CMD);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->notes[0].velocity == 90 && app.history.npast == depth);
+
+    /* the ends: it never goes to 0 or past 127 */
+    kdown(&app, p, bx[0], c.h - KEY_SCROLL - 1);                      /* the lowest pixel of the lane */
+    CHECK(part->notes[0].velocity == 1);
+    kmove(&app, p, bx[0], lane_y_for(p, 127) - 40);
+    CHECK(part->notes[0].velocity == 127);
+    kup(&app, p, bx[0], 0);
+    app_key(&app, SDLK_z, MOD_CMD);
+    part = &app.song.tracks[2].parts[0];
+
+    /* a chord shares a bar position: grabbing it edits all of its notes together (set to the same height) */
+    kdown(&app, p, bx[1], lane_y_for(p, 80));
+    CHECK(nsel(&app, p) == 2 && note_selected(&app, p, 1) && note_selected(&app, p, 2));
+    CHECK(part->notes[1].velocity >= 78 && part->notes[1].velocity <= 82);
+    int delta = part->notes[1].velocity - 50;
+    CHECK(part->notes[2].velocity == 70 + delta);                      /* the grabbed one takes the height, the other keeps its offset */
+    kup(&app, p, 0, 0);
+    app_key(&app, SDLK_z, MOD_CMD);
+    part = &app.song.tracks[2].parts[0];
+
+    /* with a selection, grabbing one of its bars moves them all by the same amount; others keep their shape and stay in range */
+    {
+        int two[] = {0, 3};
+        select_notes(&app, p, two, 2);
+    }
+    depth = app.history.npast;
+    kdown(&app, p, bx[0], lane_y_for(p, 100));                         /* note 0: 90 -> 100, so +10 */
+    CHECK(part->notes[0].velocity >= 98 && part->notes[0].velocity <= 102 && nsel(&app, p) == 2);
+    CHECK(part->notes[3].velocity == 20 + (part->notes[0].velocity - 90));
+    kmove(&app, p, bx[0], lane_y_for(p, 1));                           /* drag right down: -89: the other one stops at 1 */
+    CHECK(part->notes[0].velocity == 1 || part->notes[0].velocity == 2);
+    CHECK(part->notes[3].velocity == 1);
+    kup(&app, p, bx[0], 0);
+    CHECK(app.history.npast == depth + 1);
+    app_key(&app, SDLK_z, MOD_CMD);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->notes[0].velocity == 90 && part->notes[3].velocity == 20);
+
+    /* a click where there is no bar does nothing */
+    depth = app.history.npast;
+    kdown(&app, p, bx[0] + 40, lane_y_for(p, 80));
+    kup(&app, p, bx[0] + 40, 0);
+    CHECK(app.history.npast == depth && part->notes[0].velocity == 90);
+    app_key(&app, SDLK_ESCAPE, 0);
+
+    /* -- the info fields ---------------------------------------------------------------------- */
+    {
+        int one[] = {3};
+        select_notes(&app, p, one, 1);
+    }
+    app_draw(&app, &fb);
+    CHECK(k->field[KF_VELOCITY].w > 0 && k->field[KF_LENGTH].w > 0 && k->field[KF_PITCH].w > 0);
+    Rect f = k->field[KF_VELOCITY];
+    depth = app.history.npast;
+    kdown(&app, p, f.x + 3, f.y + 3); kup(&app, p, f.x + 3, f.y + 3);
+    CHECK(k->edit_field == KF_VELOCITY && strcmp(k->edit_buf, "20") == 0);
+    app_key(&app, SDLK_SPACE, 0);                                      /* while typing, the keys are the field's */
+    CHECK(!app.player.playing);
+    app_key(&app, SDLK_DELETE, 0);                                     /* (this first one clears what was offered) */
+    app_key(&app, SDLK_a, 0);                                          /* letters are ignored */
+    app_key(&app, SDLK_6, 0);
+    app_key(&app, SDLK_KP_4, 0);
+    CHECK(strcmp(k->edit_buf, "64") == 0 && part->nnotes == 4);
+    app_draw(&app, &fb);                                               /* drawn inverted with the cursor */
+    app_key(&app, SDLK_BACKSPACE, 0);
+    app_key(&app, SDLK_5, 0);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(k->edit_field == -1 && part->notes[3].velocity == 65 && app.history.npast == depth + 1);
+    app_key(&app, SDLK_z, MOD_CMD);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->notes[3].velocity == 20);
+
+    /* Escape gives up, and so does clicking elsewhere; Cmd keys still belong to the app while typing */
+    app_draw(&app, &fb);
+    f = k->field[KF_VELOCITY];
+    kdown(&app, p, f.x + 3, f.y + 3); kup(&app, p, f.x + 3, f.y + 3);
+    app_key(&app, SDLK_9, 0);
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(k->edit_field == -1 && part->notes[3].velocity == 20);
+    kdown(&app, p, f.x + 3, f.y + 3); kup(&app, p, f.x + 3, f.y + 3);
+    kdown(&app, p, 300, KEY_INFO_H + 20); kup(&app, p, 300, KEY_INFO_H + 20);
+    CHECK(k->edit_field == -1);
+    app_key(&app, SDLK_z, MOD_CMD);                                    /* the click above drew a note: undo it */
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->nnotes == 4);
+    {
+        int one[] = {3};
+        select_notes(&app, p, one, 1);
+    }
+    app_draw(&app, &fb);
+    f = k->field[KF_VELOCITY];
+    kdown(&app, p, f.x + 3, f.y + 3); kup(&app, p, f.x + 3, f.y + 3);
+    app_key(&app, SDLK_z, MOD_CMD);                                    /* Cmd keys are still the app's while typing */
+    part = &app.song.tracks[2].parts[0];
+    CHECK(k->edit_field == KF_VELOCITY);                               /* (undo replaced the song, which cleared the selection) */
+    app_key(&app, SDLK_ESCAPE, 0);
+    {
+        int one[] = {3};
+        select_notes(&app, p, one, 1);
+    }
+    app_draw(&app, &fb);
+    f = k->field[KF_VELOCITY];
+    kdown(&app, p, f.x + 3, f.y + 3); kup(&app, p, f.x + 3, f.y + 3);
+    depth = app.history.npast;
+    app_key(&app, SDLK_RETURN, 0);                                     /* Return on the value as it was: no undo step */
+    CHECK(k->edit_field == -1 && part->notes[3].velocity == 20 && app.history.npast == depth);
+
+    /* length and pitch: typed into their fields, applied to the selection (pitch only when exactly one is selected) */
+    app_draw(&app, &fb);
+    f = k->field[KF_LENGTH];
+    kdown(&app, p, f.x + 3, f.y + 3); kup(&app, p, f.x + 3, f.y + 3);
+    app_key(&app, SDLK_3, 0); app_key(&app, SDLK_6, 0); app_key(&app, SDLK_0, 0);
+    app_key(&app, SDLK_RETURN, 0);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->notes[3].length == 360);
+    app_draw(&app, &fb);
+    f = k->field[KF_PITCH];
+    kdown(&app, p, f.x + 3, f.y + 3); kup(&app, p, f.x + 3, f.y + 3);
+    app_key(&app, SDLK_9, 0); app_key(&app, SDLK_9, 0); app_key(&app, SDLK_9, 0);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(part->notes[3].pitch == 127);                                /* clamped */
+    app_key(&app, SDLK_z, MOD_CMD); app_key(&app, SDLK_z, MOD_CMD);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->notes[3].pitch == 72 && part->notes[3].length == 480);
+    {
+        int three[] = {0, 1, 2};
+        select_notes(&app, p, three, 3);
+    }
+    app_draw(&app, &fb);
+    CHECK(k->field[KF_PITCH].w == 0 && k->field[KF_LENGTH].w > 0 && k->field[KF_VELOCITY].w > 0);   /* no single pitch for many notes */
+    f = k->field[KF_VELOCITY];
+    kdown(&app, p, f.x + 3, f.y + 3); kup(&app, p, f.x + 3, f.y + 3);
+    app_key(&app, SDLK_1, 0); app_key(&app, SDLK_0, 0); app_key(&app, SDLK_0, 0);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(part->notes[0].velocity == 100 && part->notes[1].velocity == 100 && part->notes[2].velocity == 100 && part->notes[3].velocity == 20);
+    app_key(&app, SDLK_z, MOD_CMD);
+    part = &app.song.tracks[2].parts[0];
+
+    /* nothing selected: the field sets the velocity of notes drawn from now on (clamped 1-127) */
+    app_key(&app, SDLK_ESCAPE, 0);
+    app_draw(&app, &fb);
+    CHECK(app.new_velocity == 100 && k->field[KF_VELOCITY].w > 0 && k->field[KF_LENGTH].w == 0);
+    f = k->field[KF_VELOCITY];
+    kdown(&app, p, f.x + 3, f.y + 3); kup(&app, p, f.x + 3, f.y + 3);
+    app_key(&app, SDLK_4, 0); app_key(&app, SDLK_0, 0);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.new_velocity == 40);
+    depth = app.history.npast;
+    click_panel(&app, p, 400, KEY_INFO_H + 20);                         /* draw a note: it gets 40 */
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->nnotes == 5 && part->notes[4].velocity == 40 && app.history.npast == depth + 1);
+    app_key(&app, SDLK_ESCAPE, 0);
+    app_draw(&app, &fb);
+    f = k->field[KF_VELOCITY];
+    kdown(&app, p, f.x + 3, f.y + 3); kup(&app, p, f.x + 3, f.y + 3);
+    app_key(&app, SDLK_9, 0); app_key(&app, SDLK_9, 0); app_key(&app, SDLK_9, 0);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.new_velocity == 127);
+    app_draw(&app, &fb);
+    f = k->field[KF_VELOCITY];
+    kdown(&app, p, f.x + 3, f.y + 3); kup(&app, p, f.x + 3, f.y + 3);
+    app_key(&app, SDLK_0, 0);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.new_velocity == 1);                                      /* 0 is not a velocity */
+    app_draw(&app, &fb);
+    f = k->field[KF_VELOCITY];
+    kdown(&app, p, f.x + 3, f.y + 3); kup(&app, p, f.x + 3, f.y + 3);
+    app_key(&app, SDLK_RETURN, 0);                                     /* the offered value, accepted */
+    CHECK(app.new_velocity == 1 && k->edit_field == -1);
+
+    /* an empty field, then Return: nothing; very long numbers are cut off */
+    f = k->field[KF_VELOCITY];
+    kdown(&app, p, f.x + 3, f.y + 3); kup(&app, p, f.x + 3, f.y + 3);
+    app_key(&app, SDLK_BACKSPACE, 0);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.new_velocity == 1);
+    kdown(&app, p, f.x + 3, f.y + 3); kup(&app, p, f.x + 3, f.y + 3);
+    for (int i = 0; i < 20; i++) app_key(&app, SDLK_7, 0);
+    CHECK(strlen(k->edit_buf) < 7);
+    app_key(&app, SDLK_ESCAPE, 0);
+
+    wm_remove(&app.wm, p);
+    fb_free(&fb);
+    app_close(&app);
+}
+
 int main(int argc, char **argv) {
     const char *only = argc > 1 ? argv[1] : NULL;     /* e.g. `test_app files,e2e` to run part of it */
 #define WANT(name) (!only || strstr(only, name))
@@ -2900,6 +3136,7 @@ int main(int argc, char **argv) {
     if (WANT("files")) test_files();
     if (WANT("cue")) test_cue_points();
     if (WANT("solo")) test_live_mute_and_solo();
+    if (WANT("kvel")) test_keyedit_velocity();
     if (WANT("kview")) test_keyedit_view();
     if (WANT("ksel")) test_keyedit_selection_and_groups();
     if (WANT("kresize")) test_keyedit_resize_and_clipboard();

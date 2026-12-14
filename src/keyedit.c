@@ -35,8 +35,17 @@ static void content_size(const Panel *p, int *w, int *h) {
     *h = c.h;
 }
 
-static int rows_in(int h) { return imax(1, (h - KEY_INFO_H - KEY_SCROLL) / KEY_ROW_H); }
+static int rows_in(int h) { return imax(1, (h - KEY_INFO_H - KEY_LANE_H - KEY_SCROLL) / KEY_ROW_H); }
 static int ticks_in(int w) { return imax(1, (int)((w - KEY_W - KEY_SCROLL) / KEY_PX_PER_TICK)); }
+
+/* The velocity lane: bars under the grid, one per note, at the note's start. */
+static Rect lane_rect(int w, int h) { return rect_make(KEY_W, h - KEY_SCROLL - KEY_LANE_H, w - KEY_W - KEY_SCROLL, KEY_LANE_H); }
+static int bar_px(int velocity) { return velocity * (KEY_LANE_H - 8) / 127; }
+static int velocity_at(int h, int y) {                       /* the velocity a click at y stands for */
+    int bottom = h - KEY_SCROLL - 2;
+    int v = (int)lround((double)(bottom - y) * 127 / (KEY_LANE_H - 8));
+    return v < 1 ? 1 : v > 127 ? 127 : v;
+}
 
 /* -- the view ------------------------------------------------------------------ */
 
@@ -190,6 +199,27 @@ static void drag_resize(App *app, KeyEdit *k, int x) {
         part->notes[k->drag_idx[i]].length = imax(1, k->orig[k->drag_idx[i]].length + dlen);
 }
 
+/* Velocity lane drag: the grabbed note takes the velocity under the pointer, and the other notes being edited
+ * change by the same amount, so a selection keeps its shape. */
+static void drag_velocity(App *app, KeyEdit *k, int h, int y) {
+    Part *part = part_of(app, k);
+    if (!part || part->nnotes != k->norig) { end_drag(k); return; }
+    int delta = velocity_at(h, y) - k->orig[k->grab_note].velocity;
+    int changed = 0;
+    for (int i = 0; i < k->ndrag; i++) {
+        int want = imax(1, imin(127, k->orig[k->drag_idx[i]].velocity + delta));
+        if (part->notes[k->drag_idx[i]].velocity != want) changed = 1;
+    }
+    if (!changed) return;
+    if (!k->drag_pushed) {
+        if (!app_push_undo(app)) return;
+        k->drag_pushed = 1;
+        part = part_of(app, k);
+    }
+    for (int i = 0; i < k->ndrag; i++)
+        part->notes[k->drag_idx[i]].velocity = (uint8_t)imax(1, imin(127, k->orig[k->drag_idx[i]].velocity + delta));
+}
+
 static void update_band(KeyEdit *k, const Part *part, int x, int y) {
     int x0 = imin(k->press_x, x), y0 = imin(k->press_y, y);
     k->band = rect_make(x0, y0, imax(1, abs(x - k->press_x)), imax(1, abs(y - k->press_y)));
@@ -204,7 +234,8 @@ static void update_band(KeyEdit *k, const Part *part, int x, int y) {
 
 /* -- scroll bars ------------------------------------------------------------------- */
 
-static Rect vbar_rect(int w, int h) { return rect_make(w - KEY_SCROLL, KEY_INFO_H, KEY_SCROLL, h - KEY_INFO_H - KEY_SCROLL); }
+static Rect vbar_rect(int w, int h) { return rect_make(w - KEY_SCROLL, KEY_INFO_H, KEY_SCROLL, h - KEY_INFO_H - KEY_LANE_H - KEY_SCROLL); }
+
 static Rect hbar_rect(int w, int h) { return rect_make(KEY_W, h - KEY_SCROLL, w - KEY_W - KEY_SCROLL, KEY_SCROLL); }
 
 static double vbar_first(const KeyEdit *k, int rows) {
@@ -285,22 +316,78 @@ static void pitch_name(int pitch, char *out, size_t size) {
 static void draw_info(App *app, KeyEdit *k, const Part *part, Pen *pen, int w) {
     pen_fill(pen, 0, 0, w, KEY_INFO_H, FACE);
     pen_hline(pen, 0, KEY_INFO_H - 1, w, BLACK);
-    char line[96];
     int chosen = 0, first = -1;
     for (int i = 0; i < part->nnotes; i++) if (is_selected(k, i)) { chosen++; if (first < 0 || i == k->selected) first = i; }
-    if (chosen == 1) {
+    for (int f = 0; f < KF_COUNT; f++) k->field[f] = rect_make(0, 0, 0, 0);
+
+    /* Draw one "Label value" field at x; the value is typeable and is shown inverted while it is. */
+    int x = 6;
+#define FIELD(id, label, value) do { \
+        char text_[40]; \
+        snprintf(text_, sizeof text_, "%s %s", (label), (value)); \
+        int width_ = text_width(text_, 1); \
+        Rect box_ = rect_make(x - 3, 1, width_ + 6, KEY_INFO_H - 3); \
+        k->field[id] = box_; \
+        if (k->edit_field == (id)) { \
+            snprintf(text_, sizeof text_, "%s %s_", (label), k->edit_buf); \
+            box_.w = text_width(text_, 1) + 6; \
+            pen_fillr(pen, box_, BLACK); \
+            pen_text(pen, x, 4, text_, WHITE, 1); \
+        } else pen_text(pen, x, 4, text_, BLACK, 1); \
+        x += box_.w + 8; \
+    } while (0)
+
+    char value[24];
+    if (chosen >= 1) {
         const Note *n = &part->notes[first];
         int bar = app->song.ppqn * 4, at = part->start + n->tick;
-        char name[8];
+        char line[48], name[8];
         pitch_name(n->pitch, name, sizeof name);
-        snprintf(line, sizeof line, "Pos %d.%d.%d   Len %d   Pitch %s (%d)   Vel %d", at / bar + 1, at % bar / app->song.ppqn + 1,
-                 at % app->song.ppqn, n->length, name, n->pitch, n->velocity);
-    } else if (chosen > 1) {
-        snprintf(line, sizeof line, "%d notes selected", chosen);
+        if (chosen == 1) snprintf(line, sizeof line, "Pos %d.%d.%d", at / bar + 1, at % bar / app->song.ppqn + 1, at % app->song.ppqn);
+        else snprintf(line, sizeof line, "%d notes", chosen);
+        pen_text(pen, x, 4, line, BLACK, 1);
+        x += text_width(line, 1) + 14;
+        snprintf(value, sizeof value, "%d", n->length);
+        FIELD(KF_LENGTH, "Len", value);
+        snprintf(value, sizeof value, "%s (%d)", name, n->pitch);
+        if (chosen == 1) FIELD(KF_PITCH, "Pitch", value);
+        snprintf(value, sizeof value, "%d", n->velocity);
+        FIELD(KF_VELOCITY, "Vel", value);
     } else {
+        char line[80];
         snprintf(line, sizeof line, "%s   %d note%s", part->name, part->nnotes, part->nnotes == 1 ? "" : "s");
+        pen_text(pen, x, 4, line, BLACK, 1);
+        x += text_width(line, 1) + 18;
+        snprintf(value, sizeof value, "%d", app->new_velocity);
+        FIELD(KF_VELOCITY, "New Vel", value);                      /* with nothing selected it sets what new notes get */
     }
-    pen_text(pen, 6, 4, line, BLACK, 1);
+#undef FIELD
+}
+
+/* The velocity lane: a bar per note at its start, the height its velocity. Selected notes are hollow. */
+static void draw_lane(App *app, KeyEdit *k, const Part *part, Pen *pen, int w, int h) {
+    Rect lane = lane_rect(w, h);
+    pen_fill(pen, 0, lane.y, w - KEY_SCROLL, lane.h, WHITE);
+    pen_hline(pen, 0, lane.y, w - KEY_SCROLL, BLACK);
+    pen_fill(pen, 0, lane.y + 1, KEY_W, lane.h - 1, FACE);
+    pen_vline(pen, KEY_W, lane.y, lane.h, BLACK);
+    pen_text(pen, 4, lane.y + 4, "Vel", BLACK, 1);
+    pen_text(pen, 4, lane.y + 14, "127", BLACK, 1);
+    static const int guides[] = {64, 127};                     /* dotted lines at half and full velocity */
+    for (int g = 0; g < 2; g++)
+        for (int x = KEY_W + 2; x < w - KEY_SCROLL; x += 6) pen_pixel(pen, x, lane.y + lane.h - 2 - bar_px(guides[g]), BLACK);
+    (void)app;
+    for (int i = 0; i < part->nnotes; i++) {
+        Rect r = keyedit_note_rect(k, &part->notes[i]);
+        if (r.x < KEY_W || r.x + 3 >= w - KEY_SCROLL) continue;
+        int bh = imax(1, bar_px(part->notes[i].velocity)), by = lane.y + lane.h - 2 - bh;
+        if (is_selected(k, i)) {
+            pen_fill(pen, r.x, by, 3, bh, WHITE);
+            pen_frame(pen, rect_make(r.x, by, 3, bh), BLACK);
+        } else {
+            pen_fill(pen, r.x, by, 3, bh, BLACK);
+        }
+    }
 }
 
 static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
@@ -325,7 +412,7 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
     }
     clamp_view(k, part, app->song.ppqn, w, h);
 
-    int grid_h = h - KEY_SCROLL;
+    int grid_h = h - KEY_SCROLL - KEY_LANE_H;
     for (int row = 0; row < rows + 1; row++) {
         int pitch = k->top_pitch - row;
         if (pitch < 0) break;
@@ -376,11 +463,13 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
     if (x >= KEY_W && x < grid_w)
         for (int y = KEY_INFO_H; y < grid_h; y += 2) pen_pixel(pen, x, y, BLACK);
 
+    draw_lane(app, k, part, pen, w, h);
     draw_info(app, k, part, pen, w);
     int extent = extent_ticks(part, app->song.ppqn);
     Rect vb = vbar_rect(w, h), hb = hbar_rect(w, h);
     chrome_vscrollbar(pen->fb, rect_make(pen->ox + vb.x, pen->oy + vb.y, vb.w, vb.h), vbar_first(k, rows), imin(1.0, (double)rows / 128));
     chrome_hscrollbar(pen->fb, rect_make(pen->ox + hb.x, pen->oy + hb.y, hb.w, hb.h), hbar_first(k, extent, view), (double)view / extent);
+    pen_fill(pen, w - KEY_SCROLL, h - KEY_SCROLL - KEY_LANE_H, KEY_SCROLL, KEY_LANE_H, FACE);     /* under the scroll bar, beside the lane */
     pen_fill(pen, 0, h - KEY_SCROLL, KEY_W, KEY_SCROLL, FACE);
     pen_hline(pen, 0, h - KEY_SCROLL, KEY_W, BLACK);
     pen_fill(pen, w - KEY_SCROLL, h - KEY_SCROLL, KEY_SCROLL, KEY_SCROLL, FACE);
@@ -401,9 +490,50 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
     int w, h;
     content_size(p, &w, &h);
     end_drag(k);
+    if (y < KEY_INFO_H) {                                      /* the info strip: a click on a field starts typing into it */
+        int was = k->edit_field;
+        k->edit_field = -1;
+        for (int f = 0; f < KF_COUNT; f++)
+            if (k->field[f].w > 0 && rect_contains(k->field[f], x, y) && f != was) {
+                k->edit_field = f;
+                k->edit_buf[0] = 0;
+                k->edit_fresh = 1;
+                int idx[1], n = keyedit_selection(p, part, idx, 1);
+                int first = n ? idx[0] : -1;
+                if (k->selected >= 0 && k->selected < part->nnotes) first = k->selected;
+                if (first >= 0 && f == KF_LENGTH) snprintf(k->edit_buf, sizeof k->edit_buf, "%d", part->notes[first].length);
+                else if (first >= 0 && f == KF_PITCH) snprintf(k->edit_buf, sizeof k->edit_buf, "%d", part->notes[first].pitch);
+                else if (f == KF_VELOCITY) snprintf(k->edit_buf, sizeof k->edit_buf, "%d", first >= 0 ? part->notes[first].velocity : app->new_velocity);
+            }
+        return 1;
+    }
+    k->edit_field = -1;                                        /* a click anywhere else abandons what was being typed */
     if (rect_contains(vbar_rect(w, h), x, y) || rect_contains(hbar_rect(w, h), x, y)) { scroll_press(p, app, k, part, x, y); return 1; }
-    if (y < KEY_INFO_H) return 1;
-    if (x < KEY_W || x >= w - KEY_SCROLL || y >= h - KEY_SCROLL) return 0;
+    if (rect_contains(lane_rect(w, h), x, y)) {                /* the velocity lane: grab the bar(s) under the pointer */
+        int *hits = malloc((size_t)(part->nnotes > 0 ? part->nnotes : 1) * sizeof *hits), nh = 0;
+        if (!hits) return 1;
+        for (int i = 0; i < part->nnotes; i++) {
+            Rect r = keyedit_note_rect(k, &part->notes[i]);
+            if (r.x >= KEY_W && abs(r.x + 1 - x) <= 3) hits[nh++] = i;
+        }
+        if (nh > 0) {
+            int in_selection = 0;
+            for (int i = 0; i < nh; i++) if (is_selected(k, hits[i])) in_selection = 1;
+            if (!in_selection) {                               /* not part of the selection: it becomes the selection */
+                clear_selection(k);
+                for (int i = 0; i < nh; i++) set_selected(k, hits[i], 1);
+                k->selected = hits[0];
+            }
+            int grabbed = in_selection ? -1 : hits[0];
+            if (in_selection) for (int i = 0; i < nh && grabbed < 0; i++) if (is_selected(k, hits[i])) grabbed = hits[i];
+            if (begin_drag(p, k, part, KD_VELOCITY, grabbed)) {
+                drag_velocity(app, k, h, y);                   /* a click sets the height at once */
+            }
+        }
+        free(hits);
+        return 1;
+    }
+    if (x < KEY_W || x >= w - KEY_SCROLL || y >= h - KEY_SCROLL - KEY_LANE_H) return 0;
 
     int hit = note_under(k, part, x, y), shift = (app->mods & MOD_SHIFT) != 0;
     if (hit >= 0) {
@@ -445,6 +575,7 @@ static void mouse_move(Panel *p, void *vapp, int x, int y) {
     switch (k->drag) {
     case KD_MOVE: drag_move(app, k, x, y); break;
     case KD_RESIZE: drag_resize(app, k, x); break;
+    case KD_VELOCITY: { int w, h; content_size(p, &w, &h); drag_velocity(app, k, h, y); break; }
     case KD_PENDING:
         if (abs(x - k->press_x) < DRAG_SLOP && abs(y - k->press_y) < DRAG_SLOP) break;
         k->drag = KD_BAND;
@@ -465,7 +596,7 @@ static void mouse_up(Panel *p, void *vapp, int x, int y) {
         int tick = editing_snap(tick_at(k, x), snap), pitch = pitch_at(k, y);
         if (app_push_undo(app)) {
             part = part_of(app, k);
-            int i = editing_insert_note(part, tick, pitch, snap, 100, 0);
+            int i = editing_insert_note(part, tick, pitch, snap, app->new_velocity, 0);
             if (i < 0) app_drop_undo(app);
             else { clear_selection(k); k->selected = i; }
         }
@@ -482,11 +613,58 @@ static void remove_notes(Part *part, const int *idx, int n) {
     for (int i = n - 1; i >= 0; i--) editing_remove_note(part, idx[i]);     /* highest first: the rest keep their place */
 }
 
+/* Typing into an info field: digits, Backspace, Return to apply, Esc to give up. */
+static void commit_field(App *app, KeyEdit *k, int field, int value, const int *idx, int n) {
+    if (n == 0) {                                              /* nothing selected: the one field that means something */
+        if (field == KF_VELOCITY) app->new_velocity = imax(1, imin(127, value));
+        return;
+    }
+    if (field == KF_PITCH && n != 1) return;
+    if (!app_push_undo(app)) return;
+    Part *part = part_of(app, k);
+    int changed = 0;
+    for (int i = 0; part && i < n; i++) {
+        Note *note = &part->notes[idx[i]];
+        if (field == KF_VELOCITY) { int v = imax(1, imin(127, value)); changed |= note->velocity != v; note->velocity = (uint8_t)v; }
+        else if (field == KF_LENGTH) { int l = imax(1, value); changed |= note->length != l; note->length = l; }
+        else if (field == KF_PITCH) { int q = editing_clamp_pitch(value); changed |= note->pitch != q; note->pitch = (uint8_t)q; }
+    }
+    if (!changed) app_drop_undo(app);
+}
+
+static int edit_key(App *app, KeyEdit *k, const Part *part, int key, const int *idx, int n) {
+    int digit = (key >= SDLK_0 && key <= SDLK_9) ? key - SDLK_0
+              : (key >= SDLK_KP_1 && key <= SDLK_KP_9) ? key - SDLK_KP_1 + 1 : key == SDLK_KP_0 ? 0 : -1;
+    size_t len = strlen(k->edit_buf);
+    (void)part;
+    if (key == SDLK_ESCAPE) k->edit_field = -1;
+    else if (key == SDLK_RETURN || key == SDLK_KP_ENTER) {
+        if (k->edit_buf[0]) commit_field(app, k, k->edit_field, atoi(k->edit_buf), idx, n);
+        k->edit_field = -1;
+    } else if (key == SDLK_BACKSPACE || key == SDLK_DELETE) {
+        if (k->edit_fresh) k->edit_buf[0] = 0;
+        else if (len) k->edit_buf[len - 1] = 0;
+        k->edit_fresh = 0;
+    } else if (digit >= 0) {
+        if (k->edit_fresh) { k->edit_buf[0] = 0; len = 0; }
+        k->edit_fresh = 0;
+        if (len + 1 < 7) { k->edit_buf[len] = (char)('0' + digit); k->edit_buf[len + 1] = 0; }
+    }
+    return 1;                                                  /* while typing, every key is ours */
+}
+
 static int key_down(Panel *p, void *vapp, int key, int mods) {
     App *app = vapp;
     KeyEdit *k = p->data;
     Part *part = part_of(app, k);
     if (!part || (mods & MOD_CMD)) return 0;
+    if (k->edit_field >= 0) {
+        int count;
+        int *selected = selection_list(p, part, &count);
+        int handled = edit_key(app, k, part, key, selected, selected ? count : 0);
+        free(selected);
+        return handled;
+    }
     int n;
     int *idx = selection_list(p, part, &n);
     if (!idx) return 0;
@@ -605,6 +783,7 @@ Panel *keyedit_new(Rect rect, int track, int part) {
     KeyEdit *k = calloc(1, sizeof *k);
     if (!p || !k) { free(k); free(p); return NULL; }
     k->track = track; k->part = part; k->selected = -1;
+    k->edit_field = -1;
     k->top_pitch = 80;
     p->data = k;
     p->destroy = destroy;

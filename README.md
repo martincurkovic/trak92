@@ -146,6 +146,13 @@ plays).
 - Cmd+C / X / V copy, cut and paste notes (pasted at the song position, spaced as they were, and left selected).
   While Key Edit is in front the Edit menu is about notes; otherwise it is about parts.
 - Q / W / E quantise the selected notes, or the whole part if none is selected.
+- **Velocity lane:** under the grid, one bar per note at its start, as tall as its velocity (hollow when the note is
+  selected). Click a bar to set its velocity at that height and drag up and down; the other selected notes change by
+  the same amount, so a selection keeps its shape (nothing goes below 1 or above 127). Notes that start together (a
+  chord) share a bar position and are edited together. One press-and-drag is one undo step.
+- **Typed values:** in the info strip, click Len, Pitch or Vel and type a number (digits, Backspace; Return applies,
+  Esc or a click elsewhere gives up). It applies to every selected note; Pitch only when exactly one is selected.
+  With nothing selected the Vel field reads "New Vel" and sets the velocity of the notes you draw (default 100).
 
 **Editors** (View menu, or double-click a part for Key Edit; every edit is one undo step):
 
@@ -255,8 +262,8 @@ the dialog or `./build/mseq file.mid`.
 Known limits:
 - Mute and solo are live, but any other edit made while the song is playing (notes, parts, tracks) is heard from
   the next play: the running schedule was built from the old song.
-- Key Edit cannot zoom; there is no velocity editing yet (new notes are velocity 100), and a drag does not scroll the
-  view at its edges.
+- Key Edit cannot zoom, has no lane yet for controllers other than velocity (pitch bend, mod wheel ...), and a drag does
+  not scroll the view at its edges.
 - Arrange cannot zoom, and the wheel does not scroll List Edit. Dragging a part does not scroll the view
   at the edges, and there is no merge (Cubase's Ctrl+Alt drag) or toolbox yet.
 - Recording while cycling does not play back the earlier passes on the next one (Cubase's

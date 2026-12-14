@@ -26,9 +26,13 @@ int editor_edits(const Panel *p, int track, int part);
 #define KEY_ROW_H 11
 #define KEY_INFO_H 15            /* the info strip along the top */
 #define KEY_SCROLL 15            /* scroll bar thickness */
+#define KEY_LANE_H 44            /* the velocity lane under the grid */
 #define KEY_PX_PER_TICK 0.08
 
-typedef enum { KD_NONE, KD_PENDING, KD_BAND, KD_MOVE, KD_RESIZE, KD_VTHUMB, KD_HTHUMB } KeyDrag;
+typedef enum { KD_NONE, KD_PENDING, KD_BAND, KD_MOVE, KD_RESIZE, KD_VELOCITY, KD_VTHUMB, KD_HTHUMB } KeyDrag;
+
+/* The fields of the info strip that can be typed into. */
+enum { KF_LENGTH, KF_PITCH, KF_VELOCITY, KF_COUNT };
 
 typedef struct {
     int track, part;
@@ -47,6 +51,10 @@ typedef struct {
     Rect band;                   /* KD_BAND, panel-local */
     int base_selected;           /* a Shift-band keeps what was selected before */
     unsigned char *base; int cbase;
+    Rect field[KF_COUNT];        /* where the typeable info fields were drawn (panel-local; w == 0: not shown) */
+    int edit_field;              /* the field being typed into, or -1 */
+    char edit_buf[8];
+    int edit_fresh;              /* typing replaces what the field showed */
 } KeyEdit;
 
 Rect keyedit_note_rect(const KeyEdit *k, const Note *n);        /* panel-local, through the scroll */

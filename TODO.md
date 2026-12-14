@@ -25,7 +25,7 @@ reference only: describe what Cubase does, write our own code.
 - [x] Snapshot undo; window drag/raise/modal; zoom 1-3x
 - [x] Snap value and Quantize value (1/1-1/64, triplet, dotted); Over, Note-On and Iterative
   Quantize; Delete Doubles
-- [x] Key Edit: scrolling, multi-note selection, group move, resize, note clipboard, info strip
+- [x] Key Edit: scrolling, multi-note selection, group move, resize, note clipboard, info strip, velocity lane
 - [x] Arrange: tracks and parts (select, drag, copy, repeat, split, glue, clipboard), scrolling
 - [x] Chase events; mute and solo that change live while playing
 - [x] Count-in (Off / 1 / 2 / 4 bars), left/right locators, cycle playback and cycle recording
@@ -97,11 +97,12 @@ reference only: describe what Cubase does, write our own code.
   quantize and copy / paste work on the whole selection.
 - [x] **Scrolling** both ways, and the view opens fitted to the part's notes. Still to do: **zoom**, and
   scrolling when a drag reaches the edge of the view. **S**
-- [x] **Info bar** (read-only). Still to do: editing the values typed in, and velocity in particular. **S**
+- [x] **Info bar**: shows and edits length, pitch and velocity (not the position yet). **S**
 - [x] **Copy / paste notes** (the note clipboard follows the front window).
-- [ ] **Velocity**: a velocity for new notes, editing it, and the **Controller display** ["The Controller
-  Display"]: bars under the grid for velocity first, then pitch bend, mod wheel and any controller, drawn with
-  the mouse. **L**
+- [x] **Velocity**: a velocity lane under the grid (drag the bars), typed Len / Pitch / Vel in the info strip, and a
+  velocity for new notes.
+- [ ] **Controller display** ["The Controller Display"]: the same lane for any controller, pitch bend and program
+  change, with a menu to choose what it shows, and drawing a curve with the mouse. **L**
 - [ ] **Toolbox**: pencil, eraser, scissors, glue, paintbrush (draw a run of notes). **M**
 - [ ] **Step input** from the keyboard: play a note, it is entered and the cursor advances. **M**
 - [ ] **Edit loop** and **realtime correction** (hear the loop while you edit). **M**

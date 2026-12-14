@@ -53,6 +53,7 @@ int app_init(App *app, const AppOptions *options) {
     for (int i = 0; i < CUE_POINTS; i++) app->cue[i] = -1;
     app->snap = app->quant = (NoteValue){16, 0, 0};
     app->strength = 50;
+    app->new_velocity = 100;
 
     if (options->open_midi) {
         app->midi = options->midi_match ? midiout_open_port(options->midi_match)
