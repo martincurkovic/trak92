@@ -44,6 +44,9 @@ TIP(TIP_ARR_PART,       "Double-click to edit it. Drag to move, Alt-drag to copy
 TIP(TIP_ARR_LOOP,       "Drag to make the part longer by repeating it\nIt repeats; Unloop Parts (Structure menu) makes real copies")
 TIP(TIP_ARR_SIZE,       "Drag to change the part's length\nWhat is cut off is only hidden: lengthen it again to get it back")
 
+/* -- Windows ------------------------------------------------------------------------------------------- */
+TIP(TIP_WIN_GROW,       "Drag to change the size of the window")
+
 /* -- Key Edit ------------------------------------------------------------------------------------------- */
 TIP(TIP_KEY_LENGTH,     "Length of the selected notes, in ticks\nClick, type a number and press Return")
 TIP(TIP_KEY_PITCH,      "Pitch of the selected note, 0-127\nClick, type a number and press Return")

@@ -87,6 +87,12 @@ dispatcher repeats the pass by itself, so the loop does not stutter and cannot d
 outside the loop jumps to its left end; starting inside it plays on and then wraps. A note held
 across the loop end is released at it. The Transport menu also has Go to Left / Right Locator.
 
+**Zoom and window size.** View > **Zoom In / Zoom Out** (Cmd+] / Cmd+[) changes how much time Arrange shows, and
+**Taller Tracks / Shorter Tracks** (Cmd+= / Cmd+-) changes the height of the tracks. A bigger track makes a part's end
+handles bigger too, which helps when you are looping or resizing. Both zoom in a few fixed steps, keep what is in the
+middle of the view there, and reset when you start the program. Key, Drum and List Edit have a **grow box** in their
+lower right corner: drag it to resize the window. Each kind of window comes back at the size you last left it.
+
 **Resizing and looping parts.** Each part has two small handles at its right end. Drag the **lower** one (solid) to
 change the part's length: what a shorter part loses is only hidden, and comes back if you lengthen it again. Drag the
 **upper** one (hollow) to make the part longer by *repeating* it: what it held becomes the pattern, played over and over

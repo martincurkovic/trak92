@@ -127,6 +127,78 @@ int main(void) {
     CHECK(wm_add(&wm, extra) == NULL && freed == 1 && wm.n == WM_MAX_PANELS);
     wm_free(&wm);
 
+    /* resizable windows: a grow box in the lower right corner, a minimum size, kept inside the screen */
+    wm_init(&wm);
+    Panel *rz = wm_add(&wm, make(rect_make(40, 40, 300, 200), "rz", 1));
+    rz->resizable = 1;
+    rz->kind = 5;
+    rz->min_w = 200;
+    rz->min_h = 120;
+    Rect screen = rect_make(0, 20, 640, 460);
+    wm_draw(&wm, &app, &fb, screen);
+    Rect grow = wm_grow_box(rz), rc = chrome_content(rz->rect);
+    CHECK(grow.w == GROW_SIZE && grow.h == GROW_SIZE && rect_right(grow) == rect_right(rc) && rect_bottom(grow) == rect_bottom(rc));
+    int before_clicks = rec(rz)->clicks;
+    CHECK(wm_mouse_down(&wm, &app, grow.x + 5, grow.y + 5));              /* the box is not a click on the content */
+    CHECK(rec(rz)->clicks == before_clicks && wm.resizing == rz);
+    wm_mouse_move(&wm, &app, grow.x + 5 + 100, grow.y + 5 + 60);           /* the corner follows the pointer */
+    CHECK(rz->rect.w == 400 && rz->rect.h == 260 && rz->rect.x == 40 && rz->rect.y == 40);
+    wm_mouse_move(&wm, &app, grow.x + 5 - 500, grow.y + 5 - 500);          /* not below the minimum */
+    CHECK(rz->rect.w == 200 && rz->rect.h == 120);
+    wm_mouse_move(&wm, &app, 5000, 5000);                                  /* nor beyond the screen */
+    CHECK(rect_right(rz->rect) == rect_right(screen) && rect_bottom(rz->rect) == rect_bottom(screen));
+    wm_mouse_move(&wm, &app, 300, 250);
+    wm_mouse_up(&wm, &app, 300, 250);
+    CHECK(wm.resizing == NULL && wm.kept_w[5] == rz->rect.w && wm.kept_h[5] == rz->rect.h);
+    int w_now = rz->rect.w, h_now = rz->rect.h;
+    wm_mouse_move(&wm, &app, 10, 10);                                      /* the button is up: moving does nothing */
+    CHECK(rz->rect.w == w_now);
+
+    /* a window without the flag has no grow box: that corner is the panel's */
+    Panel *fixed = wm_add(&wm, make(rect_make(300, 300, 150, 100), "fixed", 1));
+    Rect fcorner = rect_make(rect_right(chrome_content(fixed->rect)) - 4, rect_bottom(chrome_content(fixed->rect)) - 4, 3, 3);
+    int fixed_clicks = rec(fixed)->clicks;
+    wm_mouse_down(&wm, &app, fcorner.x, fcorner.y);
+    CHECK(wm.resizing == NULL && rec(fixed)->clicks == fixed_clicks + 1);
+    wm_mouse_up(&wm, &app, 0, 0);
+
+    /* the next window of the same kind opens at the size this one was left at, within the screen */
+    wm_remove(&wm, rz);
+    Panel *again = make(rect_make(500, 400, 300, 200), "again", 1);
+    again->resizable = 1;
+    again->kind = 5;
+    again->min_w = 200;
+    again->min_h = 120;
+    wm_add(&wm, again);
+    CHECK(again->rect.w == w_now && again->rect.h == h_now);
+    wm_free(&wm);
+
+    /* closing a window being resized is safe, and a kind outside the table just is not remembered */
+    wm_init(&wm);
+    Panel *gone = wm_add(&wm, make(rect_make(40, 40, 300, 200), "gone", 1));
+    gone->resizable = 1;
+    gone->kind = 50;
+    gone->min_w = 100; gone->min_h = 100;
+    wm_draw(&wm, &app, &fb, screen);
+    Rect gg = wm_grow_box(gone);
+    wm_mouse_down(&wm, &app, gg.x + 2, gg.y + 2);
+    CHECK(wm.resizing == gone);
+    wm_remove(&wm, gone);
+    CHECK(wm.resizing == NULL);
+    wm_mouse_up(&wm, &app, 0, 0);
+    wm_free(&wm);
+
+    /* a remembered size larger than the screen shrinks to fit when it opens */
+    wm_init(&wm);
+    wm.screen = rect_make(0, 20, 400, 300);
+    wm.kept_w[5] = 900;
+    wm.kept_h[5] = 900;
+    Panel *huge = make(rect_make(350, 250, 300, 200), "huge", 1);
+    huge->resizable = 1; huge->kind = 5; huge->min_w = 200; huge->min_h = 120;
+    wm_add(&wm, huge);
+    CHECK(huge->rect.w == 400 && huge->rect.h == 300 && huge->rect.x == 0 && huge->rect.y == 20);
+    wm_free(&wm);
+
     /* a keyless, drawless, mouseless panel is fine */
     wm_init(&wm);
     Panel *bare = panel_new(2, "bare", rect_make(0, 40, 100, 100), 1);

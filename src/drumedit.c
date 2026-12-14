@@ -188,6 +188,9 @@ Panel *drumedit_new(Rect rect, int track, int part) {
     DrumEdit *d = calloc(1, sizeof *d);
     if (!p || !d) { free(d); free(p); return NULL; }
     d->track = track; d->part = part; d->step_ticks = 120;
+    p->resizable = 1;
+    p->min_w = DRUM_LABEL_W + 120;
+    p->min_h = 160;
     p->data = d;
     p->draw = draw;
     p->mouse_down = mouse_down;

@@ -4,7 +4,7 @@
  *   miditrak --midi NAME                   send to the destination matching NAME
  *   miditrak --midi-in NAME                record from the source matching NAME
  *   miditrak --list-midi                   list MIDI destinations and sources, then exit
- *   miditrak --shot out.bmp [WxH] [N] [key] [drum] [list] [open] [save] [ask] [hover=X,Y]
+ *   miditrak --shot out.bmp [WxH] [N] [key] [drum] [list] [open] [save] [ask] [tall] [zoomin] [hover=X,Y]
  *                                           render one frame to a BMP, no window: size, menu N open,
  *                                           windows opened first (editors, file dialogs, the unsaved-changes alert)
  *   miditrak --bench                       time drawing, presenting and live-resize steps */
@@ -60,6 +60,8 @@ static int shot(const char *file, const char *path, int w, int h, int menu, int 
     Fb fb = {0};
     if (!fb_resize(&fb, w, h)) return 1;
     app_draw(&app, &fb);                   /* once, so the canvas size is known before windows open */
+    if (editors & 64) { app_action(&app, A_TALLER); app_action(&app, A_TALLER); }        /* tall: tracks 32 pixels high */
+    if (editors & 128) { app_action(&app, A_ZOOM_IN); app_draw(&app, &fb); }            /* zoomin: twice as wide */
     if (editors & 1) app_open_key_edit(&app, app.arrange.selected, 0);
     if (editors & 2) app_open_drum_edit(&app, app.song.ntracks > 3 ? 3 : 0, 0);
     if (editors & 4) app_open_list_edit(&app);
@@ -142,6 +144,8 @@ int main(int argc, char **argv) {
                 else if (strcmp(argv[j], "open") == 0) editors |= 8;
                 else if (strcmp(argv[j], "save") == 0) editors |= 16;
                 else if (strcmp(argv[j], "ask") == 0) editors |= 32;
+                else if (strcmp(argv[j], "tall") == 0) editors |= 64;
+                else if (strcmp(argv[j], "zoomin") == 0) editors |= 128;
                 else if (strncmp(argv[j], "hover=", 6) == 0) sscanf(argv[j] + 6, "%d,%d", &hx, &hy);
                 else menu = atoi(argv[j]);
             }

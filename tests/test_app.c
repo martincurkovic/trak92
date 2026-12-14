@@ -3838,6 +3838,246 @@ static void test_part_ends(void) {
     app_close(&app);
 }
 
+static int imax_(int a, int b) { return a > b ? a : b; }
+/* -- resizing the editor windows ------------------------------------------------------------------------ */
+
+static void drag_grow_box(App *app, Panel *p, int dx, int dy) {
+    Rect g = wm_grow_box(p);
+    int x = g.x + 5, y = g.y + 5;
+    app_mouse_down(app, x, y);
+    app_mouse_move(app, x + dx / 2, y + dy / 2);
+    app_mouse_move(app, x + dx, y + dy);
+    app_mouse_up(app, x + dx, y + dy);
+}
+
+static void test_editor_resize(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    app_open_key_edit(&app, 0, 0);
+    app_open_drum_edit(&app, 3, 0);
+    app_open_list_edit(&app);
+    CHECK(app.wm.n == 3);
+    int kinds[3] = {PANEL_KEY, PANEL_DRUM, PANEL_LIST};
+    for (int k = 0; k < 3; k++) {
+        Panel *p = wm_find(&app.wm, kinds[k]);
+        CHECK(p && p->resizable && p->min_w > 0 && p->min_h > 0);
+        wm_raise(&app.wm, p);
+        app_draw(&app, &fb);
+        int w = p->rect.w, h = p->rect.h;
+
+        drag_grow_box(&app, p, -80, -60);                                  /* smaller */
+        CHECK(p->rect.w == imax_(w - 80, p->min_w) && p->rect.h == imax_(h - 60, p->min_h));
+        app_draw(&app, &fb);
+        drag_grow_box(&app, p, -2000, -2000);                              /* as small as it goes: still draws */
+        CHECK(p->rect.w == p->min_w && p->rect.h == p->min_h);
+        app_draw(&app, &fb);
+        app_key(&app, SDLK_DOWN, 0);                                       /* and takes keys and clicks */
+        Rect c = chrome_content(p->rect);
+        app_mouse_down(&app, c.x + c.w / 2, c.y + c.h / 2);
+        app_mouse_up(&app, c.x + c.w / 2, c.y + c.h / 2);
+        app_mouse_down(&app, c.x + 2, c.y + 2);
+        app_mouse_up(&app, c.x + 2, c.y + 2);
+        drag_grow_box(&app, p, 3000, 3000);                                /* as large as the screen allows */
+        CHECK(rect_right(p->rect) <= app.canvas_w && rect_bottom(p->rect) <= app.canvas_h);
+        CHECK(p->rect.w > w - 80);
+        app_draw(&app, &fb);
+        app_wheel(&app, c.x + 10, c.y + 10, 0, -3);
+        app_draw(&app, &fb);
+    }
+    CHECK(app.wm.n == 3);
+
+    /* the size is remembered by kind: close the Key Edit and open it again */
+    Panel *key = wm_find(&app.wm, PANEL_KEY);
+    wm_raise(&app.wm, key);
+    app_draw(&app, &fb);
+    drag_grow_box(&app, key, -150, -100);
+    int kw = key->rect.w, kh = key->rect.h;
+    wm_remove(&app.wm, key);
+    app_open_key_edit(&app, 0, 0);
+    key = wm_find(&app.wm, PANEL_KEY);
+    CHECK(key && key->rect.w == kw && key->rect.h == kh);
+
+    /* a Key Edit that is resized lays out for its new size: the part's notes are still reachable */
+    wm_raise(&app.wm, key);
+    app_draw(&app, &fb);
+    drag_grow_box(&app, key, 60, 40);
+    app_draw(&app, &fb);
+    CHECK(rect_contains(key->rect, chrome_content(key->rect).x + 20, chrome_content(key->rect).y + 20));
+
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* -- taller and shorter tracks ---------------------------------------------------------------------- */
+
+static void test_track_height(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    CHECK(app.arrange.row_h == 16);
+
+    /* the View menu items step through the heights and stop at the ends */
+    int heights[] = {24, 32, 48, 64, 64};
+    for (int i = 0; i < 5; i++) { app_action(&app, A_TALLER); CHECK(app.arrange.row_h == heights[i]); }
+    app_draw(&app, &fb);
+    Menu *view = NULL;
+    int taller = -1, shorter = -1;
+    for (int m = 0; m < app.menubar.n; m++)
+        for (int i = 0; i < app.menubar.menus[m].n; i++) {
+            if (app.menubar.menus[m].items[i].action == A_TALLER) { view = &app.menubar.menus[m]; taller = i; }
+            if (app.menubar.menus[m].items[i].action == A_SHORTER) shorter = i;
+        }
+    CHECK(view && taller >= 0 && shorter >= 0 && view->items[taller].disabled && !view->items[shorter].disabled);
+    for (int i = 0; i < 6; i++) app_action(&app, A_SHORTER);
+    app_draw(&app, &fb);
+    CHECK(app.arrange.row_h == 16 && view->items[shorter].disabled && !view->items[taller].disabled);
+
+    /* the keyboard: Cmd + and Cmd - */
+    int rows_at_16 = app.arrange.visible_rows;
+    app_key(&app, SDLK_EQUALS, MOD_CMD);
+    CHECK(app.arrange.row_h == 24);
+    app_key(&app, SDLK_MINUS, MOD_CMD);
+    CHECK(app.arrange.row_h == 16);
+    app_action(&app, A_TALLER);
+    app_action(&app, A_TALLER);                                           /* 32 */
+    app_draw(&app, &fb);
+    CHECK(app.arrange.visible_rows < rows_at_16 && app.arrange.visible_rows >= 1);                 /* fewer, taller rows */
+
+    /* rows are where they were drawn: a press in the second row of parts finds the second track, and the mute
+     * box is as tall as the row */
+    int rh = app.arrange.row_h;
+    Rect c = app.arrange.content;
+    int row1_mid = c.y + 31 + rh + rh / 2;
+    app_mouse_down(&app, c.x + 170 + 8, row1_mid);
+    app_mouse_up(&app, 0, 0);
+    CHECK(app.arrange.selected == 1 && app.arrange.selected_part == 0);
+    int before = app.song.tracks[2].mute;
+    app_mouse_down(&app, c.x + COL_M + 3 + 4, c.y + 31 + 2 * rh + rh / 2);
+    app_mouse_up(&app, 0, 0);
+    CHECK(app.song.tracks[2].mute != before);
+    app_mouse_down(&app, c.x + COL_M + 3 + 4, c.y + 31 + 2 * rh + rh / 2);
+    app_mouse_up(&app, 0, 0);
+
+    /* the end handles are bigger: the upper half of the right edge loops, the lower half resizes, and the zones
+     * are as large as the part's height says */
+    Part *p = &app.song.tracks[0].parts[0];
+    int right = c.x + 170 + (int)((p->start + p->length) * 0.04) - 1, top = c.y + 31 + 2;
+    int block_h = rh - 4;
+    app_mouse_down(&app, right - 9, top + block_h / 4);                    /* ten pixels in is still the handle here */
+    CHECK(app.arrange.drag == DRAG_LOOP);
+    app_mouse_up(&app, 0, 0);
+    app_mouse_down(&app, right - 9, top + block_h * 3 / 4);
+    CHECK(app.arrange.drag == DRAG_RESIZE);
+    app_mouse_up(&app, 0, 0);
+    app_mouse_down(&app, right - 30, top + block_h / 4);                   /* further in is the part itself */
+    CHECK(app.arrange.drag == DRAG_PARTS);
+    app_mouse_up(&app, 0, 0);
+
+    /* and the whole thing still draws at every height, with the editors open and a drag in progress */
+    app_open_key_edit(&app, 0, 0);
+    for (int i = 0; i < 5; i++) {
+        app_draw(&app, &fb);
+        app_action(&app, A_TALLER);
+    }
+    app_mouse_down(&app, c.x + 170 + 8, c.y + 31 + rh);
+    app_mouse_move(&app, c.x + 300, c.y + 31 + 3 * rh);
+    app_draw(&app, &fb);
+    app_mouse_up(&app, 0, 0);
+
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* -- zooming along time ----------------------------------------------------------------------------- */
+
+static void test_time_zoom(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    CHECK(app.arrange.px_per_tick == 0.04);
+    int ticks_at_default = app.arrange.view_ticks;
+
+    /* in and out step through a fixed set of zooms and stop at the ends */
+    double in[] = {0.08, 0.16, 0.32, 0.32};
+    for (int i = 0; i < 4; i++) { app_action(&app, A_ZOOM_IN); app_draw(&app, &fb); CHECK(app.arrange.px_per_tick == in[i]); }
+    CHECK(app.arrange.view_ticks < ticks_at_default / 4);                 /* a smaller stretch of time fits */
+    app_draw(&app, &fb);
+    Menu *view = NULL;
+    int zin = -1, zout = -1;
+    for (int m = 0; m < app.menubar.n; m++)
+        for (int i = 0; i < app.menubar.menus[m].n; i++) {
+            if (app.menubar.menus[m].items[i].action == A_ZOOM_IN) { view = &app.menubar.menus[m]; zin = i; }
+            if (app.menubar.menus[m].items[i].action == A_ZOOM_OUT) zout = i;
+        }
+    CHECK(view && view->items[zin].disabled && !view->items[zout].disabled);
+    for (int i = 0; i < 10; i++) { app_action(&app, A_ZOOM_OUT); app_draw(&app, &fb); }
+    CHECK(app.arrange.px_per_tick == 0.005 && view->items[zout].disabled && !view->items[zin].disabled);
+    CHECK(app.arrange.view_ticks > 4 * ticks_at_default);
+    CHECK(app.arrange.scroll_tick >= 0);
+
+    /* the keyboard: Cmd ] and Cmd [ */
+    app_key(&app, SDLK_RIGHTBRACKET, MOD_CMD);
+    CHECK(app.arrange.px_per_tick == 0.01);
+    app_key(&app, SDLK_LEFTBRACKET, MOD_CMD);
+    CHECK(app.arrange.px_per_tick == 0.005);
+    app_key(&app, SDLK_LEFTBRACKET, 0);                                   /* without Cmd it is still "set left locator" */
+    CHECK(app.arrange.px_per_tick == 0.005);
+
+    /* what is in the middle stays in the middle while zooming (before the draw clamps the scroll to the song) */
+    for (int i = 0; i < 3; i++) app_action(&app, A_ZOOM_IN);              /* 0.04 */
+    app_draw(&app, &fb);
+    app.arrange.scroll_tick = 6000;
+    int centre = app.arrange.scroll_tick + app.arrange.view_ticks / 2;
+    arrange_zoom_time(&app.arrange, 1);
+    int centre_after = app.arrange.scroll_tick + app.arrange.view_ticks / 2;
+    CHECK(app.arrange.px_per_tick == 0.08 && abs(centre_after - centre) < 40);
+    arrange_zoom_time(&app.arrange, -1);
+    CHECK(abs(app.arrange.scroll_tick + app.arrange.view_ticks / 2 - centre) < 40);
+    app_draw(&app, &fb);
+
+    /* clicking and dragging use the zoomed scale: at 0.08, 50 px is 625 ticks, which the grid rounds */
+    app_action(&app, A_ZOOM_OUT);
+    app_draw(&app, &fb);
+    app.arrange.scroll_tick = 0;
+    app_draw(&app, &fb);
+    app_action(&app, A_ZOOM_IN);                                           /* 0.08 */
+    app_draw(&app, &fb);
+    app.arrange.scroll_tick = 0;
+    app_draw(&app, &fb);
+    Rect c = app.arrange.content;
+    int y = c.y + 31 + 8;
+    int x0 = c.x + 170 + (int)(0 * 0.08) + 12;
+    app_mouse_down(&app, x0, y);
+    app_mouse_move(&app, x0 + 25, y);
+    app_mouse_move(&app, x0 + 50, y);
+    int at_008 = app.arrange.drag_dtick;
+    app_mouse_up(&app, 0, 0);
+    app_key(&app, SDLK_z, MOD_CMD);
+    app_action(&app, A_ZOOM_OUT);                                          /* 0.04: the same pixels are twice the time */
+    app_draw(&app, &fb);
+    app.arrange.scroll_tick = 0;
+    app_draw(&app, &fb);
+    app_mouse_down(&app, x0 - 4, y);
+    app_mouse_move(&app, x0 - 4 + 25, y);
+    app_mouse_move(&app, x0 - 4 + 50, y);
+    int at_004 = app.arrange.drag_dtick;
+    app_mouse_up(&app, 0, 0);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(at_008 > 0 && at_004 > 1.7 * at_008 && at_004 < 2.3 * at_008);
+
+    /* the ruler and the parts draw at every zoom, however narrow a bar gets, and the song stays intact */
+    for (int i = 0; i < 8; i++) { app_action(&app, A_ZOOM_OUT); app_draw(&app, &fb); }
+    for (int i = 0; i < 8; i++) { app_action(&app, A_ZOOM_IN); app_draw(&app, &fb); }
+    CHECK(app.song.ntracks == 4);
+
+    fb_free(&fb);
+    app_close(&app);
+}
+
 int main(int argc, char **argv) {
     const char *only = argc > 1 ? argv[1] : NULL;     /* e.g. `test_app files,e2e` to run part of it */
 #define WANT(name) (!only || strstr(only, name))
@@ -3874,6 +4114,9 @@ int main(int argc, char **argv) {
     if (WANT("tips")) { test_tooltips(); test_tooltip_timing(); }
     if (WANT("beep")) test_beep_settings();
     if (WANT("ends")) test_part_ends();
+    if (WANT("resize")) test_editor_resize();
+    if (WANT("height")) test_track_height();
+    if (WANT("tzoom")) test_time_zoom();
     if (WANT("cycle")) test_locators_and_cycle();
     if (WANT("cyclerun")) test_cycle_playback();
     if (WANT("countin")) test_count_in_and_loop_recording();

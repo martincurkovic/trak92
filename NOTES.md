@@ -118,3 +118,9 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
   `part_messages`, so loops need no special case there; operations that move notes between parts (split, glue) call
   `part_flatten` first. A looped part is capped at 65536 repeats. Loops are not stored in a MIDI file (it has no parts), so
   they are written as the notes they play and a reload gives one long part.
+- **Zoom is in steps, per view.** Arrange's time zoom (`px_per_tick`) and track height (`row_h`) are one of a few fixed
+  values, so nothing is ever drawn at a fractional size and the ruler labels stay readable (it labels every 2nd, 4th... bar
+  when bars get narrow). Window zoom (`Zoom 1x..3x`) is separate: it scales everything, including text.
+- **Resizable windows.** A panel sets `resizable` and a minimum size; the window manager draws the grow box over the
+  panel's lower right corner and does the drag. Editors lay out from their content size every draw, so they need
+  nothing else. The manager remembers the size per panel kind (the first 16 kinds), not per part.

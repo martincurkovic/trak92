@@ -54,11 +54,11 @@ $(BUILD)/test_beep: tests/test_beep.c src/beep.c src/beepvoice.c $(wildcard src/
 	$(CC) $(CFLAGS) -fsanitize=undefined -Isrc $(SDL_CFLAGS) -o $@ tests/test_beep.c src/beep.c src/beepvoice.c $(SDL_LIBS) -lm
 $(BUILD)/test_tips: tests/test_tips.c src/tips.c src/tip_text.c src/gfx.c src/font.c $(wildcard src/*.h src/*.def tests/check.h) | $(BUILD)
 	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc -o $@ tests/test_tips.c src/tips.c src/tip_text.c src/gfx.c src/font.c
-$(BUILD)/test_wm: tests/test_wm.c src/wm.c src/chrome.c src/tips.c src/gfx.c src/font.c $(wildcard src/*.h tests/check.h) | $(BUILD)
-	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc -o $@ tests/test_wm.c src/wm.c src/chrome.c src/tips.c src/gfx.c src/font.c
+$(BUILD)/test_wm: tests/test_wm.c src/wm.c src/chrome.c src/tips.c src/tip_text.c src/gfx.c src/font.c $(wildcard src/*.h tests/check.h) | $(BUILD)
+	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc -o $@ tests/test_wm.c src/wm.c src/chrome.c src/tips.c src/tip_text.c src/gfx.c src/font.c
 
-$(BUILD)/test_dialogs: tests/test_dialogs.c src/alert.c src/filedialog.c src/prompt.c src/wm.c src/chrome.c src/tips.c src/gfx.c src/font.c src/core/scheduler.c src/core/model.c $(wildcard src/*.h src/core/*.h tests/check.h) | $(BUILD)
-	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc $(SDL_CFLAGS) -o $@ tests/test_dialogs.c src/alert.c src/filedialog.c src/prompt.c src/wm.c src/chrome.c src/tips.c src/gfx.c src/font.c src/core/scheduler.c src/core/model.c
+$(BUILD)/test_dialogs: tests/test_dialogs.c src/alert.c src/filedialog.c src/prompt.c src/wm.c src/chrome.c src/tips.c src/tip_text.c src/gfx.c src/font.c src/core/scheduler.c src/core/model.c $(wildcard src/*.h src/core/*.h tests/check.h) | $(BUILD)
+	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc $(SDL_CFLAGS) -o $@ tests/test_dialogs.c src/alert.c src/filedialog.c src/prompt.c src/wm.c src/chrome.c src/tips.c src/tip_text.c src/gfx.c src/font.c src/core/scheduler.c src/core/model.c
 
 # The app layer, headless: UI + engine, no window and no screen.c.
 APP_LIB := src/app.c src/demo.c src/arrange.c src/menu.c src/gfx.c src/font.c \

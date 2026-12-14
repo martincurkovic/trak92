@@ -82,7 +82,8 @@ reference only: describe what Cubase does, write our own code.
   tear-off palette as on the Mac [20.10]. (Split and glue exist as commands.) **M**
 - [x] **Part resize and looping** by dragging the lower / upper right corner of a part (non-destructive; Unloop Parts).
 - [ ] **Part mute** ("Part Mute"). **S**
-- [ ] **Resizable editor windows**: Key, Drum and List Edit can be moved but have a fixed size; add a grow box. **S**
+- [x] **Resizable editor windows** (grow box; each kind remembers its size) and **zoom in Arrange** (time, and track height).
+- [ ] Arrange zoom: remember it in a preference, add a zoom-to-fit and zoom with the mouse wheel. **S**
 - [ ] **Move and copy tracks by dragging** in the list (there are menu commands). **S**
 - [ ] **Inspector** [4.1-4.2]: non-destructive *play parameters* per track and part. Each
   one applies at playback, never to the stored data:

@@ -76,6 +76,8 @@ typedef struct {
     int last_name_track, last_name_col;
     Rect content;                     /* the window's content area, likewise */
     int visible_rows, view_ticks;     /* how much fits, from the last draw */
+    int row_h;                        /* the height of a track in pixels: one of a few steps, see arrange_set_row_height */
+    double px_per_tick;               /* the horizontal zoom, one of a few steps, see arrange_zoom_time */
     int snap_ticks;
 
     ArrangeDrag drag;                 /* a press in progress */
@@ -109,5 +111,10 @@ void arrange_step_track(Arrange *a, const Song *song, int delta);
 /* Select the previous / next part of the record track by start time. */
 void arrange_step_part(Arrange *a, const Song *song, int delta);
 void arrange_show_track(Arrange *a, int track);        /* scroll so it is visible */
+/* Taller (delta > 0) or shorter (delta < 0) tracks by one step; 0 changes nothing. Returns 1 if the height changed. */
+int  arrange_set_row_height(Arrange *a, int delta);
+/* Zoom in (delta > 0) or out (delta < 0) along time by one step, keeping what is in the middle of the view there.
+ * Returns 1 if the zoom changed. */
+int  arrange_zoom_time(Arrange *a, int delta);
 
 #endif

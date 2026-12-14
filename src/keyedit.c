@@ -801,6 +801,9 @@ Panel *keyedit_new(Rect rect, int track, int part) {
     k->track = track; k->part = part; k->selected = -1;
     k->edit_field = -1;
     k->top_pitch = 80;
+    p->resizable = 1;
+    p->min_w = 380;
+    p->min_h = 240;
     p->data = k;
     p->destroy = destroy;
     p->draw = draw;

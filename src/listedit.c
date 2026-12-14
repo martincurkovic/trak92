@@ -69,7 +69,7 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
     }
     if (n) {
         Pen *pp = pen;
-        chrome_vscrollbar(pp->fb, rect_make(pp->ox + w - 15, pp->oy + LIST_HEADER_H, 14, h - LIST_HEADER_H),
+        chrome_vscrollbar(pp->fb, rect_make(pp->ox + w - 15, pp->oy + LIST_HEADER_H, 14, h - LIST_HEADER_H - GROW_SIZE),
                           chrome_scroll_fraction(l->first, n, visible), (double)visible / n);
     }
     free(rows);
@@ -180,6 +180,9 @@ Panel *listedit_new(Rect rect) {
     Panel *p = panel_new(PANEL_LIST, "List Edit", rect, 1);
     ListEdit *l = calloc(1, sizeof *l);
     if (!p || !l) { free(l); free(p); return NULL; }
+    p->resizable = 1;
+    p->min_w = 440;
+    p->min_h = 180;
     p->data = l;
     p->draw = draw;
     p->mouse_down = mouse_down;

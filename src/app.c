@@ -117,6 +117,11 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(view, "Key Edit", "", A_KEY_EDIT);
     menu_add(view, "Drum Edit", "Cmd D", A_DRUM_EDIT);
     menu_add(view, "List Edit", "Cmd L", A_LIST_EDIT);
+    menu_add_separator(view);
+    menu_add(view, "Zoom In", "Cmd ]", A_ZOOM_IN);
+    menu_add(view, "Zoom Out", "Cmd [", A_ZOOM_OUT);
+    menu_add(view, "Taller Tracks", "Cmd +", A_TALLER);
+    menu_add(view, "Shorter Tracks", "Cmd -", A_SHORTER);
 
     Menu *opt = menubar_add(mb, "Options");
     menu_add(opt, "Record: New Part", "", A_MODE_NEW);
@@ -324,6 +329,10 @@ static void sync_menus(App *app) {
     menubar_set_disabled(mb, A_SPLIT, nsel == 0);
     menubar_set_disabled(mb, A_GLUE, nsel < 2);
     menubar_set_disabled(mb, A_UNLOOP, nloops == 0);
+    menubar_set_disabled(mb, A_ZOOM_IN, app->arrange.px_per_tick >= 0.32);
+    menubar_set_disabled(mb, A_ZOOM_OUT, app->arrange.px_per_tick <= 0.005);
+    menubar_set_disabled(mb, A_TALLER, app->arrange.row_h >= 64);
+    menubar_set_disabled(mb, A_SHORTER, app->arrange.row_h <= 16);
     menubar_set_disabled(mb, A_RENAME_PART, nsel == 0);
     menubar_set_disabled(mb, A_DELETE_TRACK, tracks == 0);
     menubar_set_disabled(mb, A_DUPLICATE_TRACK, tracks == 0);
@@ -1267,6 +1276,11 @@ void app_action(App *app, int action) {
     case A_SPLIT: split_parts(app); break;
     case A_GLUE: glue_parts(app); break;
     case A_UNLOOP: unloop_parts(app); break;
+    case A_ZOOM_IN: case A_ZOOM_OUT: arrange_zoom_time(&app->arrange, action == A_ZOOM_IN ? 1 : -1); break;
+    case A_TALLER: case A_SHORTER:
+        arrange_set_row_height(&app->arrange, action == A_TALLER ? 1 : -1);
+        arrange_show_track(&app->arrange, app->arrange.selected);      /* keep the record track in view at the new height */
+        break;
     case A_DELETE_PARTS: delete_parts(app); break;
     case A_OVER_QUANTIZE: case A_NOTE_ON_QUANTIZE: case A_ITERATIVE_QUANTIZE: case A_DELETE_DOUBLES:
         quantize(app, action);
@@ -1394,6 +1408,10 @@ static int handle_key(App *app, int key, int mods) {
         case SDLK_o: app_action(app, A_OPEN); return 1;
         case SDLK_d: app_action(app, A_DRUM_EDIT); return 1;
         case SDLK_l: app_action(app, A_LIST_EDIT); return 1;
+        case SDLK_EQUALS: case SDLK_PLUS: case SDLK_KP_PLUS: app_action(app, A_TALLER); return 1;
+        case SDLK_MINUS: case SDLK_KP_MINUS: app_action(app, A_SHORTER); return 1;
+        case SDLK_RIGHTBRACKET: app_action(app, A_ZOOM_IN); return 1;
+        case SDLK_LEFTBRACKET: app_action(app, A_ZOOM_OUT); return 1;
         case SDLK_q: app_action(app, A_QUIT); return 1;
         case SDLK_s: app_action(app, (mods & MOD_SHIFT) ? A_SAVE_AS : A_SAVE); return 1;
         case SDLK_z: app_action(app, (mods & MOD_SHIFT) ? A_REDO : A_UNDO); return 1;

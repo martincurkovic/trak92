@@ -14,6 +14,8 @@
 #include "gfx.h"
 
 #define WM_MAX_PANELS 12
+#define WM_KINDS 16             /* panel kinds below this remember their size */
+#define GROW_SIZE 15            /* the grow box is this many pixels square */
 
 typedef struct Panel Panel;
 struct Panel {
@@ -21,6 +23,8 @@ struct Panel {
     char title[32];
     int closable;
     int modal;                  /* while it is the front window, nothing else takes input */
+    int resizable;              /* has a grow box in its lower right corner; min_w / min_h are the smallest window */
+    int min_w, min_h;
     int kind;                   /* for finding an existing panel again */
     void *data;                 /* the panel's own state; freed with free() unless destroy is set */
 
@@ -43,13 +47,19 @@ typedef struct {
     int n;
     Panel *dragging;
     int drag_dx, drag_dy;
+    Panel *resizing;            /* by its grow box: drag_dx / drag_dy are how far the pointer is inside the corner */
+    Rect screen;                /* where windows may go, as of the last draw */
+    int kept_w[WM_KINDS], kept_h[WM_KINDS];   /* the size a resizable kind of window was last left at (0: none) */
     struct Tips *tips;          /* where panels register hover help, or NULL (set by the app each frame) */
 } Wm;
 
 Panel *panel_new(int kind, const char *title, Rect rect, int closable);
 void   wm_init(Wm *wm);
 void   wm_free(Wm *wm);                           /* destroys every panel */
-/* Takes ownership. Returns the panel, or NULL (and destroys it) if the manager is full. */
+/* The grow box of a resizable panel, in canvas coordinates. */
+Rect   wm_grow_box(const Panel *p);
+/* Takes ownership. Returns the panel, or NULL (and destroys it) if the manager is full. A resizable panel
+ * opens at the size its kind was last left at, if any, kept inside the screen. */
 Panel *wm_add(Wm *wm, Panel *p);
 void   wm_remove(Wm *wm, Panel *p);               /* removes and destroys */
 Panel *wm_top(const Wm *wm);

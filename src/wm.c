@@ -1,5 +1,7 @@
 #include "wm.h"
 
+#include "tip_text.h"
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -26,9 +28,31 @@ void wm_free(Wm *wm) {
     memset(wm, 0, sizeof *wm);
 }
 
+Rect wm_grow_box(const Panel *p) {
+    Rect c = chrome_content(p->rect);
+    return rect_make(rect_right(c) - GROW_SIZE, rect_bottom(c) - GROW_SIZE, GROW_SIZE, GROW_SIZE);
+}
+
+static int imax(int a, int b) { return a > b ? a : b; }
+static int imin(int a, int b) { return a < b ? a : b; }
+
+static void keep_size(Wm *wm, const Panel *p) {
+    if (p->resizable && p->kind >= 0 && p->kind < WM_KINDS) { wm->kept_w[p->kind] = p->rect.w; wm->kept_h[p->kind] = p->rect.h; }
+}
+
 Panel *wm_add(Wm *wm, Panel *p) {
     if (!p) return NULL;
     if (wm->n >= WM_MAX_PANELS) { panel_destroy(p); return NULL; }
+    if (p->resizable && p->kind >= 0 && p->kind < WM_KINDS && wm->kept_w[p->kind] > 0) {
+        p->rect.w = imax(p->min_w, wm->kept_w[p->kind]);
+        p->rect.h = imax(p->min_h, wm->kept_h[p->kind]);
+        if (wm->screen.w > 0) {                              /* it must still fit where it opens */
+            p->rect.w = imax(p->min_w, imin(p->rect.w, wm->screen.w));
+            p->rect.h = imax(p->min_h, imin(p->rect.h, wm->screen.h));
+            p->rect.x = imax(wm->screen.x, imin(p->rect.x, rect_right(wm->screen) - p->rect.w));
+            p->rect.y = imax(wm->screen.y, imin(p->rect.y, rect_bottom(wm->screen) - p->rect.h));
+        }
+    }
     wm->panels[wm->n++] = p;
     return p;
 }
@@ -42,6 +66,8 @@ void wm_remove(Wm *wm, Panel *p) {
     int at = index_of(wm, p);
     if (at < 0) return;
     if (wm->dragging == p) wm->dragging = NULL;
+    if (wm->resizing == p) wm->resizing = NULL;
+    keep_size(wm, p);
     for (int i = at; i + 1 < wm->n; i++) wm->panels[i] = wm->panels[i + 1];
     wm->n--;
     panel_destroy(p);
@@ -68,7 +94,17 @@ void wm_prune(Wm *wm, const void *app) {
     }
 }
 
+/* The grow box: two squares, the small one inside the large, as on the Mac. */
+static void draw_grow_box(Fb *fb, Rect b) {
+    fb_fill(fb, b, FACE);
+    fb_frame(fb, b, BLACK);
+    fb_frame(fb, rect_make(b.x + 3, b.y + 3, 6, 6), BLACK);
+    fb_fill(fb, rect_make(b.x + 6, b.y + 6, 6, 6), WHITE);
+    fb_frame(fb, rect_make(b.x + 6, b.y + 6, 6, 6), BLACK);
+}
+
 void wm_draw(Wm *wm, void *app, Fb *fb, Rect screen) {
+    wm->screen = screen;
     for (int i = 0; i < wm->n; i++) {
         Panel *p = wm->panels[i];
 
@@ -88,6 +124,11 @@ void wm_draw(Wm *wm, void *app, Fb *fb, Rect screen) {
             fb_set_clip(fb, content);
             Pen pen = {fb, content.x, content.y, wm->tips};
             p->draw(p, app, &pen, rect_make(0, 0, content.w, content.h));
+        }
+        if (p->resizable) {
+            fb_reset_clip(fb);
+            draw_grow_box(fb, wm_grow_box(p));
+            if (wm->tips) tips_add(wm->tips, wm_grow_box(p), tip_text(TIP_WIN_GROW));
         }
     }
     fb_reset_clip(fb);
@@ -120,6 +161,13 @@ int wm_mouse_down(Wm *wm, void *app, int x, int y) {
             wm->drag_dy = y - p->rect.y;
             return 1;
         }
+        if (p->resizable && rect_contains(wm_grow_box(p), x, y)) {
+            Rect c = chrome_content(p->rect);
+            wm->resizing = p;
+            wm->drag_dx = rect_right(c) - x;
+            wm->drag_dy = rect_bottom(c) - y;
+            return 1;
+        }
         if (p->mouse_down) {
             int lx, ly;
             local(p, x, y, &lx, &ly);
@@ -131,6 +179,14 @@ int wm_mouse_down(Wm *wm, void *app, int x, int y) {
 }
 
 void wm_mouse_move(Wm *wm, void *app, int x, int y) {
+    if (wm->resizing) {                                      /* the corner follows the pointer, within the screen and above the minimum */
+        Panel *p = wm->resizing;
+        int right = x + wm->drag_dx + 1, bottom = y + wm->drag_dy + 1;     /* the window's own edges: the content is inside the frame */
+        if (wm->screen.w > 0) { right = imin(right, rect_right(wm->screen)); bottom = imin(bottom, rect_bottom(wm->screen)); }
+        p->rect.w = imax(p->min_w, right - p->rect.x);
+        p->rect.h = imax(p->min_h, bottom - p->rect.y);
+        return;
+    }
     if (wm->dragging) {
         wm->dragging->rect.x = x - wm->drag_dx;
         wm->dragging->rect.y = y - wm->drag_dy;
@@ -145,6 +201,7 @@ void wm_mouse_move(Wm *wm, void *app, int x, int y) {
 }
 
 void wm_mouse_up(Wm *wm, void *app, int x, int y) {
+    if (wm->resizing) { keep_size(wm, wm->resizing); wm->resizing = NULL; return; }
     if (wm->dragging) { wm->dragging = NULL; return; }
     Panel *p = wm_top(wm);
     if (p && p->mouse_up) {

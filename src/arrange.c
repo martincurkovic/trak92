@@ -12,7 +12,7 @@
 #define INFO_H 15
 #define HEADER_H 16
 #define SCROLL_W 16
-#define ROW_H 16
+#define ROW_H 16             /* the default track height; see arrange_set_row_height */
 #define TRANSPORT_H 52
 #define BUTTON_W 30
 #define BUTTON_H 24
@@ -24,9 +24,9 @@
 #define COL_CHN 138
 #define NAME_W 170
 
-#define PX_PER_TICK 0.04
+#define PX_PER_TICK_DEFAULT 0.04      /* the zoom steps are in px_zoom_steps; a bar is 76.8 pixels at the default */
 #define DRAG_SLOP 4           /* pixels before a press becomes a drag */
-#define HANDLE_W 7            /* a part's right edge: the upper half loops it, the lower half resizes it */
+#define HANDLE_W 7            /* a part's right edge at the default height: the upper half loops it, the lower half resizes it */
 #define HANDLE_MIN_PART 18    /* narrower parts have no handles */
 
 static int imax(int a, int b) { return a > b ? a : b; }
@@ -66,6 +66,11 @@ static Layout layout(int w, int h) {
 }
 
 /* Ticks to a content x (and back), through the horizontal scroll. */
+static const double TIME_ZOOMS[] = {0.005, 0.01, 0.02, 0.04, 0.08, 0.16, 0.32};
+#define NTIME_ZOOMS ((int)(sizeof TIME_ZOOMS / sizeof *TIME_ZOOMS))
+static double ppt(const Arrange *a) { return a->px_per_tick > 0 ? a->px_per_tick : PX_PER_TICK_DEFAULT; }
+#define PX_PER_TICK ppt(a)
+
 static int x_of(const Arrange *a, int tick) { return NAME_W + (int)floor((tick - a->scroll_tick) * PX_PER_TICK); }
 static int tick_of(const Arrange *a, int lx) {
     double t = a->scroll_tick + (lx - NAME_W) / PX_PER_TICK;
@@ -73,19 +78,26 @@ static int tick_of(const Arrange *a, int lx) {
 }
 static int snap_to(int tick, int grid) { return grid > 0 ? (tick + grid / 2) / grid * grid : tick; }
 
+static const int ROW_HEIGHTS[] = {16, 24, 32, 48, 64};
+#define NROW_HEIGHTS ((int)(sizeof ROW_HEIGHTS / sizeof *ROW_HEIGHTS))
+
+static int row_h(const Arrange *a) { return a->row_h > 0 ? a->row_h : ROW_H; }
+
 static Rect part_rect(const Arrange *a, const Layout *l, const Part *part, int track) {
-    return rect_make(x_of(a, part->start), l->rows.y + (track - a->first_track) * ROW_H + 2,
-                     imax(6, (int)(part->length * PX_PER_TICK)), ROW_H - 4);
+    return rect_make(x_of(a, part->start), l->rows.y + (track - a->first_track) * row_h(a) + 2,
+                     imax(6, (int)(part->length * PX_PER_TICK)), row_h(a) - 4);
 }
 
 /* Which end handle of a part a point is on: 0 none, 1 loop (upper right), 2 resize (lower right). */
+static int handle_w(Rect block) { return imax(HANDLE_W, block.h * 2 / 3); }     /* taller tracks, bigger handles */
+
 static int handle_at(Rect block, int x, int y) {
-    if (block.w < HANDLE_MIN_PART || !rect_contains(block, x, y) || x < rect_right(block) - HANDLE_W) return 0;
+    if (block.w < HANDLE_MIN_PART || !rect_contains(block, x, y) || x < rect_right(block) - handle_w(block)) return 0;
     return y < block.y + block.h / 2 ? 1 : 2;
 }
 
-static Rect arm_box(const Layout *l, int row) { return rect_make(3, l->rows.y + row * ROW_H + (ROW_H - 9) / 2, 9, 9); }
-static Rect mute_box(const Layout *l, int row) { return rect_make(COL_M + 3, l->rows.y + row * ROW_H + (ROW_H - 9) / 2, 9, 9); }
+static Rect arm_box(const Arrange *a, const Layout *l, int row) { return rect_make(3, l->rows.y + row * row_h(a) + (row_h(a) - 9) / 2, 9, 9); }
+static Rect mute_box(const Arrange *a, const Layout *l, int row) { return rect_make(COL_M + 3, l->rows.y + row * row_h(a) + (row_h(a) - 9) / 2, 9, 9); }
 
 /* Channels live on notes, not tracks, so show what the track really plays. */
 static void channel_label(const Track *t, char *out, size_t size) {
@@ -333,8 +345,35 @@ void arrange_step_part(Arrange *a, const Song *song, int delta) {
 
 /* -- the whole window ----------------------------------------------------- */
 
+int arrange_zoom_time(Arrange *a, int delta) {
+    int at = 0;
+    for (int i = 0; i < NTIME_ZOOMS; i++) if (TIME_ZOOMS[i] <= ppt(a) * 1.001) at = i;
+    at += delta < 0 ? -1 : delta > 0 ? 1 : 0;
+    if (at < 0) at = 0;
+    if (at >= NTIME_ZOOMS) at = NTIME_ZOOMS - 1;
+    if (TIME_ZOOMS[at] == ppt(a)) return 0;
+    double centre = a->scroll_tick + a->view_ticks / 2.0;                   /* what is in the middle stays there */
+    a->px_per_tick = TIME_ZOOMS[at];
+    a->view_ticks = imax(1, (int)((a->content.w - SCROLL_W - NAME_W) / a->px_per_tick));
+    a->scroll_tick = imax(0, (int)(centre - a->view_ticks / 2.0));
+    return 1;
+}
+
+int arrange_set_row_height(Arrange *a, int delta) {
+    int at = 0;
+    for (int i = 0; i < NROW_HEIGHTS; i++) if (ROW_HEIGHTS[i] == row_h(a)) at = i;
+    at += delta < 0 ? -1 : delta > 0 ? 1 : 0;
+    if (at < 0) at = 0;
+    if (at >= NROW_HEIGHTS) at = NROW_HEIGHTS - 1;
+    int changed = ROW_HEIGHTS[at] != row_h(a);
+    a->row_h = ROW_HEIGHTS[at];
+    return changed;
+}
+
 void arrange_init(Arrange *a) {
     memset(a, 0, sizeof *a);
+    a->row_h = ROW_H;
+    a->px_per_tick = PX_PER_TICK_DEFAULT;
     a->last_click_track = a->last_click_part = -1;
     a->last_name_track = -1;
     a->selected_part = -1;
@@ -370,7 +409,7 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
     int bar_ticks = song->ppqn * 4, beat = song->ppqn;
     int view_w = l.rows.w;
 
-    a->visible_rows = imax(1, l.rows.h / ROW_H);
+    a->visible_rows = imax(1, l.rows.h / row_h(a));
     a->view_ticks = imax(1, (int)((view_w - NAME_W) / PX_PER_TICK));
     a->snap_ticks = v->snap_ticks;
     if (a->selected >= song->ntracks) a->selected = song->ntracks ? song->ntracks - 1 : 0;
@@ -411,7 +450,9 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         {"A", 4}, {"M", COL_M + 3}, {"C", COL_C + 4}, {"Track", COL_NAME}, {"Chn", COL_CHN + 3}};
     for (int i = 0; i < 5; i++) p_text(p, heads[i].x, l.header.y + 4, heads[i].label, BLACK, 1);
 
-    for (int bar = a->scroll_tick / bar_ticks; ; bar++) {
+    int bar_step = 1;                                                      /* zoomed out: label every 2nd, 4th, 8th... bar */
+    while (bar_ticks * PX_PER_TICK * bar_step < 30 && bar_step < (1 << 20)) bar_step *= 2;
+    for (int bar = a->scroll_tick / bar_ticks / bar_step * bar_step; ; bar += bar_step) {
         int x = x_of(a, bar * bar_ticks);
         if (x >= view_w) break;
         if (x < NAME_W) continue;
@@ -423,7 +464,7 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
     for (int b = a->scroll_tick / beat; ; b++) {
         int x = x_of(a, b * beat);
         if (x >= view_w) break;
-        if (x >= NAME_W && b % 4) p_vline(p, x, rect_bottom(l.header) - 4, 3, BLACK);
+        if (x >= NAME_W && b % 4 && beat * PX_PER_TICK >= 5) p_vline(p, x, rect_bottom(l.header) - 4, 3, BLACK);
     }
 
     /* The locators: flags on the ruler, a bar between them, and while cycling the loop is
@@ -487,25 +528,25 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         int i = a->first_track + row;
         if (i >= song->ntracks) break;
         const Track *t = &song->tracks[i];
-        int y = l.rows.y + row * ROW_H, sel = i == a->selected;
+        int y = l.rows.y + row * row_h(a), rh = row_h(a), sel = i == a->selected;
         uint32_t ink = sel ? WHITE : BLACK;
-        if (sel) p_fill(p, 1, y, NAME_W - 1, ROW_H, BLACK);
+        if (sel) p_fill(p, 1, y, NAME_W - 1, rh, BLACK);
 
-        Rect arm = arm_box(&l, row), mute = mute_box(&l, row);
+        Rect arm = arm_box(a, &l, row), mute = mute_box(a, &l, row);
         p_frame(p, arm, ink);
         if (v->armed && sel) p_fillr(p, rect_inflate(arm, -2, -2), ink);
         p_frame(p, mute, ink);
         if (t->mute) p_fillr(p, rect_inflate(mute, -1, -1), ink);
 
-        if (t->solo) p_text(p, COL_C + 4, y + 4, "S", ink, 1);   /* a soloed track shows an S where the note glyph is */
-        else note_glyph(p, COL_C + 5, y + 3, ink);
+        if (t->solo) p_text(p, COL_C + 4, y + (rh - 8) / 2, "S", ink, 1);   /* a soloed track shows an S where the note glyph is */
+        else note_glyph(p, COL_C + 5, y + (rh - 10) / 2, ink);
         char label[NAME_MAX_LEN + 8], chn[8];
         snprintf(label, sizeof label, "%02d  %s", i + 1, t->name);
         fb_set_clip(fb, rect_clip(c, rect_make(c.x + COL_NAME, c.y, COL_CHN - COL_NAME - 3, c.h)));
-        p_text(p, COL_NAME, y + 4, label, ink, 1);
+        p_text(p, COL_NAME, y + (rh - 8) / 2, label, ink, 1);
         fb_set_clip(fb, c);
         channel_label(t, chn, sizeof chn);
-        p_text(p, COL_CHN + 3, y + 4, chn, ink, 1);
+        p_text(p, COL_CHN + 3, y + (rh - 8) / 2, chn, ink, 1);
 
         fb_set_clip(fb, parts_area);
         for (int j = 0; j < t->nparts; j++) {
@@ -526,9 +567,11 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
                 }
             }
             if (block.w >= HANDLE_MIN_PART) {                                         /* the end handles: hollow loops, solid resizes */
-                p_fillr(p, rect_make(rect_right(block) - HANDLE_W + 1, block.y + 1, 5, 4), WHITE);
-                p_frame(p, rect_make(rect_right(block) - HANDLE_W + 1, block.y + 1, 5, 4), BLACK);
-                p_fill(p, rect_right(block) - HANDLE_W + 1, rect_bottom(block) - 5, 5, 4, BLACK);
+                int hw = handle_w(block), hh = block.h / 2 - 2;
+                Rect top = rect_make(rect_right(block) - hw + 1, block.y + 1, hw - 2, hh);
+                p_fillr(p, top, WHITE);
+                p_frame(p, top, BLACK);
+                p_fill(p, top.x, rect_bottom(block) - 1 - hh, top.w, hh, BLACK);
             }
             if (p->tips) {
                 Rect area = rect_make(NAME_W + 1, l.rows.y, view_w - NAME_W - 1, l.rows.h);
@@ -536,8 +579,9 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
                 snprintf(tip, sizeof tip, "%.40s\n%s", part->name, tip_text(TIP_ARR_PART));
                 pen_tip(p, rect_clip(block, area), tip);
                 if (block.w >= HANDLE_MIN_PART) {                                     /* later regions sit on top of earlier ones */
-                    pen_tip(p, rect_clip(rect_make(rect_right(block) - HANDLE_W, block.y, HANDLE_W, block.h / 2), area), tip_text(TIP_ARR_LOOP));
-                    pen_tip(p, rect_clip(rect_make(rect_right(block) - HANDLE_W, block.y + block.h / 2, HANDLE_W, block.h - block.h / 2), area), tip_text(TIP_ARR_SIZE));
+                    int hw = handle_w(block);
+                    pen_tip(p, rect_clip(rect_make(rect_right(block) - hw, block.y, hw, block.h / 2), area), tip_text(TIP_ARR_LOOP));
+                    pen_tip(p, rect_clip(rect_make(rect_right(block) - hw, block.y + block.h / 2, hw, block.h - block.h / 2), area), tip_text(TIP_ARR_SIZE));
                 }
             }
         }
@@ -547,13 +591,13 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
     /* Live feedback: notes appear as they arrive, before the part exists. */
     int rec_row = a->selected - a->first_track;
     if (v->recording && a->selected < song->ntracks && rec_row >= 0 && rec_row < visible) {
-        int y = l.rows.y + rec_row * ROW_H;
+        int y = l.rows.y + rec_row * row_h(a);
         fb_set_clip(fb, parts_area);
         for (int i = 0; i < v->ncapture; i++) {
             const Event *e = &v->capture[i];
             if ((e->b[0] & 0xF0) != 0x90 || e->len < 3 || e->b[2] == 0) continue;
             int x = x_of(a, e->tick);
-            if (x >= NAME_W && x < view_w) p_fill(p, x, y + 2, 3, ROW_H - 4, BLACK);
+            if (x >= NAME_W && x < view_w) p_fill(p, x, y + 2, 3, row_h(a) - 4, BLACK);
         }
         fb_set_clip(fb, c);
     }
@@ -631,7 +675,7 @@ static ArrangeEvent none_event(void) { return (ArrangeEvent){AR_NONE, 0, 0, 0, 0
 /* The track row under content-local y (may be negative or past the last track). */
 static int row_at(const Arrange *a, const Layout *l, int ly) {
     int d = ly - l->rows.y;
-    return a->first_track + (d >= 0 ? d / ROW_H : -((-d + ROW_H - 1) / ROW_H));
+    return a->first_track + (d >= 0 ? d / row_h(a) : -((-d + row_h(a) - 1) / row_h(a)));
 }
 
 static void scroll_bar_press(Arrange *a, const Song *song, const Layout *l, int vertical, int lx, int ly) {
@@ -694,8 +738,8 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
     for (int row = 0; row < a->visible_rows; row++) {
         int i = a->first_track + row;
         if (i >= song->ntracks) break;
-        if (rect_contains(mute_box(&l, row), lx, ly)) return (ArrangeEvent){AR_TOGGLE_MUTE, i, 0, 0, 0};
-        if (rect_contains(arm_box(&l, row), lx, ly)) {      /* the A box picks the record track */
+        if (rect_contains(mute_box(a, &l, row), lx, ly)) return (ArrangeEvent){AR_TOGGLE_MUTE, i, 0, 0, 0};
+        if (rect_contains(arm_box(a, &l, row), lx, ly)) {      /* the A box picks the record track */
             if (a->selected != i) arrange_select_none(a);
             a->selected = i;
             return none;
@@ -734,7 +778,7 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
                 a->drag_dtick = a->drag_dtrack = 0;
                 return again ? (ArrangeEvent){AR_OPEN_PART, i, j, 0, 0} : none;
             }
-        if (ly >= l.rows.y + row * ROW_H && ly < l.rows.y + (row + 1) * ROW_H && lx < NAME_W) {
+        if (ly >= l.rows.y + row * row_h(a) && ly < l.rows.y + (row + 1) * row_h(a) && lx < NAME_W) {
             double now = clock_now();
             int col = lx >= COL_CHN ? 2 : lx >= COL_NAME - 3 ? 1 : 0;          /* 1: the name, 2: the channel */
             int again = col && a->last_name_track == i && a->last_name_col == col && now - a->last_name_time < 0.4;
