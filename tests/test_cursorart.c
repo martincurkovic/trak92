@@ -12,7 +12,7 @@ int main(void) {
     CHECK(!cursor_art(0, data, mask, &hx, &hy));                    /* the arrow is the system's */
     CHECK(!cursor_art(99, data, mask, &hx, &hy) && !cursor_art(-1, data, mask, &hx, &hy));
 
-    for (int kind = CURSOR_ART_TRIM; kind <= CURSOR_ART_LOOP; kind++) {
+    for (int kind = CURSOR_ART_TRIM; kind <= CURSOR_ART_VSIZE; kind++) {
         CHECK(cursor_art(kind, data, mask, &hx, &hy));
         CHECK(hx >= 0 && hx < CURSOR_SIZE && hy >= 0 && hy < CURSOR_SIZE);
         int black = 0, white = 0, subset = 1, x0 = CURSOR_SIZE, x1 = -1, y0 = CURSOR_SIZE, y1 = -1;
@@ -37,8 +37,16 @@ int main(void) {
         for (int x = 0; x < CURSOR_SIZE; x++) if (bit(data, x, y) != bit(data, CURSOR_SIZE - 1 - x, y)) symmetric = 0;
     CHECK(symmetric);
 
-    /* and the two are different shapes */
+    /* the vertical-resize cursor is symmetrical top to bottom */
     uint8_t other[CURSOR_BYTES], other_mask[CURSOR_BYTES];
+    cursor_art(CURSOR_ART_VSIZE, other, other_mask, &hx, &hy);
+    symmetric = 1;
+    for (int y = 0; y < CURSOR_SIZE; y++)
+        for (int x = 0; x < CURSOR_SIZE; x++) if (bit(other, x, y) != bit(other, x, CURSOR_SIZE - 1 - y)) symmetric = 0;
+    CHECK(symmetric);
+    CHECK(memcmp(data, other, CURSOR_BYTES) != 0);
+
+    /* and the loop one is different from the trim one */
     cursor_art(CURSOR_ART_LOOP, other, other_mask, &hx, &hy);
     CHECK(memcmp(data, other, CURSOR_BYTES) != 0);
     return finish();

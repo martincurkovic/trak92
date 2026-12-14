@@ -21,6 +21,8 @@ void midiout_print_destinations(void);
 int  midiout_last_error(void);
 /* Use the packet-list CoreMIDI calls (what macOS 10.13 to 10.15 has) even where the newer ones exist: for tests. */
 void midiout_force_legacy(int on);
+/* How many messages have been sent: the app watches it change to light its MIDI Out lamp. */
+unsigned long midiout_count(const MidiOut *m);
 
 /* A SinkFn (see scheduler.h) that sends to a MidiOut; pass the MidiOut as ud. */
 void midiout_sink(void *ud, const uint8_t *msg, int len);

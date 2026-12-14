@@ -236,6 +236,8 @@ int app_init(App *app, const AppOptions *options) {
     menu_add_separator(snap);
     menu_add(snap, "Triplet", "", A_SNAP_TRIPLET);
     menu_add(snap, "Dotted", "", A_SNAP_DOTTED);
+    menu_add_separator(snap);
+    menu_add(snap, "Auto (Follows Zoom)", "", A_SNAP_AUTO);
 
     Menu *quant = menubar_add(mb, "Quantize");
     menu_add(quant, "Over Quantize", "Q", A_OVER_QUANTIZE);
@@ -370,7 +372,10 @@ void app_beep_failed(App *app) {
     apply_click(app);
 }
 
+static void poll_midi(App *app);
+
 void app_update(App *app) {
+    poll_midi(app);
     drain_input(app);
     /* While recording, keep going past the end of the song: that is how an empty
      * song gets its first part. */
@@ -401,7 +406,18 @@ void app_update(App *app) {
     }
 }
 
-int app_animating(const App *app) { return app->player.playing; }
+/* The MIDI lamps: each message that goes out or comes in lights its lamp for a short while, however many follow. */
+#define MIDI_LAMP_SECONDS 0.07
+static void poll_midi(App *app) {
+    double now = clock_now();
+    unsigned long out = midiout_count(app->midi), in = midiin_count(app->midi_in);
+    if (out != app->midi_out_seen) { app->midi_out_seen = out; app->midi_out_until = now + MIDI_LAMP_SECONDS; }
+    if (in != app->midi_in_seen) { app->midi_in_seen = in; app->midi_in_until = now + MIDI_LAMP_SECONDS; }
+}
+int app_midi_out_lit(const App *app) { return clock_now() < app->midi_out_until; }
+int app_midi_in_lit(const App *app) { return clock_now() < app->midi_in_until; }
+
+int app_animating(const App *app) { return app->player.playing || app_midi_out_lit(app) || app_midi_in_lit(app); }
 int app_waiting_for_tip(const App *app) { return tips_waiting(&app->tips, clock_now()); }
 
 static void sync_menus(App *app) {
@@ -433,6 +449,7 @@ static void sync_menus(App *app) {
     }
     menubar_set_checked(mb, A_SNAP_TRIPLET, app->snap.triplet);
     menubar_set_checked(mb, A_SNAP_DOTTED, app->snap.dotted);
+    menubar_set_checked(mb, A_SNAP_AUTO, app->snap_auto);
     menubar_set_checked(mb, A_QUANT_TRIPLET, app->quant.triplet);
     menubar_set_checked(mb, A_QUANT_DOTTED, app->quant.dotted);
     menubar_set_checked(mb, A_STRENGTH_25, app->strength == 25);
@@ -515,7 +532,8 @@ void app_draw(App *app, Fb *fb) {
     app->wm.tips = &app->tips;
 
     char snap_label[12], quant_label[12];
-    note_value_name(app->snap, snap_label, sizeof snap_label);
+    if (app->snap_auto) snprintf(snap_label, sizeof snap_label, "Auto");
+    else note_value_name(app->snap, snap_label, sizeof snap_label);
     note_value_name(app->quant, quant_label, sizeof quant_label);
     ArrangeView view = {
         .snap = snap_label, .quant = quant_label,
@@ -525,7 +543,8 @@ void app_draw(App *app, Fb *fb) {
         .counting_in = player_counting_in(&app->player), .cycle = app->cycle,
         .punch_in = app->punch_in, .punch_out = app->punch_out,
         .punch_wait = app->recording && app->record_exact && app->player.playhead < app->record_start,
-        .left = app->left_loc, .right = app->right_loc, .snap_ticks = app_snap_ticks(app),
+        .midi_in_lit = app_midi_in_lit(app), .midi_out_lit = app_midi_out_lit(app),
+        .left = app->left_loc, .right = app->right_loc, .snap_ticks = app_snap_for_zoom(app, app->arrange.px_per_tick),
         .cue = app->cue, .ncue = CUE_POINTS, .tips = &app->tips,
         .tempo_edit = app->editing_tempo ? app->tempo_buf : NULL,
         .capture = app->capture, .ncapture = app->ncapture,
@@ -745,6 +764,14 @@ static void keypad_number(App *app, int n, int store) {
 /* -- snap and quantize -------------------------------------------------------- */
 
 int app_snap_ticks(const App *app) { return note_value_ticks(app->snap, app->song.ppqn); }
+
+#define AUTO_SNAP_MIN_PX 12            /* auto snap never goes finer than this many pixels between steps */
+int app_snap_for_zoom(const App *app, double px_per_tick) {
+    if (!app->snap_auto) return app_snap_ticks(app);
+    int ppqn = app->song.ppqn, best = ppqn * 4;                   /* a whole note, however far out the view is */
+    for (int d = ppqn * 4; d >= 1 && d >= ppqn / 8 && d * px_per_tick >= AUTO_SNAP_MIN_PX; d /= 2) best = d;
+    return best;
+}
 int app_quantize_ticks(const App *app) { return note_value_ticks(app->quant, app->song.ppqn); }
 
 static void toggle_modifier(NoteValue *v, int triplet) {
@@ -2200,8 +2227,9 @@ void app_action(App *app, int action) {
     case A_OVER_QUANTIZE: case A_NOTE_ON_QUANTIZE: case A_ITERATIVE_QUANTIZE: case A_DELETE_DOUBLES:
         quantize(app, action);
         break;
-    case A_SNAP_TRIPLET: toggle_modifier(&app->snap, 1); break;
-    case A_SNAP_DOTTED: toggle_modifier(&app->snap, 0); break;
+    case A_SNAP_TRIPLET: app->snap_auto = 0; toggle_modifier(&app->snap, 1); break;
+    case A_SNAP_DOTTED: app->snap_auto = 0; toggle_modifier(&app->snap, 0); break;
+    case A_SNAP_AUTO: app->snap_auto = !app->snap_auto; break;
     case A_QUANT_TRIPLET: toggle_modifier(&app->quant, 1); break;
     case A_QUANT_DOTTED: toggle_modifier(&app->quant, 0); break;
     case A_EDIT_QUANTIZE: edit_quantize(app); break;
@@ -2230,7 +2258,7 @@ void app_action(App *app, int action) {
         if (action >= A_RECENT0 && action < A_RECENT0 + PREFS_MAX_RECENT) {
             int i = action - A_RECENT0;
             if (i < app->prefs.nrecent) request(app, THEN_OPEN, app->prefs.recent[i]);
-        } else if (action >= A_SNAP_DIV0 && action < A_SNAP_DIV0 + NOTE_VALUE_COUNT) app->snap.division = NOTE_DIVISIONS[action - A_SNAP_DIV0];
+        } else if (action >= A_SNAP_DIV0 && action < A_SNAP_DIV0 + NOTE_VALUE_COUNT) { app->snap.division = NOTE_DIVISIONS[action - A_SNAP_DIV0]; app->snap_auto = 0; }
         else if (action >= A_QUANT_DIV0 && action < A_QUANT_DIV0 + NOTE_VALUE_COUNT) app->quant.division = NOTE_DIVISIONS[action - A_QUANT_DIV0];
         break;
     }

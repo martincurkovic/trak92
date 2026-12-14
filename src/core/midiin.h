@@ -22,6 +22,8 @@ void midiin_close(MidiIn *m);
 void midiin_print_sources(void);
 int  midiin_last_error(void);
 /* Use the packet-list CoreMIDI calls (what macOS 10.13 to 10.15 has) even where the newer ones exist: for tests. */
-void midiin_force_legacy(int on);       /* CoreMIDI status of the last failed open, 0 if none */
+void midiin_force_legacy(int on);
+/* How many messages have arrived: the app watches it change to light its MIDI In lamp. */
+unsigned long midiin_count(const MidiIn *m);       /* CoreMIDI status of the last failed open, 0 if none */
 
 #endif

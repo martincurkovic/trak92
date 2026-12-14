@@ -4,6 +4,7 @@
 #include <CoreMIDI/CoreMIDI.h>
 #include <ctype.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,6 +24,7 @@ struct MidiOut {
     MIDIEndpointRef dest;
     int is_virtual;
     pthread_mutex_t lock;           /* one sender at a time: the dispatcher or the UI (panic) */
+    atomic_ulong sent;              /* messages handed to CoreMIDI so far, for the activity light */
 };
 
 /* CoreMIDI sometimes refuses a new client for a while (-304: the system MIDI
@@ -144,8 +146,11 @@ static void send_legacy(MidiOut *m, const uint8_t *msg, int len) {
     pthread_mutex_unlock(&m->lock);
 }
 
+unsigned long midiout_count(const MidiOut *m) { return m ? atomic_load(&((MidiOut *)m)->sent) : 0; }
+
 void midiout_send(MidiOut *m, const uint8_t *msg, int len) {
     if (!m || len < 2 || len > 3) return;
+    atomic_fetch_add(&m->sent, 1);
     if (g_force_legacy) { send_legacy(m, msg, len); return; }
     if (__builtin_available(macOS 11.0, *)) {
     /* MIDI 1.0 channel voice message in a Universal MIDI Packet: type 2, group 0. */

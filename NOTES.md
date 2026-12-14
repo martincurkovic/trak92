@@ -297,6 +297,8 @@ only deselects). A first click that began a drag, or a third click, does not cou
 a note deletes it, on its ends too, where a drag would have trimmed it. The trim cursor shows over a note's ends (`keyedit_cursor`)
 and a part's left and right edges, and a drag keeps it wherever the pointer goes.
 
+**Snap > Auto** is `app_snap_for_zoom(app, px_per_tick)`: not a stored value but a function of the view's zoom, so Arrange and each Key Edit get their own and nothing is saved or undone. It is off by default (the old behaviour); the finest division is 12 px apart on screen, between a 32nd and a whole note. `app_snap_ticks` stays the plain Snap value, which Drum Edit's step width and List Edit's nudge use because their layouts must not move with Arrange's zoom.
+
 **Trimming a part's start** (`arr_trim_parts`) keeps the end and the content where they are in the song, so the notes move
 within the part by the same amount: what is before the new start is cut (a note across it is shortened), which is the one trim that
 loses data, and it is undoable like everything else; the right end only hides. Looped parts are made real first. Dragging a part
@@ -322,3 +324,10 @@ new Mac, and `test_midiin` runs its loopback with both APIs at each end and mixe
 warning at a 10.13 target, and both slices launch (x86_64 under Rosetta). Not checked: a real Mac running 10.13 to 10.15. PowerPC
 would be a separate port: no current compiler targets it, the code is C11 (`_Static_assert`, atomics in the real-time thread), and
 SDL2 on PPC is community-patched.
+
+**The MIDI lamps** are driven by counters, not events: `midiout_count` / `midiin_count` are atomic message counts in the CoreMIDI layer,
+and `poll_midi` (in `app_update`) lights a lamp for 0.07 s whenever its count has changed, so the dispatcher and the CoreMIDI callback
+do nothing extra. `app_animating` is true while a lamp is lit so it is repainted and turned off again, and while a MIDI port is open
+the main loop wakes every 40 ms (it repaints only on activity, or every half second as before) so the lamp comes on with the message.
+Messages sent to a sink the app was not given by the platform (tests' capture sinks) are not counted.
+

@@ -4,7 +4,7 @@
  *   miditrak --midi NAME                   send to the destination matching NAME
  *   miditrak --midi-in NAME                record from the source matching NAME
  *   miditrak --list-midi                   list MIDI destinations and sources, then exit
- *   miditrak --shot out.bmp [WxH] [N] [key] [drum] [list] [open] [save] [ask] [metro] [prefs] [master] [punch] [inspector] [tempo] [sig] [position] [partinfo] [drumsound] [tall] [zoomin] [zoomout] [selpart] [keyzoom] [hover=X,Y]
+ *   miditrak --shot out.bmp [WxH] [N] [key] [drum] [list] [open] [save] [ask] [metro] [prefs] [master] [punch] [inspector] [tempo] [sig] [position] [partinfo] [drumsound] [tall] [zoomin] [zoomout] [autosnap] [selpart] [keyzoom] [hover=X,Y]
  *                                           render one frame to a BMP, no window: size, menu N open,
  *                                           windows opened first (editors, file dialogs, the unsaved-changes alert)
  *   miditrak --bench                       time drawing, presenting and live-resize steps */
@@ -84,6 +84,7 @@ static int shot(const char *file, const char *path, int w, int h, int menu, int 
         app.song.tracks[2].parts[0].mute = 1;
         arrange_select(&app.arrange, (PartRef[]){{0, 0}, {2, 0}}, 2);
     }
+    if (editors & 2097152) { app_action(&app, A_SNAP_AUTO); app_action(&app, A_ZOOM_IN); app_action(&app, A_ZOOM_IN); app_draw(&app, &fb); }   /* autosnap: Auto, zoomed in twice */
     if (editors & 128) { app_action(&app, A_ZOOM_IN); app_draw(&app, &fb); }            /* zoomin: twice as wide */
     if (editors & 1) app_open_key_edit(&app, app.arrange.selected, 0);
     if (editors & 2) app_open_drum_edit(&app, app.song.ntracks > 3 ? 3 : 0, 0);
@@ -190,6 +191,7 @@ int main(int argc, char **argv) {
                 else if (strcmp(argv[j], "punch") == 0) editors |= 4096;
                 else if (strcmp(argv[j], "inspector") == 0) editors |= 8192;
                 else if (strcmp(argv[j], "zoomout") == 0) editors |= 524288;
+                else if (strcmp(argv[j], "autosnap") == 0) editors |= 2097152;
                 else if (strcmp(argv[j], "selpart") == 0) editors |= 1048576;
                 else if (strcmp(argv[j], "tempo") == 0) editors |= 16384;
                 else if (strcmp(argv[j], "sig") == 0) editors |= 32768;
@@ -244,8 +246,8 @@ int main(int argc, char **argv) {
     }
 
     /* The pointer shapes for the ends of a part: the arrow is the system's, the others are drawn in cursorart.c. */
-    _Static_assert(ARR_CURSOR_TRIM == CURSOR_ART_TRIM && ARR_CURSOR_LOOP == CURSOR_ART_LOOP, "cursor kinds line up");
-    SDL_Cursor *cursors[ARR_CURSORS] = {SDL_GetDefaultCursor(), NULL, NULL};
+    _Static_assert(ARR_CURSOR_TRIM == CURSOR_ART_TRIM && ARR_CURSOR_LOOP == CURSOR_ART_LOOP && ARR_CURSOR_VSIZE == CURSOR_ART_VSIZE, "cursor kinds line up");
+    SDL_Cursor *cursors[ARR_CURSORS] = {SDL_GetDefaultCursor()};
     for (int kind = 1; kind < ARR_CURSORS; kind++) {
         uint8_t data[CURSOR_BYTES], mask[CURSOR_BYTES];
         int hx, hy;
@@ -253,6 +255,7 @@ int main(int argc, char **argv) {
         if (!cursors[kind]) cursors[kind] = cursors[0];             /* no custom cursors here: the arrow will do */
     }
     int cursor_shown = ARR_CURSOR_ARROW;
+    double last_draw = 0;                                           /* idle, the screen is still repainted twice a second */
 
     while (app.running) {
         SDL_Event e;
@@ -260,7 +263,8 @@ int main(int argc, char **argv) {
         /* While the song plays the playhead moves, so wake often; while a button is held a drag may
          * scroll at an edge, so wake fairly often; otherwise twice a second keeps the clock honest. */
         int wait = app_animating(&app) ? 16 : (app_waiting_for_tip(&app) || app.mouse_down) ? 60 : 500;
-        if (!SDL_WaitEventTimeout(&e, wait)) dirty = 1;
+        if ((app.midi || app.midi_in) && wait > 40) wait = 40;       /* so the MIDI lamps come on when a message does */
+        if (!SDL_WaitEventTimeout(&e, wait)) dirty = clock_now() - last_draw >= 0.5;
         else do {
             dirty = 1;
             int lx, ly;
@@ -313,6 +317,7 @@ int main(int argc, char **argv) {
         if (dirty || app_animating(&app)) {
             app_draw(&app, &screen.fb);
             screen_present(&screen);
+            last_draw = clock_now();
         }
     }
 

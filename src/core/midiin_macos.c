@@ -24,6 +24,7 @@ struct MidiIn {
     Inbox *inbox;
     _Atomic(SinkFn) thru;
     void *_Atomic thru_ud;
+    atomic_ulong received;          /* messages that arrived so far, for the activity light */
 };
 
 /* The packet's host-time stamp, converted to our clock: when the player actually
@@ -42,6 +43,7 @@ static double arrival_time(MIDITimeStamp stamp) {
  * else (system messages, clock, sysex) is skipped. */
 static void deliver(MidiIn *m, double t, uint8_t status, uint8_t d1, uint8_t d2, int len) {
     uint8_t msg[3] = {status, d1, d2};
+    atomic_fetch_add(&m->received, 1);
     inbox_push(m->inbox, t, msg, len);
     SinkFn thru = atomic_load(&m->thru);
     if (thru) thru(atomic_load(&m->thru_ud), msg, len);
@@ -80,6 +82,7 @@ static void handle(MidiIn *m, const MIDIEventList *list) {
             int two = (status & 0xF0) == 0xC0 || (status & 0xF0) == 0xD0;
             uint8_t msg[3] = {status, (uint8_t)((word >> 8) & 0x7F), (uint8_t)(word & 0x7F)};
             int len = two ? 2 : 3;
+            atomic_fetch_add(&m->received, 1);
             inbox_push(m->inbox, t, msg, len);
             SinkFn thru = atomic_load(&m->thru);
             if (thru) thru(atomic_load(&m->thru_ud), msg, len);
@@ -212,6 +215,8 @@ MidiIn *midiin_open_port(const char *match, Inbox *inbox) {
     }
     return m;
 }
+
+unsigned long midiin_count(const MidiIn *m) { return m ? atomic_load(&((MidiIn *)m)->received) : 0; }
 
 void midiin_set_thru(MidiIn *m, SinkFn sink, void *ud) {
     if (!m) return;

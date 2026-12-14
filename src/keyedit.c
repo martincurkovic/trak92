@@ -58,6 +58,10 @@ static int ticks_in(const KeyEdit *k, int w) { return imax(1, (int)((w - KEY_W -
 
 /* The velocity lane: bars under the grid, one per note, at the note's start. */
 static Rect lane_rect(const KeyEdit *k, int w, int h) { return rect_make(KEY_W, h - KEY_SCROLL - lane_h(k), w - KEY_W - KEY_SCROLL, lane_h(k)); }
+/* The strip along the lane's top edge that is dragged to resize it. */
+static int on_lane_grip(const KeyEdit *k, int w, int h, int x, int y) {
+    return x >= 0 && x < w - KEY_SCROLL && y >= h - KEY_SCROLL - lane_h(k) - 1 && y < h - KEY_SCROLL - lane_h(k) + 3;
+}
 static int bar_px(const KeyEdit *k, int velocity) { return velocity * (lane_h(k) - 8) / 127; }
 static int velocity_at(const KeyEdit *k, int h, int y) {                       /* the velocity a click at y stands for */
     int bottom = h - KEY_SCROLL - 2;
@@ -206,7 +210,7 @@ static void drag_move(App *app, KeyEdit *k, int x, int y) {
     Part *part = part_of(app, k);
     if (!part || part->nnotes != k->norig) { end_drag(k); return; }
     const Note *g = &k->orig[k->grab_note];
-    int snap = app_snap_ticks(app);
+    int snap = app_snap_for_zoom(app, ppt(k));
     int dtick = editing_snap(tick_at(k, x) - k->grab_tick, snap) - g->tick;
     int dpitch = pitch_at(k, y) - k->grab_pitch - g->pitch;
     int min_tick = k->orig[k->drag_idx[0]].tick, min_pitch = 127, max_pitch = 0;
@@ -243,7 +247,7 @@ static void drag_trim_start(App *app, KeyEdit *k, int x) {
     Part *part = part_of(app, k);
     if (!part || part->nnotes != k->norig) { end_drag(k); return; }
     const Note *g = &k->orig[k->grab_note];
-    int snap = app_snap_ticks(app);
+    int snap = app_snap_for_zoom(app, ppt(k));
     int dstart = editing_snap(tick_at(k, x), snap) - g->tick;
     int min_tick = g->tick, min_length = g->length;
     for (int i = 0; i < k->ndrag; i++) {
@@ -277,7 +281,7 @@ static void drag_resize(App *app, KeyEdit *k, int x) {
     Part *part = part_of(app, k);
     if (!part || part->nnotes != k->norig) { end_drag(k); return; }
     const Note *g = &k->orig[k->grab_note];
-    int snap = app_snap_ticks(app);
+    int snap = app_snap_for_zoom(app, ppt(k));
     int length = editing_snap(tick_at(k, x), snap) - g->tick;
     int shortest = imin(snap, g->length);                            /* never shorter than a step, unless it began so */
     if (length < shortest) length = shortest;
@@ -316,6 +320,58 @@ static void drag_velocity(App *app, KeyEdit *k, int h, int y) {
     }
     for (int i = 0; i < k->ndrag; i++)
         part->notes[k->drag_idx[i]].velocity = (uint8_t)imax(1, imin(127, k->orig[k->drag_idx[i]].velocity + delta));
+}
+
+/* The lane's two drawing tools, both on Alt: freehand (every bar the pointer crosses takes the height under it) and, with Shift as
+ * well, a straight slope from where the button went down to the pointer (every bar between takes its place on the line). They act
+ * on all the notes in reach, not only the selected ones, and a stroke is one undo step. */
+static int bar_x(const KeyEdit *k, const Note *n) { return keyedit_note_rect(k, n).x + 1; }
+
+static void set_velocities(App *app, KeyEdit *k, const int *want) {      /* want[i] for every note, or 0 to leave it */
+    Part *part = part_of(app, k);
+    if (!part || part->nnotes != k->norig) { end_drag(k); return; }
+    int changed = 0;
+    for (int i = 0; i < part->nnotes; i++) if (want[i] && part->notes[i].velocity != want[i]) changed = 1;
+    if (!changed) return;
+    if (!k->drag_pushed) {
+        if (!app_push_undo(app)) return;
+        k->drag_pushed = 1;
+        part = part_of(app, k);
+    }
+    for (int i = 0; i < part->nnotes; i++) if (want[i]) part->notes[i].velocity = (uint8_t)want[i];
+}
+
+static void drag_pencil(App *app, KeyEdit *k, int h, int x, int y) {
+    Part *part = part_of(app, k);
+    if (!part || part->nnotes != k->norig) { end_drag(k); return; }
+    int *want = calloc((size_t)(part->nnotes > 0 ? part->nnotes : 1), sizeof *want);
+    if (!want) return;
+    int x0 = k->pen_x, y0 = k->pen_y, lo = imin(x0, x), hi = imax(x0, x);
+    for (int i = 0; i < part->nnotes; i++) {
+        int bx = bar_x(k, &part->notes[i]);
+        if (bx < KEY_W || bx < lo || bx > hi) continue;
+        int at = x == x0 ? y : y0 + (int)lround((double)(bx - x0) * (y - y0) / (x - x0));
+        want[i] = velocity_at(k, h, at);
+    }
+    set_velocities(app, k, want);
+    free(want);
+    k->pen_x = x;
+    k->pen_y = y;
+}
+
+static void drag_slope(App *app, KeyEdit *k, int h, int x, int y) {
+    Part *part = part_of(app, k);
+    if (!part || part->nnotes != k->norig) { end_drag(k); return; }
+    int *want = calloc((size_t)(part->nnotes > 0 ? part->nnotes : 1), sizeof *want);
+    if (!want) return;
+    int x0 = k->press_x, y0 = k->press_y, lo = imin(x0, x), hi = imax(x0, x);
+    for (int i = 0; i < part->nnotes; i++) {
+        int bx = bar_x(k, &part->notes[i]);
+        if (bx < KEY_W || bx < lo || bx > hi) want[i] = k->orig[i].velocity;        /* out of reach: as it was */
+        else want[i] = velocity_at(k, h, x == x0 ? y : y0 + (int)lround((double)(bx - x0) * (y - y0) / (x - x0)));
+    }
+    set_velocities(app, k, want);
+    free(want);
 }
 
 static void update_band(KeyEdit *k, const Part *part, int x, int y) {
@@ -481,7 +537,6 @@ static void draw_lane(App *app, KeyEdit *k, const Part *part, Pen *pen, int w, i
     static const int guides[] = {64, 127};                     /* dotted lines at half and full velocity */
     for (int g = 0; g < 2; g++)
         for (int x = KEY_W + 2; x < w - KEY_SCROLL; x += 6) pen_pixel(pen, x, lane.y + lane.h - 2 - bar_px(k, guides[g]), BLACK);
-    (void)app;
     for (int i = 0; i < part->nnotes; i++) {
         Rect r = keyedit_note_rect(k, &part->notes[i]);
         if (r.x < KEY_W || r.x + 3 >= w - KEY_SCROLL) continue;
@@ -491,6 +546,31 @@ static void draw_lane(App *app, KeyEdit *k, const Part *part, Pen *pen, int w, i
             pen_frame(pen, rect_make(r.x, by, 3, bh), BLACK);
         } else {
             pen_fill(pen, r.x, by, 3, bh, BLACK);
+        }
+    }
+
+    /* The grip on the lane's top edge shows while the pointer is over it, or being dragged. */
+    int over = on_lane_grip(k, w, h, app->mouse_x - pen->ox, app->mouse_y - pen->oy) && !wm_modal(&app->wm);
+    if (over || k->drag == KD_LANE_SIZE) {
+        int gx = (KEY_W + w - KEY_SCROLL) / 2 - 12;
+        pen_fill(pen, gx - 3, lane.y - 3, 30, 7, WHITE);
+        pen_frame(pen, rect_make(gx - 3, lane.y - 3, 30, 7), BLACK);
+        for (int line = 0; line < 3; line++) pen_hline(pen, gx, lane.y - 2 + line * 2, 24, BLACK);
+    }
+
+    /* The slope being drawn (Alt+Shift): where it began, where it ends, and a dotted line between, so the ramp can be seen. */
+    if (k->drag == KD_SLOPE) {
+        int x0 = k->press_x, y0 = k->press_y, x1 = k->last_x, y1 = k->last_y;
+        int n = imax(abs(x1 - x0), abs(y1 - y0));
+        for (int i = 0; i <= n; i += 3) {
+            int x = x0 + (n ? (int)lround((double)(x1 - x0) * i / n) : 0), y = y0 + (n ? (int)lround((double)(y1 - y0) * i / n) : 0);
+            if (x >= KEY_W && x < w - KEY_SCROLL && y > lane.y && y < lane.y + lane.h) pen_fill(pen, x, y, 2, 2, BLACK);
+        }
+        for (int e = 0; e < 2; e++) {                                  /* the two ends: a black square in a white frame */
+            int x = e ? x1 : x0, y = e ? y1 : y0;
+            int cy = imax(lane.y + 3, imin(lane.y + lane.h - 3, y));
+            pen_fill(pen, x - 3, cy - 3, 7, 7, WHITE);
+            pen_fill(pen, x - 2, cy - 2, 5, 5, BLACK);
         }
     }
 }
@@ -595,18 +675,23 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
         if (pitch < 0) break;
         int y = KEY_TOP + row * row_h(k), pc = pitch % 12;
         if (y + row_h(k) > grid_h + 1) break;
-        if (pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10)
-            pen_fill(pen, 0, y, KEY_W - 14, row_h(k) - 1, BLACK);
+        int pressed = k->drag == KD_PREVIEW && pitch == k->preview_pitch;      /* the key being held goes grey, so it can be seen sounding */
+        if (pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10) {
+            pen_fill(pen, 0, y, KEY_W - 14, row_h(k) - 1, pressed ? FACE : BLACK);
+            if (pressed) pen_frame(pen, rect_make(0, y, KEY_W - 14, row_h(k) - 1), BLACK);
+        } else if (pressed) {
+            pen_fill(pen, 0, y, KEY_W, row_h(k) - 1, FACE);
+        }
         pen_hline(pen, 0, y + row_h(k) - 1, w - KEY_SCROLL, BLACK);
         if (pc == 0) {
             char label[8];
             snprintf(label, sizeof label, "C%d", pitch / 12 - 1);
-            pen_text_small(pen, KEY_W - 13, y + 2, label, BLACK);
+            pen_text_small(pen, KEY_W - 13, y + 2, label, BLACK);           /* still readable on the grey */
         }
     }
     pen_vline(pen, KEY_W, KEY_TOP, grid_h - KEY_TOP, BLACK);
 
-    int grid_w = w - KEY_SCROLL, snap_ticks = app_snap_ticks(app);
+    int grid_w = w - KEY_SCROLL, snap_ticks = app_snap_for_zoom(app, ppt(k));
     if ((int)(snap_ticks * ppt(k)) >= 4)                     /* the snap grid, dotted, when it is wide enough to read */
         for (int tick = k->first_tick / snap_ticks * snap_ticks;; tick += snap_ticks) {
             int x = KEY_W + (int)floor((tick - k->first_tick) * ppt(k));
@@ -689,12 +774,14 @@ static int edge_at(const KeyEdit *k, const Part *part, int hit, int x) {
 
 int keyedit_cursor(const Panel *p, const App *app, int x, int y) {
     const KeyEdit *k = p->data;
+    if (k->drag == KD_LANE_SIZE) return ARR_CURSOR_VSIZE;
     if (k->drag == KD_RESIZE || k->drag == KD_TRIMSTART) return ARR_CURSOR_TRIM;
     if (k->drag != KD_NONE) return ARR_CURSOR_ARROW;
     const Part *part = part_of((App *)app, k);
     if (!part) return ARR_CURSOR_ARROW;
     Rect c = chrome_content(p->rect);
     int lx = x - c.x, ly = y - c.y;
+    if (on_lane_grip(k, c.w, c.h, lx, ly)) return ARR_CURSOR_VSIZE;
     if (lx < KEY_W || ly < KEY_TOP || lx >= c.w - KEY_SCROLL || ly >= c.h - KEY_SCROLL - lane_h(k)) return ARR_CURSOR_ARROW;
     int hit = note_under(k, part, lx, ly);
     return hit >= 0 && edge_at(k, part, hit, lx) ? ARR_CURSOR_TRIM : ARR_CURSOR_ARROW;
@@ -736,8 +823,16 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
     k->edit_field = -1;                                        /* a click anywhere else abandons what was being typed */
     if (y < KEY_TOP) return 1;                                 /* the ruler only shows time: a press there does nothing */
     if (rect_contains(vbar_rect(k, w, h), x, y) || rect_contains(hbar_rect(w, h), x, y)) { scroll_press(p, app, k, part, x, y); return 1; }
-    if (y >= h - KEY_SCROLL - lane_h(k) - 1 && y < h - KEY_SCROLL - lane_h(k) + 3 && x < w - KEY_SCROLL) {   /* the lane's top edge: drag it to resize */
+    if (on_lane_grip(k, w, h, x, y)) {                        /* the lane's top edge: drag it to resize */
         k->drag = KD_LANE_SIZE;
+        return 1;
+    }
+    if ((app->mods & MOD_ALT) && rect_contains(lane_rect(k, w, h), x, y)) {      /* Alt: the pencil; Alt and Shift: the slope */
+        if (!begin_drag(p, k, part, (app->mods & MOD_SHIFT) ? KD_SLOPE : KD_PENCIL, -1)) return 1;
+        k->press_x = k->pen_x = x;
+        k->press_y = k->pen_y = y;
+        if (k->drag == KD_PENCIL) drag_pencil(app, k, h, x, y);
+        else drag_slope(app, k, h, x, y);
         return 1;
     }
     if (rect_contains(lane_rect(k, w, h), x, y)) {                /* the velocity lane: grab the bar(s) under the pointer */
@@ -817,6 +912,8 @@ static void mouse_move(Panel *p, void *vapp, int x, int y) {
     case KD_MOVE: drag_move(app, k, x, y); break;
     case KD_RESIZE: drag_resize(app, k, x); break;
     case KD_TRIMSTART: drag_trim_start(app, k, x); break;
+    case KD_PENCIL: { int w, h; content_size(p, &w, &h); drag_pencil(app, k, h, x, y); break; }
+    case KD_SLOPE: { int w, h; content_size(p, &w, &h); drag_slope(app, k, h, x, y); break; }
     case KD_LANE_SIZE: {
         int w, h;
         content_size(p, &w, &h);
@@ -846,7 +943,7 @@ static void mouse_up(Panel *p, void *vapp, int x, int y) {
     Part *part = part_of(app, k);
     if (k->drag == KD_PENDING && part) {                      /* an ordinary click on empty grid */
         if (k->double_click) {                                /* the second of two: draw a note */
-            int snap = app_snap_ticks(app);
+            int snap = app_snap_for_zoom(app, ppt(k));
             int tick = editing_snap(tick_at(k, x), snap), pitch = pitch_at(k, y);
             if (app_push_undo(app)) {
                 part = part_of(app, k);
@@ -990,7 +1087,7 @@ static int key_down(Panel *p, void *vapp, int key, int mods) {
         break;
     case SDLK_LEFT:
     case SDLK_RIGHT:
-        EDIT(app, editing_nudge(part_of(app, k), key == SDLK_RIGHT ? app_snap_ticks(app) : -app_snap_ticks(app), idx, n));
+        EDIT(app, editing_nudge(part_of(app, k), key == SDLK_RIGHT ? app_snap_for_zoom(app, ppt(k)) : -app_snap_for_zoom(app, ppt(k)), idx, n));
         break;
     case SDLK_ESCAPE:
         clear_selection(k);

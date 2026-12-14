@@ -37,7 +37,7 @@ int editor_edits(const Panel *p, int track, int part);
 #define KEY_LANE_H 44            /* the velocity lane under the grid */
 #define KEY_PX_PER_TICK 0.08     /* the default horizontal zoom; see keyedit_zoom */
 
-typedef enum { KD_NONE, KD_PENDING, KD_BAND, KD_MOVE, KD_RESIZE, KD_TRIMSTART, KD_PREVIEW, KD_LANE_SIZE, KD_VELOCITY, KD_VTHUMB, KD_HTHUMB } KeyDrag;
+typedef enum { KD_NONE, KD_PENDING, KD_BAND, KD_MOVE, KD_RESIZE, KD_TRIMSTART, KD_PREVIEW, KD_LANE_SIZE, KD_PENCIL, KD_SLOPE, KD_VELOCITY, KD_VTHUMB, KD_HTHUMB } KeyDrag;
 
 /* The fields of the info strip that can be typed into. */
 enum { KF_LENGTH, KF_PITCH, KF_VELOCITY, KF_COUNT };
@@ -55,6 +55,7 @@ typedef struct {
 
     KeyDrag drag;                /* what the mouse is doing */
     int preview_pitch;           /* KD_PREVIEW: the key held down */
+    int pen_x, pen_y;            /* KD_PENCIL: where the pointer was, so a fast drag still sets every bar it crossed */
     int lane_h;                  /* the velocity lane's height, dragged by its top edge (0: KEY_LANE_H) */
     int grab_note, grab_tick, grab_pitch;   /* MOVE / RESIZE: the note held, and where in it */
     int drag_pushed;             /* an undo step was recorded for this drag */

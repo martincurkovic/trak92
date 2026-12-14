@@ -33,6 +33,7 @@
 #define HANDLE_W 7            /* a part's right edge at the default height: the upper half loops it, the lower half resizes it */
 #define START_EDGE_W 4        /* the left edge of a part, the whole height, trims its start */
 #define FLAG_GRAB 6           /* a press this close to a locator's flag takes hold of it (pixels, on the side the flag points) */
+#define SUBDIV_MIN_PX 8       /* snap divisions are drawn in the grid when they are at least this far apart */
 #define HANDLE_MIN_PART 18    /* narrower parts have no handles */
 
 static int imax(int a, int b) { return a > b ? a : b; }
@@ -170,6 +171,15 @@ static void draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t) {
     p_hline(p, t.x, t.y, t.w, BLACK);
 
     int y = t.y + 9, x = t.x + 8;
+    /* The MIDI lamps, one above the other: a small square that is black while a message is going through, and its name. */
+    for (int i = 0; i < 2; i++) {
+        int lit = i == 0 ? v->midi_in_lit : v->midi_out_lit, ly = y + 1 + i * 12;
+        p_fillr(p, rect_make(x, ly, 8, 8), lit ? BLACK : WHITE);
+        p_frame(p, rect_make(x, ly, 8, 8), BLACK);
+        pen_text_small(p, x + 12, ly + 1, i == 0 ? "IN" : "OUT", BLACK);
+        pen_tip(p, rect_make(x, ly - 1, 30, 10), tip_text(i == 0 ? TIP_MIDI_IN : TIP_MIDI_OUT));
+    }
+    x += 34;
     for (int i = 0; i < BTN_CLICK; i++) {
         Rect box = rect_make(x, y, BUTTON_W, BUTTON_H);
         int on = (i == BTN_PLAY && v->playing) || (i == BTN_RECORD && v->armed) || a->pressed == i;
@@ -640,6 +650,16 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
                 if (x <= NAME_W) continue;
                 for (int y = l.rows.y + 1; y < rect_bottom(l.rows); y += 4) pen_pixel(p, x, y, BLACK);
             }
+            /* Zoomed in far enough, the divisions the mouse snaps to show too, fainter than the beats (a pixel in eight). */
+            int step = a->snap_ticks;
+            if (step > 0 && step < bp.beat_ticks && step * PX_PER_TICK >= SUBDIV_MIN_PX)
+                for (int t = step; t < bp.bar_ticks; t += step) {
+                    if (t % bp.beat_ticks == 0) continue;
+                    int x = x_of(a, start + t);
+                    if (x >= view_w) break;
+                    if (x <= NAME_W) continue;
+                    for (int y = l.rows.y + 2; y < rect_bottom(l.rows); y += 8) pen_pixel(p, x, y, BLACK);
+                }
         }
     for (int bar = first.bar / bar_step * bar_step; ; bar += bar_step) {
         int x = x_of(a, song_bar_start(song, bar));

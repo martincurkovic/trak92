@@ -33,7 +33,7 @@ enum {
 
 /* Snap and Quantize: a division is A_*_DIV0 + the index into NOTE_DIVISIONS. */
 enum {
-    A_SNAP_DIV0 = 100, A_SNAP_TRIPLET = 107, A_SNAP_DOTTED,
+    A_SNAP_DIV0 = 100, A_SNAP_TRIPLET = 107, A_SNAP_DOTTED, A_SNAP_AUTO,
     A_QUANT_DIV0 = 110, A_QUANT_TRIPLET = 117, A_QUANT_DOTTED,
     A_OVER_QUANTIZE = 120, A_NOTE_ON_QUANTIZE, A_ITERATIVE_QUANTIZE, A_DELETE_DOUBLES,
     A_STRENGTH_25 = 130, A_STRENGTH_50, A_STRENGTH_75, A_STRENGTH_100, A_EDIT_QUANTIZE,
@@ -123,6 +123,9 @@ typedef struct App {
     int prompt_track, prompt_part;
     int prompt_pitch, prompt_tick;   /* a drum sound's input note, and a hit's position, for the drum prompts */
     NoteValue snap;             /* where the mouse puts notes in the editors */
+    unsigned long midi_out_seen, midi_in_seen;   /* the message counts last looked at; a change lights the lamp for a moment */
+    double midi_out_until, midi_in_until;
+    int snap_auto;              /* Snap > Auto: instead, the finest division the zoom leaves room for (see app_snap_for_zoom) */
     NoteValue quant;            /* what Q and the other quantize functions move notes to */
     int strength;               /* Iterative Quantize: percent of the way to move */
     int dont_quantize;          /* Iterative Quantize: leave notes this close (ticks) to a line alone */
@@ -174,7 +177,14 @@ void app_open_file(App *app, const char *path);
 void app_set_beep(App *app, SinkFn sink, void (*set_pitches)(void *ud, int accent_hz, int normal_hz), void *ud);
 void app_beep_failed(App *app);
 
+/* 1 while the MIDI Out / In lamp in the transport bar is lit (a message went out / came in a moment ago). */
+int  app_midi_out_lit(const App *app);
+int  app_midi_in_lit(const App *app);
 int  app_snap_ticks(const App *app);
+/* What the mouse snaps to in a view that shows `px_per_tick`: the Snap value, or with Snap > Auto the finest division (down to a
+ * 32nd note, up to a whole note) whose steps are still wide enough on screen to tell apart. Arrange and Key Edit use this, each
+ * with its own zoom; Drum Edit's steps and the nudge keys in List Edit use app_snap_ticks, which Auto does not change. */
+int  app_snap_for_zoom(const App *app, double px_per_tick);
 int  app_quantize_ticks(const App *app);
 
 /* Undo support for editors. app_push_undo snapshots the song before an edit; if the

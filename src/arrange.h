@@ -37,6 +37,7 @@ typedef struct {
     int punch_in, punch_out;    /* recording starts at the left locator / ends at the right one */
     int punch_wait;         /* a punched take is armed and the song has not reached its start yet */
     int left, right;        /* locators, in ticks */
+    int midi_in_lit, midi_out_lit;   /* the lamps at the left of the transport bar */
     const char *snap, *quant;   /* "1/16", "1/8T": shown in the info strip */
     struct Tips *tips;      /* where to register hover help, or NULL */
     const int *cue;         /* cue points in ticks, -1 where unset (CUE_POINTS of them), or NULL */
@@ -111,7 +112,7 @@ ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y);
 /* The pointer's shape over Arrange at (x, y): the arrow, or, over the right end of a part, the trim cursor (the lower
  * half: drag to change the part's length) or the loop cursor (the upper half: drag to repeat it). While such a drag is
  * under way it keeps its cursor wherever the pointer goes. There are no handles drawn on a part: this is how they show. */
-enum { ARR_CURSOR_ARROW = 0, ARR_CURSOR_TRIM, ARR_CURSOR_LOOP, ARR_CURSORS };
+enum { ARR_CURSOR_ARROW = 0, ARR_CURSOR_TRIM, ARR_CURSOR_LOOP, ARR_CURSOR_VSIZE, ARR_CURSORS };
 int arrange_cursor(const Arrange *a, const Song *song, int x, int y);
 /* Returns AR_MOVE_PARTS, AR_RESIZE_PARTS or AR_LOOP_PARTS when a drag of parts is dropped somewhere new. */
 ArrangeEvent arrange_mouse_up(Arrange *a, int mods);

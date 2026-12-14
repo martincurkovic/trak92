@@ -41,12 +41,31 @@ static const char *const LOOP[CURSOR_SIZE] = {          /* a circular arrow: dra
     "................",
 };
 
+static const char *const VSIZE[CURSOR_SIZE] = {         /* a bar with an arrow above and below: drag an edge up or down */
+    "................",
+    "................",
+    ".......##.......",
+    "......####......",
+    ".....######.....",
+    ".......##.......",
+    "................",
+    "..############..",
+    "..############..",
+    "................",
+    ".......##.......",
+    ".....######.....",
+    "......####......",
+    ".......##.......",
+    "................",
+    "................",
+};
+
 static int black(const char *const *art, int x, int y) {
     return x >= 0 && y >= 0 && x < CURSOR_SIZE && y < CURSOR_SIZE && art[y][x] == '#';
 }
 
 int cursor_art(int kind, uint8_t data[CURSOR_BYTES], uint8_t mask[CURSOR_BYTES], int *hot_x, int *hot_y) {
-    const char *const *art = kind == CURSOR_ART_TRIM ? TRIM : kind == CURSOR_ART_LOOP ? LOOP : NULL;
+    const char *const *art = kind == CURSOR_ART_TRIM ? TRIM : kind == CURSOR_ART_LOOP ? LOOP : kind == CURSOR_ART_VSIZE ? VSIZE : NULL;
     if (!art) return 0;
     memset(data, 0, CURSOR_BYTES);
     memset(mask, 0, CURSOR_BYTES);
@@ -61,6 +80,6 @@ int cursor_art(int kind, uint8_t data[CURSOR_BYTES], uint8_t mask[CURSOR_BYTES],
             if (ink) data[at] |= (uint8_t)bit;                  /* ...and black, or else white */
         }
     *hot_x = 7;
-    *hot_y = kind == CURSOR_ART_TRIM ? 7 : 8;
+    *hot_y = kind == CURSOR_ART_LOOP ? 8 : 7;
     return 1;
 }

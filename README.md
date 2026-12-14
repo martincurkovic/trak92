@@ -101,6 +101,10 @@ They are in the Edit and Structure menus; items that cannot apply are dimmed. Ev
 step, and none does anything while recording. A structure change closes open Key and Drum Edit windows,
 since they find their part by position; List Edit stays open.
 
+**MIDI lamps:** two small lamps, **IN** and **OUT**, sit at the left of the transport bar. Each flashes for a fraction of a second (0.07 s) whenever a
+MIDI message comes in from the input port or goes out to the output (playing, the click, a held piano key, or what you play
+being passed through), however fast they come, so you can see that the keyboard and the synth connection are alive.
+
 **Locators and cycle:** the locators mark a stretch of the song (bars 1-5 to begin with; they are
 not saved in the file). Click the ruler to move the song position; drag along it to set the
 locators to the beats you cover, or drag one flag on its own to move just that locator (to a beat, never past the
@@ -282,7 +286,11 @@ with a triplet or dotted modifier (the two exclude each other). Both are shown i
 strip. **Snap** (the Snap menu) is where the mouse puts things: the grid in Key Edit (drawn as dotted
 lines when it is wide enough to read), the length of a note you draw, how far the arrows nudge, List
 Edit's - / +, and Drum Edit's columns (kept between an eighth of a beat and two beats). Everything
-scales with the file's resolution (ppqn). **Quantize** (the Quantize menu) moves notes to the Quantize
+scales with the file's resolution (ppqn). **Snap > Auto (Follows Zoom)** replaces the value with the finest division
+(from a whole note down to a 32nd) that is still at least 12 pixels wide in the view you are using, so zooming in gives finer
+snapping and zooming out coarser; Arrange and each Key Edit follow their own zoom, and Drum Edit's columns and List Edit's nudge
+keep the Snap value. Picking a value, Triplet or Dotted turns Auto off. Whatever the snap is, Arrange draws its divisions in the
+grid as faint dots once they are 8 pixels apart, so zooming in shows more of them. **Quantize** (the Quantize menu) moves notes to the Quantize
 value; it works on the selected notes in Key Edit (or the whole part if none is selected), the part in
 Drum Edit, or otherwise the selected part in Arrange (every part of the track if none is):
 
@@ -313,7 +321,8 @@ plays).
   the left end moves the start with the end staying put. With several selected they all change by the same amount. Each is
   one undo step.
 - Click a piano key, or slide over the keys, to hear it for as long as the button is held (on the channel the part's notes use;
-  through the drum map on a Drum Track), and the same for a sound's name in Drum Edit.
+  through the drum map on a Drum Track), and the same for a sound's name in Drum Edit. The held key turns grey (its note name stays
+  readable), so you can see it sounding.
 - Arrows transpose (Shift: an octave) and nudge the whole selection; Delete removes it.
 - Cmd+C / X / V copy, cut and paste notes (pasted at the song position, spaced as they were, and left selected).
   While Key Edit is in front the Edit menu is about notes; otherwise it is about parts.
@@ -325,7 +334,10 @@ plays).
 - **Velocity lane:** under the grid, one bar per note at its start, as tall as its velocity (hollow when the note is
   selected). Click a bar to set its velocity at that height and drag up and down; the other selected notes change by
   the same amount, so a selection keeps its shape (nothing goes below 1 or above 127). Notes that start together (a
-  chord) share a bar position and are edited together. One press-and-drag is one undo step. Drag the strip's top edge
+  chord) share a bar position and are edited together. One press-and-drag is one undo step. Hold **Alt** and drag along the lane to draw
+  with a pencil (every bar the pointer crosses takes the height under it), or **Alt+Shift** to draw a straight slope from where you
+  pressed to the pointer (the bars in between lie on the line); both act on every note in reach, not just the selected ones, and
+  a stroke is one undo step. Drag the strip's top edge
   up or down to make the lane taller or shorter (the grid gives up or takes back the room; it is a view setting, not an edit).
 - **Typed values:** in the info strip, click Len, Pitch or Vel and type a number (digits, Backspace; Return applies,
   Esc or a click elsewhere gives up). It applies to every selected note; Pitch only when exactly one is selected.

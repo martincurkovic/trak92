@@ -6742,6 +6742,31 @@ static void test_lane_resize(void) {
     app_draw(&app, &fb);
     CHECK((c.h - KEY_TOP - k->lane_h - KEY_SCROLL) / k->row_h < rows0);    /* the grid gave the room up */
 
+    /* the pointer is a vertical-resize cursor over the lane's top edge, and nowhere else in the lane or grid */
+    app_draw(&app, &fb);
+    int top_edge = c.h - KEY_SCROLL - k->lane_h + 1;
+    app_mouse_move(&app, c.x + 200, c.y + top_edge);
+    CHECK(app_cursor(&app) == ARR_CURSOR_VSIZE && keyedit_cursor(p, &app, c.x + 200, c.y + top_edge) == ARR_CURSOR_VSIZE);
+    app_draw(&app, &fb);                                                   /* the grip is drawn: dark marks across the edge */
+    int grip = 0;
+    for (int x = c.x + (KEY_W + c.w - KEY_SCROLL) / 2 - 12; x < c.x + (KEY_W + c.w - KEY_SCROLL) / 2 + 12; x++)
+        if (fb.px[(c.y + top_edge - 3) * fb.w + x] == BLACK || fb.px[(c.y + top_edge - 1) * fb.w + x] == BLACK) grip++;
+    CHECK(grip > 10);
+    app_mouse_move(&app, c.x + 200, c.y + top_edge - 12);                  /* in the grid */
+    CHECK(app_cursor(&app) == ARR_CURSOR_ARROW);
+    app_mouse_move(&app, c.x + 200, c.y + top_edge + 15);                  /* in the lane */
+    CHECK(app_cursor(&app) == ARR_CURSOR_ARROW);
+    app_mouse_move(&app, c.x + 5, c.y + top_edge);                         /* the edge runs across the keys' side too */
+    CHECK(app_cursor(&app) == ARR_CURSOR_VSIZE);
+    app_mouse_move(&app, c.x + 200, c.y + top_edge);
+    kdown(&app, p, 200, top_edge);
+    kmove(&app, p, 330, top_edge - 10);                                    /* the cursor holds wherever the pointer goes */
+    CHECK(app_cursor(&app) == ARR_CURSOR_VSIZE);
+    kup(&app, p, 330, top_edge - 10);
+    app_mouse_move(&app, c.x + 330, c.y + 40);
+    CHECK(app_cursor(&app) != ARR_CURSOR_VSIZE);
+    app_draw(&app, &fb);
+
     /* a bar's height follows the lane: clicking at the top of the taller lane sets about the top velocity */
     int bx = keyedit_note_rect(k, &part->notes[0]).x + 1;
     kdown(&app, p, bx, c.h - KEY_SCROLL - 2 - (k->lane_h - 8));
@@ -6769,6 +6794,235 @@ static void test_lane_resize(void) {
     p->rect.h = 180;
     app_draw(&app, &fb);
     CHECK(k->lane_h < 200);
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* The velocity lane's tools: Alt is a pencil (every bar the pointer crosses takes the height under it), Alt and Shift a straight slope. */
+static void test_lane_pencil_and_slope(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    NoteSpec specs[] = {{480, 480, 60}, {960, 120, 72}, {1200, 40, 55}, {1920, 240, 64}, {4000, 480, 67}};   /* by start, left to right */
+    Part *part = set_notes(&app, specs, 5);
+    for (int i = 0; i < 5; i++) part->notes[i].velocity = 64;
+    app_open_key_edit(&app, 2, 0);
+    Panel *p = wm_find(&app.wm, PANEL_KEY);
+    KeyEdit *k = p->data;
+    app_draw(&app, &fb);
+    int bx[5], depth = app.history.npast;
+    for (int i = 0; i < 5; i++) bx[i] = keyedit_note_rect(k, &part->notes[i]).x + 1;
+
+    /* the pencil: from the first bar to the fourth, bottom to top: those four rise, the fifth is left alone, one undo step */
+    app.mods = MOD_ALT;
+    kdown(&app, p, bx[0], lane_y_for(p, 20));
+    CHECK(k->drag == KD_PENCIL && part->notes[0].velocity >= 18 && part->notes[0].velocity <= 22);
+    kmove(&app, p, (bx[1] + bx[2]) / 2, lane_y_for(p, 60));
+    kmove(&app, p, bx[3], lane_y_for(p, 110));
+    kup(&app, p, bx[3], lane_y_for(p, 110));
+    app.mods = 0;
+    CHECK(part->notes[0].velocity < part->notes[1].velocity && part->notes[1].velocity <= part->notes[2].velocity);
+    CHECK(part->notes[2].velocity < part->notes[3].velocity && part->notes[3].velocity >= 108 && part->notes[3].velocity <= 112);
+    CHECK(part->notes[4].velocity == 64 && app.history.npast == depth + 1);
+    app_key(&app, SDLK_z, MOD_CMD);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->notes[0].velocity == 64 && part->notes[3].velocity == 64);
+
+    /* a quick flick across several bars in one move still sets every bar it crossed */
+    app.mods = MOD_ALT;
+    kdown(&app, p, bx[0], lane_y_for(p, 100));
+    kmove(&app, p, bx[4], lane_y_for(p, 100));
+    kup(&app, p, bx[4], lane_y_for(p, 100));
+    app.mods = 0;
+    for (int i = 0; i < 5; i++) CHECK(part->notes[i].velocity >= 98 && part->notes[i].velocity <= 102);
+    app_key(&app, SDLK_z, MOD_CMD);
+    part = &app.song.tracks[2].parts[0];
+
+    /* the slope (Alt and Shift): the bars between the press and the pointer lie on the line, the others stay as they were */
+    app.mods = MOD_ALT | MOD_SHIFT;
+    kdown(&app, p, bx[1], lane_y_for(p, 100));
+    kmove(&app, p, bx[3], lane_y_for(p, 20));
+    CHECK(k->drag == KD_SLOPE);
+    app_draw(&app, &fb);                                                /* the ramp shows: a mark at each end, dots between */
+    {
+        Rect cc = chrome_content(p->rect);
+        int y0 = lane_y_for(p, 100), y1 = lane_y_for(p, 20), dots = 0;
+        CHECK(fb.px[(cc.y + y0) * fb.w + cc.x + bx[1]] == BLACK && fb.px[(cc.y + y0) * fb.w + cc.x + bx[1] - 3] == WHITE);
+        CHECK(fb.px[(cc.y + y1) * fb.w + cc.x + bx[3]] == BLACK && fb.px[(cc.y + y1) * fb.w + cc.x + bx[3] + 3] == WHITE);
+        int xm = (bx[1] + bx[3]) / 2, ym = (y0 + y1) / 2;
+        for (int dx = -4; dx <= 4; dx++) for (int dy = -4; dy <= 4; dy++) if (fb.px[(cc.y + ym + dy) * fb.w + cc.x + xm + dx] == BLACK) dots++;
+        CHECK(dots >= 2);
+    }
+    CHECK(part->notes[1].velocity >= 98 && part->notes[1].velocity <= 102 && part->notes[3].velocity >= 18 && part->notes[3].velocity <= 22);
+    CHECK(part->notes[2].velocity > part->notes[3].velocity && part->notes[2].velocity < part->notes[1].velocity);
+    CHECK(part->notes[0].velocity == 64 && part->notes[4].velocity == 64);
+    kmove(&app, p, bx[2], lane_y_for(p, 20));                           /* pulled back: the bar it left is as it was */
+    CHECK(part->notes[3].velocity == 64 && part->notes[2].velocity >= 18 && part->notes[2].velocity <= 22);
+    kmove(&app, p, bx[4], lane_y_for(p, 30));                           /* and on to the end */
+    kup(&app, p, bx[4], lane_y_for(p, 30));
+    app.mods = 0;
+    CHECK(part->notes[1].velocity > part->notes[2].velocity && part->notes[2].velocity > part->notes[3].velocity);
+    CHECK(part->notes[3].velocity > part->notes[4].velocity && part->notes[4].velocity >= 28 && part->notes[4].velocity <= 32);
+    CHECK(app.history.npast == depth + 1);
+    app_key(&app, SDLK_z, MOD_CMD);
+    part = &app.song.tracks[2].parts[0];
+    for (int i = 0; i < 5; i++) CHECK(part->notes[i].velocity == 64);
+
+    /* with no change there is no undo step; without Alt a press on a bar is the ordinary drag */
+    app.mods = MOD_ALT;
+    kdown(&app, p, bx[0], lane_y_for(p, 64));
+    kup(&app, p, bx[0], lane_y_for(p, 64));
+    app.mods = 0;
+    CHECK(app.history.npast == depth);
+    kdown(&app, p, bx[0], lane_y_for(p, 64));
+    CHECK(k->drag == KD_VELOCITY);
+    kup(&app, p, bx[0], 0);
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* Snap > Auto: the finest division the zoom leaves room for, per view; the grid shows the snap divisions once they are wide enough. */
+static void test_auto_snap(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    int ppqn = app.song.ppqn;
+    CHECK(!app.snap_auto && app_snap_for_zoom(&app, 0.04) == app_snap_ticks(&app) && app_snap_ticks(&app) == ppqn / 4);   /* off: the Snap value */
+
+    app_action(&app, A_SNAP_AUTO);
+    app_draw(&app, &fb);
+    CHECK(app.snap_auto && menu_item(&app, A_SNAP_AUTO)->checked);
+    CHECK(app_snap_for_zoom(&app, 0.04) == ppqn);                          /* a beat: 19 px; an eighth would be 10 */
+    CHECK(app_snap_for_zoom(&app, 0.08) == ppqn / 2);
+    CHECK(app_snap_for_zoom(&app, 0.16) == ppqn / 4);
+    CHECK(app_snap_for_zoom(&app, 0.32) == ppqn / 8);                      /* no finer than a 32nd */
+    CHECK(app_snap_for_zoom(&app, 0.02) == ppqn * 2 && app_snap_for_zoom(&app, 0.01) == ppqn * 4);
+    CHECK(app_snap_for_zoom(&app, 0.00125) == ppqn * 4);                   /* no coarser than a whole note */
+    CHECK(app.arrange.snap_ticks == ppqn);                                 /* Arrange follows its own zoom */
+    app_action(&app, A_ZOOM_IN);
+    app_draw(&app, &fb);
+    CHECK(app.arrange.snap_ticks == ppqn / 2);
+    app_action(&app, A_ZOOM_OUT);
+    app_action(&app, A_ZOOM_OUT);
+    app_draw(&app, &fb);
+    CHECK(app.arrange.snap_ticks == ppqn * 2);
+
+    /* Key Edit has its own zoom: it snaps to what it shows, whatever Arrange is at */
+    NoteSpec specs[] = {{480, 480, 60}};
+    set_notes(&app, specs, 1);
+    app_open_key_edit(&app, 2, 0);
+    Panel *p = wm_find(&app.wm, PANEL_KEY);
+    KeyEdit *k = p->data;
+    app_draw(&app, &fb);
+    CHECK(app_snap_for_zoom(&app, k->px_per_tick) == ppqn / 2);            /* 0.08 px a tick: an eighth is 19 px, a sixteenth 9 */
+    keyedit_zoom(&app, p, 1, 0);
+    CHECK(app_snap_for_zoom(&app, k->px_per_tick) < ppqn / 2);
+    wm_remove(&app.wm, p);
+
+    /* choosing a value, Triplet or Dotted leaves Auto; the label says Auto while it is on */
+    app_action(&app, A_SNAP_DIV0 + 3);
+    CHECK(!app.snap_auto && app_snap_ticks(&app) == ppqn / 2);
+    app_action(&app, A_SNAP_AUTO);
+    app_action(&app, A_SNAP_TRIPLET);
+    CHECK(!app.snap_auto);
+    app_action(&app, A_SNAP_AUTO);
+    app_action(&app, A_SNAP_DOTTED);
+    CHECK(!app.snap_auto);
+    app_action(&app, A_SNAP_AUTO);
+
+    /* the grid: zoomed in, the divisions the mouse snaps to are drawn (faint dots), zoomed out they are not */
+    app.arrange.scroll_tick = 0;
+    for (int i = 0; i < 6; i++) app_action(&app, A_ZOOM_IN);
+    app_draw(&app, &fb);
+    Rect c = app.arrange.content;
+    double ppt = app.arrange.px_per_tick;
+    int sub = app.arrange.snap_ticks, found = 0;
+    CHECK(sub > 0 && sub < ppqn && sub * ppt >= 8);
+    int x = c.x + 170 + (int)floor(sub * ppt);                             /* the first division after the bar line */
+    for (int y = c.y + 31; y < c.y + 31 + 16; y++) if (fb.px[y * fb.w + x] == BLACK) found++;
+    CHECK(found >= 1);
+    for (int i = 0; i < 8; i++) app_action(&app, A_ZOOM_OUT);
+    app_draw(&app, &fb);
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* The MIDI lamps in the transport bar light for a moment when a message comes in or goes out, and a held piano key shows. */
+static int lamp_black(const App *app, const Fb *fb, int which) {              /* 0: In, 1: Out */
+    Rect b = app->arrange.button[BTN_ZERO];
+    int x = b.x - 34 + 2, y = b.y + 1 + which * 12 + 2, black = 0;
+    for (int dy = 0; dy < 4; dy++) for (int dx = 0; dx < 4; dx++) if (fb->px[(y + dy) * fb->w + x + dx] == BLACK) black++;
+    return black;
+}
+
+static void test_midi_lamps(void) {
+    if (!coremidi_works(20)) return;
+    MidiOut *keyboard = midiout_open_virtual("miditrak-lamp-keyboard");
+    CHECK(keyboard != NULL);
+    if (!keyboard) return;
+    sleep_ms(50);
+    App app;
+    Fb fb = {0};
+    CHECK(app_init(&app, &(AppOptions){NULL, NULL, "miditrak-lamp-keyboard", 1, NULL, NULL}));
+    fb_resize(&fb, 1024, 768);
+    CHECK(app.midi != NULL && app.midi_in != NULL);
+    if (!app.midi || !app.midi_in) { midiout_close(keyboard); fb_free(&fb); app_close(&app); return; }
+    app_draw(&app, &fb);
+    CHECK(!app_midi_in_lit(&app) && !app_midi_out_lit(&app) && !app_animating(&app));
+    CHECK(lamp_black(&app, &fb, 0) == 0 && lamp_black(&app, &fb, 1) == 0);             /* dark when quiet */
+
+    /* a message comes in: the In lamp lights (the app plays it through, so Out lights too), then both go out again */
+    const uint8_t on[3] = {0x90, 64, 90};
+    midiout_send(keyboard, on, 3);
+    for (int i = 0; i < 100 && !app_midi_in_lit(&app); i++) { sleep_ms(5); app_update(&app); }
+    CHECK(app_midi_in_lit(&app) && app_animating(&app));
+    for (int i = 0; i < 100 && !app_midi_out_lit(&app); i++) { sleep_ms(5); app_update(&app); }
+    CHECK(app_midi_out_lit(&app));
+    app_draw(&app, &fb);
+    CHECK(lamp_black(&app, &fb, 0) == 16 && lamp_black(&app, &fb, 1) == 16);           /* both squares solid */
+    sleep_ms(150);
+    app_update(&app);
+    app_draw(&app, &fb);
+    CHECK(!app_midi_in_lit(&app) && !app_midi_out_lit(&app) && !app_animating(&app));
+    CHECK(lamp_black(&app, &fb, 0) == 0 && lamp_black(&app, &fb, 1) == 0);
+
+    /* a held piano key goes to the output: Out lights, and the key is drawn inverted while it is held */
+    app_open_key_edit(&app, 1, 0);
+    Panel *p = wm_find(&app.wm, PANEL_KEY);
+    KeyEdit *k = p->data;
+    app_draw(&app, &fb);
+    Rect c = chrome_content(p->rect);
+    const Part *part = &app.song.tracks[1].parts[0];
+    Rect r = keyedit_note_rect(k, &part->notes[0]);
+    int ky = c.y + r.y + 3, kx = c.x + 4;                                     /* inside that pitch's key, left of its label */
+    uint32_t idle = fb.px[ky * fb.w + kx];
+    kdown(&app, p, 4, r.y + 3);
+    CHECK(k->drag == KD_PREVIEW);
+    app_update(&app);
+    app_draw(&app, &fb);
+    CHECK(app_midi_out_lit(&app));
+    CHECK(fb.px[ky * fb.w + kx] != idle);
+    CHECK(fb.px[ky * fb.w + kx] == FACE);                                      /* grey, whichever kind of key it is */
+    kup(&app, p, 4, r.y + 3);
+    app_draw(&app, &fb);
+    CHECK(fb.px[ky * fb.w + kx] == idle);                                      /* released: as it was */
+
+    /* a C key held: grey, and its name is still there to read */
+    int c_row = -1;
+    for (int pitch = k->top_pitch; pitch > k->top_pitch - 12 && c_row < 0; pitch--) if (pitch % 12 == 0) c_row = k->top_pitch - pitch;
+    int cy = KEY_TOP + c_row * k->row_h;
+    kdown(&app, p, 4, cy + 3);
+    app_draw(&app, &fb);
+    int ink = 0, grey = 0;
+    for (int yy = cy + 2; yy < cy + 9; yy++)
+        for (int xx = KEY_W - 13; xx < KEY_W - 1; xx++) {
+            if (fb.px[(c.y + yy) * fb.w + c.x + xx] == BLACK) ink++;
+            if (fb.px[(c.y + yy) * fb.w + c.x + xx] == FACE) grey++;
+        }
+    CHECK(ink > 5 && grey > 20);
+    kup(&app, p, 4, cy + 3);
+
+    midiout_close(keyboard);
     fb_free(&fb);
     app_close(&app);
 }
@@ -7253,7 +7507,7 @@ int main(int argc, char **argv) {
     if (WANT("cue")) test_cue_points();
     if (WANT("solo")) test_live_mute_and_solo();
     if (WANT("kvel")) test_keyedit_velocity();
-    if (WANT("kview")) { test_keyedit_view(); test_lane_resize(); }
+    if (WANT("kview")) { test_keyedit_view(); test_lane_resize(); test_lane_pencil_and_slope(); }
     if (WANT("ksel")) test_keyedit_selection_and_groups();
     if (WANT("kresize")) test_keyedit_resize_and_clipboard();
     if (WANT("dblclick")) { test_key_double_click(); test_key_trim_start(); test_arrange_new_and_trim(); test_arrange_drag_autoscroll(); }
@@ -7261,7 +7515,7 @@ int main(int argc, char **argv) {
     if (WANT("arrdrag")) test_arrange_drag();
     if (WANT("arrscroll")) test_arrange_scrolling();
     if (WANT("arrtracks")) test_tracks_and_parts();
-    if (WANT("snap")) test_snap();
+    if (WANT("snap")) { test_snap(); test_auto_snap(); }
     if (WANT("quantize")) test_quantize();
     if (WANT("equant")) test_edit_quantize();
     if (WANT("tips")) { test_tooltips(); test_tooltip_timing(); }
@@ -7272,7 +7526,7 @@ int main(int argc, char **argv) {
     if (WANT("sigs")) test_time_signatures();
     if (WANT("partinfo")) { test_part_info(); test_part_position(); test_prompt_long_label(); }
     if (WANT("inspector")) { test_inspector(); test_freeze_play(); }
-    if (WANT("preview")) test_preview_notes();
+    if (WANT("preview")) { test_preview_notes(); test_midi_lamps(); }
     if (WANT("punch")) { test_punch_by_hand(); test_punch_replace_range(); test_automatic_punch(); }
     if (WANT("ruler")) test_keyedit_ruler();
     if (WANT("ends")) test_part_ends();
