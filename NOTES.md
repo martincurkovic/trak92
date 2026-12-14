@@ -111,3 +111,10 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
   link AddressSanitizer into the SDL app, libSDL2's initializer aborts at load, so the
   Makefile uses UBSan for the app and ASan for the tests; (3) CoreMIDI sometimes refuses
   a client with -304 for minutes at a time, see the README.
+
+- **Part length and loops.** A part plays only what lies between its start and its end (`part_messages` clips), so
+  shortening a part hides content instead of deleting it. `Part.loop_len` makes it repeat: content is only `[0, loop_len)`,
+  replayed until the end (`part_is_looped` says whether it really repeats). Everything that plays or saves goes through
+  `part_messages`, so loops need no special case there; operations that move notes between parts (split, glue) call
+  `part_flatten` first. A looped part is capped at 65536 repeats. Loops are not stored in a MIDI file (it has no parts), so
+  they are written as the notes they play and a reload gives one long part.

@@ -3724,6 +3724,120 @@ static void test_beep_settings(void) {
     app_close(&app);
 }
 
+/* -- Arrange: dragging a part's end to resize it, or to loop it ---------------------------------------- */
+
+static void test_part_ends(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    int depth = app.history.npast;
+    Part *p = &app.song.tracks[0].parts[0];
+    int start = p->start, length = p->length, notes = p->nnotes;
+    CHECK(length * 0.04 > 30);                                          /* wide enough to have handles */
+    int right = part_px(&app, start + length) - 3, upper = row_py(&app, 0) - 4, lower = row_py(&app, 0) + 3;
+
+    /* a press and a wobble on a handle changes nothing, and does not start a move or open the editor */
+    app_mouse_down(&app, right, lower);
+    CHECK(app.arrange.drag == DRAG_RESIZE && arrange_is_selected(&app.arrange, 0, 0));
+    app_mouse_move(&app, right + 1, lower);
+    app_mouse_up(&app, right + 1, lower);
+    CHECK(app.history.npast == depth && p->length == length && app.wm.n == 0);
+
+    /* the lower corner resizes: 60 pixels is 1500 ticks, the end snaps to the grid */
+    app_mouse_down(&app, right, lower);
+    app_mouse_move(&app, right + 30, lower);
+    app_mouse_move(&app, right + 60, lower);
+    app_draw(&app, &fb);                                                /* the ghost is drawn */
+    int snap = app.arrange.snap_ticks;
+    CHECK(app.arrange.drag_moved && app.arrange.drag_dlength > 1400 && app.arrange.drag_dlength < 1600);
+    CHECK((start + length + app.arrange.drag_dlength) % snap == 0);
+    CHECK(p->length == length);                                         /* nothing changes until the drop */
+    int grown = app.arrange.drag_dlength;
+    app_mouse_up(&app, right + 60, lower);
+    CHECK(app.history.npast == depth + 1 && p->length == length + grown && p->loop_len == 0 && p->nnotes == notes);
+    app_key(&app, SDLK_z, MOD_CMD);
+    p = &app.song.tracks[0].parts[0];
+    CHECK(p->length == length);
+
+    /* dragged back past the start it stays a step wide */
+    app_mouse_down(&app, right, lower);
+    app_mouse_move(&app, right - 400, lower);
+    int least = app.arrange.drag_dlength;
+    app_mouse_up(&app, right - 400, lower);
+    p = &app.song.tracks[0].parts[0];
+    CHECK(least < 0 && p->length == snap && p->start == start);
+    app_key(&app, SDLK_z, MOD_CMD);
+    p = &app.song.tracks[0].parts[0];
+
+    /* the upper corner loops: what the part was repeats up to the new end */
+    int plays_before = 0, plays_after = 0;
+    {
+        Event *m; int n;
+        CHECK(part_messages(p, &m, &n));
+        plays_before = n;
+        free(m);
+    }
+    app_mouse_down(&app, right, upper);
+    CHECK(app.arrange.drag == DRAG_LOOP);
+    app_mouse_move(&app, right + 200, upper);
+    app_mouse_move(&app, right + 400, upper);
+    app_mouse_up(&app, right + 400, upper);
+    p = &app.song.tracks[0].parts[0];
+    CHECK(app.history.npast == depth + 1 && p->loop_len == length && p->length > 2 * length && part_is_looped(p) && p->nnotes == notes);
+    {
+        Event *m; int n;
+        CHECK(part_messages(p, &m, &n));
+        plays_after = n;
+        free(m);
+    }
+    CHECK(plays_after > 2 * plays_before);
+    app_draw(&app, &fb);                                                /* the repeat marks are drawn */
+
+    /* a looped part is played in full: its repeats reach the output */
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.player.playing);
+    app_key(&app, SDLK_SPACE, 0);
+
+    /* Unloop Parts is only for looped parts, and makes the repeats real */
+    app_draw(&app, &fb);
+    Menu *st = NULL;
+    int item = -1;
+    for (int m = 0; m < app.menubar.n && item < 0; m++)
+        for (int i = 0; i < app.menubar.menus[m].n; i++)
+            if (app.menubar.menus[m].items[i].action == A_UNLOOP) { st = &app.menubar.menus[m]; item = i; }
+    CHECK(item >= 0 && !st->items[item].disabled);
+    app_action(&app, A_UNLOOP);
+    p = &app.song.tracks[0].parts[0];
+    CHECK(p->loop_len == 0 && p->nnotes > notes && app.history.npast == depth + 2);
+    app_draw(&app, &fb);
+    CHECK(st->items[item].disabled);                                    /* nothing looped is selected now */
+    app_action(&app, A_UNLOOP);
+    CHECK(app.history.npast == depth + 2);                              /* and it left no empty undo step */
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.song.tracks[0].parts[0].loop_len == length);              /* undo brings the loop back as it was */
+
+    /* handles move several selected parts' ends together */
+    app_key(&app, SDLK_z, MOD_CMD);
+    click_part(&app, 0, 0);
+    app.mods = MOD_SHIFT;
+    click_part(&app, 1, 0);
+    app.mods = 0;
+    int l0 = app.song.tracks[0].parts[0].length, l1 = app.song.tracks[1].parts[0].length;
+    app_draw(&app, &fb);
+    right = part_px(&app, app.song.tracks[1].parts[0].start + l1) - 3;
+    app_mouse_down(&app, right, row_py(&app, 1) + 3);
+    app_mouse_move(&app, right + 20, row_py(&app, 1) + 3);
+    app_mouse_move(&app, right + 40, row_py(&app, 1) + 3);
+    int d = app.arrange.drag_dlength;
+    app_mouse_up(&app, right + 40, row_py(&app, 1) + 3);
+    CHECK(d > 0 && app.song.tracks[0].parts[0].length == l0 + d && app.song.tracks[1].parts[0].length == l1 + d);
+
+    fb_free(&fb);
+    app_close(&app);
+}
+
 int main(int argc, char **argv) {
     const char *only = argc > 1 ? argv[1] : NULL;     /* e.g. `test_app files,e2e` to run part of it */
 #define WANT(name) (!only || strstr(only, name))
@@ -3759,6 +3873,7 @@ int main(int argc, char **argv) {
     if (WANT("equant")) test_edit_quantize();
     if (WANT("tips")) { test_tooltips(); test_tooltip_timing(); }
     if (WANT("beep")) test_beep_settings();
+    if (WANT("ends")) test_part_ends();
     if (WANT("cycle")) test_locators_and_cycle();
     if (WANT("cyclerun")) test_cycle_playback();
     if (WANT("countin")) test_count_in_and_loop_recording();

@@ -171,26 +171,82 @@ static int cmp_item(const void *a, const void *b) {
     return x->seq < y->seq ? -1 : (x->seq > y->seq);       /* stable */
 }
 
+/* What a part plays, as notes and events relative to the part: the loop repeated, and what is past the end left
+ * out. Both arrays are freshly allocated (NULL when empty); the caller frees them. */
+#define MAX_PASSES 65536          /* a loop of a tick in a very long part would otherwise be millions of copies */
+#define MAX_PLAYED (1 << 22)
+
+static int played_content(const Part *p, Note **notes, int *nn, Event **evs, int *ne) {
+    *notes = NULL; *evs = NULL; *nn = *ne = 0;
+    int looped = part_is_looped(p);
+    int window = looped ? p->loop_len : p->length;
+    long passes = 1;
+    if (looped) passes = ((long)p->length + p->loop_len - 1) / p->loop_len;
+    if (passes > MAX_PASSES) passes = MAX_PASSES;
+    long per_pass = (long)p->nnotes + p->nevents;
+    if (per_pass == 0 || p->length < 0) return 1;
+    if (passes * per_pass > MAX_PLAYED) passes = MAX_PLAYED / per_pass > 0 ? MAX_PLAYED / per_pass : 1;
+
+    Note *nv = p->nnotes ? malloc((size_t)(passes * p->nnotes) * sizeof *nv) : NULL;
+    Event *ev = p->nevents ? malloc((size_t)(passes * p->nevents) * sizeof *ev) : NULL;
+    if ((p->nnotes && !nv) || (p->nevents && !ev)) { free(nv); free(ev); return 0; }
+    int cn = 0, ce = 0;
+    for (long pass = 0; pass < passes; pass++) {
+        long offset = looped ? pass * p->loop_len : 0;
+        /* Inside a loop an event at the window's end belongs to the next pass; at the part's end it still plays. */
+        long reach = looped ? (offset + window < p->length ? window : p->length - offset) : p->length;
+        int inclusive = !looped;
+        for (int i = 0; i < p->nnotes; i++) {
+            Note n = p->notes[i];
+            if (n.tick >= reach) continue;                          /* a note starting at the end would be heard for no time */
+            if (note_end(&n) > reach) n.length = (int)(reach - n.tick);
+            n.tick += (int)offset;
+            nv[cn++] = n;
+        }
+        for (int i = 0; i < p->nevents; i++) {
+            if (inclusive ? p->events[i].tick > reach : p->events[i].tick >= reach) continue;
+            ev[ce] = p->events[i];
+            ev[ce++].tick += (int)offset;
+        }
+    }
+    *notes = nv; *nn = cn; *evs = ev; *ne = ce;
+    return 1;
+}
+
+int part_flatten(Part *p) {
+    Note *notes; Event *evs; int nn, ne;
+    if (!played_content(p, &notes, &nn, &evs, &ne)) return 0;
+    free(p->notes); free(p->events);
+    p->notes = notes; p->nnotes = p->cnotes = nn;
+    p->events = evs; p->nevents = p->cevents = ne;
+    p->loop_len = 0;
+    return 1;
+}
+
 int part_messages(const Part *p, Event **out, int *n) {
-    int count = p->nevents + 2 * p->nnotes;
+    Note *notes; Event *evs; int nn, ne;
     *out = NULL;
     *n = 0;
-    if (count == 0) return 1;
+    if (!played_content(p, &notes, &nn, &evs, &ne)) return 0;
+    int count = ne + 2 * nn;
+    if (count == 0) { free(notes); free(evs); return 1; }
     Item *items = malloc((size_t)count * sizeof *items);
     Event *res = malloc((size_t)count * sizeof *res);
-    if (!items || !res) { free(items); free(res); return 0; }
+    if (!items || !res) { free(items); free(res); free(notes); free(evs); return 0; }
 
     int k = 0;
-    for (int i = 0; i < p->nevents; i++, k++)
-        items[k] = (Item){p->events[i].tick, 1, k, p->events[i]};
-    for (int i = 0; i < p->nnotes; i++) {
-        const Note *nt = &p->notes[i];
+    for (int i = 0; i < ne; i++, k++)
+        items[k] = (Item){evs[i].tick, 1, k, evs[i]};
+    for (int i = 0; i < nn; i++) {
+        const Note *nt = &notes[i];
         items[k] = (Item){nt->tick, 2, k, {nt->tick, 3, {(uint8_t)(0x90 | nt->channel), nt->pitch, nt->velocity}}};
         k++;
         int end = note_end(nt);
         items[k] = (Item){end, 0, k, {end, 3, {(uint8_t)(0x80 | nt->channel), nt->pitch, 0}}};
         k++;
     }
+    free(notes);
+    free(evs);
     qsort(items, (size_t)count, sizeof *items, cmp_item);
     for (int i = 0; i < count; i++) {
         res[i] = items[i].e;
@@ -220,18 +276,8 @@ int track_audible(const Song *s, int track) {
 int song_events_tagged(const Song *s, int audible_only, TaggedEvent **out, int *n) {
     *out = NULL;
     *n = 0;
-    int total = 0;
-    for (int i = 0; i < s->ntracks; i++) {
-        if (audible_only && !track_audible(s, i)) continue;
-        for (int j = 0; j < s->tracks[i].nparts; j++) {
-            const Part *p = &s->tracks[i].parts[j];
-            total += p->nevents + 2 * p->nnotes;
-        }
-    }
-    if (total == 0) return 1;
-    AbsItem *items = malloc((size_t)total * sizeof *items);
-    if (!items) return 0;
-    int k = 0;
+    AbsItem *items = NULL;
+    int k = 0, cap = 0;
     for (int i = 0; i < s->ntracks; i++) {
         if (audible_only && !track_audible(s, i)) continue;
         for (int j = 0; j < s->tracks[i].nparts; j++) {
@@ -239,6 +285,14 @@ int song_events_tagged(const Song *s, int audible_only, TaggedEvent **out, int *
             Event *msgs;
             int count;
             if (!part_messages(p, &msgs, &count)) { free(items); return 0; }
+            if (k + count > cap) {                                  /* a looped part can be many times its stored size */
+                int want = cap ? cap : 256;
+                while (want < k + count) want *= 2;
+                AbsItem *grown = realloc(items, (size_t)want * sizeof *items);
+                if (!grown) { free(msgs); free(items); return 0; }
+                items = grown;
+                cap = want;
+            }
             for (int m = 0; m < count; m++, k++) {
                 items[k].tick = p->start + msgs[m].tick;
                 items[k].seq = k;
@@ -249,8 +303,9 @@ int song_events_tagged(const Song *s, int audible_only, TaggedEvent **out, int *
             free(msgs);
         }
     }
+    if (k == 0) { free(items); return 1; }
     qsort(items, (size_t)k, sizeof *items, cmp_abs);
-    TaggedEvent *res = malloc((size_t)(k > 0 ? k : 1) * sizeof *res);
+    TaggedEvent *res = malloc((size_t)k * sizeof *res);
     if (!res) { free(items); return 0; }
     for (int i = 0; i < k; i++) res[i] = (TaggedEvent){items[i].e, items[i].track};
     free(items);

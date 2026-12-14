@@ -26,6 +26,8 @@
 
 #define PX_PER_TICK 0.04
 #define DRAG_SLOP 4           /* pixels before a press becomes a drag */
+#define HANDLE_W 7            /* a part's right edge: the upper half loops it, the lower half resizes it */
+#define HANDLE_MIN_PART 18    /* narrower parts have no handles */
 
 static int imax(int a, int b) { return a > b ? a : b; }
 static int imin(int a, int b) { return a < b ? a : b; }
@@ -74,6 +76,12 @@ static int snap_to(int tick, int grid) { return grid > 0 ? (tick + grid / 2) / g
 static Rect part_rect(const Arrange *a, const Layout *l, const Part *part, int track) {
     return rect_make(x_of(a, part->start), l->rows.y + (track - a->first_track) * ROW_H + 2,
                      imax(6, (int)(part->length * PX_PER_TICK)), ROW_H - 4);
+}
+
+/* Which end handle of a part a point is on: 0 none, 1 loop (upper right), 2 resize (lower right). */
+static int handle_at(Rect block, int x, int y) {
+    if (block.w < HANDLE_MIN_PART || !rect_contains(block, x, y) || x < rect_right(block) - HANDLE_W) return 0;
+    return y < block.y + block.h / 2 ? 1 : 2;
 }
 
 static Rect arm_box(const Layout *l, int row) { return rect_make(3, l->rows.y + row * ROW_H + (ROW_H - 9) / 2, 9, 9); }
@@ -509,10 +517,28 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
             p_frame(p, block, BLACK);
             if (arrange_is_selected(a, i, j)) p_frame(p, rect_inflate(block, -1, -1), BLACK);
             p_text(p, block.x + 4, block.y + 2, part->name, BLACK, 1);
+            if (part_is_looped(part) && part->loop_len * PX_PER_TICK >= 4) {      /* where the pattern starts over */
+                int k = a->scroll_tick > part->start ? (a->scroll_tick - part->start) / part->loop_len : 1;
+                for (k = k < 1 ? 1 : k; (long)k * part->loop_len < part->length; k++) {
+                    int x = x_of(a, part->start + k * part->loop_len);
+                    if (x >= view_w) break;
+                    if (x > NAME_W) for (int y = block.y + 1; y < rect_bottom(block) - 1; y += 2) p_hline(p, x, y, 1, BLACK);
+                }
+            }
+            if (block.w >= HANDLE_MIN_PART) {                                         /* the end handles: hollow loops, solid resizes */
+                p_fillr(p, rect_make(rect_right(block) - HANDLE_W + 1, block.y + 1, 5, 4), WHITE);
+                p_frame(p, rect_make(rect_right(block) - HANDLE_W + 1, block.y + 1, 5, 4), BLACK);
+                p_fill(p, rect_right(block) - HANDLE_W + 1, rect_bottom(block) - 5, 5, 4, BLACK);
+            }
             if (p->tips) {
+                Rect area = rect_make(NAME_W + 1, l.rows.y, view_w - NAME_W - 1, l.rows.h);
                 char tip[TIP_TEXT];
                 snprintf(tip, sizeof tip, "%.40s\n%s", part->name, tip_text(TIP_ARR_PART));
-                pen_tip(p, rect_clip(block, rect_make(NAME_W + 1, l.rows.y, view_w - NAME_W - 1, l.rows.h)), tip);
+                pen_tip(p, rect_clip(block, area), tip);
+                if (block.w >= HANDLE_MIN_PART) {                                     /* later regions sit on top of earlier ones */
+                    pen_tip(p, rect_clip(rect_make(rect_right(block) - HANDLE_W, block.y, HANDLE_W, block.h / 2), area), tip_text(TIP_ARR_LOOP));
+                    pen_tip(p, rect_clip(rect_make(rect_right(block) - HANDLE_W, block.y + block.h / 2, HANDLE_W, block.h - block.h / 2), area), tip_text(TIP_ARR_SIZE));
+                }
             }
         }
         fb_set_clip(fb, c);
@@ -549,6 +575,23 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
                        min_start, min_track, max_track, &g);
             if (g.y < l.rows.y || g.y >= rect_bottom(l.rows)) continue;
             p_dither(p, g);
+            p_frame(p, g, BLACK);
+        }
+        fb_set_clip(fb, c);
+    }
+
+    /* Parts having their ends dragged: where the ends would be. */
+    if ((a->drag == DRAG_RESIZE || a->drag == DRAG_LOOP) && a->drag_moved) {
+        PartRef refs[ARR_MAX_SEL + 1];
+        int n = arrange_selection(a, song, refs, ARR_MAX_SEL + 1);
+        fb_set_clip(fb, parts_area);
+        for (int k = 0; k < n; k++) {
+            Part grown = song->tracks[refs[k].track].parts[refs[k].part];
+            Rect now = part_rect(a, &l, &grown, refs[k].track);
+            grown.length = imax(1, grown.length + a->drag_dlength);
+            Rect g = part_rect(a, &l, &grown, refs[k].track);
+            if (g.y < l.rows.y || g.y >= rect_bottom(l.rows)) continue;
+            if (g.w > now.w) p_dither(p, rect_make(rect_right(now), g.y, g.w - now.w, g.h));
             p_frame(p, g, BLACK);
         }
         fb_set_clip(fb, c);
@@ -673,6 +716,14 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
                 else demote_primary(a);
                 a->selected = i;
                 a->selected_part = j;
+                int handle = handle_at(part_rect(a, &l, &song->tracks[i].parts[j], i), lx, ly);
+                if (handle) {                                /* an end of the part: drag to loop or resize */
+                    a->drag = handle == 1 ? DRAG_LOOP : DRAG_RESIZE;
+                    a->press_x = x;
+                    a->drag_dlength = 0;
+                    a->last_click_track = a->last_click_part = -1;
+                    return none;
+                }
                 a->last_click_track = i;
                 a->last_click_part = j;
                 a->last_click_time = again ? 0 : now;        /* a triple-click is not two doubles */
@@ -747,6 +798,18 @@ ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y) {
         }
         return none_event();
     }
+    case DRAG_RESIZE:
+    case DRAG_LOOP: {
+        if (!a->drag_moved && abs(x - a->press_x) < DRAG_SLOP) return none_event();
+        a->drag_moved = 1;
+        if (a->selected >= song->ntracks || a->selected_part < 0 || a->selected_part >= song->tracks[a->selected].nparts) return none_event();
+        const Part *main = &song->tracks[a->selected].parts[a->selected_part];
+        int snap = a->snap_ticks > 0 ? a->snap_ticks : song->ppqn / 4, end = part_end(main);
+        int target = snap_to(end + (int)lround((x - a->press_x) / PX_PER_TICK), snap);     /* the end lands on the grid */
+        int least = imin(snap, main->length);                                              /* never narrower than a step */
+        a->drag_dlength = imax(target - end, least - main->length);
+        return none_event();
+    }
     case DRAG_BAND: {
         if (a->band.w == 0 && a->band.h == 0 && abs(x - a->press_x) < DRAG_SLOP && abs(y - a->press_y) < DRAG_SLOP) return none_event();
         int x0 = imin(a->press_x, x), y0 = imin(a->press_y, y);
@@ -793,6 +856,8 @@ ArrangeEvent arrange_mouse_up(Arrange *a, int mods) {
     ArrangeEvent e = none_event();
     if (a->drag == DRAG_PARTS && a->drag_moved && (a->drag_dtick || a->drag_dtrack))
         e = (ArrangeEvent){AR_MOVE_PARTS, (mods & ARR_MOD_ALT) ? 1 : 0, 0, a->drag_dtick, a->drag_dtrack};
+    if ((a->drag == DRAG_RESIZE || a->drag == DRAG_LOOP) && a->drag_moved && a->drag_dlength)
+        e = (ArrangeEvent){a->drag == DRAG_LOOP ? AR_LOOP_PARTS : AR_RESIZE_PARTS, 0, 0, a->drag_dlength, 0};
     a->pressed = -1;
     a->drag = DRAG_NONE;
     a->drag_moved = 0;

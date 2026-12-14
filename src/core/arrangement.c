@@ -1,5 +1,6 @@
 #include "arrangement.h"
 
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -153,6 +154,7 @@ int arr_merge_song(Song *dst, const Song *src) {
             }
             for (int i = 0; i < clone.nevents; i++) clone.events[i].tick = scaled(clone.events[i].tick, factor, 0);
             clone.length = scaled(clone.length, factor, 1);
+            if (clone.loop_len) clone.loop_len = scaled(clone.loop_len, factor, 1);
             if (adopt(to, &clone, scaled(clone.start, factor, 0)) < 0) goto fail;
         }
     }
@@ -215,6 +217,53 @@ int arr_move_parts(Song *s, const PartRef *refs, int n, int dtick, int dtrack, i
     return placed;
 }
 
+int arr_resize_parts(Song *s, const PartRef *refs, int n, int dlength) {
+    int count, changed = 0;
+    PartRef *list = valid_desc(s, refs, n, &count);
+    if (!list) return 0;
+    for (int i = 0; i < count; i++) {
+        Part *p = &s->tracks[list[i].track].parts[list[i].part];
+        if (!part_is_looped(p)) p->loop_len = 0;                    /* a loop left over from an earlier shortening is gone */
+        long length = (long)p->length + dlength;
+        if (length < 1) length = 1;
+        if (length > INT_MAX / 2) length = INT_MAX / 2;
+        if ((int)length != p->length) { p->length = (int)length; changed++; }
+    }
+    free(list);
+    return changed;
+}
+
+int arr_loop_parts(Song *s, const PartRef *refs, int n, int dlength) {
+    int count, changed = 0;
+    PartRef *list = valid_desc(s, refs, n, &count);
+    if (!list) return 0;
+    for (int i = 0; i < count; i++) {
+        Part *p = &s->tracks[list[i].track].parts[list[i].part];
+        long length = (long)p->length + dlength;
+        if (length < 1) length = 1;
+        if (length > INT_MAX / 2) length = INT_MAX / 2;
+        if (length > p->length && !part_is_looped(p)) p->loop_len = p->length;      /* what it was is what repeats */
+        else if (length <= p->length && !part_is_looped(p)) p->loop_len = 0;
+        if ((int)length != p->length) { p->length = (int)length; changed++; }
+    }
+    free(list);
+    return changed;
+}
+
+int arr_unloop_parts(Song *s, const PartRef *refs, int n) {
+    int count, done = 0;
+    PartRef *list = valid_desc(s, refs, n, &count);
+    if (!list) return 0;
+    for (int i = 0; i < count; i++) {
+        Part *p = &s->tracks[list[i].track].parts[list[i].part];
+        if (!part_is_looped(p)) continue;
+        if (!part_flatten(p)) { free(list); return -1; }
+        done++;
+    }
+    free(list);
+    return done;
+}
+
 int arr_repeat_parts(Song *s, const PartRef *refs, int n, int copies) {
     int count, added = 0;
     if (copies < 1) return 0;
@@ -244,6 +293,7 @@ int arr_split_parts(Song *s, const PartRef *refs, int n, int tick) {
         Part *left = &t->parts[list[i].part];
         int cut = tick - left->start;
         if (cut <= 0 || cut >= left->length) continue;
+        if (part_is_looped(left) && !part_flatten(left)) break;      /* a loop is cut into real notes first */
         Part right;
         memset(&right, 0, sizeof right);
         right.start = tick;
@@ -294,6 +344,8 @@ int arr_glue_parts(Song *s, const PartRef *refs, int n) {
             for (int k = i; k < j; k++)
                 if (t->parts[list[k].part].start < t->parts[base].start) base = list[k].part;
             Part *b = &t->parts[base];
+            for (int k = i; k < j; k++)                               /* joined parts keep only what they played, loops made real */
+                if (!part_flatten(&t->parts[list[k].part])) goto done;
             int end = b->start + b->length;
             for (int k = i; k < j; k++) {
                 if (list[k].part == base) continue;

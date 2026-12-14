@@ -34,7 +34,7 @@ int drumedit_rows(const Part *p, int out[128]) {
 static int channel_of(const Part *p) { return p->nnotes ? p->notes[0].channel : 9; }
 
 static int steps_of(const DrumEdit *d, const Part *p) {
-    return imax(1, (p->length + d->step_ticks - 1) / d->step_ticks);
+    return imax(1, (part_pattern_len(p) + d->step_ticks - 1) / d->step_ticks);
 }
 
 static int step_width(const DrumEdit *d, const Part *p, int content_w) {

@@ -51,7 +51,7 @@ static int velocity_at(int h, int y) {                       /* the velocity a c
 /* -- the view ------------------------------------------------------------------ */
 
 static int extent_ticks(const Part *part, int ppqn) {
-    int end = part->length;
+    int end = part_pattern_len(part);
     for (int i = 0; i < part->nnotes; i++) end = imax(end, part->notes[i].tick + part->notes[i].length);
     return end + 2 * 4 * ppqn;                               /* two bars of room to keep drawing into */
 }

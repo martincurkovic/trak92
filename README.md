@@ -71,6 +71,7 @@ name to rename it, or its channel to change it (every note on the track moves to
 | Repeat Parts | Cmd+K | asks how many; each copy starts where the one before it ends |
 | Split at Song Position | Cmd+B | notes starting before the cut stay left; a held note keeps its length |
 | Glue Parts | Cmd+J | joins the selected parts of each track into the earliest one |
+| Unloop Parts | | turns a looped part's repeats into real notes (see below) |
 | Cut / Copy / Paste | Cmd+X / C / V | paste puts the earliest part at the song position, on the selected track |
 | Select All | Cmd+A | |
 
@@ -85,6 +86,14 @@ them on the ruler. Cycle (the button, C, or Transport > Cycle) loops between the
 dispatcher repeats the pass by itself, so the loop does not stutter and cannot drift. Starting
 outside the loop jumps to its left end; starting inside it plays on and then wraps. A note held
 across the loop end is released at it. The Transport menu also has Go to Left / Right Locator.
+
+**Resizing and looping parts.** Each part has two small handles at its right end. Drag the **lower** one (solid) to
+change the part's length: what a shorter part loses is only hidden, and comes back if you lengthen it again. Drag the
+**upper** one (hollow) to make the part longer by *repeating* it: what it held becomes the pattern, played over and over
+until the new end, with dotted lines showing where it starts over. Dragging a looped part's end changes how many repeats
+there are; editing the part in Key or Drum Edit shows and edits one pass of the pattern, and every repeat follows.
+The end snaps to the Snap grid, and all selected parts change together. Split and Glue turn a loop into real notes
+first (so does **Unloop Parts**). A saved MIDI file has no loops, so they are written out as the notes they play.
 
 **The click (metronome).** Cubase's Metronome box had a Beep and a MIDIclick, and so does this. The **Beep** is a short
 synthesised tone through the computer's speakers, so the metronome (and the count-in) is audible with nothing else set

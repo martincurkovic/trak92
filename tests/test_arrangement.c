@@ -330,6 +330,175 @@ static void test_merge_song(void) {
     song_free(&base);
 }
 
+/* -- resize and loop ------------------------------------------------------------------------------------ */
+
+static int count_status(const Event *m, int n, int status) {
+    int c = 0;
+    for (int i = 0; i < n; i++) if ((m[i].b[0] & 0xF0) == status) c++;
+    return c;
+}
+
+static void test_resize(void) {
+    Song s = make();
+    PartRef a1 = {0, 0}, both[] = {{0, 0}, {1, 0}};
+    Event *m;
+    int n;
+
+    /* shortening hides what is past the end, without losing it */
+    CHECK(arr_resize_parts(&s, &a1, 1, -500) == 1 && s.tracks[0].parts[0].length == 500 && s.tracks[0].parts[0].start == 0);
+    CHECK(s.tracks[0].parts[0].nnotes == 3 && s.tracks[0].parts[0].nevents == 2);                 /* all still there */
+    CHECK(part_messages(&s.tracks[0].parts[0], &m, &n) && count_status(m, n, 0x90) == 2);         /* the note at 900 is not played */
+    for (int i = 0; i < n; i++) CHECK(m[i].tick <= 500);                                          /* and the one at 400 is cut off at 500 */
+    free(m);
+    CHECK(arr_resize_parts(&s, &a1, 1, 500) == 1 && s.tracks[0].parts[0].length == 1000);
+    CHECK(part_messages(&s.tracks[0].parts[0], &m, &n) && count_status(m, n, 0x90) == 3);         /* back again */
+    free(m);
+
+    /* never below a tick, several parts at once, a no-change reports nothing */
+    CHECK(arr_resize_parts(&s, both, 2, -100000) == 2);
+    CHECK(s.tracks[0].parts[0].length == 1 && s.tracks[1].parts[0].length == 1);
+    CHECK(arr_resize_parts(&s, both, 2, -5) == 0 && arr_resize_parts(&s, both, 2, 0) == 0);
+    CHECK(arr_resize_parts(&s, both, 2, 1000) == 2 && s.tracks[0].parts[0].length == 1001);
+    PartRef bad = {9, 9};
+    CHECK(arr_resize_parts(&s, &bad, 1, 10) == 0 && arr_loop_parts(&s, &bad, 1, 10) == 0);
+    CHECK(arr_resize_parts(&s, &a1, 1, 2000000000) == 1 && s.tracks[0].parts[0].length > 0);      /* no overflow */
+    song_free(&s);
+}
+
+static void test_loop(void) {
+    Song s = make();
+    PartRef a1 = {0, 0};
+    Part *p = &s.tracks[0].parts[0];
+    Event *m;
+    int n;
+
+    /* extending by loop repeats what the part was */
+    CHECK(arr_loop_parts(&s, &a1, 1, 2000) == 1 && p->length == 3000 && p->loop_len == 1000 && part_is_looped(p));
+    CHECK(p->nnotes == 3 && p->nevents == 2);                                  /* nothing was copied: the part still holds one pass */
+    CHECK(part_messages(p, &m, &n) && count_status(m, n, 0x90) == 9 && count_status(m, n, 0x80) == 9);
+    CHECK(count_status(m, n, 0xB0) == 6);
+    int starts[9], k = 0;
+    for (int i = 0; i < n; i++) if ((m[i].b[0] & 0xF0) == 0x90) starts[k++] = m[i].tick;
+    CHECK(k == 9 && starts[0] == 0 && starts[1] == 400 && starts[2] == 900 && starts[3] == 1000 && starts[4] == 1400 && starts[8] == 2900);
+    /* the note that ran past the pattern (400 + 700 = 1100) stops where the pattern ends, in every pass */
+    int ends_ok = 1, offs = 0;
+    for (int i = 0; i < n; i++)
+        if ((m[i].b[0] & 0xF0) == 0x80) { offs++; if (m[i].b[1] == 62 && m[i].tick % 1000 != 0) ends_ok = 0; }
+    CHECK(ends_ok && offs == 9);
+    for (int i = 1; i < n; i++) CHECK(m[i - 1].tick <= m[i].tick);              /* still in time order */
+    free(m);
+
+    /* the end falling mid-pattern: the last pass is cut, and notes in it are cut off */
+    CHECK(arr_resize_parts(&s, &a1, 1, -1500) == 1 && p->length == 1500 && p->loop_len == 1000);
+    CHECK(part_messages(p, &m, &n) && count_status(m, n, 0x90) == 5);              /* 3 in pass one; 0 and 400 of pass two (900 is past 1500? no: 1900) */
+    for (int i = 0; i < n; i++) CHECK(m[i].tick <= 1500);
+    CHECK(count_status(m, n, 0x80) == 5);                                           /* every note ends */
+    free(m);
+
+    /* dragging the end back down to the pattern or below is a plain shortening, and the loop is not "on" any more */
+    CHECK(arr_loop_parts(&s, &a1, 1, -600) == 1 && p->length == 900);
+    CHECK(!part_is_looped(p) && p->loop_len == 1000);                               /* still remembered: dragging it out again loops it */
+    CHECK(part_messages(p, &m, &n) && count_status(m, n, 0x90) == 2 && count_status(m, n, 0x80) == 2);
+    free(m);
+    CHECK(arr_loop_parts(&s, &a1, 1, 2100) == 1 && p->length == 3000 && p->loop_len == 900);   /* from the shortened pattern */
+    CHECK(part_messages(p, &m, &n) && count_status(m, n, 0x90) == 2 * 3 + 1);                 /* three whole passes of two notes, and 300 ticks of a fourth */
+    free(m);
+
+    /* the plain resize leaves a live loop alone and clears a dead one */
+    CHECK(arr_resize_parts(&s, &a1, 1, 900) == 1 && p->length == 3900 && p->loop_len == 900);
+    CHECK(arr_resize_parts(&s, &a1, 1, -3500) == 1 && p->length == 400 && p->loop_len == 900);
+    CHECK(arr_resize_parts(&s, &a1, 1, 600) == 1 && p->length == 1000 && p->loop_len == 0);     /* the dead loop was dropped, not revived */
+
+    /* an empty part loops to nothing and a loop of a single tick is bounded */
+    PartRef c = {2, 0};
+    CHECK(arr_new_part(&s.tracks[2], 0, 100, "e") == 0);
+    CHECK(arr_loop_parts(&s, &c, 1, 5000) == 1 && part_messages(&s.tracks[2].parts[0], &m, &n) && n == 0 && m == NULL);
+    Part *tiny = track_add_part(&s.tracks[2], 20000, 1, "tiny");
+    part_add_note(tiny, (Note){0, 1, 60, 90, 0});
+    part_add_event(tiny, (Event){0, 3, {0xB0, 1, 1}});
+    tiny->length = 1;
+    PartRef tr = {2, 1};
+    CHECK(arr_loop_parts(&s, &tr, 1, 3000000) == 1);
+    CHECK(part_messages(tiny, &m, &n) && n > 0 && n <= 3 * 65536 + 1);           /* capped, not three million passes */
+    free(m);
+    song_free(&s);
+}
+
+static void test_loop_edits(void) {
+    Song s = make();
+    PartRef a1 = {0, 0};
+    CHECK(arr_loop_parts(&s, &a1, 1, 1000) == 1);                              /* a1: 0..2000, pattern 1000 */
+
+    /* unlooping makes real copies, exactly what was played */
+    Event *before, *after;
+    int nb, na;
+    CHECK(part_messages(&s.tracks[0].parts[0], &before, &nb));
+    CHECK(arr_unloop_parts(&s, &a1, 1) == 1);
+    Part *p = &s.tracks[0].parts[0];
+    CHECK(p->loop_len == 0 && p->nnotes == 6 && p->nevents == 4 && p->length == 2000);
+    CHECK(part_messages(p, &after, &na) && na == nb && memcmp(before, after, (size_t)nb * sizeof *before) == 0);
+    free(before);
+    free(after);
+    CHECK(arr_unloop_parts(&s, &a1, 1) == 0);                                  /* nothing to do the second time */
+    PartRef b1 = {1, 0};
+    CHECK(arr_unloop_parts(&s, &b1, 1) == 0 && s.tracks[1].parts[0].nnotes == 1);
+
+    /* splitting a looped part cuts real notes, and the two halves play what the whole did */
+    Song t = make();
+    CHECK(arr_loop_parts(&t, &a1, 1, 1000) == 1);
+    Event *whole;
+    int nw;
+    CHECK(part_messages(&t.tracks[0].parts[0], &whole, &nw));
+    CHECK(arr_split_parts(&t, &a1, 1, 1500) == 1);
+    CHECK(t.tracks[0].parts[0].length == 1500 && !part_is_looped(&t.tracks[0].parts[0]) && t.tracks[0].parts[0].loop_len == 0);
+    CHECK(t.tracks[0].nparts == 3 && t.tracks[0].parts[2].start == 1500 && t.tracks[0].parts[2].length == 500);
+    Event *left = NULL, *right = NULL;
+    int nl = 0, nr = 0;
+    CHECK(part_messages(&t.tracks[0].parts[0], &left, &nl) && part_messages(&t.tracks[0].parts[2], &right, &nr));
+    CHECK(count_status(left, nl, 0x90) + count_status(right, nr, 0x90) == count_status(whole, nw, 0x90));
+    free(whole); free(left); free(right);
+
+    /* the part's hidden content does not leak into a glue */
+    Song g = make();
+    PartRef two[] = {{0, 0}, {0, 1}};
+    arr_resize_parts(&g, two, 1, -500);                                        /* a1: 0..500: its note at 900 is hidden */
+    CHECK(arr_glue_parts(&g, two, 2) == 1 && g.tracks[0].nparts == 1);
+    Part *glued = &g.tracks[0].parts[0];
+    for (int i = 0; i < glued->nnotes; i++) CHECK(glued->notes[i].tick != 900);
+    CHECK(glued->nnotes == 3);                                                 /* notes at 0 and 400 (cut to 100), and a2's at 2010 */
+    CHECK(glued->loop_len == 0);
+
+    /* glue of a looped part includes its repeats */
+    Song h = make();
+    PartRef hh[] = {{0, 0}, {0, 1}};
+    arr_loop_parts(&h, hh, 1, 1000);                                           /* a1 is now 0..2000: it overlaps nothing before a2 at 2000 */
+    CHECK(arr_glue_parts(&h, hh, 2) == 1);
+    CHECK(h.tracks[0].parts[0].nnotes == 7 && h.tracks[0].parts[0].loop_len == 0 && h.tracks[0].parts[0].length == 2500);
+
+    /* copies, repeats, and clipboard keep the loop; merging into another resolution scales it */
+    Song r = make();
+    arr_loop_parts(&r, &a1, 1, 1000);
+    CHECK(arr_repeat_parts(&r, &a1, 1, 1) == 1 && r.tracks[0].parts[2].loop_len == 1000 && r.tracks[0].parts[2].length == 2000);
+    Clip clip = {0};
+    CHECK(clip_copy(&clip, &r, &a1, 1) && clip_paste(&clip, &r, 6000, 2, NULL) == 1);
+    CHECK(r.tracks[2].parts[0].loop_len == 1000);
+    clip_free(&clip);
+    Song doubled;
+    song_init(&doubled, 960);
+    CHECK(arr_merge_song(&doubled, &r) == 3);
+    CHECK(doubled.tracks[0].parts[0].length == 4000 && doubled.tracks[0].parts[0].loop_len == 2000);
+    song_free(&doubled);
+    Song dup = make();
+    arr_loop_parts(&dup, &a1, 1, 1000);
+    CHECK(arr_duplicate_track(&dup, 0) == 1 && dup.tracks[1].parts[0].loop_len == 1000);
+    Song cl;
+    CHECK(song_clone(&cl, &dup) && cl.tracks[0].parts[0].loop_len == 1000);
+    song_free(&cl);
+    song_free(&dup);
+
+    song_free(&s); song_free(&t); song_free(&g); song_free(&h); song_free(&r);
+}
+
 int main(void) {
     test_tracks();
     test_delete_and_new();
@@ -339,5 +508,8 @@ int main(void) {
     test_glue();
     test_clipboard();
     test_merge_song();
+    test_resize();
+    test_loop();
+    test_loop_edits();
     return finish();
 }

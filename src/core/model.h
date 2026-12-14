@@ -28,8 +28,12 @@ typedef struct {
     uint8_t pitch, velocity, channel;   /* channel is 0-15 */
 } Note;
 
+/* A part plays what is in it between its start and its end (start + length): a part made shorter hides what is
+ * past its end, and made longer again shows it. loop_len, if set, makes the part repeat: its content is
+ * only [0, loop_len), played again and again until the part ends (the part may be many times longer). */
 typedef struct {
     int start, length;           /* ticks, on the arrange page */
+    int loop_len;                /* 0: not looped; otherwise the length of the repeating pattern (< length to have any effect) */
     char name[NAME_MAX_LEN];
     Event *events; int nevents, cevents;
     Note *notes; int nnotes, cnotes;
@@ -59,6 +63,13 @@ int  song_clone(Song *dst, const Song *src);
 void part_free(Part *p);                    /* releases its arrays and zeroes it */
 void track_free(Track *t);                  /* releases the track's parts */
 int  part_clone(Part *dst, const Part *src);   /* a deep copy; 0 on out-of-memory (dst is then empty) */
+/* Is the part really repeating: looped, and longer than the pattern. */
+static inline int part_is_looped(const Part *p) { return p->loop_len > 0 && p->loop_len < p->length; }
+/* How long the part's own content is: the pattern of a looped part, else the whole part. This is what the editors show. */
+static inline int part_pattern_len(const Part *p) { return part_is_looped(p) ? p->loop_len : p->length; }
+/* Make the content what the part plays: every repeat becomes real notes and events, and anything hidden past
+ * the end is dropped. The part is then not looped. 0 on out-of-memory (the part is untouched). */
+int  part_flatten(Part *p);
 
 Track *song_add_track(Song *s, const char *name, int channel);
 Part  *track_add_part(Track *t, int start, int length, const char *name);

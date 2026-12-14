@@ -42,6 +42,17 @@ int  arr_delete_parts(Song *s, const PartRef *refs, int n);
  * Moving removes the originals, so existing indices in those tracks are no longer valid: `out`
  * (n entries, may be NULL) receives where each part ended up. Returns how many were placed. */
 int  arr_move_parts(Song *s, const PartRef *refs, int n, int dtick, int dtrack, int copy, PartRef *out);
+/* Change each part's end by `dlength` ticks (the start stays), never below one tick. What the part held past its new
+ * end is hidden, not lost: lengthen it again and it is back. A loop is kept only while it still repeats.
+ * Returns how many parts changed length. */
+int  arr_resize_parts(Song *s, const PartRef *refs, int n, int dlength);
+/* The same, but lengthening repeats the part: what the part was becomes the pattern (loop_len), played again
+ * until the new end. Dragging a looped part's end changes how many repeats there are. Shortening is the same as
+ * arr_resize_parts. Returns how many parts changed length. */
+int  arr_loop_parts(Song *s, const PartRef *refs, int n, int dlength);
+/* Turn loops into real notes and events (as part_flatten); parts that are not looped are left alone. Returns how
+ * many were unlooped, or -1 on out-of-memory (some may have been). */
+int  arr_unloop_parts(Song *s, const PartRef *refs, int n);
 /* `copies` consecutive copies after each part (each starts where the one before it ends). The
  * originals keep their indices. Returns how many parts were added. */
 int  arr_repeat_parts(Song *s, const PartRef *refs, int n, int copies);

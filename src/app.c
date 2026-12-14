@@ -184,6 +184,7 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(st, "Repeat Parts...", "Cmd K", A_REPEAT);
     menu_add(st, "Split at Song Position", "Cmd B", A_SPLIT);
     menu_add(st, "Glue Parts", "Cmd J", A_GLUE);
+    menu_add(st, "Unloop Parts", "", A_UNLOOP);
     menu_add(st, "Delete Parts", "Del", A_DELETE_PARTS);
     menu_add_separator(st);
     menu_add(st, "Solo Track", "S", A_SOLO);
@@ -302,6 +303,8 @@ static void sync_menus(App *app) {
     menubar_set_checked(mb, A_ZOOM3, app->zoom == 3);
     PartRef refs[ARR_MAX_SEL + 1];
     int nsel = arrange_selection(&app->arrange, &app->song, refs, ARR_MAX_SEL + 1);
+    int nloops = 0;
+    for (int i = 0; i < nsel; i++) nloops += part_is_looped(&app->song.tracks[refs[i].track].parts[refs[i].part]);
     int tracks = app->song.ntracks, sel = app->arrange.selected;
     Panel *front = wm_top(&app->wm);
     int in_notes = front && front->kind == PANEL_KEY, nnotes_sel = 0;
@@ -320,6 +323,7 @@ static void sync_menus(App *app) {
     menubar_set_disabled(mb, A_REPEAT, nsel == 0);
     menubar_set_disabled(mb, A_SPLIT, nsel == 0);
     menubar_set_disabled(mb, A_GLUE, nsel < 2);
+    menubar_set_disabled(mb, A_UNLOOP, nloops == 0);
     menubar_set_disabled(mb, A_RENAME_PART, nsel == 0);
     menubar_set_disabled(mb, A_DELETE_TRACK, tracks == 0);
     menubar_set_disabled(mb, A_DUPLICATE_TRACK, tracks == 0);
@@ -661,6 +665,22 @@ static void glue_parts(App *app) {
     int absorbed = arr_glue_parts(&app->song, refs, n);
     arrange_select_none(&app->arrange);                       /* the survivors' indices may have shifted */
     end_edit(app, absorbed > 0);
+}
+
+/* Drop of a drag on a part's end: change the length of the selected parts, or loop them. */
+static void resize_selected_parts(App *app, int dlength, int loop) {
+    PartRef refs[ARR_MAX_SEL + 1];
+    int n = selected_parts(app, refs, ARR_MAX_SEL + 1);
+    if (n == 0 || !begin_edit(app)) return;
+    int changed = loop ? arr_loop_parts(&app->song, refs, n, dlength) : arr_resize_parts(&app->song, refs, n, dlength);
+    end_edit(app, changed > 0);
+}
+
+static void unloop_parts(App *app) {
+    PartRef refs[ARR_MAX_SEL + 1];
+    int n = selected_parts(app, refs, ARR_MAX_SEL + 1);
+    if (n == 0 || !begin_edit(app)) return;
+    end_edit(app, arr_unloop_parts(&app->song, refs, n) > 0);
 }
 
 /* Drop of a drag in Arrange: move (or, with Alt, copy) the selected parts. */
@@ -1246,6 +1266,7 @@ void app_action(App *app, int action) {
     case A_REPEAT: repeat_parts(app); break;
     case A_SPLIT: split_parts(app); break;
     case A_GLUE: glue_parts(app); break;
+    case A_UNLOOP: unloop_parts(app); break;
     case A_DELETE_PARTS: delete_parts(app); break;
     case A_OVER_QUANTIZE: case A_NOTE_ON_QUANTIZE: case A_ITERATIVE_QUANTIZE: case A_DELETE_DOUBLES:
         quantize(app, action);
@@ -1320,6 +1341,7 @@ void app_mouse_up(App *app, int x, int y) {
     ArrangeEvent e = arrange_mouse_up(&app->arrange, app->mods);
     if (dragged_loop && app->cycle) restart_if_playing(app);      /* the new loop, once, not on every pixel */
     if (e.kind == AR_MOVE_PARTS) move_selected_parts(app, e.tick, e.tick2, e.index);
+    if (e.kind == AR_RESIZE_PARTS || e.kind == AR_LOOP_PARTS) resize_selected_parts(app, e.tick, e.kind == AR_LOOP_PARTS);
     wm_mouse_up(&app->wm, app, x, y);
     pump(app);
 }

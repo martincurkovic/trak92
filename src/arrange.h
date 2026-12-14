@@ -48,16 +48,17 @@ typedef struct {
 
 typedef enum {
     AR_NONE, AR_TOGGLE_MUTE, AR_BUTTON, AR_EDIT_TEMPO, AR_OPEN_PART,
-    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_RENAME_TRACK, AR_EDIT_CHANNEL,
+    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS,
 } ArrangeEventKind;
 /* index: the track, or the button; part: for AR_OPEN_PART, a double-click on a part.
  * AR_SEEK: a click on the ruler, to song position `tick`. AR_LOCATORS: dragging along the
  * ruler, which sets the locators to tick..tick2 (snapped to beats, tick < tick2).
  * AR_MOVE_PARTS: the selected parts were dragged by `tick` ticks and `tick2` tracks; index is 1 to copy
- * (Alt held when released). AR_RENAME_TRACK / AR_EDIT_CHANNEL: a double-click on a track's name / channel. */
+ * (Alt held when released). AR_RESIZE_PARTS / AR_LOOP_PARTS: the selected parts' ends were dragged by `tick` ticks (from
+ * a part's lower right corner, or its upper right one, which repeats it). AR_RENAME_TRACK / AR_EDIT_CHANNEL: a double-click on a track's name / channel. */
 typedef struct { ArrangeEventKind kind; int index; int part; int tick, tick2; } ArrangeEvent;
 
-typedef enum { DRAG_NONE, DRAG_RULER, DRAG_PARTS, DRAG_BAND, DRAG_VTHUMB, DRAG_HTHUMB } ArrangeDrag;
+typedef enum { DRAG_NONE, DRAG_RULER, DRAG_PARTS, DRAG_BAND, DRAG_VTHUMB, DRAG_HTHUMB, DRAG_RESIZE, DRAG_LOOP } ArrangeDrag;
 
 typedef struct {
     int selected;           /* selected (record) track */
@@ -80,6 +81,7 @@ typedef struct {
     ArrangeDrag drag;                 /* a press in progress */
     int press_x, press_y, press_tick, press_row;
     int drag_moved, drag_dtick, drag_dtrack;     /* DRAG_PARTS: where it would drop */
+    int drag_dlength;                 /* DRAG_RESIZE / DRAG_LOOP: how much longer (or shorter) the ends would become */
     int ruler_dragged;
     Rect band;                        /* DRAG_BAND, in canvas coordinates */
     PartRef base[ARR_MAX_SEL]; int nbase;        /* what was selected before a Shift-band began */
@@ -91,7 +93,7 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *view, int 
 ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int mods);
 /* Pointer moved with the button down: updates a drag, and returns AR_LOCATORS while dragging along the ruler. */
 ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y);
-/* Returns AR_MOVE_PARTS when a drag of parts is dropped somewhere new. */
+/* Returns AR_MOVE_PARTS, AR_RESIZE_PARTS or AR_LOOP_PARTS when a drag of parts is dropped somewhere new. */
 ArrangeEvent arrange_mouse_up(Arrange *a, int mods);
 /* dx, dy: wheel clicks (dy > 0 scrolls up, dx > 0 scrolls left). */
 void arrange_wheel(Arrange *a, const Song *song, int dx, int dy);
