@@ -540,10 +540,18 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
     p_text(p, NAME_W + 4, 4, "Rec", BLACK, 1);
     p_text(p, NAME_W + 4 + text_width("Rec", 1) + 8, 4, REC_NAMES[v->rec_mode], BLACK, 1);
     p_vline(p, NAME_W + 149, 0, INFO_H - 1, BLACK);
+    int info_end = NAME_W + 156;                                               /* where the text in the strip ends so far */
     if (v->snap && v->quant) {
         char grids[40];
         snprintf(grids, sizeof grids, "Snap %s   Quantize %s", v->snap, v->quant);
         p_text(p, NAME_W + 156, 4, grids, BLACK, 1);
+        info_end += text_width(grids, 1);
+    }
+    if (v->time_text) {                                                        /* the SMPTE readout, at the right, when there is room */
+        char t[40];
+        snprintf(t, sizeof t, "SMPTE %s", v->time_text);
+        int tx = c.w - text_width(t, 1) - 8;
+        if (tx > info_end + 12) p_text(p, tx, 4, t, BLACK, 1);
     }
 
     /* Column header and bar ruler. */
@@ -601,6 +609,22 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
             }
         fb_set_clip(fb, c);
     }
+
+    /* Markers: a tag at the top of the ruler, a little flag and the name in a white box, drawn over whatever is there. */
+    a->nmarker_rects = 0;
+    fb_set_clip(fb, rect_clip(c, rect_make(c.x + NAME_W + 1, c.y, view_w - NAME_W - 1, c.h)));
+    for (int i = 0; v->markers && i < v->nmarkers && a->nmarker_rects < MARKER_MAX; i++) {
+        int x = x_of(a, v->markers[i].tick), w = text_width_small(v->markers[i].name) + 10;
+        Rect tag = rect_make(x, l.header.y + 1, w, 9);
+        a->marker_tick[a->nmarker_rects] = v->markers[i].tick;
+        a->marker_rect[a->nmarker_rects++] = tag;
+        if (x + w < NAME_W || x >= view_w) continue;
+        p_fillr(p, tag, WHITE);
+        p_frame(p, tag, BLACK);
+        fb_triangle(fb, p->ox + x + 1, p->oy + tag.y + 1, 4, 7, 1, BLACK);
+        pen_text_small(p, x + 7, tag.y + 1, v->markers[i].name, BLACK);
+    }
+    fb_set_clip(fb, c);
 
     /* Cue points: a small numbered flag at the foot of the ruler. */
     for (int i = 0; v->cue && i < v->ncue; i++) {
@@ -1007,6 +1031,8 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
     if (rect_contains(l.hbar, lx, ly)) { scroll_bar_press(a, song, &l, 0, lx, ly); return none; }
 
     if (lx >= NAME_W && rect_contains(l.header, lx, ly)) {         /* the ruler: click to go there, drag to set the locators */
+        for (int i = 0; i < a->nmarker_rects; i++)                  /* a marker's tag: go to the marker, exactly */
+            if (rect_contains(a->marker_rect[i], lx, ly)) return (ArrangeEvent){AR_SEEK, 0, 0, a->marker_tick[i], 0};
         if (a->loc_right > a->loc_left) {                          /* ...or take hold of one flag and move only that one */
             int dl = lx - x_of(a, a->loc_left), dr = x_of(a, a->loc_right) - lx;      /* the left flag points right, the right one left */
             int on_left = dl >= -2 && dl <= FLAG_GRAB, on_right = dr >= -2 && dr <= FLAG_GRAB;

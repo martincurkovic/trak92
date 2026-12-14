@@ -37,6 +37,9 @@ typedef struct {
     int punch_in, punch_out;    /* recording starts at the left locator / ends at the right one */
     int punch_wait;         /* a punched take is armed and the song has not reached its start yet */
     int left, right;        /* locators, in ticks */
+    const Marker *markers;  /* named markers, sorted by tick (drawn as tags at the top of the ruler), or NULL */
+    int nmarkers;
+    const char *time_text;  /* the SMPTE readout for the song position ("00:00:01:12"), or NULL */
     int midi_in_lit, midi_out_lit;   /* the lamps at the left of the transport bar */
     const char *snap, *quant;   /* "1/16", "1/8T": shown in the info strip */
     struct Tips *tips;      /* where to register hover help, or NULL */
@@ -94,6 +97,9 @@ typedef struct {
     ArrangeDrag drag;                 /* a press in progress */
     int press_x, press_y, press_tick, press_row;
     int drag_moved, drag_dtick, drag_dtrack;     /* DRAG_PARTS: where it would drop */
+    Rect marker_rect[MARKER_MAX];     /* the marker tags as last drawn (content-relative), so a press on one can find it */
+    int marker_tick[MARKER_MAX];      /* and where each is */
+    int nmarker_rects;
     int loc_left, loc_right;          /* the locators as last drawn (ticks; right <= left: none shown), so a press on a flag can find it */
     int drag_reach;                   /* DRAG_PARTS / RESIZE / LOOP: the furthest end a part has been taken to in this drag */
     int drag_dlength;                 /* DRAG_RESIZE / DRAG_LOOP: how much longer (or shorter) the ends would become;

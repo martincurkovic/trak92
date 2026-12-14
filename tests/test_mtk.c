@@ -114,7 +114,7 @@ static int reads(const uint8_t *data, size_t size, Song *out, const char **err) 
 
 static void test_roundtrip(void) {
     Song s = make_song();
-    MtkMarks marks = {1, 480, 5760, {960, -1, 0, -1, -1, -1, -1, -1, 1920}};
+    MtkMarks marks = {1, 480, 5760, {960, -1, 0, -1, -1, -1, -1, -1, 1920}, 0, {{0, ""}}};
     size_t size;
     uint8_t *data = mtk_write(&s, &marks, &size);
     CHECK(data && memcmp(data, "MTKF", 4) == 0);
@@ -592,7 +592,7 @@ static void test_fuzz(void) {
     Part *p = track_add_part(t, 0, 960, "Bass");
     for (int i = 0; i < 20; i++) part_add_note(p, (Note){i * 40, 30, (uint8_t)(36 + i), 100, 1});
     song_add_tempo(&base, 960, 140.0);
-    MtkMarks marks = {1, 0, 1920, {0, 480, -1, -1, -1, -1, -1, -1, -1}};
+    MtkMarks marks = {1, 0, 1920, {0, 480, -1, -1, -1, -1, -1, -1, -1}, 0, {{0, ""}}};
     size_t size;
     uint8_t *good = mtk_write(&base, &marks, &size);
     song_free(&base);
@@ -646,7 +646,7 @@ static void test_fuzz(void) {
 
 static void test_files(void) {
     Song s = make_song();
-    MtkMarks marks = {1, 0, 3840, {-1, -1, -1, -1, -1, -1, -1, -1, 480}};
+    MtkMarks marks = {1, 0, 3840, {-1, -1, -1, -1, -1, -1, -1, -1, 480}, 0, {{0, ""}}};
     const char *err = NULL;
     const char *path = "build/test_mtk_tmp.mtk";
     CHECK(mtk_save(&s, &marks, path, &err));
@@ -691,6 +691,72 @@ static void test_files(void) {
     song_free(&s);
 }
 
+/* Named markers ride at the end of the MARK chunk: they round-trip, older files without them are fine, hostile ones are refused. */
+static void test_markers(void) {
+    Song s = make_song();
+    MtkMarks marks;
+    memset(&marks, 0, sizeof marks);
+    marks.present = 1;
+    marks.left = 0;
+    marks.right = 1920;
+    for (int i = 0; i < MTK_CUES; i++) marks.cue[i] = -1;
+    marks.nmarkers = 3;
+    marks.marker[0] = (Marker){0, "Intro"};
+    marks.marker[1] = (Marker){1920, "Verse 1"};
+    marks.marker[2].tick = 7680;
+    memset(marks.marker[2].name, 'n', NAME_MAX_LEN - 1);                     /* as long as a name goes */
+    size_t size;
+    uint8_t *data = mtk_write(&s, &marks, &size);
+    CHECK(data != NULL);
+    Song back;
+    MtkMarks got;
+    const char *err = NULL;
+    CHECK(mtk_read(data, size, &back, &got, &err));
+    CHECK(got.nmarkers == 3 && got.marker[0].tick == 0 && strcmp(got.marker[0].name, "Intro") == 0);
+    CHECK(got.marker[1].tick == 1920 && strcmp(got.marker[1].name, "Verse 1") == 0);
+    CHECK(got.marker[2].tick == 7680 && strlen(got.marker[2].name) == NAME_MAX_LEN - 1);
+    CHECK(got.right == 1920 && got.cue[0] == -1);                         /* the older fields are where they were */
+    song_free(&back);
+    free(data);
+
+    /* none: nothing is appended beyond a count of zero, and an old file (no count at all) reads as no markers */
+    marks.nmarkers = 0;
+    data = mtk_write(&s, &marks, &size);
+    CHECK(mtk_read(data, size, &back, &got, &err) && got.nmarkers == 0);
+    song_free(&back);
+    free(data);
+    uint8_t old[8 + 36];
+    memset(old, 0, sizeof old);
+    Raw r;
+    r.n = 0; raw_song(&r, 480); raw_chunk(&r, "MARK", old, sizeof old);
+    size_t fsize;
+    uint8_t *f = file_of((const char *)r.b, r.n, &fsize, 1);
+    CHECK(mtk_read(f, fsize, &back, &got, &err) && got.present && got.nmarkers == 0);
+    song_free(&back);
+    free(f);
+
+    /* hostile: too many, a tick out of range, a name that runs off the end, a count with nothing after it */
+    uint8_t body[8 + 36 + 4 + 5 + 4];
+    memset(body, 0, sizeof body);
+    be32(body + 44, 65);                                                   /* 65 markers */
+    r.n = 0; raw_song(&r, 480); raw_chunk(&r, "MARK", body, 48);
+    CHECK(!raw_reads(&r, &back, &err));
+    be32(body + 44, 1);                                                    /* one, but its bytes are missing */
+    r.n = 0; raw_song(&r, 480); raw_chunk(&r, "MARK", body, 48);
+    CHECK(!raw_reads(&r, &back, &err));
+    be32(body + 48, 0xFFFFFFF0u); body[52] = 0;                            /* a negative tick */
+    r.n = 0; raw_song(&r, 480); raw_chunk(&r, "MARK", body, 53);
+    CHECK(!raw_reads(&r, &back, &err));
+    be32(body + 48, 960); body[52] = 9;                                    /* a name longer than what follows */
+    r.n = 0; raw_song(&r, 480); raw_chunk(&r, "MARK", body, 53);
+    CHECK(!raw_reads(&r, &back, &err));
+    body[52] = 0;                                                          /* an empty name is allowed */
+    r.n = 0; raw_song(&r, 480); raw_chunk(&r, "MARK", body, 53);
+    CHECK(raw_reads(&r, &back, &err));
+    song_free(&back);
+    song_free(&s);
+}
+
 int main(void) {
     test_roundtrip();
     test_names();
@@ -700,5 +766,6 @@ int main(void) {
     test_caps();
     test_fuzz();
     test_files();
+    test_markers();
     return finish();
 }

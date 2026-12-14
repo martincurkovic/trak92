@@ -186,6 +186,9 @@ uint8_t *mtk_write(const Song *song, const MtkMarks *marks, size_t *size) {
         put_i32(&b, marks->left);
         put_i32(&b, marks->right);
         for (int i = 0; i < MTK_CUES; i++) put_i32(&b, marks->cue[i]);
+        int nm = marks->nmarkers < 0 ? 0 : marks->nmarkers > MARKER_MAX ? MARKER_MAX : marks->nmarkers;
+        put32(&b, (uint32_t)nm);                                 /* appended: the named markers */
+        for (int i = 0; i < nm; i++) { put_i32(&b, marks->marker[i].tick); put_string(&b, marks->marker[i].name); }
         end(&b, at);
     }
     if (b.bad) { free(b.p); return NULL; }
@@ -373,13 +376,37 @@ static int read_drum_map(Span body, Song *song, const char **err) {
 
 static int read_marks(Span body, MtkMarks *marks, const char **err) {
     if (body.n < 8) FAIL("truncated locators");
-    MtkMarks m = {1, rd_i32(body.p), rd_i32(body.p + 4), {0}};
+    MtkMarks m;
+    memset(&m, 0, sizeof m);
+    m.present = 1;
+    m.left = rd_i32(body.p);
+    m.right = rd_i32(body.p + 4);
     if (!in_ticks(m.left) || !in_ticks(m.right)) FAIL("a locator is out of range");
     for (int i = 0; i < MTK_CUES; i++) {
         m.cue[i] = -1;
         if (body.n >= 8 + 4 * (size_t)(i + 1)) {
             m.cue[i] = rd_i32(body.p + 8 + 4 * i);
             if (m.cue[i] != -1 && !in_ticks(m.cue[i])) FAIL("a cue point is out of range");
+        }
+    }
+    /* Appended fields (older files end before them): the named markers. */
+    size_t at = 8 + 4 * (size_t)MTK_CUES;
+    if (body.n >= at + 4) {
+        uint32_t count = rd32(body.p + at);
+        if (count > MARKER_MAX) FAIL("too many markers");
+        at += 4;
+        for (uint32_t i = 0; i < count; i++) {
+            if (body.n < at + 5) FAIL("truncated marker");
+            int tick = rd_i32(body.p + at);
+            size_t len = body.p[at + 4];
+            if (!in_ticks(tick)) FAIL("a marker is out of range");
+            if (len >= NAME_MAX_LEN || body.n < at + 5 + len) FAIL("a marker name is bad");
+            m.marker[m.nmarkers].tick = tick;
+            memcpy(m.marker[m.nmarkers].name, body.p + at + 5, len);
+            m.marker[m.nmarkers].name[len] = 0;
+            for (size_t c = 0; c < len; c++) if ((unsigned char)m.marker[m.nmarkers].name[c] < 32) m.marker[m.nmarkers].name[c] = ' ';
+            m.nmarkers++;
+            at += 5 + len;
         }
     }
     if (marks) *marks = m;

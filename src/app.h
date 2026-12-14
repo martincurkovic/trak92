@@ -64,6 +64,12 @@ enum { A_SWING0 = 220 };
 /* Transport > Play from Last Start Position / Play from Selection (Space and Return play from where the song is). */
 enum { A_PLAY_LAST_START = 230, A_PLAY_SELECTION };
 
+/* Options > Time Display: the SMPTE readout's frame rate. */
+enum { A_FPS24 = 240, A_FPS25, A_FPS30 };
+
+/* Transport > Markers. Rename and Delete act on the marker at the song position (click its tag in the ruler to go there). */
+enum { A_MARKER_ADD = 250, A_MARKER_RENAME, A_MARKER_DELETE, A_MARKER_NEXT, A_MARKER_PREV };
+
 enum { MOD_CMD = 1, MOD_SHIFT = 2, MOD_ALT = 4 };
 
 #define CUE_POINTS 9
@@ -140,6 +146,8 @@ typedef struct App {
     int cycle;                  /* loop between the locators */
     int left_loc, right_loc;    /* ticks; not part of the song file */
     int cue[CUE_POINTS];        /* cue points 1-9, in ticks, or -1 where unset; not saved either */
+    Marker markers[MARKER_MAX]; /* named markers, sorted by tick: the document's, like the locators and cue points (no undo) */
+    int nmarkers;
     int last_stop;              /* where playback last stopped, for the keypad's 9; not saved */
     Prefs prefs;                /* what outlives a run: tips, zoom, auto save, recent files */
     char prefs_path[PREFS_PATH_MAX];   /* empty: nothing is read or written */
@@ -188,6 +196,8 @@ void app_beep_failed(App *app);
 /* 1 while the MIDI Out / In lamp in the transport bar is lit (a message went out / came in a moment ago). */
 int  app_midi_out_lit(const App *app);
 int  app_midi_in_lit(const App *app);
+/* The song position (ticks) as SMPTE-style time, hh:mm:ss:ff at the Options frame rate. */
+void app_smpte_text(const App *app, double tick, char *out, size_t size);
 int  app_snap_ticks(const App *app);
 /* What the mouse snaps to in a view that shows `px_per_tick`: the Snap value, or with Snap > Auto the finest division (down to a
  * 32nd note, up to a whole note) whose steps are still wide enough on screen to tell apart. Arrange and Key Edit use this, each
@@ -213,6 +223,9 @@ void app_drum_sound_prompt(App *app, int track, int pitch);
  * app also calls when the mouse button is up. Starting another note ends the one sounding. */
 void app_preview_note(App *app, int track, int part, int pitch);
 void app_preview_stop(App *app);
+/* Change a part's region from inside its editor, as one undo step and without closing the editor: move its start by `dstart` ticks
+ * (what is before the new start is cut, the notes keep their place in the song), and its end by `dlength` ticks. 1 if it changed. */
+int  app_edit_region(App *app, int track, int part, int dstart, int dlength);
 void app_drum_velocity_prompt(App *app, int track, int part, int pitch, int tick);
 /* The pointer's shape for where it is now (an ARR_CURSOR_* value): the arrow everywhere except over the loop and trim
  * zones at the right end of a part in Arrange, and never over a menu, a window or a dialog. */

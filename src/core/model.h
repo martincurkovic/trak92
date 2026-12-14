@@ -20,6 +20,10 @@
 #define DEFAULT_BPM 120.0
 #define NAME_MAX_LEN 64
 
+/* A named place in the song (Transport > Add Marker): kept with the document like the locators and cue points, not in the song. */
+#define MARKER_MAX 64
+typedef struct { int tick; char name[NAME_MAX_LEN]; } Marker;
+
 /* A raw channel-voice message at a tick: status in b[0], len is 2 or 3. */
 typedef struct { int tick; uint8_t len; uint8_t b[3]; } Event;
 

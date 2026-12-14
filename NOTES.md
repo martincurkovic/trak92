@@ -337,3 +337,10 @@ That is what lets the view scroll under a band at the edge of a window: with the
 music moved, so what had been swept (and was now off the edge) fell out of the selection. The band is drawn clipped to the grid
 but selects against the unclipped rectangle.
 
+**Named markers** are the document's, like the locators and cue points: they have no undo, do not make the song "changed", and live in
+the `MARK` chunk, appended after the cue points (a count, then each marker's tick and name), which is how an older reader simply
+stops before them and a newer one reads an older file as having none. `Marker` is in `core/model.h`; the reader range-checks
+the count (64), every tick and every name length. The tags are drawn over the top of Arrange's ruler, over whatever is there, and
+their rectangles are kept from the draw for hit testing. The Master Track's items (Add Tempo Change... and the rest) moved from
+Transport to View to make room for the Markers items: with them Transport no longer fit the smallest window.
+

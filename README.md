@@ -105,6 +105,16 @@ since they find their part by position; List Edit stays open.
 MIDI message comes in from the input port or goes out to the output (playing, the click, a held piano key, or what you play
 being passed through), however fast they come, so you can see that the keyboard and the synth connection are alive.
 
+**Markers:** named places in the song. **Transport > Add Marker...** names one at the song position (a second one at the same place
+renames it); it shows as a tag, a flag and its name, at the top of Arrange's ruler. Click a tag to go to its marker, or use Go to
+Next / Previous Marker. **Rename Marker...** and **Delete Marker** act on the marker the song position is exactly on (click its tag to
+get there). There can be 64. They are kept with the song in the .mtk, like the locators and the cue points (no undo, and changing
+them does not mark the song as having unsaved changes), and a MIDI file has no place for them.
+
+**SMPTE time:** the right of Arrange's info strip shows the song position as time, `SMPTE hh:mm:ss:ff`, worked out through the
+tempo map (so tempo changes count). Options > SMPTE: 24, 25 or 30 fps chooses the frame rate (25 to begin with; kept in the
+preferences file). It is hidden on a window too narrow to fit it beside Snap and Quantize.
+
 **Locators and cycle:** the locators mark a stretch of the song (bars 1-5 to begin with; they are
 not saved in the file). Click the ruler to move the song position; drag along it to set the
 locators to the beats you cover, or drag one flag on its own to move just that locator (to a beat, never past the
@@ -188,7 +198,7 @@ as events (a part keeps the track's if only some parts are frozen, with its own 
 **Tempo and time signature changes.** A song can change tempo and time signature as it goes. **View > Master Track**
 (Cmd+M) lists the changes in time order, one row each: its position (bar.beat.tick), what it is (Tempo or Signature) and
 its value. The first of each kind is the song's own start and can be edited but not removed. Choose a row with the
-arrows, Return (or a double-click) edits it, Delete removes it. **Transport > Add Tempo Change...** and **Add Signature
+arrows, Return (or a double-click) edits it, Delete removes it. **View > Add Tempo Change...** and **Add Signature
 Change...** add one at the song position; clicking the **Signature** field in the transport bar adds a signature change
 at the bar the song is in. A tempo is typed as a bar, a beat of that bar and the tempo (20-300); changes sit on beats, and
 one more at the same place replaces it. A signature is typed as a bar, the beats in a bar (1-32) and the note a beat is
@@ -341,7 +351,10 @@ plays).
 - **Time ruler:** under the info strip, in the song's own bars and beats (a part that starts at bar 3 reads 3, 3.2, ...).
   The white stretch is the region that plays; a flag marks its start and another its end, and past the end the ruler
   goes grey. For a looped part the editor shows one pass of the pattern, so the white stretch ends at the loop point,
-  marked with a repeat sign (a double bar with two dots). It only shows time: pressing on it does nothing.
+  marked with a repeat sign (a double bar with two dots). **Drag the start flag** to trim the part (what is before the new start is
+  cut; the notes keep their place in the song) or **the end flag** to set its length (what is past it is only hidden), both snapped
+  to the Snap value, with a dotted line showing where the flag will land. Each is one undo step and the editor stays open. Anywhere
+  else the ruler only shows time.
 - **Velocity lane:** under the grid, one bar per note at its start, as tall as its velocity (grey in an outline when the note is
   selected). Click a bar to set its velocity at that height and drag up and down; the other selected notes change by
   the same amount, so a selection keeps its shape (nothing goes below 1 or above 127). Notes that start together (a

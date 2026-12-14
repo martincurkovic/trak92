@@ -28,7 +28,7 @@ _Static_assert(REC_NEW == OD_NEW && REC_MERGE == OD_MERGE && REC_REPLACE == OD_R
                "the UI's record modes and the engine's must agree");
 
 enum { PK_NONE, PK_TRACK_NAME, PK_PART_NAME, PK_CHANNEL, PK_REPEAT, PK_QUANTIZE, PK_BEEP, PK_METRONOME,
-       PK_DRUM_SOUND, PK_DRUM_NAME, PK_DRUM_VELOCITY, PK_TEMPO_CHANGE, PK_SIG_CHANGE, PK_PART_POSITION };      /* what a prompt is asking */
+       PK_DRUM_SOUND, PK_DRUM_NAME, PK_DRUM_VELOCITY, PK_TEMPO_CHANGE, PK_SIG_CHANGE, PK_PART_POSITION, PK_MARKER };      /* what a prompt is asking */
 
 #define PROMPT_TEXT 80                   /* what one prompt field can hold: room to spare */
 
@@ -72,6 +72,8 @@ static void marks_of(const App *app, MtkMarks *m) {
     m->left = app->left_loc;
     m->right = app->right_loc;
     for (int i = 0; i < CUE_POINTS; i++) m->cue[i] = app->cue[i];
+    m->nmarkers = app->nmarkers;
+    memcpy(m->marker, app->markers, sizeof app->markers);
 }
 
 static void apply_marks(App *app, const MtkMarks *m) {
@@ -79,8 +81,11 @@ static void apply_marks(App *app, const MtkMarks *m) {
         app->left_loc = m->left;
         app->right_loc = m->right;
         for (int i = 0; i < CUE_POINTS; i++) app->cue[i] = m->cue[i];
+        app->nmarkers = m->nmarkers;
+        memcpy(app->markers, m->marker, sizeof app->markers);
         return;
     }
+    app->nmarkers = 0;
     app->left_loc = 0;
     app->right_loc = song_bar_start(&app->song, 4);    /* bars 1-4: the first thing most people loop */
     for (int i = 0; i < CUE_POINTS; i++) app->cue[i] = -1;
@@ -190,6 +195,11 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(view, "Master Track", "Cmd M", A_MASTER);
     menu_add(view, "Inspector", "", A_INSPECTOR);
     menu_add_separator(view);
+    menu_add(view, "Add Tempo Change...", "", A_TEMPO_ADD);               /* the Master Track's: they were in Transport, which is full now */
+    menu_add(view, "Add Signature Change...", "", A_SIG_ADD);
+    menu_add(view, "Edit Change...", "", A_MASTER_EDIT);
+    menu_add(view, "Delete Change", "", A_MASTER_DELETE);
+    menu_add_separator(view);
     menu_add(view, "Zoom In", "Cmd +", A_ZOOM_IN);
     menu_add(view, "Zoom Out", "Cmd -", A_ZOOM_OUT);
     menu_add(view, "Taller Tracks", "Shift Cmd +", A_TALLER);
@@ -208,6 +218,10 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(opt, "Beep Pitch...", "", A_BEEP_PITCH);
     menu_add_separator(opt);
     menu_add(opt, "Hover Help", "", A_TIPS);
+    menu_add_separator(opt);
+    menu_add(opt, "SMPTE: 24 fps", "", A_FPS24);
+    menu_add(opt, "SMPTE: 25 fps", "", A_FPS25);
+    menu_add(opt, "SMPTE: 30 fps", "", A_FPS30);
     menu_add_separator(opt);
     menu_add(opt, "Zoom 1x", "Cmd 1", A_ZOOM1);
     menu_add(opt, "Zoom 2x", "Cmd 2", A_ZOOM2);
@@ -229,10 +243,11 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(tr, "Count-in: 2 Bars", "", A_COUNT_2);
     menu_add(tr, "Count-in: 4 Bars", "", A_COUNT_4);
     menu_add_separator(tr);
-    menu_add(tr, "Add Tempo Change...", "", A_TEMPO_ADD);
-    menu_add(tr, "Add Signature Change...", "", A_SIG_ADD);
-    menu_add(tr, "Edit Change...", "", A_MASTER_EDIT);
-    menu_add(tr, "Delete Change", "", A_MASTER_DELETE);
+    menu_add(tr, "Add Marker...", "", A_MARKER_ADD);
+    menu_add(tr, "Rename Marker...", "", A_MARKER_RENAME);
+    menu_add(tr, "Delete Marker", "", A_MARKER_DELETE);
+    menu_add(tr, "Go to Next Marker", "", A_MARKER_NEXT);
+    menu_add(tr, "Go to Previous Marker", "", A_MARKER_PREV);
     menu_add_separator(tr);
     menu_add(tr, "Play from Last Start", "", A_PLAY_LAST_START);
     menu_add(tr, "Play from Selection", "", A_PLAY_SELECTION);
@@ -436,6 +451,11 @@ int app_animating(const App *app) { return app->player.playing || app_midi_out_l
 int app_waiting_for_tip(const App *app) { return tips_waiting(&app->tips, clock_now()); }
 
 static int selection_start(const App *app);
+static int song_position(const App *app);
+static void ask_text(App *app, int kind, const char *title, const char *label, const char *initial, int maxlen, int numeric);
+static int marker_at(const App *app);
+static int marker_after(const App *app);
+static int marker_before(const App *app);
 
 static void sync_menus(App *app) {
     MenuBar *mb = &app->menubar;
@@ -467,6 +487,9 @@ static void sync_menus(App *app) {
     menubar_set_checked(mb, A_SNAP_TRIPLET, app->snap.triplet);
     menubar_set_checked(mb, A_SNAP_DOTTED, app->snap.dotted);
     menubar_set_checked(mb, A_SNAP_AUTO, app->snap_auto);
+    menubar_set_checked(mb, A_FPS24, app->prefs.frame_rate == 24);
+    menubar_set_checked(mb, A_FPS25, app->prefs.frame_rate != 24 && app->prefs.frame_rate != 30);
+    menubar_set_checked(mb, A_FPS30, app->prefs.frame_rate == 30);
     menubar_set_checked(mb, A_QUANT_TRIPLET, app->quant.triplet);
     menubar_set_checked(mb, A_QUANT_DOTTED, app->quant.dotted);
     for (int i = 0; i < SWING_PRESET_COUNT; i++) menubar_set_checked(mb, A_SWING0 + i, app->swing == SWING_PRESETS[i]);
@@ -506,6 +529,11 @@ static void sync_menus(App *app) {
     for (int i = 0; i < nsel; i++) nmuted += app->song.tracks[refs[i].track].parts[refs[i].part].mute != 0;
     menubar_set_disabled(mb, A_PART_MUTE, nsel == 0);
     menubar_set_checked(mb, A_PART_MUTE, nsel > 0 && nmuted == nsel);
+    menubar_set_disabled(mb, A_MARKER_ADD, app->recording || app->nmarkers >= MARKER_MAX);
+    menubar_set_disabled(mb, A_MARKER_RENAME, marker_at(app) < 0);
+    menubar_set_disabled(mb, A_MARKER_DELETE, marker_at(app) < 0);
+    menubar_set_disabled(mb, A_MARKER_NEXT, marker_after(app) < 0);
+    menubar_set_disabled(mb, A_MARKER_PREV, marker_before(app) < 0);
     menubar_set_disabled(mb, A_PLAY_LAST_START, app->recording || app->last_start < 0);
     menubar_set_disabled(mb, A_PLAY_SELECTION, app->recording || selection_start(app) < 0);
     menubar_set_disabled(mb, A_ZOOM_IN, in_notes ? !keyedit_can_zoom(front, 1, 0) : !arrange_can_zoom_time(&app->arrange, 1));
@@ -551,6 +579,8 @@ void app_draw(App *app, Fb *fb) {
     tips_begin(&app->tips);                                 /* the regions are registered again as things are drawn */
     app->wm.tips = &app->tips;
 
+    char time_text[16];
+    app_smpte_text(app, app->player.playhead, time_text, sizeof time_text);
     char snap_label[12], quant_label[12];
     if (app->snap_auto) snprintf(snap_label, sizeof snap_label, "Auto");
     else note_value_name(app->snap, snap_label, sizeof snap_label);
@@ -563,9 +593,9 @@ void app_draw(App *app, Fb *fb) {
         .counting_in = player_counting_in(&app->player), .cycle = app->cycle,
         .punch_in = app->punch_in, .punch_out = app->punch_out,
         .punch_wait = app->recording && app->record_exact && app->player.playhead < app->record_start,
-        .midi_in_lit = app_midi_in_lit(app), .midi_out_lit = app_midi_out_lit(app),
+        .time_text = time_text, .midi_in_lit = app_midi_in_lit(app), .midi_out_lit = app_midi_out_lit(app),
         .left = app->left_loc, .right = app->right_loc, .snap_ticks = app_snap_for_zoom(app, app->arrange.px_per_tick),
-        .cue = app->cue, .ncue = CUE_POINTS, .tips = &app->tips,
+        .cue = app->cue, .ncue = CUE_POINTS, .markers = app->markers, .nmarkers = app->nmarkers, .tips = &app->tips,
         .tempo_edit = app->editing_tempo ? app->tempo_buf : NULL,
         .capture = app->capture, .ncapture = app->ncapture,
         .active = app->wm.n == 0,
@@ -708,6 +738,51 @@ static void play_pressed(App *app) {
     play(app);
 }
 
+/* -- markers: named places, kept with the document (no undo, like the locators and cue points) ------------------------------ */
+
+static int marker_at(const App *app) {                       /* the marker exactly at the song position, or -1 */
+    int at = song_position(app);
+    for (int i = 0; i < app->nmarkers; i++) if (app->markers[i].tick == at) return i;
+    return -1;
+}
+static int marker_after(const App *app) {                    /* the first marker past the song position, or -1 */
+    int at = song_position(app);
+    for (int i = 0; i < app->nmarkers; i++) if (app->markers[i].tick > at) return i;
+    return -1;
+}
+static int marker_before(const App *app) {                   /* the last marker before the song position, or -1 */
+    int at = song_position(app), found = -1;
+    for (int i = 0; i < app->nmarkers; i++) if (app->markers[i].tick < at) found = i;
+    return found;
+}
+
+static void marker_prompt(App *app, int index) {              /* index < 0: a new marker at the song position */
+    char initial[NAME_MAX_LEN];
+    if (index >= 0) snprintf(initial, sizeof initial, "%s", app->markers[index].name);
+    else snprintf(initial, sizeof initial, "Marker %d", app->nmarkers + 1);
+    app->prompt_track = index;
+    app->prompt_part = song_position(app);
+    ask_text(app, PK_MARKER, index >= 0 ? "Rename Marker" : "Add Marker", "Name:", initial, 23, 0);
+}
+
+static void marker_apply(App *app, const char *text) {
+    char name[24];
+    snprintf(name, sizeof name, "%s", text);
+    for (char *c = name; *c; c++) if ((unsigned char)*c < 32) *c = ' ';
+    if (!name[0]) snprintf(name, sizeof name, "Marker");
+    int index = app->prompt_track;
+    if (index >= 0 && index < app->nmarkers) { snprintf(app->markers[index].name, NAME_MAX_LEN, "%s", name); return; }
+    int tick = app->prompt_part;
+    for (int i = 0; i < app->nmarkers; i++)                      /* one marker to a place: a second there renames the first */
+        if (app->markers[i].tick == tick) { snprintf(app->markers[i].name, NAME_MAX_LEN, "%s", name); return; }
+    if (app->nmarkers >= MARKER_MAX) return;
+    int at = app->nmarkers;
+    while (at > 0 && app->markers[at - 1].tick > tick) { app->markers[at] = app->markers[at - 1]; at--; }
+    app->markers[at].tick = tick;
+    snprintf(app->markers[at].name, NAME_MAX_LEN, "%s", name);
+    app->nmarkers++;
+}
+
 /* Where the selection begins: the front Key Edit's part, or else the earliest selected part in Arrange; -1 if there is none. */
 static int selection_start(const App *app) {
     const Panel *top = wm_top(&app->wm);
@@ -821,6 +896,14 @@ static void keypad_number(App *app, int n, int store) {
 }
 
 /* -- snap and quantize -------------------------------------------------------- */
+
+/* The song position as hours:minutes:seconds:frames, through the tempo map (so tempo changes count). */
+void app_smpte_text(const App *app, double tick, char *out, size_t size) {
+    int fps = app->prefs.frame_rate == 24 || app->prefs.frame_rate == 30 ? app->prefs.frame_rate : 25;
+    double seconds = tick <= 0 ? 0 : song_seconds_at(&app->song, tick);
+    long frames = (long)floor(seconds * fps + 1e-6), total = frames / fps;
+    snprintf(out, size, "%02ld:%02ld:%02ld:%02ld", total / 3600, total / 60 % 60, total % 60, frames % fps);
+}
 
 int app_snap_ticks(const App *app) { return note_value_ticks(app->snap, app->song.ppqn); }
 
@@ -1251,6 +1334,7 @@ static void apply_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEX
         app->dont_quantize = dont;
         break;
     }
+    case PK_MARKER: marker_apply(app, text[0]); break;
     case PK_REPEAT: {
         PartRef refs[ARR_MAX_SEL + 1];
         int n = selected_parts(app, refs, ARR_MAX_SEL + 1), copies = atoi(text[0]);
@@ -1382,6 +1466,20 @@ static int edit_map(App *app, MapEdit fn, const void *arg) {
     if (ok && !fn(&app->song, arg)) { app_drop_undo(app); ok = 0; }
     if (was_playing) { app->player.playhead = at; play(app); }
     return ok;
+}
+
+typedef struct { int track, part, dstart, dlength; } RegionEdit;
+static int region_edit_fn(Song *s, const void *arg) {
+    const RegionEdit *e = arg;
+    PartRef ref = {e->track, e->part};
+    int changed = 0;
+    if (e->dlength) changed += arr_resize_parts(s, &ref, 1, e->dlength) > 0;          /* the end first: a start trim shortens by what it cuts */
+    if (e->dstart) changed += arr_trim_parts(s, &ref, 1, e->dstart) > 0;
+    return changed;
+}
+int app_edit_region(App *app, int track, int part, int dstart, int dlength) {
+    if (track < 0 || track >= app->song.ntracks || part < 0 || part >= app->song.tracks[track].nparts) return 0;
+    return edit_map(app, region_edit_fn, &(RegionEdit){track, part, dstart, dlength});
 }
 
 static int tempo_edit_fn(Song *s, const void *arg) { return do_tempo_edit(s, arg); }
@@ -2250,6 +2348,17 @@ void app_action(App *app, int action) {
         break;
     }
     case A_GOTO_LEFT: if (!app->recording) seek(app, app->left_loc); break;
+    case A_MARKER_ADD: if (!app->recording && app->nmarkers < MARKER_MAX) marker_prompt(app, -1); break;
+    case A_MARKER_RENAME: { int i = marker_at(app); if (i >= 0) marker_prompt(app, i); break; }
+    case A_MARKER_DELETE: {
+        int i = marker_at(app);
+        if (i < 0) break;
+        for (int j = i; j + 1 < app->nmarkers; j++) app->markers[j] = app->markers[j + 1];
+        app->nmarkers--;
+        break;
+    }
+    case A_MARKER_NEXT: { int i = marker_after(app); if (i >= 0 && !app->recording) seek(app, app->markers[i].tick); break; }
+    case A_MARKER_PREV: { int i = marker_before(app); if (i >= 0 && !app->recording) seek(app, app->markers[i].tick); break; }
     case A_PLAY_LAST_START: play_from(app, app->last_start); break;
     case A_PLAY_SELECTION: { int at = selection_start(app); if (at >= 0) play_from(app, at); break; }
     case A_GOTO_RIGHT: if (!app->recording) seek(app, app->right_loc); break;
@@ -2312,6 +2421,7 @@ void app_action(App *app, int action) {
     case A_SNAP_TRIPLET: app->snap_auto = 0; toggle_modifier(&app->snap, 1); break;
     case A_SNAP_DOTTED: app->snap_auto = 0; toggle_modifier(&app->snap, 0); break;
     case A_SNAP_AUTO: app->snap_auto = !app->snap_auto; break;
+    case A_FPS24: case A_FPS25: case A_FPS30: app->prefs.frame_rate = action == A_FPS24 ? 24 : action == A_FPS30 ? 30 : 25; app_save_prefs(app); break;
     case A_QUANT_TRIPLET: toggle_modifier(&app->quant, 1); break;
     case A_QUANT_DOTTED: toggle_modifier(&app->quant, 0); break;
     case A_EDIT_QUANTIZE: edit_quantize(app); break;

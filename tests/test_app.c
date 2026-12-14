@@ -698,6 +698,9 @@ static void test_song_format(void) {
     app.right_loc = 3840;
     app.cue[2] = 1920;
     app.cue[8] = 0;
+    app.nmarkers = 2;
+    app.markers[0] = (Marker){480, "Intro"};
+    app.markers[1] = (Marker){1920, "Drop"};
     int nnotes = part->nnotes, length = part->length;
     save_as_named(&app, "round");
     CHECK(modal_kind(&app) == 0 && file_starts("round.mtk", "MTKF") && !app_dirty(&app));
@@ -707,6 +710,7 @@ static void test_song_format(void) {
     CHECK(part->loop_len == 480 && part->mute == 1 && part->length == length && part->nnotes == nnotes);
     CHECK(app.song.tracks[1].solo == 1 && app.song.tracks[0].solo == 0);
     CHECK(app.left_loc == 960 && app.right_loc == 3840 && app.cue[2] == 1920 && app.cue[8] == 0 && app.cue[0] == -1);
+    CHECK(app.nmarkers == 2 && app.markers[0].tick == 480 && strcmp(app.markers[0].name, "Intro") == 0 && strcmp(app.markers[1].name, "Drop") == 0);
     CHECK(strcmp(app.title, "round.mtk") == 0 && !app_dirty(&app));
 
     /* Revert and the recent list use the same file, so they keep it all too */
@@ -739,7 +743,7 @@ static void test_song_format(void) {
     fresh_in_files(&app, &fb, "tune.mid");
     CHECK(app.song.ntracks == 1 && app.path[0] == 0 && !app_dirty(&app));
     CHECK(strcmp(app.title, "tune.mid") == 0);
-    CHECK(app.left_loc == 0 && app.right_loc == 480 * 16 && app.cue[2] == -1);      /* a MIDI file has no marks */
+    CHECK(app.left_loc == 0 && app.right_loc == 480 * 16 && app.cue[2] == -1 && app.nmarkers == 0);      /* a MIDI file has no marks */
     app_action(&app, A_REVERT);
     CHECK(modal_kind(&app) == 0);                                                   /* nothing saved to go back to */
     edit_something(&app);
@@ -7286,6 +7290,195 @@ static void test_band_survives_scrolling(void) {
     app_close(&app);
 }
 
+/* The region's flags in Key Edit's ruler can be dragged: the start trims the part, the end sets its length; one undo step each. */
+static void test_region_flags(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    NoteSpec specs[] = {{0, 400, 60}, {960, 240, 62}, {2000, 240, 64}, {6000, 240, 65}};
+    Part *part = set_notes(&app, specs, 4);
+    int start0 = part->start, len0 = part->length;
+    app_open_key_edit(&app, 2, 0);
+    Panel *p = wm_find(&app.wm, PANEL_KEY);
+    KeyEdit *k = p->data;
+    k->first_tick = 0;
+    app_draw(&app, &fb);
+    Rect c = chrome_content(p->rect);
+    int depth = app.history.npast, ry = KEY_INFO_H + 5;
+
+    /* the cursor over a flag, and not over the bare ruler */
+    app_mouse_move(&app, c.x + KEY_W + 3, c.y + ry);
+    CHECK(app_cursor(&app) == ARR_CURSOR_TRIM);
+    app_mouse_move(&app, c.x + KEY_W + 100, c.y + ry);
+    CHECK(app_cursor(&app) == ARR_CURSOR_ARROW);
+
+    /* the start flag, dragged to tick 960: the part starts there now, the notes stay where they were in the song */
+    kdown(&app, p, KEY_W + 3, ry);
+    CHECK(k->drag == KD_REGION_START && app_cursor(&app) == ARR_CURSOR_TRIM);
+    kmove(&app, p, KEY_W + 3 + (int)(960 * k->px_per_tick), ry);
+    CHECK(k->region_target == 960);
+    app_draw(&app, &fb);                                                   /* the guide is drawn without trouble */
+    kup(&app, p, KEY_W + 3 + (int)(960 * k->px_per_tick), ry);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->start == start0 + 960 && part_end(part) == start0 + len0 && app.history.npast == depth + 1);
+    CHECK(part->nnotes == 3 && part->notes[0].tick == 0 && part->notes[0].pitch == 62 && part->notes[1].tick == 1040);
+    CHECK(wm_find(&app.wm, PANEL_KEY) == p);                               /* the editor stays open */
+    app_key(&app, SDLK_z, MOD_CMD);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->start == start0 && part->length == len0 && part->nnotes == 4);
+
+    /* the end flag, dragged in to tick 3840 (a bar boundary on the snap grid): the part is that long, what is past it is only hidden */
+    k->first_tick = 0;
+    app_draw(&app, &fb);
+    int end_x = KEY_W + (int)(len0 * k->px_per_tick);
+    if (end_x > c.w - KEY_SCROLL - 12) {                                    /* the end is off the right of this window: look at it */
+        k->first_tick = len0 - 2000;
+        app_draw(&app, &fb);
+        end_x = KEY_W + (int)((len0 - k->first_tick) * k->px_per_tick);
+    }
+    kdown(&app, p, end_x - 3, ry);
+    CHECK(k->drag == KD_REGION_END);
+    kmove(&app, p, KEY_W + (int)((3840 - k->first_tick) * k->px_per_tick), ry);
+    kup(&app, p, KEY_W + (int)((3840 - k->first_tick) * k->px_per_tick), ry);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->length == 3840 && part->start == start0 && part->nnotes == 4 && app.history.npast == depth + 1);
+    app_key(&app, SDLK_z, MOD_CMD);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->length == len0);
+
+    /* a drag that goes nowhere is no edit */
+    k->first_tick = 0;
+    app_draw(&app, &fb);
+    depth = app.history.npast;
+    kdown(&app, p, KEY_W + 3, ry);
+    kup(&app, p, KEY_W + 3, ry);
+    CHECK(app.history.npast == depth && app.song.tracks[2].parts[0].start == start0);
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* The SMPTE readout (hh:mm:ss:ff at 24, 25 or 30 frames) of the song position, through the tempo map. */
+static void test_smpte(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    char t[16];
+    CHECK(app.prefs.frame_rate == 25);
+    app_smpte_text(&app, 0, t, sizeof t);
+    CHECK(strcmp(t, "00:00:00:00") == 0);
+    app_smpte_text(&app, -50, t, sizeof t);
+    CHECK(strcmp(t, "00:00:00:00") == 0);                                 /* never negative */
+    app_smpte_text(&app, 960, t, sizeof t);                               /* 120 bpm, 480 ppqn: 960 ticks is one second */
+    CHECK(strcmp(t, "00:00:01:00") == 0);
+    app_smpte_text(&app, 1200, t, sizeof t);                              /* 1.25 s: 6 frames at 25 */
+    CHECK(strcmp(t, "00:00:01:06") == 0);
+    app_action(&app, A_FPS30);
+    app_smpte_text(&app, 1200, t, sizeof t);
+    CHECK(strcmp(t, "00:00:01:07") == 0 && app.prefs.frame_rate == 30);   /* 7.5 frames: the 7th has begun, not the 8th */
+    app_draw(&app, &fb);
+    CHECK(menu_item(&app, A_FPS30)->checked && !menu_item(&app, A_FPS25)->checked && !menu_item(&app, A_FPS24)->checked);
+    app_action(&app, A_FPS24);
+    app_smpte_text(&app, 1200, t, sizeof t);
+    CHECK(strcmp(t, "00:00:01:06") == 0);
+    app_action(&app, A_FPS25);
+    app_smpte_text(&app, 3661 * 960.0, t, sizeof t);
+    CHECK(strcmp(t, "01:01:01:00") == 0);                                 /* hours, minutes, seconds */
+    CHECK(song_set_tempo(&app.song, 1920, 60.0));                         /* a slower tempo from bar 2: a beat is a second */
+    app_smpte_text(&app, 1920 + 480, t, sizeof t);
+    CHECK(strcmp(t, "00:00:03:00") == 0);                                 /* 2 s for the first bar, then 1 s */
+
+    /* it is drawn in the info strip when there is room, and gives way to the Snap and Quantize text when there is not */
+    app.player.playhead = 960;
+    app_draw(&app, &fb);
+    int ink = 0;
+    for (int y = 4; y < 14; y++) for (int x = fb.w - 130; x < fb.w - 10; x++) if (fb.px[(app.arrange.content.y + y) * fb.w + app.arrange.content.x + x - 20] == BLACK) ink++;
+    CHECK(ink > 20);
+    Fb narrow = {0};
+    fb_resize(&narrow, MIN_CANVAS_W, MIN_CANVAS_H);
+    app_draw(&app, &narrow);                                              /* just draws, nothing cut across */
+    fb_free(&narrow);
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* Markers: named places at the top of the ruler, kept with the document; Transport > Add/Rename/Delete Marker, next and previous. */
+static void test_markers(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    CHECK(app.nmarkers == 0 && menu_item(&app, A_MARKER_RENAME)->disabled && menu_item(&app, A_MARKER_DELETE)->disabled);
+    CHECK(menu_item(&app, A_MARKER_NEXT)->disabled && menu_item(&app, A_MARKER_PREV)->disabled && !menu_item(&app, A_MARKER_ADD)->disabled);
+
+    app.player.playhead = 1920;
+    app_action(&app, A_MARKER_ADD);
+    CHECK(wm_modal(&app.wm));
+    type(&app, "Verse");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.nmarkers == 1 && app.markers[0].tick == 1920 && strcmp(app.markers[0].name, "Verse") == 0);
+    app.player.playhead = 0;
+    app_action(&app, A_MARKER_ADD);
+    type(&app, "Intro");
+    app_key(&app, SDLK_RETURN, 0);
+    app.player.playhead = 7680;
+    app_action(&app, A_MARKER_ADD);
+    type(&app, "Outro");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.nmarkers == 3 && app.markers[0].tick == 0 && app.markers[1].tick == 1920 && app.markers[2].tick == 7680);   /* in time order */
+    CHECK(strcmp(app.markers[0].name, "Intro") == 0 && strcmp(app.markers[2].name, "Outro") == 0);
+
+    /* a second marker at the same place renames; an empty name becomes "Marker" */
+    app.player.playhead = 1920;
+    app_action(&app, A_MARKER_ADD);
+    type(&app, "Chorus");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.nmarkers == 3 && strcmp(app.markers[1].name, "Chorus") == 0);
+
+    /* next and previous */
+    app.player.playhead = 100;
+    app_action(&app, A_MARKER_NEXT);
+    CHECK(app.player.playhead == 1920);
+    app_action(&app, A_MARKER_NEXT);
+    CHECK(app.player.playhead == 7680);
+    app_action(&app, A_MARKER_NEXT);
+    CHECK(app.player.playhead == 7680);                                    /* none after: stays */
+    app_action(&app, A_MARKER_PREV);
+    CHECK(app.player.playhead == 1920);
+    app_draw(&app, &fb);
+    CHECK(!menu_item(&app, A_MARKER_RENAME)->disabled && !menu_item(&app, A_MARKER_DELETE)->disabled);   /* on a marker */
+    app.player.playhead = 1000;
+    app_draw(&app, &fb);
+    CHECK(menu_item(&app, A_MARKER_RENAME)->disabled);                     /* between markers: nothing to rename */
+
+    /* the tags are drawn at the top of the ruler, and a click on one goes to it */
+    app.player.playhead = 0;
+    app_draw(&app, &fb);
+    CHECK(app.arrange.nmarker_rects == 3);
+    Rect tag = app.arrange.marker_rect[1];
+    app_mouse_down(&app, app.arrange.content.x + tag.x + 4, app.arrange.content.y + tag.y + 4);
+    app_mouse_up(&app, app.arrange.content.x + tag.x + 4, app.arrange.content.y + tag.y + 4);
+    CHECK(app.player.playhead == 1920 && app.arrange.drag == DRAG_NONE);
+    app_draw(&app, &fb);
+
+    /* rename and delete act on the marker at the position */
+    app_action(&app, A_MARKER_RENAME);
+    CHECK(wm_modal(&app.wm));
+    type(&app, "Hook");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(strcmp(app.markers[1].name, "Hook") == 0 && app.nmarkers == 3);
+    app_action(&app, A_MARKER_DELETE);
+    CHECK(app.nmarkers == 2 && app.markers[1].tick == 7680);
+    app_action(&app, A_MARKER_DELETE);                                     /* not on one any more: nothing */
+    CHECK(app.nmarkers == 2);
+
+    /* Cancel adds nothing; the app has no undo for them, and the song is not made "changed" by them */
+    app_action(&app, A_MARKER_ADD);
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(app.nmarkers == 2 && !app_dirty(&app));
+    fb_free(&fb);
+    app_close(&app);
+}
+
 static void test_part_look(void) {
     App app;
     Fb fb = {0};
@@ -7752,6 +7945,7 @@ int main(int argc, char **argv) {
     if (WANT("transport")) test_transport(&app, &fb);
     if (WANT("tkeys")) test_transport_keys();
     if (WANT("playopts")) test_play_options();
+    if (WANT("markers")) test_markers();
     if (WANT("prefs")) test_preferences();
     if (WANT("mute")) test_mute_and_undo(&app, &fb);
     if (WANT("selection")) test_selection_and_menus(&app, &fb);
@@ -7797,7 +7991,7 @@ int main(int argc, char **argv) {
     if (WANT("kzoom")) test_keyedit_zoom();
     if (WANT("edgescroll")) test_edge_scroll();
     if (WANT("grid")) test_arrange_bar_grid();
-    if (WANT("look")) { test_part_look(); test_part_shadow_and_dashes(); test_loop_handle_floor(); test_part_inversion(); test_part_name_clipped(); test_shorten_ghost_visible(); test_adjacent_notes(); test_band_survives_scrolling(); }
+    if (WANT("look")) { test_part_look(); test_part_shadow_and_dashes(); test_loop_handle_floor(); test_part_inversion(); test_part_name_clipped(); test_shorten_ghost_visible(); test_adjacent_notes(); test_band_survives_scrolling(); test_region_flags(); test_smpte(); }
     if (WANT("cursor")) test_part_cursor();
     if (WANT("cycle")) { test_locators_and_cycle(); test_locator_flags(); }
     if (WANT("cyclerun")) test_cycle_playback();

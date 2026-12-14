@@ -583,6 +583,16 @@ static void draw_lane(App *app, KeyEdit *k, const Part *part, Pen *pen, int w, i
  * editor shows). Flags mark the region's start and end; a repeat sign marks where a loop starts over. */
 static int tick_x(const KeyEdit *k, int tick) { return KEY_W + (int)floor((tick - k->first_tick) * ppt(k)); }
 
+/* The region's flags in the ruler can be dragged: the start (a trim: what is before it is cut) and the end (its length). */
+#define FLAG_GRAB 5
+static int region_flag_at(const KeyEdit *k, const Part *part, int x, int y) {         /* KD_REGION_START, KD_REGION_END or KD_NONE */
+    if (y < KEY_INFO_H || y >= KEY_TOP) return KD_NONE;
+    int sx = tick_x(k, 0), ex = tick_x(k, part->length);
+    if (x >= sx - 2 && x <= sx + FLAG_GRAB + 2 && sx >= KEY_W) return KD_REGION_START;
+    if (x >= ex - FLAG_GRAB - 2 && x <= ex + 2 && ex > KEY_W) return KD_REGION_END;
+    return KD_NONE;
+}
+
 static void draw_ruler(const App *app, const KeyEdit *k, const Part *part, Pen *pen, int w) {
     const int top = KEY_INFO_H, base = KEY_TOP - 1, grid_w = w - KEY_SCROLL;
     pen_fill(pen, 0, top, w, KEY_RULER_H, FACE);
@@ -729,6 +739,10 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
         }
     }
 
+    if (k->drag == KD_REGION_START || k->drag == KD_REGION_END) {   /* where the flag would land: a dotted line down through the grid */
+        int gx = tick_x(k, k->region_target);
+        if (gx >= KEY_W && gx < grid_w) for (int y = KEY_INFO_H; y < grid_h; y += 2) pen_pixel(pen, gx, y, BLACK);
+    }
     if (k->drag == KD_BAND) {                                       /* drawn only where the grid is, though it may start outside it */
         Rect shown = rect_clip(k->band, rect_make(KEY_W, KEY_TOP, grid_w - KEY_W, grid_h - KEY_TOP));
         if (shown.w > 0 && shown.h > 0) {
@@ -786,6 +800,7 @@ static int edge_at(const KeyEdit *k, const Part *part, int hit, int x) {
 int keyedit_cursor(const Panel *p, const App *app, int x, int y) {
     const KeyEdit *k = p->data;
     if (k->drag == KD_LANE_SIZE) return ARR_CURSOR_VSIZE;
+    if (k->drag == KD_REGION_START || k->drag == KD_REGION_END) return ARR_CURSOR_TRIM;
     if (k->drag == KD_RESIZE || k->drag == KD_TRIMSTART) return ARR_CURSOR_TRIM;
     if (k->drag != KD_NONE) return ARR_CURSOR_ARROW;
     const Part *part = part_of((App *)app, k);
@@ -793,6 +808,7 @@ int keyedit_cursor(const Panel *p, const App *app, int x, int y) {
     Rect c = chrome_content(p->rect);
     int lx = x - c.x, ly = y - c.y;
     if (on_lane_grip(k, c.w, c.h, lx, ly)) return ARR_CURSOR_VSIZE;
+    if (region_flag_at(k, part, lx, ly) != KD_NONE) return ARR_CURSOR_TRIM;
     if (lx < KEY_W || ly < KEY_TOP || lx >= c.w - KEY_SCROLL || ly >= c.h - KEY_SCROLL - lane_h(k)) return ARR_CURSOR_ARROW;
     int hit = note_under(k, part, lx, ly);
     return hit >= 0 && edge_at(k, part, hit, lx) ? ARR_CURSOR_TRIM : ARR_CURSOR_ARROW;
@@ -832,6 +848,12 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
         return 1;
     }
     k->edit_field = -1;                                        /* a click anywhere else abandons what was being typed */
+    KeyDrag flag = (KeyDrag)region_flag_at(k, part, x, y);
+    if (flag != KD_NONE) {                                      /* a flag in the ruler: drag it to move the region's start or end */
+        k->drag = flag;
+        k->region_target = flag == KD_REGION_START ? 0 : part->length;
+        return 1;
+    }
     if (y < KEY_TOP) return 1;                                 /* the ruler only shows time: a press there does nothing */
     if (rect_contains(vbar_rect(k, w, h), x, y) || rect_contains(hbar_rect(w, h), x, y)) { scroll_press(p, app, k, part, x, y); return 1; }
     if (on_lane_grip(k, w, h, x, y)) {                        /* the lane's top edge: drag it to resize */
@@ -927,6 +949,14 @@ static void mouse_move(Panel *p, void *vapp, int x, int y) {
     case KD_TRIMSTART: drag_trim_start(app, k, x); break;
     case KD_PENCIL: { int w, h; content_size(p, &w, &h); drag_pencil(app, k, h, x, y); break; }
     case KD_SLOPE: { int w, h; content_size(p, &w, &h); drag_slope(app, k, h, x, y); break; }
+    case KD_REGION_START: case KD_REGION_END: {
+        int snap = app_snap_for_zoom(app, ppt(k));
+        int t = k->first_tick + (int)floor((x - KEY_W) / ppt(k)), steps = (int)floor((double)t / snap + 0.5);
+        t = steps * snap;
+        if (k->drag == KD_REGION_START) k->region_target = imax(-part->start, imin(t, part->length - imin(snap, part->length)));
+        else k->region_target = imax(imin(snap, part->length), t);
+        break;
+    }
     case KD_LANE_SIZE: {
         int w, h;
         content_size(p, &w, &h);
@@ -978,6 +1008,15 @@ static void mouse_up(Panel *p, void *vapp, int x, int y) {
         } else {
             k->click_time = clock_now(); k->click_x = x; k->click_y = y; k->click_note = k->grab_note;
         }
+    }
+    if (k->drag == KD_REGION_START || k->drag == KD_REGION_END) {
+        int start = k->drag == KD_REGION_START, target = k->region_target, track = k->track, which = k->part;
+        end_drag(k);
+        if (part && app_edit_region(app, track, which, start ? target : 0, start ? 0 : target - part->length)) {
+            clear_selection(k);
+            if (start) k->first_tick = imax(0, k->first_tick - target);      /* the notes keep their place on the screen */
+        }
+        return;
     }
     if (k->drag == KD_PREVIEW) app_preview_stop(app);
     end_drag(k);

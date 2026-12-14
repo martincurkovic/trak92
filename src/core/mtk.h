@@ -23,7 +23,8 @@
  *               controller), then four u8 controller numbers plus one (0: none); left out when it lets everything through
  *       NOTE    (i32 tick, i32 length, u8 pitch, u8 velocity, u8 channel) ...
  *       EVNT    (i32 tick, u8 length 2 or 3, u8 b[3]) ...
- *   MARK    i32 left locator, i32 right locator, i32 cue point 1..9 (-1 where unset)
+ *   MARK    i32 left locator, i32 right locator, i32 cue point 1..9 (-1 where unset);
+ *           appended: u32 n (at most 64) and n named markers, each i32 tick and a string (u8 length, bytes)
  *
  * Growing it: a chunk's fields are only ever appended, and a reader uses the fields it finds and takes the
  * defaults for the rest; a reader skips a chunk it does not know. So a newer file opens in an older program, losing
@@ -49,6 +50,8 @@ typedef struct {
     int present;                    /* read: the file had them. write: save them (0 leaves the chunk out) */
     int left, right;                /* locators, ticks */
     int cue[MTK_CUES];              /* ticks, or -1 */
+    int nmarkers;                   /* named markers, sorted by tick (appended to the MARK chunk) */
+    Marker marker[MARKER_MAX];
 } MtkMarks;
 
 /* `marks` may be NULL when the caller has none. On success `out` is an initialised Song the caller must song_free. */

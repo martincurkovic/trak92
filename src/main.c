@@ -80,7 +80,9 @@ static int shot(const char *file, const char *path, int w, int h, int menu, int 
     app_draw(&app, &fb);                   /* once, so the canvas size is known before windows open */
     if (editors & 64) { app_action(&app, A_TALLER); app_action(&app, A_TALLER); }        /* tall: tracks 32 pixels high */
     if (editors & 524288) { for (int i = 0; i < 8; i++) app_action(&app, A_ZOOM_OUT); app_draw(&app, &fb); }   /* zoomout: as far out as it goes */
-    if (editors & 1048576) {                                                       /* selpart: the first part selected, the third muted and selected */
+    if (editors & 1048576) {
+        app.nmarkers = 3;                                                          /* selpart also adds three markers, to look at */
+        app.markers[0] = (Marker){0, "Intro"}; app.markers[1] = (Marker){3840, "Verse"}; app.markers[2] = (Marker){9000, "Chorus"};                                                       /* selpart: the first part selected, the third muted and selected */
         app.song.tracks[2].parts[0].mute = 1;
         arrange_select(&app.arrange, (PartRef[]){{0, 0}, {2, 0}}, 2);
     }
