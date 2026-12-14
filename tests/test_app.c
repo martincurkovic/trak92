@@ -1938,7 +1938,7 @@ static void test_locators_and_cycle(void) {
     CHECK(fb.px[bar_y * fb.w + ruler_x(&app, 5200)] != BLACK);      /* not beyond it */
     app.cycle = 0;
     app_draw(&app, &fb);
-    CHECK(fb.px[(bar_y - 2) * fb.w + ruler_x(&app, 2000)] != BLACK);   /* thinner when cycle is off */
+    CHECK(fb.px[(bar_y - 2) * fb.w + ruler_x(&app, 2600)] != BLACK);   /* thinner when cycle is off (between two bar numbers) */
 
     fb_free(&fb);
     app_close(&app);
@@ -3794,10 +3794,13 @@ static void test_tooltips(void) {
     Rect tempo = app.arrange.tempo_field;
     CHECK(has(tip_at(&app, &fb, tempo.x + 5, tempo.y + 5), "Tempo"));
     CHECK(has(tip_at(&app, &fb, tempo.x + 5, tempo.y + tempo.h + 8), "Tempo"));          /* the label below the field too */
-    CHECK(has(tip_at(&app, &fb, tempo.x + tempo.w + 60, tempo.y + 5), "Song position"));
-    CHECK(has(tip_at(&app, &fb, tempo.x + tempo.w + 200, tempo.y + 5), "Time signature"));
-    CHECK(has(tip_at(&app, &fb, tempo.x + tempo.w + 270, tempo.y + 5), "Left locator"));
-    CHECK(has(tip_at(&app, &fb, tempo.x + tempo.w + 420, tempo.y + 5), "Right locator"));
+    /* the fields follow one another along the bar, each sized by its text, so find them by sweeping rather than by offset */
+    static const char *const fields[] = {"Song position", "Time signature", "Left locator", "Right locator"};
+    int found_at[4] = {-1, -1, -1, -1};
+    for (int x = tempo.x + tempo.w; x < fb.w; x += 3)
+        for (int k = 0; k < 4; k++)
+            if (found_at[k] < 0 && has(tip_at(&app, &fb, x, tempo.y + 5), fields[k])) found_at[k] = x;
+    for (int k = 0; k < 4; k++) CHECK(found_at[k] > tempo.x + tempo.w && (k == 0 || found_at[k] > found_at[k - 1]));
 
     /* the track list, ruler, parts and scroll bars */
     Rect c = app.arrange.content;

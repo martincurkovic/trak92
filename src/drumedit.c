@@ -87,7 +87,7 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
     for (int step = 0; step < steps; step += 16) {               /* bar numbers, one per sixteen steps */
         char n[8];
         snprintf(n, sizeof n, "%d", step / 16 + 1);
-        pen_text(pen, DRUM_LABEL_W + step * sw + 2, 5, n, BLACK, 1);
+        pen_text_small(pen, DRUM_LABEL_W + step * sw + 2, 5, n, BLACK);
     }
     pen_vline(pen, DRUM_LABEL_W, 0, h, BLACK);
 

@@ -120,35 +120,61 @@ void fb_triangle_v(Fb *f, int x, int y, int w, int h, int dir, uint32_t c) {
 
 /* -- text ----------------------------------------------------------------- */
 
+/* Text is laid out by advances; the ink of the last glyph, not its advance, ends the width. */
 int text_width(const char *s, int scale) {
-    int n = (int)strlen(s);
-    return n > 0 ? (n * FONT_ADVANCE - 1) * scale : 0;
+    int w = 0;
+    for (; *s; s++) w += s[1] ? font_advance((unsigned char)*s) : font_ink((unsigned char)*s);
+    return w * scale;
+}
+
+int text_fit(const char *s, int max_px) {
+    int n = 0, w = 0;
+    for (; s[n]; n++) {
+        w += s[n + 1] ? font_advance((unsigned char)s[n]) : font_ink((unsigned char)s[n]);
+        if (w > max_px) break;
+    }
+    return n;
 }
 
 static void glyph(Fb *f, int x, int y, int ch, uint32_t c, int scale) {
-    const char *art = font_art(ch);
-    if (!art) return;
-    int oy = font_drops(ch) ? 2 * scale : 0;
-    for (int row = 0; row < 7; row++)
-        for (int col = 0; col < 5; col++) {
-            if (art[row * 5 + col] != '#') continue;
-            int px = x + col * scale, py = y + oy + row * scale;
+    const uint16_t *rows = font_rows(ch);
+    for (int row = 0; row < FONT_ROWS; row++) {
+        unsigned bits = rows[row];
+        if (!bits) continue;
+        for (int col = 0; bits; col++, bits = (bits << 1) & 0xFFFF) {
+            if (!(bits & 0x8000)) continue;
+            int px = x + col * scale, py = y + (row - 1) * scale;      /* row 1 is the top of the capitals */
             if (scale == 1) fb_pixel(f, px, py, c);
             else fb_fill(f, rect_make(px, py, scale, scale), c);
         }
+    }
 }
 
 void fb_text(Fb *f, int x, int y, const char *s, uint32_t c, int scale) {
-    for (; *s; s++, x += FONT_ADVANCE * scale) glyph(f, x, y, (unsigned char)*s, c, scale);
+    for (; *s; s++) {
+        glyph(f, x, y, (unsigned char)*s, c, scale);
+        x += font_advance((unsigned char)*s) * scale;
+    }
 }
 
-void fb_text_bold(Fb *f, int x, int y, const char *s, uint32_t c) {
-    fb_text(f, x, y, s, c, 1);
-    fb_text(f, x + 1, y, s, c, 1);
+int text_width_small(const char *s) {
+    int n = (int)strlen(s);
+    return n > 0 ? n * SMALL_ADVANCE - 1 : 0;
+}
+
+void fb_text_small(Fb *f, int x, int y, const char *s, uint32_t c) {
+    for (; *s; s++, x += SMALL_ADVANCE) {
+        const char *art = font_small_art((unsigned char)*s);
+        if (!art) continue;
+        int oy = font_small_drops((unsigned char)*s) ? 2 : 0;
+        for (int row = 0; row < 7; row++)
+            for (int col = 0; col < 5; col++)
+                if (art[row * 5 + col] == '#') fb_pixel(f, x + col, y + oy + row, c);
+    }
 }
 
 /* Ink moved part of the way toward the background: a solid mid-tone, which stays legible at this size.
- * (A checkerboard, the classic 1-bit "grey", leaves half of each 5x7 glyph's pixels out and cannot be read.) */
+ * (A checkerboard, the classic 1-bit "grey", leaves half of each glyph's pixels out and cannot be read.) */
 static uint32_t toward(uint32_t ink, uint32_t background, int percent) {
     uint32_t out = 0xFF000000u;
     for (int shift = 0; shift <= 16; shift += 8) {
@@ -161,5 +187,5 @@ static uint32_t toward(uint32_t ink, uint32_t background, int percent) {
 void fb_text_dim(Fb *f, int x, int y, const char *s, uint32_t c) {
     uint32_t background = x >= 0 && y >= 0 && x < f->w && y < f->h ? f->px[y * f->w + x] : WHITE;
     uint32_t grey = toward(c, background, DIM_PERCENT);
-    for (; *s; s++, x += FONT_ADVANCE) glyph(f, x, y, (unsigned char)*s, grey, 1);
+    fb_text(f, x, y, s, grey, 1);
 }

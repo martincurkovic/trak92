@@ -59,9 +59,7 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
   drawn as a dot every 6 px so they never compete with the parts
 - Chn shows the channel the track's notes use ("Mix" if they differ); channels
   live on notes, `Track.channel` is only the default for an empty track
-- not done: a Chicago-style font (the 5x7 bitmap font was reviewed glyph by glyph
-  and left alone), left/right locators, Time Position, Master / Sync buttons, the
-  separate floating transport window
+- not done: Time Position, Master / Sync buttons, the separate floating transport window
 
 ## Design decisions worth remembering
 
@@ -80,11 +78,21 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
   describe something that is covered, and the text always matches what is on screen. Time is passed in, so it is
   tested without waiting. The main loop wakes every 60 ms only while a tip is about to appear. The wording lives in
   `src/tips.def` (an X-macro list, so an ID and its text are one line and cannot drift apart).
-- **Disabled text is a solid grey, not a 1-bit dither.** A checkerboard drops half the pixels of a 5x7 glyph and is
+- **Disabled text is a solid grey, not a 1-bit dither.** A checkerboard drops half the pixels of a glyph and is
   unreadable; `fb_text_dim` blends the ink toward whatever background is already on screen, so it reads on white
-  and on the window grey alike (`test_gfx` checks the contrast). Enabled menu items are bold (`fb_text_bold`: the glyphs
-  twice, one pixel apart) so the two states differ by weight as well as tone; a lighter grey alone was distinct
-  only by becoming too faint (about 2.3:1 contrast).
+  and on the window grey alike (`test_gfx` checks the contrast). Enabled text is plain black. (Enabled menu items
+  used to be "bold", the 5x7 glyphs drawn twice one pixel apart, which at 1x only made them run together; the
+  Chicago-style face is heavy enough that the two states differ by weight and tone without it.)
+- **Two typefaces.** The main one is ChiKareGo2 (Giles Booth, a Chicago 12 recreation, CC BY): 2 px strokes, 9 px
+  capitals, 3 px descenders, proportional. It is a TrueType outline of a pixel font, so `tools/gen_font.py` samples the
+  middle of each 64-unit pixel once and writes `src/font.c` (13 rows of 16 bits per glyph, plus advance and ink width);
+  the program has no font library and needs neither the script nor the .ttf at run time, which are kept so the table can
+  be regenerated and the credit stays with the source (`tools/ChiKareGo2.txt`). It is proportional, so nothing may
+  measure text as characters times a constant: `text_width` (the ink, so centred text is centred), `text_fit` and
+  `font_advance` exist for that. Text is placed by the top of its capitals. Apple's Chicago is not used. The second
+  face is the original 5x7 (`font_small.c`, `fb_text_small`), kept for text that should stay small: part names (a
+  part is 14 px tall), ruler and cue numbers, the piano's note names and Drum Edit's bar numbers. A character neither
+  has is drawn as `?` in the main face.
 - **Notes are first class**, not derived from events. Events hold raw bytes for
   controllers and everything else. `part_messages` merges both at playback and
   save time.

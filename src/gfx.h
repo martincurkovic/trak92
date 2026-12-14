@@ -41,22 +41,39 @@ void fb_triangle(Fb *f, int x, int y, int w, int h, int dir, uint32_t c);
 /* Up/down pointing: dir > 0 points down. */
 void fb_triangle_v(Fb *f, int x, int y, int w, int h, int dir, uint32_t c);
 
-/* 5x7 bitmap font; advance 6 px per scale step, glyph box 9 px tall (descenders). */
-#define FONT_ADVANCE 6
-#define FONT_CAP 7
-#define FONT_H 9
+/* The bitmap font (src/font.c: ChiKareGo2, a Chicago 12 look, drawn from a generated table). It is proportional:
+ * layout asks text_width, never "characters times a constant". A glyph is FONT_ROWS pixel rows; the capitals are
+ * FONT_CAP rows tall and descenders hang another three, so a line of text needs FONT_H rows. Text is placed by the
+ * top of its capitals (anything above that, such as an accent or a bracket, reaches one pixel higher). */
+#define FONT_ROWS 13
+#define FONT_CAP 9
+#define FONT_H 12
+/* Width of the ink of `s`: what to centre or right-align on. */
 int  text_width(const char *s, int scale);
 void fb_text(Fb *f, int x, int y, const char *s, uint32_t c, int scale);
+/* How many characters of `s` fit in `max_px` (from the start). */
+int  text_fit(const char *s, int max_px);
 /* Disabled text: `c` blended DIM_PERCENT of the way toward the background already on screen at (x, y), so it is a
  * solid grey that reads on white and on the window grey alike. */
 #define DIM_PERCENT 38
-/* Bold: the glyphs drawn twice, one pixel apart (so one pixel wider overall). Enabled menu items use it, to stand
- * clear of the dimmed ones. */
-void fb_text_bold(Fb *f, int x, int y, const char *s, uint32_t c);
 void fb_text_dim(Fb *f, int x, int y, const char *s, uint32_t c);
 
+/* The small face (font_small.c): the original 5x7 letters, for text that should stay small, such as part names, ruler
+ * and cue numbers, and the piano's note names. It is placed like the main face, by the top of its capitals. */
+#define SMALL_ADVANCE 6
+#define SMALL_CAP 7
+#define SMALL_H 9
+int  text_width_small(const char *s);
+void fb_text_small(Fb *f, int x, int y, const char *s, uint32_t c);
+
+/* font_small.c */
+const char *font_small_art(int ch);      /* 35 chars: 7 rows of 5 ('#' set, '.' clear), or NULL */
+int  font_small_drops(int ch);           /* 1 if the glyph hangs 2 px below the baseline */
+
 /* font.c */
-const char *font_art(int ch);   /* 35 chars: 7 rows of 5 ('#' set, '.' clear), or NULL */
-int  font_drops(int ch);        /* 1 if the glyph hangs 2 px below the baseline */
+int  font_has(int ch);                   /* 1 for the printable ASCII the font draws; anything else shows as '?' */
+int  font_advance(int ch);               /* pixels from one glyph's left edge to the next */
+int  font_ink(int ch);                   /* width of the glyph's own pixels (a space: its advance) */
+const uint16_t *font_rows(int ch);       /* FONT_ROWS words, top row first, the leftmost column in bit 15 */
 
 #endif

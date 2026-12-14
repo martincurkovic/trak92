@@ -19,6 +19,7 @@
 #define BUTTON_W 76
 #define BUTTON_H 22
 #define MAX_TEXT 63
+#define FIELD_H 18
 
 typedef struct {
     char label[64];
@@ -41,9 +42,9 @@ static int columns(int nfields) { return nfields > 2 ? 2 : 1; }
 static int rows(int nfields) { return (nfields + columns(nfields) - 1) / columns(nfields); }
 
 static Rect field_rect(int w, int nfields, int index) {
-    if (columns(nfields) == 1) return rect_make(12, 34 + index * FIELD_STEP, w - 24, 18);
+    if (columns(nfields) == 1) return rect_make(12, 34 + index * FIELD_STEP, w - 24, FIELD_H);
     int colw = (w - 24 - 12) / 2;
-    return rect_make(12 + (index % 2) * (colw + 12), 34 + (index / 2) * FIELD_STEP, colw, 18);
+    return rect_make(12 + (index % 2) * (colw + 12), 34 + (index / 2) * FIELD_STEP, colw, FIELD_H);
 }
 static Rect ok_rect(int w, int h) { return rect_make(w - 12 - BUTTON_W, h - 12 - BUTTON_H, BUTTON_W, BUTTON_H); }
 static Rect cancel_rect(int w, int h) { return rect_make(w - 12 - BUTTON_W - 18 - BUTTON_W, h - 12 - BUTTON_H, BUTTON_W, BUTTON_H); }
@@ -60,17 +61,17 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
     for (int i = 0; i < pr->nfields; i++) {
         const Field *fd = &pr->field[i];
         Rect f = field_rect(content.w, pr->nfields, i);
-        pen_text(pen, f.x, f.y - 20, fd->label, BLACK, 1);
+        pen_text(pen, f.x, f.y - 15, fd->label, BLACK, 1);
         pen_fillr(pen, f, WHITE);
         pen_frame(pen, f, BLACK);
         if (i == pr->focus && pr->nfields > 1) pen_frame(pen, rect_inflate(f, -2, -2), BLACK);    /* which one is typed into */
         char shown[MAX_TEXT + 2];
         snprintf(shown, sizeof shown, "%s%s", fd->text, i == pr->focus ? "_" : "");
-        int fit = (f.w - 12) / FONT_ADVANCE;
-        const char *text = (int)strlen(shown) > fit ? shown + strlen(shown) - fit : shown;      /* the end, where you are typing */
+        const char *text = shown;
+        while (text[0] && text_width(text, 1) > f.w - 12) text++;                                /* the end, where you are typing */
         int inverted = i == pr->focus && fd->fresh && fd->text[0];
-        if (inverted) pen_fill(pen, f.x + 4, f.y + 3, text_width(text, 1) - FONT_ADVANCE + 3, 12, BLACK);
-        pen_text(pen, f.x + 6, f.y + 6, text, inverted ? WHITE : BLACK, 1);
+        if (inverted) pen_fill(pen, f.x + 4, f.y + 2, text_width(fd->text, 1) + 4, FIELD_H - 4, BLACK);   /* the text, not the cursor */
+        pen_text(pen, f.x + 6, f.y + 4, text, inverted ? WHITE : BLACK, 1);
     }
 
     Rect cancel = cancel_rect(content.w, content.h), ok = ok_rect(content.w, content.h);

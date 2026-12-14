@@ -68,6 +68,8 @@ int tips_waiting(const Tips *t, double now) {
     return tip && !tip->blocker && now - t->moved_at < t->delay;
 }
 
+#define TIP_LINE_H 14                  /* a line of the font and a little air */
+
 void tips_draw(Tips *t, Fb *fb, double now, Rect screen) {
     Rect region;
     const char *text = tips_current(t, now, &region);
@@ -82,7 +84,7 @@ void tips_draw(Tips *t, Fb *fb, double now, Rect screen) {
         snprintf(lines[0], sizeof lines[0], "%s", text);
     }
     for (int i = 0; i < count; i++) { int w = text_width(lines[i], 1); if (w > widest) widest = w; }
-    int w = widest + 10, h = count * 11 + 5;
+    int w = widest + 10, h = count * TIP_LINE_H + 4;
     if (w > screen.w - 4) w = screen.w - 4;
     /* Below and to the right of the pointer; flipped to the other side if that would leave the screen. */
     int x = t->mx + 12, y = t->my + 18;
@@ -95,6 +97,6 @@ void tips_draw(Tips *t, Fb *fb, double now, Rect screen) {
     fb_fill(fb, box, WHITE);
     fb_frame(fb, box, BLACK);
     fb_set_clip(fb, rect_inflate(box, -1, -1));
-    for (int i = 0; i < count; i++) fb_text(fb, x + 5, y + 4 + i * 11, lines[i], BLACK, 1);
+    for (int i = 0; i < count; i++) fb_text(fb, x + 5, y + 3 + i * TIP_LINE_H, lines[i], BLACK, 1);
     fb_reset_clip(fb);
 }

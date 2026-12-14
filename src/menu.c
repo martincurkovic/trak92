@@ -58,7 +58,7 @@ void menubar_draw_bar(MenuBar *m, Fb *fb, int width) {
     strftime(clock, sizeof clock, "%I:%M %p", localtime(&now));
     const char *shown = clock[0] == '0' ? clock + 1 : clock;
     application_icon(fb, width - 14, MENU_BAR_H / 2 - 1);
-    fb_text(fb, width - text_width(shown, 1) - 30, text_y, shown, BLACK, 1);
+    int clock_x = width - text_width(shown, 1) - 30;
 
     int x = 16;
     for (int i = 0; i < m->n; i++) {
@@ -73,6 +73,7 @@ void menubar_draw_bar(MenuBar *m, Fb *fb, int width) {
         }
         x += w;
     }
+    if (clock_x > x + 8) fb_text(fb, clock_x, text_y, shown, BLACK, 1);     /* no room in a narrow window: no clock */
 }
 
 static void draw_check(Fb *fb, int x, int y, uint32_t c) {
@@ -115,15 +116,13 @@ void menubar_draw_drop(MenuBar *m, Fb *fb, int mouse_x, int mouse_y) {
         uint32_t ink = hover ? WHITE : BLACK;
         if (it->checked) draw_check(fb, row.x + 8, row.y + 8, ink);
         int tx = row.x + (has_checks ? 26 : 10);
-        if (it->disabled) {
-            fb_text_dim(fb, tx, row.y + 4, it->label, ink);
-        } else {
-            fb_text_bold(fb, tx, row.y + 4, it->label, ink);      /* bold against the grey of a disabled item */
-        }
+        int ty = row.y + 3;                                     /* the capitals centred in the row */
+        if (it->disabled) fb_text_dim(fb, tx, ty, it->label, ink);   /* the font is heavy: plain black against the grey */
+        else fb_text(fb, tx, ty, it->label, ink, 1);
         if (it->shortcut[0]) {
             int sx = rect_right(row) - text_width(it->shortcut, 1) - 10;
-            if (it->disabled) fb_text_dim(fb, sx, row.y + 4, it->shortcut, ink);
-            else fb_text(fb, sx, row.y + 4, it->shortcut, ink, 1);
+            if (it->disabled) fb_text_dim(fb, sx, ty, it->shortcut, ink);
+            else fb_text(fb, sx, ty, it->shortcut, ink, 1);
         }
         m->item_rect[m->item_count] = row;
         m->item_index[m->item_count] = i;

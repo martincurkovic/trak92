@@ -19,6 +19,7 @@
 #define BOX 11
 #define FIELD_W 40
 #define FIELD_H 18
+#define AUTO_SAVE_LABEL "Auto save every"
 
 typedef struct {
     int tips, remember;
@@ -33,8 +34,8 @@ enum { BTN_NONE = 0, BTN_CANCEL, BTN_OK };
 
 static int row_y(int which) { return 22 + which * 26; }
 static Rect box_rect(int which) { return rect_make(12, row_y(which) + 1, BOX, BOX); }
-static Rect row_rect(int which) { return rect_make(12, row_y(which), 340, 13); }
-static Rect minute_rect(void) { return rect_make(12 + 86, row_y(2) - 2, FIELD_W, FIELD_H); }
+static Rect row_rect(int which) { return rect_make(12, row_y(which), 340, 15); }
+static Rect minute_rect(void) { return rect_make(12 + text_width(AUTO_SAVE_LABEL, 1) + 8, row_y(2) - 2, FIELD_W, FIELD_H); }
 static Rect ok_rect(int w, int h) { return rect_make(w - 12 - BUTTON_W, h - 12 - BUTTON_H, BUTTON_W, BUTTON_H); }
 static Rect cancel_rect(int w, int h) { return rect_make(w - 12 - BUTTON_W - 18 - BUTTON_W, h - 12 - BUTTON_H, BUTTON_W, BUTTON_H); }
 
@@ -56,7 +57,7 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
     checkbox(pen, 1, "Remember the Arrange zoom", pr->remember, pr->focus == 1);
 
     int y = row_y(2);
-    pen_text(pen, 12, y + 4, "Auto save every", BLACK, 1);
+    pen_text(pen, 12, y + 4, AUTO_SAVE_LABEL, BLACK, 1);
     Rect f = minute_rect();
     pen_fillr(pen, f, WHITE);
     pen_frame(pen, f, BLACK);
@@ -64,7 +65,7 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
     char shown[16];
     snprintf(shown, sizeof shown, "%s%s", pr->buf, pr->focus == 2 ? "_" : "");
     int inverted = pr->focus == 2 && pr->fresh && pr->buf[0];
-    if (inverted) pen_fill(pen, f.x + 4, f.y + 3, text_width(shown, 1) - FONT_ADVANCE + 3, 12, BLACK);
+    if (inverted) pen_fill(pen, f.x + 4, f.y + 2, text_width(pr->buf, 1) + 4, FIELD_H - 4, BLACK);
     pen_text(pen, f.x + 6, f.y + 4, shown, inverted ? WHITE : BLACK, 1);
     pen_text(pen, rect_right(f) + 8, y + 4, "minutes (0 = off, 2-30)", BLACK, 1);
 

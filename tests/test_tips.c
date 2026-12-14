@@ -132,7 +132,7 @@ static void test_draw(void) {
     tips_draw(&t, &fb, 0.0, screen);
     drawn_bounds(&fb, bg, &x0, &y0, &x1, &y1);
     CHECK(x0 == 32 && y0 == 38);                                    /* 12 right and 18 below the pointer */
-    CHECK(x1 - x0 == text_width("Play, or stop", 1) + 10 + 1 && y1 - y0 == 2 * 11 + 5 + 1);    /* the box and its shadow */
+    CHECK(x1 - x0 == text_width("Play, or stop", 1) + 10 + 1 && y1 - y0 == 2 * 14 + 4 + 1);    /* the box and its shadow */
     CHECK(fb.px[y0 * fb.w + x0] == BLACK && fb.px[(y0 + 1) * fb.w + x0 + 1] == WHITE);          /* frame, then white inside */
     CHECK(fb.px[(y1 - 1) * fb.w + x1 - 1] == BLACK);                                           /* the shadow's corner */
 

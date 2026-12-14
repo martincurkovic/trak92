@@ -140,12 +140,17 @@ static void transport_symbol(Pen *p, Rect r, int which, uint32_t c) {
     }
 }
 
+/* A field wide enough for `chars` digits, and for its label, which hangs underneath. */
+static int field_width(const char *label, int chars) {
+    int w = chars * font_advance('0') + 18, lw = text_width(label, 1) + 8;
+    return w > lw ? w : lw;
+}
+
 static Rect labelled_field(Pen *p, int x, int y, const char *label, const char *value, int chars) {
-    int w = chars * FONT_ADVANCE * 2 + 14;
-    Rect box = rect_make(x, y, w, BUTTON_H);
+    Rect box = rect_make(x, y, field_width(label, chars), BUTTON_H);
     p_fillr(p, box, WHITE);
     p_frame(p, box, BLACK);
-    p_text(p, box.x + 7, box.y + (box.h - 14) / 2, value, BLACK, 2);
+    p_text(p, box.x + (box.w - text_width(value, 1)) / 2, box.y + (box.h - FONT_CAP) / 2, value, BLACK, 1);
     p_text(p, box.x + (box.w - text_width(label, 1)) / 2, rect_bottom(box) + 3, label, BLACK, 1);
     return box;
 }
@@ -175,7 +180,8 @@ static void draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t) {
     static const struct { int which; const char *label; } texts[] = {{BTN_CLICK, "Click"}, {BTN_CYCLE, "Cycle"}};
     Rect last = {0};
     for (int i = 0; i < 2; i++) {
-        Rect b = rect_make(x, y, 42, BUTTON_H);
+        int bw = text_width(texts[i].label, 1) + 16;
+        Rect b = rect_make(x, y, bw > 42 ? bw : 42, BUTTON_H);
         int on = (texts[i].which == BTN_CLICK ? v->metronome : v->cycle) || a->pressed == texts[i].which;
         p_fillr(p, b, on ? BLACK : WHITE);
         if (!on) p_frame(p, b, BLACK);
@@ -215,7 +221,7 @@ static void draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t) {
         snprintf(text, sizeof text, "%03d.%02d.%03d", tick / bar_ticks + 1, (tick % bar_ticks) / song->ppqn + 1,
                  tick % song->ppqn);
         int fx = rect_right(box) + 15;
-        if (fx + 10 * FONT_ADVANCE * 2 + 14 > t.w - 6) break;
+        if (fx + field_width(i == 0 ? "Left" : "Right", 10) > t.w - 6) break;
         box = labelled_field(p, fx, y, i == 0 ? "Left" : "Right", text, 10);
         pen_tip(p, rect_make(box.x, box.y, box.w, box.h + 14), tip_text(i == 0 ? TIP_LOCATOR_LEFT : TIP_LOCATOR_RIGHT));
     }
@@ -470,7 +476,7 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         p_vline(p, x, l.header.y + 1, HEADER_H - 1, BLACK);
         char n[12];
         snprintf(n, sizeof n, "%d", bar + 1);
-        p_text(p, x + 3, l.header.y + 4, n, BLACK, 1);
+        pen_text_small(p, x + 3, l.header.y + 4, n, BLACK);                 /* bar numbers: the small face */
     }
     for (int b = a->scroll_tick / beat; ; b++) {
         int x = x_of(a, b * beat);
@@ -509,7 +515,7 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         if (x < NAME_W || x + 7 >= view_w) continue;
         char digit[2] = {(char)('1' + i), 0};
         p_fill(p, x, rect_bottom(l.header) - 11, 7, 10, BLACK);
-        p_text(p, x + 1, rect_bottom(l.header) - 10, digit, WHITE, 1);
+        pen_text_small(p, x + 1, rect_bottom(l.header) - 10, digit, WHITE);
     }
 
     /* Column rules run the full height of the list; rows themselves are not ruled. */
@@ -578,7 +584,7 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
             if (!track_audible(song, i) || part->mute) p_dither(p, rect_inflate(block, -1, -1));    /* muted, or not soloed while another is */
             p_frame(p, block, BLACK);
             if (arrange_is_selected(a, i, j)) p_frame(p, rect_inflate(block, -1, -1), BLACK);
-            p_text(p, block.x + 4, block.y + 2, part->name, BLACK, 1);
+            pen_text_small(p, block.x + 4, block.y + 2, part->name, BLACK);    /* the small face: a part is only 14 px tall */
             if (part_is_looped(part) && part->loop_len * PX_PER_TICK >= 4) {      /* where the pattern starts over */
                 int k = a->scroll_tick > part->start ? (a->scroll_tick - part->start) / part->loop_len : 1;
                 for (k = k < 1 ? 1 : k; (long)k * part->loop_len < part->length; k++) {

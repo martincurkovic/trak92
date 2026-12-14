@@ -435,8 +435,8 @@ static void draw_lane(App *app, KeyEdit *k, const Part *part, Pen *pen, int w, i
     pen_hline(pen, 0, lane.y, w - KEY_SCROLL, BLACK);
     pen_fill(pen, 0, lane.y + 1, KEY_W, lane.h - 1, FACE);
     pen_vline(pen, KEY_W, lane.y, lane.h, BLACK);
-    pen_text(pen, 4, lane.y + 4, "Vel", BLACK, 1);
-    pen_text(pen, 4, lane.y + 14, "127", BLACK, 1);
+    pen_text_small(pen, 4, lane.y + 4, "Vel", BLACK);
+    pen_text_small(pen, 4, lane.y + 14, "127", BLACK);
     static const int guides[] = {64, 127};                     /* dotted lines at half and full velocity */
     for (int g = 0; g < 2; g++)
         for (int x = KEY_W + 2; x < w - KEY_SCROLL; x += 6) pen_pixel(pen, x, lane.y + lane.h - 2 - bar_px(guides[g]), BLACK);
@@ -488,7 +488,7 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
         if (pc == 0) {
             char label[8];
             snprintf(label, sizeof label, "C%d", pitch / 12 - 1);
-            pen_text(pen, KEY_W - 13, y + 2, label, BLACK, 1);
+            pen_text_small(pen, KEY_W - 13, y + 2, label, BLACK);
         }
     }
     pen_vline(pen, KEY_W, KEY_INFO_H, grid_h - KEY_INFO_H, BLACK);

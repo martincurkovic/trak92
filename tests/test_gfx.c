@@ -1,4 +1,5 @@
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 #include "check.h"
 #include "gfx.h"
@@ -61,39 +62,39 @@ static void test_dim_text(void) {
     fb_free(&f);
 }
 
-static void test_bold_text(void) {
-    Fb normal = {0}, bold = {0};
-    CHECK(fb_resize(&normal, 100, 20) && fb_resize(&bold, 100, 20));
-    fb_fill(&normal, rect_make(0, 0, 100, 20), WHITE);
-    fb_fill(&bold, rect_make(0, 0, 100, 20), WHITE);
-    fb_text(&normal, 4, 5, "Rename Part", BLACK, 1);
-    fb_text_bold(&bold, 4, 5, "Rename Part", BLACK);
-    int plain = 0, heavy = 0, superset = 1, only_black = 1;
-    for (int i = 0; i < 100 * 20; i++) {
-        if (normal.px[i] == BLACK) { plain++; if (bold.px[i] != BLACK) superset = 0; }
-        if (bold.px[i] == BLACK) heavy++;
-        if (bold.px[i] != BLACK && bold.px[i] != WHITE) only_black = 0;
+/* The font: every printable character has a glyph that fits its advance, and the face keeps its Chicago-like build. */
+static void test_font(void) {
+    for (int ch = 32; ch <= 126; ch++) {
+        CHECK(font_has(ch));
+        int adv = font_advance(ch), ink = font_ink(ch);
+        CHECK(adv >= 2 && adv <= 16 && ink >= 1 && ink <= adv);
+        const uint16_t *rows = font_rows(ch);
+        int widest = 0, any = 0;
+        for (int r = 0; r < FONT_ROWS; r++)
+            for (int c = 0; c < 16; c++)
+                if (rows[r] & (0x8000 >> c)) { any = 1; if (c + 1 > widest) widest = c + 1; }
+        CHECK(ch == ' ' ? !any : any);
+        CHECK(widest <= ink || ch == ' ');                    /* the declared ink is where the pixels end */
     }
-    CHECK(superset && only_black);                                 /* every ordinary pixel is still set, nothing greyed */
-    CHECK(heavy > plain * 14 / 10 && heavy < plain * 2);           /* clearly heavier, but not a blob */
-    /* nothing lands more than one pixel to the right of where the ordinary text ends */
-    int last_plain = 0, last_bold = 0;
-    for (int y = 0; y < 20; y++) for (int x = 0; x < 100; x++) {
-        if (normal.px[y * 100 + x] == BLACK && x > last_plain) last_plain = x;
-        if (bold.px[y * 100 + x] == BLACK && x > last_bold) last_bold = x;
+    /* what is not in the font is drawn as '?', never as nothing and never past the table */
+    CHECK(!font_has(31) && !font_has(127) && !font_has(200) && !font_has(-1));
+    CHECK(font_advance(200) == font_advance('?') && font_rows(200) == font_rows('?') && font_ink(0) == font_ink('?'));
+    /* the capitals are FONT_CAP rows tall, starting on row 1; a descender reaches the last row */
+    for (const char *p = "EHT"; *p; p++) {
+        const uint16_t *rows = font_rows(*p);
+        CHECK(rows[0] == 0 && rows[1] != 0 && rows[FONT_CAP] != 0 && rows[FONT_CAP + 1] == 0);
     }
-    CHECK(last_bold == last_plain + 1);
-    fb_text_bold(&bold, -20, -4, "clipped", BLACK);
-    fb_text_bold(&bold, 95, 15, "clipped", BLACK);
-    fb_text_bold(&bold, 4, 5, "", BLACK);
-    fb_free(&normal);
-    fb_free(&bold);
+    CHECK(font_rows('g')[FONT_ROWS - 1] != 0 && font_rows('y')[FONT_ROWS - 1] != 0);
+    CHECK(font_rows('x')[FONT_ROWS - 1] == 0);
+    /* strokes are two pixels thick, which is what lets it be read at 1x without any bold */
+    const uint16_t *h = font_rows('H');
+    CHECK((h[1] & 0xC000) == 0xC000 && (h[1] & 0x3000) == 0);
 }
 
-int main(void) {
-    /* every glyph is 7 rows of 5 columns of '.' and '#' */
+/* The small face is the original 5x7: every glyph is 7 rows of 5 columns of '.' and '#', 6 px to the character. */
+static void test_small_font(void) {
     for (int ch = 32; ch <= 126; ch++) {
-        const char *art = font_art(ch);
+        const char *art = font_small_art(ch);
         CHECK(art != NULL);
         if (!art) continue;
         CHECK(strlen(art) == 35);
@@ -101,7 +102,27 @@ int main(void) {
         for (int i = 0; art[i]; i++) if (art[i] != '.' && art[i] != '#') ok = 0;
         CHECK(ok);
     }
-    CHECK(font_art(31) == NULL && font_art(127) == NULL);
+    CHECK(font_small_art(31) == NULL && font_small_art(127) == NULL);
+    CHECK(text_width_small("") == 0 && text_width_small("ab") == 11);
+    Fb f = {0};
+    CHECK(fb_resize(&f, 20, 12));
+    fb_fill(&f, rect_make(0, 0, 20, 12), WHITE);
+    fb_text_small(&f, 0, 0, "I", BLACK);                      /* I: ".###." on the top row */
+    CHECK(at(&f, 1, 0) == BLACK && at(&f, 0, 0) == WHITE);
+    fb_fill(&f, rect_make(0, 0, 20, 12), WHITE);
+    fb_text_small(&f, 0, 0, "g", BLACK);                      /* a descender drops two pixels below the capitals' rows */
+    int low = 0;
+    for (int x = 0; x < 20; x++) low |= at(&f, x, SMALL_CAP + 1) == BLACK;
+    CHECK(low);
+    fb_text_small(&f, -30, -5, "clipped", BLACK);             /* off-screen origins are safe */
+    fb_text_small(&f, 15, 10, "clipped", BLACK);
+    fb_text_small(&f, 2, 2, "", BLACK);
+    fb_free(&f);
+}
+
+int main(void) {
+    test_font();
+    test_small_font();
 
     Fb f = {0};
     CHECK(fb_resize(&f, 20, 10));
@@ -122,14 +143,40 @@ int main(void) {
     fb_dither(&f, rect_make(10, 0, 4, 2));
     CHECK(at(&f, 10, 0) == BLACK && at(&f, 11, 0) == WHITE && at(&f, 10, 1) == WHITE);
 
-    /* text: width is 6 px per char minus the trailing gap; drawing a glyph sets pixels */
-    CHECK(text_width("", 1) == 0 && text_width("ab", 1) == 11 && text_width("ab", 2) == 22);
-    fb_fill(&f, rect_make(0, 0, 20, 10), WHITE);
-    fb_text(&f, 0, 0, "I", BLACK, 1);          /* I: ".###." on the top row */
-    CHECK(at(&f, 1, 0) == BLACK && at(&f, 0, 0) == WHITE);
+    /* text: proportional. The width is the advances of all but the last glyph plus the last one's ink, so that
+     * centred text is centred on what can be seen */
+    CHECK(text_width("", 1) == 0);
+    CHECK(text_width("ab", 1) == font_advance('a') + font_ink('b') && text_width("ab", 2) == 2 * text_width("ab", 1));
+    CHECK(text_width("i", 1) < text_width("m", 1) && text_width("iiii", 1) < text_width("mmmm", 1));      /* an i is narrower than an m */
+    CHECK(text_width(" ", 1) == font_advance(' '));
+    CHECK(text_fit("", 100) == 0 && text_fit("hello", 1000) == 5 && text_fit("hello", 0) == 0);
+    int n = text_fit("hello world", 40);
+    CHECK(n > 0 && n < 11 && text_width("hello world", 1) > 40);
+    char fits[16];
+    snprintf(fits, sizeof fits, "%.*s", n, "hello world");
+    CHECK(text_width(fits, 1) <= 40);                       /* all of what fits does, and one more would not */
+    snprintf(fits, sizeof fits, "%.*s", n + 1, "hello world");
+    CHECK(text_width(fits, 1) > 40);
+    /* drawing sets pixels: the top row of a capital lands on the row it is drawn at, the leftmost column at x */
+    Fb g = {0};
+    CHECK(fb_resize(&g, 40, 30));
+    fb_fill(&g, rect_make(0, 0, 40, 30), WHITE);
+    fb_text(&g, 5, 8, "H", BLACK, 1);
+    CHECK(at(&g, 5, 8) == BLACK && at(&g, 6, 8) == BLACK && at(&g, 5, 7) == WHITE && at(&g, 4, 8) == WHITE);
+    CHECK(at(&g, 5, 8 + FONT_CAP - 1) == BLACK && at(&g, 5, 8 + FONT_CAP) == WHITE);          /* nine rows tall */
+    fb_fill(&g, rect_make(0, 0, 40, 30), WHITE);
+    fb_text(&g, 5, 8, "g", BLACK, 1);                       /* a descender hangs below the capitals' rows */
+    int below = 0;
+    for (int x = 0; x < 40; x++) if (at(&g, x, 8 + FONT_CAP) == BLACK) below = 1;
+    CHECK(below);
+    fb_fill(&g, rect_make(0, 0, 40, 30), WHITE);
+    fb_text(&g, 5, 8, "\x01\xC3", BLACK, 1);                  /* characters the font lacks show as '?', not as blanks */
+    int ink = 0;
+    for (int i = 0; i < 40 * 30; i++) ink += g.px[i] == BLACK;
+    CHECK(ink > 10);
+    fb_free(&g);
 
     fb_free(&f);
     test_dim_text();
-    test_bold_text();
     return finish();
 }

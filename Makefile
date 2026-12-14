@@ -19,7 +19,7 @@ CORE_ALL := src/core/model.c src/core/fileio.c src/core/smf.c src/core/mtk.c src
             src/core/recording.c src/core/overdub.c src/core/inbox.c \
             src/core/editing.c src/core/drums.c src/core/eventlist.c src/core/quantize.c src/core/arrangement.c \
             src/core/midiout_macos.c src/core/midiin_macos.c
-APP_SRC := src/main.c src/app.c src/demo.c src/arrange.c src/menu.c src/screen.c src/gfx.c src/font.c \
+APP_SRC := src/main.c src/app.c src/demo.c src/arrange.c src/menu.c src/screen.c src/gfx.c src/font.c src/font_small.c \
            src/chrome.c src/wm.c src/keyedit.c src/drumedit.c src/listedit.c \
            src/alert.c src/filedialog.c src/prompt.c src/prefs.c src/prefsdialog.c src/tips.c src/tip_text.c \
            src/beep.c src/beepvoice.c src/geometry.c $(CORE_ALL)
@@ -55,16 +55,16 @@ $(BUILD)/test_beepvoice: tests/test_beepvoice.c src/beepvoice.c $(wildcard src/b
 # The audio device needs libSDL2, which cannot be linked into an AddressSanitizer binary (see above): UBSan only.
 $(BUILD)/test_beep: tests/test_beep.c src/beep.c src/beepvoice.c $(wildcard src/beep.h tests/check.h) | $(BUILD)
 	$(CC) $(CFLAGS) -fsanitize=undefined -Isrc $(SDL_CFLAGS) -o $@ tests/test_beep.c src/beep.c src/beepvoice.c $(SDL_LIBS) -lm
-$(BUILD)/test_tips: tests/test_tips.c src/tips.c src/tip_text.c src/gfx.c src/font.c $(wildcard src/*.h src/*.def tests/check.h) | $(BUILD)
-	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc -o $@ tests/test_tips.c src/tips.c src/tip_text.c src/gfx.c src/font.c
-$(BUILD)/test_wm: tests/test_wm.c src/wm.c src/chrome.c src/tips.c src/tip_text.c src/gfx.c src/font.c $(wildcard src/*.h tests/check.h) | $(BUILD)
-	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc -o $@ tests/test_wm.c src/wm.c src/chrome.c src/tips.c src/tip_text.c src/gfx.c src/font.c
+$(BUILD)/test_tips: tests/test_tips.c src/tips.c src/tip_text.c src/gfx.c src/font.c src/font_small.c $(wildcard src/*.h src/*.def tests/check.h) | $(BUILD)
+	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc -o $@ tests/test_tips.c src/tips.c src/tip_text.c src/gfx.c src/font.c src/font_small.c
+$(BUILD)/test_wm: tests/test_wm.c src/wm.c src/chrome.c src/tips.c src/tip_text.c src/gfx.c src/font.c src/font_small.c $(wildcard src/*.h tests/check.h) | $(BUILD)
+	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc -o $@ tests/test_wm.c src/wm.c src/chrome.c src/tips.c src/tip_text.c src/gfx.c src/font.c src/font_small.c
 
-$(BUILD)/test_dialogs: tests/test_dialogs.c src/alert.c src/filedialog.c src/prompt.c src/wm.c src/chrome.c src/tips.c src/tip_text.c src/gfx.c src/font.c src/core/scheduler.c src/core/model.c $(wildcard src/*.h src/core/*.h tests/check.h) | $(BUILD)
-	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc $(SDL_CFLAGS) -o $@ tests/test_dialogs.c src/alert.c src/filedialog.c src/prompt.c src/wm.c src/chrome.c src/tips.c src/tip_text.c src/gfx.c src/font.c src/core/scheduler.c src/core/model.c
+$(BUILD)/test_dialogs: tests/test_dialogs.c src/alert.c src/filedialog.c src/prompt.c src/wm.c src/chrome.c src/tips.c src/tip_text.c src/gfx.c src/font.c src/font_small.c src/core/scheduler.c src/core/model.c $(wildcard src/*.h src/core/*.h tests/check.h) | $(BUILD)
+	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc $(SDL_CFLAGS) -o $@ tests/test_dialogs.c src/alert.c src/filedialog.c src/prompt.c src/wm.c src/chrome.c src/tips.c src/tip_text.c src/gfx.c src/font.c src/font_small.c src/core/scheduler.c src/core/model.c
 
 # The app layer, headless: UI + engine, no window and no screen.c.
-APP_LIB := src/app.c src/demo.c src/arrange.c src/menu.c src/gfx.c src/font.c \
+APP_LIB := src/app.c src/demo.c src/arrange.c src/menu.c src/gfx.c src/font.c src/font_small.c \
           src/chrome.c src/wm.c src/keyedit.c src/drumedit.c src/listedit.c src/alert.c src/filedialog.c src/prompt.c \
           src/prefs.c src/prefsdialog.c src/tips.c src/tip_text.c $(CORE_SRC) \
           src/core/midiout_macos.c src/core/midiin_macos.c
@@ -80,7 +80,7 @@ $(BUILD)/test_midiout: tests/test_midiout.c tests/coremidi_probe.c $(CORE_SRC) s
 
 $(BUILD)/test_geometry: tests/test_geometry.c src/geometry.c | $(BUILD)
 	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc -o $@ $^
-$(BUILD)/test_gfx: tests/test_gfx.c src/gfx.c src/font.c | $(BUILD)
+$(BUILD)/test_gfx: tests/test_gfx.c src/gfx.c src/font.c src/font_small.c | $(BUILD)
 	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc -o $@ $^
 
 test: $(TESTS)

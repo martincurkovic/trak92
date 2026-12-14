@@ -173,8 +173,8 @@ reference only: describe what Cubase does, write our own code.
   top / bottom edge to raise / lower it (there is no right mouse button on a Mac). **S**
 - [ ] **About box with free events / parts** as the book describes [20.5], a nod to the
   memory-constrained original. **S**
-- [ ] Bundled Chicago-style font [NOTES: Visual reference]. Needs a licence check first
-  (ChicagoFLF is public domain; Apple's Chicago is not redistributable). **S**
+- [x] Chicago-style font: ChiKareGo2 (CC BY) drawn into the program as a bitmap table, the original 5x7 kept for small
+  text. Still to do: non-ASCII characters (accents) in either face. **S**
 
 ## Input processing ["Special Functions", chapter 13]
 

@@ -62,6 +62,9 @@ static inline void pen_pixel(Pen *p, int x, int y, uint32_t c) { fb_pixel(p->fb,
 static inline void pen_text(Pen *p, int x, int y, const char *s, uint32_t c, int scale) {
     fb_text(p->fb, p->ox + x, p->oy + y, s, c, scale);
 }
+static inline void pen_text_small(Pen *p, int x, int y, const char *s, uint32_t c) {
+    fb_text_small(p->fb, p->ox + x, p->oy + y, s, c);
+}
 static inline void pen_dither(Pen *p, Rect r) {
     fb_dither(p->fb, rect_make(p->ox + r.x, p->oy + r.y, r.w, r.h));
 }

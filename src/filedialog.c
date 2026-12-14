@@ -243,13 +243,18 @@ static void folder_icon(Pen *pen, int x, int y, uint32_t ink) {
     pen_hline(pen, x, y, 4, ink);
 }
 
-/* Fit `s` in `max_px` by cutting the end (names) or the start (paths). */
+/* Fit `s` in `max_px` by cutting the end (names) or the start (paths), with "..." where it was cut. */
 static void fit_text(char *out, size_t size, const char *s, int max_px, int cut_start) {
-    int max_chars = imax(4, max_px / FONT_ADVANCE);
+    if (text_width(s, 1) <= max_px) { snprintf(out, size, "%s", s); return; }
     int len = (int)strlen(s);
-    if (len <= max_chars) { snprintf(out, size, "%s", s); return; }
-    if (cut_start) snprintf(out, size, "...%s", s + len - (max_chars - 3));
-    else snprintf(out, size, "%.*s...", max_chars - 3, s);
+    char tmp[1200];
+    if (len > (int)sizeof tmp - 8) len = (int)sizeof tmp - 8;
+    for (int keep = len - 1; keep > 0; keep--) {              /* the most characters that still fit */
+        if (cut_start) snprintf(tmp, sizeof tmp, "...%s", s + strlen(s) - keep);
+        else snprintf(tmp, sizeof tmp, "%.*s...", keep, s);
+        if (text_width(tmp, 1) <= max_px) { snprintf(out, size, "%s", tmp); return; }
+    }
+    snprintf(out, size, "...");
 }
 
 static void draw(Panel *p, void *app, Pen *pen, Rect content) {

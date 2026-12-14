@@ -10,7 +10,7 @@
 
 #define WIDTH 360
 #define MARGIN 16
-#define LINE_H 12
+#define LINE_H 15
 #define MAX_LINES 8
 #define BUTTON_H 22
 #define BUTTON_GAP 14
@@ -27,14 +27,17 @@ typedef struct {
 
 static int imax(int a, int b) { return a > b ? a : b; }
 
-/* Break on spaces so no line is wider than `max` characters; a word longer than a
- * line is cut. Anything beyond MAX_LINES is dropped. */
-static void wrap(Alert *a, const char *text, int max) {
+/* Break on spaces so no line is wider than `max_px` pixels; a word longer than a line is cut. Anything beyond
+ * MAX_LINES is dropped. (A line also holds at most 63 characters: the font has narrow letters.) */
+static void wrap(Alert *a, const char *text, int max_px) {
     a->nlines = 0;
     size_t at = 0, len = strlen(text);
     while (at < len && a->nlines < MAX_LINES) {
         while (at < len && text[at] == ' ') at++;
-        size_t end = at + (size_t)max;
+        size_t fit = (size_t)text_fit(text + at, max_px);
+        if (fit > sizeof a->lines[0] - 1) fit = sizeof a->lines[0] - 1;
+        if (fit == 0) fit = 1;
+        size_t end = at + fit;
         if (end >= len) end = len;
         else {
             size_t cut = end;
@@ -118,7 +121,7 @@ Panel *alert_new(int canvas_w, int canvas_h, const char *title, const char *mess
     a->cancel_button = cancel_button;
     a->result = -1;
     for (int i = 0; i < nbuttons; i++) strncpy(a->labels[i], labels[i], sizeof a->labels[i] - 1);
-    wrap(a, message, (WIDTH - 2 * MARGIN) / FONT_ADVANCE);
+    wrap(a, message, WIDTH - 2 * MARGIN);
 
     int content_h = MARGIN + a->nlines * LINE_H + 20 + BUTTON_H + MARGIN - 6;
     int w = WIDTH, h = content_h + TITLE_H + 3;
