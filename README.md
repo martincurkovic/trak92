@@ -344,6 +344,7 @@ Drum Edit, or otherwise the selected part in Arrange (every part of the track if
 | Iterative Quantize | E | each start moves Strength % (50 or 100 from the menu, anything from Edit Quantize) of the way, so repeating it closes in without arriving |
 | Quantize Lengths | | every note's end to its nearest line (a note never ends before it starts); starts stay put |
 | Fixed Length | | every note exactly one Quantize value long |
+| Undo Quantize | | puts back the notes an Over / Note-On / Iterative Quantize moved, to where they started, even after other edits (a note you have changed since is left alone; it is kept while the song is open, not saved) |
 | Delete Doubles | | of notes with the same pitch, channel and start, keep the longest |
 
 **Edit Quantize...** (Quantize menu) types the Iterative strength (0-100 %, not only the 50 and 100 presets in the menu) and

@@ -385,3 +385,8 @@ appended to the track's TINF (after the output name; 0 is "the Quantize menu's",
   not leave an undo step (`ctrl_apply` checks first; the slope pushes up front and drops the step if the events came back equal).
   The selected event is an index into `events`, valid only while that event still matches the lane (checked on use, cleared when
   the song is replaced).
+- **Undo Quantize finds notes by how they look, not by identity.** Notes have no ids, and indices shift, so a part's QuantMemory keeps each
+  moved note as the quantize left it (tick, pitch, channel, length, velocity) with its earlier tick, and restoring puts back any note that
+  still matches exactly. A note edited since simply is not found, which is the right answer. It lives in the App (by track and part), is
+  dropped when the structure changes or another song opens, and is never saved. Cmd+Z of the quantize itself leaves the entries, which then
+  match nothing.

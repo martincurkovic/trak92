@@ -246,7 +246,55 @@ static void test_lengths(void) {
     drop(&q);
 }
 
+static void test_undo_quantize(void) {
+    int t[] = {5, 118, 241, 500};
+    Part p = make(t, 4);
+    int before[4];
+    for (int i = 0; i < 4; i++) before[i] = p.notes[i].tick;
+    CHECK(quantize_note_on(&p, 120, NULL, 0) == 4);                      /* 0, 120, 240, 480 */
+    QuantMemory m = {0};
+    CHECK(qmem_record(&m, &p, before) && m.n == 4);
+    CHECK(qmem_record(&m, &p, before) && m.n == 4);                      /* the same again: not twice */
+
+    /* other edits: one note changed (it no longer looks as the quantize left it), one added */
+    p.notes[2].velocity = 50;
+    part_add_note(&p, (Note){7, 10, 30, 90, 0});
+    CHECK(qmem_restore(&m, &p, NULL, 0) == 3 && m.n == 1);
+    CHECK(p.notes[0].tick == 5 && p.notes[1].tick == 118 && p.notes[3].tick == 500);
+    CHECK(p.notes[2].tick == 240 && p.notes[4].tick == 7);               /* the edited note and the new one were not touched */
+    CHECK(qmem_restore(&m, &p, NULL, 0) == 0);
+    qmem_free(&m);
+    drop(&p);
+
+    /* a note quantized twice goes back to where it began */
+    int u[] = {5, 90};
+    Part q = make(u, 2);
+    for (int pass = 0; pass < 2; pass++) {
+        int b[2] = {q.notes[0].tick, q.notes[1].tick};
+        CHECK(quantize_iterative(&q, 120, 50, 0, NULL, 0) >= 1);
+        CHECK(qmem_record(&m, &q, b));
+    }
+    CHECK(m.n == 2 && q.notes[0].tick != 5);
+    CHECK(qmem_restore(&m, &q, NULL, 0) == 2 && q.notes[0].tick == 5 && q.notes[1].tick == 90 && m.n == 0);
+    qmem_free(&m);
+
+    /* only the listed notes; and two notes that look alike both go back */
+    int v[] = {5, 5, 118};
+    Part r = make(v, 3);
+    r.notes[1].pitch = r.notes[0].pitch;                                  /* identical twins */
+    int b3[3] = {5, 5, 118};
+    quantize_note_on(&r, 120, NULL, 0);
+    CHECK(qmem_record(&m, &r, b3) && m.n == 3);                           /* both twins are remembered */
+    int only[] = {2};
+    CHECK(qmem_restore(&m, &r, only, 1) == 1 && r.notes[2].tick == 118 && r.notes[0].tick == 0);
+    CHECK(qmem_restore(&m, &r, NULL, 0) == 2 && r.notes[0].tick == 5 && r.notes[1].tick == 5);
+    qmem_free(&m);
+    drop(&r);
+    drop(&q);
+}
+
 int main(void) {
+    test_undo_quantize();
     test_lengths();
     test_values();
     test_note_on();

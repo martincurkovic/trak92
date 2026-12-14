@@ -47,4 +47,19 @@ int quantize_fixed_length(Part *p, int grid, const int *indices, int n);
  * how many were removed. Note indices are not stable afterwards. */
 int quantize_delete_doubles(Part *p);
 
+/* Undo Quantize that outlives other edits. A QuantMemory belongs to one part and remembers, for each note a quantize moved, where it came from.
+ * Notes have no identity of their own, so an entry is the note as the quantize left it (tick, pitch, channel, length, velocity) and the tick
+ * it had before; restoring finds a note that still looks exactly like that and puts it back. A note edited since is not found, and is left
+ * alone, which is the point: everything else can be undone without losing the rest. Not saved with the song. */
+typedef struct { int tick, orig, length; uint8_t pitch, velocity, channel; } QuantEntry;
+typedef struct { QuantEntry *e; int n, cap; } QuantMemory;
+
+void qmem_free(QuantMemory *m);
+/* After a quantize: `before` holds each note's tick as it was (one per note, the notes not having been added or removed). Records every
+ * note that moved; a note moved again (Iterative) keeps its first origin. Returns 0 on out of memory. */
+int  qmem_record(QuantMemory *m, const Part *p, const int *before);
+/* Put back the notes this remembers (of the listed note indices, or every note when `indices` is NULL), forgetting each one it restores.
+ * Returns how many it moved. */
+int  qmem_restore(QuantMemory *m, Part *p, const int *indices, int n);
+
 #endif

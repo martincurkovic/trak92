@@ -38,7 +38,7 @@ enum {
     A_SNAP_DIV0 = 100, A_SNAP_TRIPLET = 107, A_SNAP_DOTTED, A_SNAP_AUTO,
     A_QUANT_DIV0 = 110, A_QUANT_TRIPLET = 117, A_QUANT_DOTTED,
     A_OVER_QUANTIZE = 120, A_NOTE_ON_QUANTIZE, A_ITERATIVE_QUANTIZE, A_DELETE_DOUBLES,
-    A_QUANTIZE_LENGTHS, A_FIXED_LENGTH,
+    A_QUANTIZE_LENGTHS, A_FIXED_LENGTH, A_UNDO_QUANTIZE,
     A_STRENGTH_50 = 131, A_STRENGTH_100 = 133, A_EDIT_QUANTIZE,
 };
 
@@ -112,6 +112,8 @@ typedef struct App {
     int step_held;              /* the keys of the chord being entered that are still down */
     int step_tick;              /* where that chord is being entered, on the song's timeline */
     int step_track, step_part;  /* and into which part (the first note of a chord decides) */
+    struct QuantSlot { int track, part; QuantMemory mem; } *qmem;   /* Undo Quantize: what each part's quantizes moved, by (track, part) */
+    int nqmem;
     int typing;                 /* Musical Typing is on */
     int typing_octave, typing_velocity;   /* the octave A is the C of (C4 is middle C: note 60), and the velocity of what is typed */
     int typing_pitch[128];      /* per key (its ASCII code): the note it started, or -1, so a key up ends the right one even after an octave change */

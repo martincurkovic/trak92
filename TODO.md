@@ -157,7 +157,7 @@ reference only: describe what Cubase does, write our own code.
 - [x] **Edit Quantize dialog**: strength (0-100) and Don't Quantize (ticks) typed in a two-field dialog.
 - [ ] **Analytic Quantize** (finds the grid for you: eighths and triplets in one part) and **Match
   Quantize** (use another part's timing as the grid), **Auto Quantize** while recording. **M** each
-- [ ] **Undo Quantize** that survives other edits (ordinary undo covers the common case). **S**
+- [x] **Undo Quantize** that survives other edits (Quantize > Undo Quantize; Cmd+Z still undoes the step itself).
 - [x] Quantize *lengths* (note ends) and a "fixed length" option.
 - [ ] **Groove Quantize**, "your own grooves" ["Creative Groove Quantizing"]. **L**
 

@@ -2307,12 +2307,12 @@ static __attribute__((noinline)) void test_snap(void) {
     Menu *snap = &app.menubar.menus[5], *quant = &app.menubar.menus[6];
     CHECK(strcmp(snap->title, "Snap") == 0 && strcmp(quant->title, "Quantize") == 0);
     CHECK(snap->items[4].checked && !snap->items[3].checked);          /* 1/16 */
-    CHECK(quant->items[11].checked && quant->items[17].checked);       /* value 1/16, strength 50% */
+    CHECK(quant->items[12].checked && quant->items[18].checked);       /* value 1/16, strength 50% */
     app_action(&app, A_SNAP_DIV0 + 3);                                 /* 1/8 */
     app_action(&app, A_QUANT_DIV0 + 2);                                /* 1/4 */
     app_draw(&app, &fb);
     CHECK(app_snap_ticks(&app) == 240 && app_quantize_ticks(&app) == 480);
-    CHECK(snap->items[3].checked && !snap->items[4].checked && quant->items[9].checked);
+    CHECK(snap->items[3].checked && !snap->items[4].checked && quant->items[10].checked);
     app_action(&app, A_SNAP_TRIPLET);
     CHECK(app_snap_ticks(&app) == 160 && app.snap.triplet);
     app_action(&app, A_SNAP_DOTTED);                                   /* the two exclude each other */
@@ -2324,7 +2324,7 @@ static __attribute__((noinline)) void test_snap(void) {
     app_action(&app, A_QUANT_TRIPLET);
     app_action(&app, A_STRENGTH_100);
     app_draw(&app, &fb);
-    CHECK(app.strength == 100 && quant->items[18].checked && !quant->items[17].checked);
+    CHECK(app.strength == 100 && quant->items[19].checked && !quant->items[18].checked);
     app_action(&app, A_STRENGTH_50);
 
     /* the info strip says what they are; every combination draws */
@@ -2605,6 +2605,30 @@ static __attribute__((noinline)) void test_quantize(void) {
     CHECK(bass_part(&app)->notes[1].tick + bass_part(&app)->notes[1].length == 240);
     app_key(&app, SDLK_z, MOD_CMD);
     CHECK(bass_part(&app)->notes[0].length == 70);
+
+    /* Undo Quantize: puts the notes a quantize moved back, whatever was done to other notes since (distinct pitches, so earlier tests'
+     * memory cannot match) */
+    int tu[] = {5, 130, 250};
+    int pu[] = {91, 93, 95};
+    set_bass(&app, tu, pu, 3);
+    app_action(&app, A_NOTE_ON_QUANTIZE);
+    CHECK(ticks_are(bass_part(&app), (int[]){0, 120, 240}, 3));
+    bass_part(&app)->notes[1].pitch = 96;                                 /* another edit: this note no longer looks as it was left */
+    part_add_note(bass_part(&app), (Note){777, 50, 40, 90, 1});            /* and a new one */
+    int uq = app.history.npast;
+    app_action(&app, A_UNDO_QUANTIZE);
+    CHECK(app.history.npast == uq + 1);
+    CHECK(bass_part(&app)->notes[0].tick == 5 && bass_part(&app)->notes[1].tick == 120 && bass_part(&app)->notes[2].tick == 250);
+    CHECK(bass_part(&app)->notes[3].tick == 777);
+    app_action(&app, A_UNDO_QUANTIZE);                                    /* nothing left to put back: no step */
+    CHECK(app.history.npast == uq + 1);
+    app_key(&app, SDLK_z, MOD_CMD);                                       /* and it can itself be undone */
+    CHECK(bass_part(&app)->notes[0].tick == 0 && bass_part(&app)->notes[2].tick == 240);
+    app_key(&app, SDLK_z, MOD_CMD);                                       /* the quantize too: the memory outlives that, but finds nothing to restore */
+    CHECK(ticks_are(bass_part(&app), (int[]){5, 130, 250}, 3));
+    int after = app.history.npast;
+    app_action(&app, A_UNDO_QUANTIZE);
+    CHECK(app.history.npast == after && ticks_are(bass_part(&app), (int[]){5, 130, 250}, 3));
 
     /* Delete Doubles */
     int t5[] = {120, 120, 120, 240};

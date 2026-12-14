@@ -50,6 +50,24 @@ static void set_title(App *app, const char *path) {
 #define LANE_NAMED 8
 static const int LANE_CCS[LANE_NAMED] = {1, 2, 7, 10, 11, 64, 91, 93};
 
+/* Undo Quantize's memory of a part, made when asked for. */
+static QuantMemory *qmem_of(App *app, int track, int part, int create) {
+    for (int i = 0; i < app->nqmem; i++) if (app->qmem[i].track == track && app->qmem[i].part == part) return &app->qmem[i].mem;
+    if (!create) return NULL;
+    struct QuantSlot *grown = realloc(app->qmem, (size_t)(app->nqmem + 1) * sizeof *grown);
+    if (!grown) return NULL;
+    app->qmem = grown;
+    app->qmem[app->nqmem] = (struct QuantSlot){track, part, {0}};
+    return &app->qmem[app->nqmem++].mem;
+}
+
+static void qmem_clear(App *app) {
+    for (int i = 0; i < app->nqmem; i++) qmem_free(&app->qmem[i].mem);
+    free(app->qmem);
+    app->qmem = NULL;
+    app->nqmem = 0;
+}
+
 static void sync_recent_menu(App *app) {
     Menu *file = &app->menubar.menus[0];
     file->n = FILE_FIXED;
@@ -361,6 +379,7 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(quant, "Over Quantize", "Q", A_OVER_QUANTIZE);
     menu_add(quant, "Note-On Quantize", "W", A_NOTE_ON_QUANTIZE);
     menu_add(quant, "Iterative Quantize", "E", A_ITERATIVE_QUANTIZE);
+    menu_add(quant, "Undo Quantize", "", A_UNDO_QUANTIZE);
     menu_add(quant, "Delete Doubles", "", A_DELETE_DOUBLES);
     menu_add(quant, "Quantize Lengths", "", A_QUANTIZE_LENGTHS);
     menu_add(quant, "Fixed Length", "", A_FIXED_LENGTH);
@@ -500,6 +519,7 @@ void app_close(App *app) {
     app->note_clip = NULL;
     history_free(&app->history);
     song_free(&app->song);
+    qmem_clear(app);
     app->midi = NULL;
 }
 
@@ -1399,7 +1419,8 @@ static void quantize(App *app, int action) {
             /* With Swing on, a note can be moved to its line and back out again: count what really changed, not the moves. */
             int swing = app->song.tracks[targets[i].track].swing ? app->song.tracks[targets[i].track].swing : app->swing;   /* the track's own, or the menu's */
             int swung = swing > SWING_MIN && (action == A_OVER_QUANTIZE || action == A_NOTE_ON_QUANTIZE || action == A_ITERATIVE_QUANTIZE);
-            int *before = swung && part->nnotes > 0 ? malloc((size_t)part->nnotes * sizeof *before) : NULL;
+            int moves_ticks = action == A_OVER_QUANTIZE || action == A_NOTE_ON_QUANTIZE || action == A_ITERATIVE_QUANTIZE;
+            int *before = (swung || moves_ticks) && part->nnotes > 0 ? malloc((size_t)part->nnotes * sizeof *before) : NULL;
             if (before) for (int j = 0; j < part->nnotes; j++) before[j] = part->notes[j].tick;
             int moves = changed;
             switch (action) {
@@ -1409,12 +1430,21 @@ static void quantize(App *app, int action) {
             case A_DELETE_DOUBLES: changed += quantize_delete_doubles(part); break;
             case A_QUANTIZE_LENGTHS: changed += quantize_lengths(part, grid, only, n); break;
             case A_FIXED_LENGTH: changed += quantize_fixed_length(part, grid, only, n); break;
+            case A_UNDO_QUANTIZE: {
+                QuantMemory *mem = qmem_of(app, targets[i].track, targets[i].part, 0);
+                if (mem) changed += qmem_restore(mem, part, only, n);
+                break;
+            }
             default: break;
             }
             if (swung) {
                 quantize_swing(part, grid, swing, only, n);                                  /* then every second step later */
                 changed = moves;
                 if (before) for (int j = 0; j < part->nnotes; j++) if (part->notes[j].tick != before[j]) changed++;
+            }
+            if (before && moves_ticks) {                                                     /* remember where the notes came from */
+                QuantMemory *mem = qmem_of(app, targets[i].track, targets[i].part, 1);
+                if (mem) qmem_record(mem, part, before);
             }
             free(before);
         }
@@ -1430,6 +1460,7 @@ static void quantize(App *app, int action) {
 /* Part editors hold (track, part) indices, which structural edits shift: close them rather than let
  * one quietly show a different part. List Edit shows the whole song, so it only drops its selection. */
 static void structure_changed(App *app) {
+    qmem_clear(app);                                          /* the parts it was filed under may be other parts now */
     for (int i = app->wm.n - 1; i >= 0; i--) {
         Panel *p = app->wm.panels[i];
         if (p->kind == PANEL_KEY || p->kind == PANEL_DRUM) wm_remove(&app->wm, p);
@@ -2510,6 +2541,7 @@ static void replace_song(App *app, Song *song, const char *path, const char *ori
     wm_free(&app->wm);
     wm_init(&app->wm);
     song_free(&app->song);
+    qmem_clear(app);
     app->song = *song;
     history_free(&app->history);
     history_init(&app->history, 0);
@@ -2941,7 +2973,7 @@ void app_action(App *app, int action) {
         break;
     }
     case A_DELETE_PARTS: delete_parts(app); break;
-    case A_OVER_QUANTIZE: case A_NOTE_ON_QUANTIZE: case A_ITERATIVE_QUANTIZE: case A_DELETE_DOUBLES: case A_QUANTIZE_LENGTHS: case A_FIXED_LENGTH:
+    case A_OVER_QUANTIZE: case A_NOTE_ON_QUANTIZE: case A_ITERATIVE_QUANTIZE: case A_DELETE_DOUBLES: case A_QUANTIZE_LENGTHS: case A_FIXED_LENGTH: case A_UNDO_QUANTIZE:
         quantize(app, action);
         break;
     case A_SNAP_TRIPLET: app->snap_auto = 0; toggle_modifier(&app->snap, 1); break;

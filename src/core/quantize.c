@@ -3,6 +3,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "editing.h"
 
@@ -171,4 +172,60 @@ int quantize_delete_doubles(Part *p) {
     free(keys);
     free(drop);
     return removed;
+}
+
+/* -- Undo Quantize ----------------------------------------------------------------------------------------------------------------- */
+
+void qmem_free(QuantMemory *m) {
+    free(m->e);
+    *m = (QuantMemory){0};
+}
+
+static int same_note(const QuantEntry *e, int tick, const Note *n) {
+    return e->tick == tick && e->pitch == n->pitch && e->channel == n->channel && e->length == n->length && e->velocity == n->velocity;
+}
+
+int qmem_record(QuantMemory *m, const Part *p, const int *before) {
+    int old = m->n;                                                           /* only what was remembered before this call counts as already known */
+    for (int i = 0; i < p->nnotes; i++) {
+        const Note *n = &p->notes[i];
+        if (n->tick == before[i]) continue;
+        int found = -1, twin = 0;
+        for (int j = 0; j < old; j++) {
+            if (same_note(&m->e[j], before[i], n)) found = j;                 /* quantized before: its origin stays the first one */
+            if (m->e[j].orig == before[i] && same_note(&m->e[j], n->tick, n)) twin = 1;
+        }
+        if (found >= 0) { m->e[found].tick = n->tick; continue; }
+        if (twin) continue;
+        if (m->n == m->cap) {
+            int cap = m->cap ? m->cap * 2 : 32;
+            QuantEntry *e = realloc(m->e, (size_t)cap * sizeof *e);
+            if (!e) return 0;
+            m->e = e;
+            m->cap = cap;
+        }
+        m->e[m->n++] = (QuantEntry){n->tick, before[i], n->length, n->pitch, n->velocity, n->channel};
+    }
+    return 1;
+}
+
+int qmem_restore(QuantMemory *m, Part *p, const int *indices, int n) {
+    int restored = 0;
+    char *used = calloc((size_t)(p->nnotes > 0 ? p->nnotes : 1), 1);
+    if (!used) return 0;
+    for (int j = m->n - 1; j >= 0; j--) {
+        int at = -1;
+        for (int i = 0, total = indices ? n : p->nnotes; i < total && at < 0; i++) {
+            int k = indices ? indices[i] : i;
+            if (k >= 0 && k < p->nnotes && !used[k] && same_note(&m->e[j], p->notes[k].tick, &p->notes[k])) at = k;
+        }
+        if (at < 0) continue;
+        p->notes[at].tick = m->e[j].orig;
+        used[at] = 1;
+        memmove(&m->e[j], &m->e[j + 1], (size_t)(m->n - j - 1) * sizeof *m->e);
+        m->n--;
+        restored++;
+    }
+    free(used);
+    return restored;
 }
