@@ -3927,6 +3927,23 @@ static __attribute__((noinline)) void test_step_input(void) {
     app_key(&app, SDLK_z, MOD_CMD);
     CHECK(app.song.tracks[2].nparts == parts2);                           /* the part and its note go in one step */
 
+    /* with a Drum Edit in front: into its part, a grid step (its own) long, and on by that step */
+    app_open_drum_edit(&app, 3, 0);
+    Panel *dp = wm_find(&app.wm, PANEL_DRUM);
+    DrumEdit *de = dp->data;
+    app_draw(&app, &fb);
+    Part *dpart = &app.song.tracks[3].parts[0];
+    int dn = dpart->nnotes;
+    app.player.playhead = dpart->start;
+    push_midi(&app, 0x90, 38, 100);
+    push_midi(&app, 0x80, 38, 0);
+    dpart = &app.song.tracks[3].parts[0];
+    CHECK(dpart->nnotes == dn + 1 && dpart->notes[dn].pitch == 38 && dpart->notes[dn].length == de->step_ticks && dpart->notes[dn].tick == 0);
+    CHECK((int)app.player.playhead == dpart->start + de->step_ticks);
+    wm_remove(&app.wm, dp);
+    app.arrange.selected = 1;
+    arrange_select(&app.arrange, &(PartRef){1, 0}, 1);
+
     /* not while playing or recording, and switching off forgets a chord half entered */
     app_key(&app, SDLK_SPACE, 0);
     int before = app.song.tracks[1].parts[0].nnotes;

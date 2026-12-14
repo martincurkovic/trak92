@@ -144,7 +144,7 @@ reference only: describe what Cubase does, write our own code.
 - [x] **Controller display** ["The Controller Display"]: the lane shows velocity, pitch bend, channel pressure or any controller, with a pop-up
   to choose, click / drag / pencil / slope / delete. Program change, moving an event in time and selecting several are in too.
 - [ ] **Toolbox**: pencil, eraser, scissors, glue, paintbrush (draw a run of notes). **M**
-- [x] **Step input** from the keyboard: play a note, it is entered and the position advances (MIDI > Step Input). Still to do: a Drum Edit version, entering a note length other than the Quantize value.
+- [x] **Step input** from the keyboard: play a note, it is entered and the position advances (MIDI > Step Input). Drum Edit takes it too. Still to do: entering a note length other than the Quantize value.
 - [ ] **Edit loop** and **realtime correction** (hear the loop while you edit). **M**
 - [x] **Auditioning**: hear a sound when you press a piano key or a drum name. **S**
 

@@ -543,8 +543,25 @@ static int primary_part(const App *app, PartRef *out);
 
 /* Where a step-entered note goes: the front Key Edit's part, else the selected part, else the selected track's part under the song
  * position, else a new bar-long part on the selected track. Call after the undo step is pushed (it can add a part). 0 if there is nowhere. */
+/* How far a step is: the Quantize value, or the grid of the Drum Edit in front. */
+static int step_size(const App *app) {
+    const Panel *top = wm_top(&app->wm);
+    if (top && top->kind == PANEL_DRUM) {
+        const DrumEdit *d = top->data;
+        if (d->step_ticks > 0) return d->step_ticks;
+    }
+    return app_quantize_ticks(app);
+}
+
 static int step_target(App *app, int tick, int *track, int *part) {
     Panel *top = wm_top(&app->wm);
+    if (top && top->kind == PANEL_DRUM) {
+        const DrumEdit *d = top->data;
+        if (d->track >= 0 && d->track < app->song.ntracks && d->part >= 0 && d->part < app->song.tracks[d->track].nparts) {
+            *track = d->track; *part = d->part;
+            return 1;
+        }
+    }
     if (top && top->kind == PANEL_KEY) {
         const KeyEdit *k = top->data;
         if (k->track >= 0 && k->track < app->song.ntracks && k->part >= 0 && k->part < app->song.tracks[k->track].nparts) {
@@ -569,7 +586,7 @@ static int step_target(App *app, int tick, int *track, int *part) {
 }
 
 static void step_message(App *app, const InMsg *m) {
-    int status = m->b[0] & 0xF0, step = app_quantize_ticks(app);
+    int status = m->b[0] & 0xF0, step = step_size(app);
     int off = status == 0x80 || (status == 0x90 && m->b[2] == 0);
     if (off) {
         if (app->step_held > 0 && --app->step_held == 0) seek(app, app->step_tick + step);     /* the chord is over: on to the next step */
@@ -3181,7 +3198,7 @@ static int handle_key(App *app, int key, int mods) {
     if (typing_key(app, key, mods)) return 1;
     if (app->step_input && (key == SDLK_RIGHT || key == SDLK_LEFT) && !(mods & MOD_CMD) && !app->player.playing && !app->recording) {
         if (wm_key_down(&app->wm, app, key, mods)) return 1;                       /* an editor with something selected takes the arrow */
-        seek(app, app->player.playhead + (key == SDLK_RIGHT ? 1 : -1) * app_quantize_ticks(app));      /* else: a rest forward, or a step back */
+        seek(app, app->player.playhead + (key == SDLK_RIGHT ? 1 : -1) * step_size(app));      /* else: a rest forward, or a step back */
         return 1;
     }
     if (app->editing_tempo && !(mods & MOD_CMD)) { tempo_key(app, key); return 1; }

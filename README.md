@@ -139,7 +139,7 @@ before the moment you are at, or the part of a note already gone by, are of cour
 **Step Input** (MIDI > Step Input) enters notes without playing in time: with the song stopped, each note you play on a MIDI keyboard (or the
 Musical Typing keys) is written at the song position, one Quantize value long, with the velocity you played; a chord, keys held together, goes
 in at one place and is one undo step, and the position moves on a step when the last key comes up. The left and right arrows step back
-and forward (a rest) when no editor has anything selected. It goes into the front Key Edit's part, else the selected part, else the
+and forward (a rest) when no editor has anything selected. It goes into the front Key Edit's part, or the front Drum Edit's (a grid step long, and on by one grid step; the note is the one you play, which the drum map turns into a sound), else the selected part, else the
 selected track's part under the position, else a new bar-long part. A part grows by whole bars to hold what runs past its end.
 
 **MIDI clock out** (MIDI > Clock Out, off to begin with) makes Miditrak the master for gear that follows a clock: while the song
