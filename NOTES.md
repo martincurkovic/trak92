@@ -303,10 +303,17 @@ loses data, and it is undoable like everything else; the right end only hides. L
 to the edge of the Arrange window scrolls it, and while parts are being dragged the scroll range includes where they would land
 and one row below the last track (they are not in the song until dropped, so the song's own length would otherwise stop it). That range is a high-water mark for the drag (`drag_reach`), not the part's current end: if it followed the pointer back, pulling a part back would shrink the range, clamp the view and move the part under the pointer to where it began. Edge-scroll speed stops growing 40 px past the edge.
 
-**The app bundle** (`make app`, `tools/make_app.sh`) copies the binary and SDL into `build/Miditrak.app`, repoints the binary at
-`@executable_path/../Frameworks`, writes `Info.plist` (bundle id `org.miditrak.Miditrak`, document types for .mtk and .mid, which
-reach the app as SDL drop-file events), makes an `.icns` from `tools/icon.png` (a temporary one drawn by `tools/gen_icon.py` while there
-is none) and signs it ad hoc, which runs on the machine that built it. Homebrew's SDL2 is sdl2-compat, which opens SDL3 at run time
-from `libSDL3.dylib` beside itself, so both libraries go in `Frameworks` (checked: a copied bundle loads both from inside itself).
+**The app bundle** (`make app`, `tools/fetch_sdl.sh`, `tools/make_app.sh`) is a universal binary (arm64 and x86_64) for macOS 11 and later,
+built with `make UNIVERSAL=1` into `build/universal` against the official SDL2 framework, which `fetch_sdl.sh` downloads once into
+`build/sdl2` (release 2.32.10, checked against a pinned SHA-256; bump both together). The everyday `make` still uses Homebrew's SDL, which
+is arm64 only and built for the newest macOS, so it could not be used for a portable bundle. The script copies the binary and the
+framework into `build/Miditrak.app` (the binary finds it through the rpath `@executable_path/../Frameworks`), writes `Info.plist`
+(bundle id `org.miditrak.Miditrak`, document types for .mtk and .mid, which reach the app as SDL drop-file events), makes an `.icns`
+from `tools/icon.png` (a temporary one drawn by `tools/gen_icon.py` while there is none) and signs it ad hoc, which runs on the machine
+that built it. Checked here: every source compiles clean for both architectures, both slices launch (x86_64 under Rosetta), and the
+engine's tests pass as x86_64. The 11.0 floor is the Apple Silicon floor, and CoreMIDI's protocol API (`MIDISourceCreateWithProtocol`,
+the event lists) is also 11.0+; going back to 10.13 on Intel would mean the older `MIDIPacketList` calls in `midiout_macos.c` and
+`midiin_macos.c` (the only four calls the compiler objects to at a 10.13 target). PowerPC would be a separate port: no current compiler
+targets it, the code is C11 (`_Static_assert`, atomics in the real-time thread), and SDL2 on PPC is community-patched.
 Not done: a Developer ID signature with the hardened runtime and notarisation (`xcrun notarytool`), which handing it to anyone else
 needs; a real icon; a `.dmg`. `CFBundleVersion` is the git description, the version string comes from `VERSION=` in the environment.

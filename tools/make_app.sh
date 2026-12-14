@@ -1,43 +1,26 @@
 #!/bin/bash
-# Builds build/Miditrak.app from build/miditrak: a bundle you can double-click, with SDL inside it so it does not depend on
-# Homebrew at run time. Usage: tools/make_app.sh   (or: make app)
+# Builds build/Miditrak.app from the universal binary (build/universal/miditrak, arm64 + x86_64, macOS 11 and later) and the
+# official SDL2 framework (build/sdl2, from tools/fetch_sdl.sh): a bundle you can double-click, with SDL inside it so it does not
+# depend on Homebrew at run time. Usage: make app   (it builds the binary and fetches SDL first; this script only assembles)
 #
-# What it does: copies the binary and the SDL libraries it needs into the bundle, points the binary at them, writes Info.plist,
-# makes an icon (tools/icon.png if there is one, else a temporary one drawn by tools/gen_icon.py), and signs it ad hoc, which
-# is enough to run it on this Mac. Giving it to others needs a Developer ID signature and notarisation (see NOTES.md).
+# What it does: copies the binary and the SDL framework into the bundle, writes Info.plist, makes an icon (tools/icon.png if there
+# is one, else a temporary one drawn by tools/gen_icon.py), and signs it ad hoc, which is enough to run it on this Mac. Giving it to
+# others needs a Developer ID signature and notarisation (see NOTES.md).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-BIN=build/miditrak
+BIN=build/universal/miditrak
+FW=build/sdl2/SDL2.framework
 APP=build/Miditrak.app
 VERSION=${VERSION:-0.1.0}
 BUILD=$(git describe --always --dirty 2>/dev/null || echo dev)
-[ -x "$BIN" ] || { echo "build $BIN first (make)" >&2; exit 1; }
-
-# The SDL2 library the binary was linked against. Under Homebrew that is sdl2-compat, which loads SDL3 itself at run time, from
-# libSDL3.dylib next to it, so both go in Frameworks.
-SDL2=$(otool -L "$BIN" | awk '/libSDL2.*dylib/ {print $1; exit}')
-[ -n "$SDL2" ] && [ -f "$SDL2" ] || { echo "cannot find the SDL2 library $BIN uses" >&2; exit 1; }
-SDL2_NAME=$(basename "$SDL2")
-SDL3=""
-if strings "$SDL2" | grep -q 'libSDL3.dylib'; then
-    for d in "$(brew --prefix sdl3 2>/dev/null)/lib" /opt/homebrew/lib /usr/local/lib; do
-        [ -f "$d/libSDL3.0.dylib" ] && { SDL3="$d/libSDL3.0.dylib"; break; }
-    done
-    [ -n "$SDL3" ] || { echo "sdl2-compat needs SDL3, which was not found (brew install sdl3)" >&2; exit 1; }
-fi
+[ -x "$BIN" ] && [ -d "$FW" ] || { echo "run make app, which builds $BIN and fetches $FW first" >&2; exit 1; }
+otool -L "$BIN" | grep -q '@rpath/SDL2.framework/Versions/A/SDL2' || { echo "$BIN was not linked against the SDL2 framework" >&2; exit 1; }
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Frameworks" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/miditrak"
-cp "$SDL2" "$APP/Contents/Frameworks/$SDL2_NAME"
-chmod u+w "$APP/Contents/Frameworks/$SDL2_NAME"
-[ -n "$SDL3" ] && { cp "$SDL3" "$APP/Contents/Frameworks/libSDL3.dylib"; chmod u+w "$APP/Contents/Frameworks/libSDL3.dylib"; }
-
-# Point the binary (and the libraries) at the copies inside the bundle.
-install_name_tool -change "$SDL2" "@executable_path/../Frameworks/$SDL2_NAME" "$APP/Contents/MacOS/miditrak"
-install_name_tool -id "@rpath/$SDL2_NAME" "$APP/Contents/Frameworks/$SDL2_NAME"
-[ -n "$SDL3" ] && install_name_tool -id "@rpath/libSDL3.dylib" "$APP/Contents/Frameworks/libSDL3.dylib"
+ditto "$FW" "$APP/Contents/Frameworks/SDL2.framework"     # the binary finds it through its rpath, @executable_path/../Frameworks
 
 # The icon: a real one if tools/icon.png exists (1024x1024), else the temporary one.
 ICONSET=build/AppIcon.iconset
@@ -82,9 +65,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# Ad hoc signature: libraries first, then the app. (install_name_tool broke the originals' signatures.)
-for f in "$APP"/Contents/Frameworks/*.dylib; do codesign --force --sign - "$f"; done
+# Ad hoc signature, the framework first.
+codesign --force --sign - "$APP/Contents/Frameworks/SDL2.framework"
 codesign --force --sign - "$APP"
 codesign --verify --deep --strict "$APP"
 echo "built $APP ($VERSION, $BUILD)"
+echo "  archs: $(lipo -archs "$APP/Contents/MacOS/miditrak")   minimum macOS: $(vtool -show-build "$APP/Contents/MacOS/miditrak" | awk '/minos/ {print $2; exit}')"
 echo "  open $APP"

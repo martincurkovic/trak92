@@ -31,7 +31,8 @@ Needs SDL2 (`brew install sdl2`) and the Xcode command-line tools.
     ./build/miditrak --shot out.bmp 640x480 key keyzoom
                                               ... Key Edit one step in along time and in pitch
     ./build/miditrak --bench                 time draw / present / live-resize steps
-    make app                                 build/Miditrak.app: a double-clickable bundle with SDL inside it
+    make app                                 build/Miditrak.app: a double-clickable universal bundle (arm64 + x86_64,
+                                              macOS 11+) with the official SDL2 inside it; fetches SDL on first use
 
 By default the app offers a virtual MIDI output called "Miditrak" (point a
 synth at it) and a virtual input called "Miditrak in". Do not route the

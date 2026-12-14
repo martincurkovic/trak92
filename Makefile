@@ -8,13 +8,22 @@ CC      ?= cc
 CFLAGS  += -std=c11 -Wall -Wextra -Wpedantic -O2 -g
 SDL_CFLAGS := $(shell sdl2-config --cflags)
 SDL_LIBS   := $(shell sdl2-config --libs)
+BUILD := build
+# UNIVERSAL=1 (what `make app` does): arm64 and x86_64 in one binary for macOS 11 and later, against the official SDL2 framework
+# that tools/fetch_sdl.sh puts in build/sdl2 rather than Homebrew's (which is arm64 only, and built for the newest macOS).
+ifdef UNIVERSAL
+BUILD := build/universal
+CFLAGS  += -arch arm64 -arch x86_64 -mmacosx-version-min=11.0
+LDFLAGS += -arch arm64 -arch x86_64 -mmacosx-version-min=11.0 -Wl,-rpath,@executable_path/../Frameworks
+SDL_CFLAGS := -Fbuild/sdl2 -Ibuild/sdl2/SDL2.framework/Headers
+SDL_LIBS   := -Fbuild/sdl2 -framework SDL2
+endif
 ifdef SAN
 CFLAGS  += -fsanitize=undefined -fno-omit-frame-pointer
 LDFLAGS += -fsanitize=undefined
 TEST_SAN := -fsanitize=address
 endif
 
-BUILD := build
 CORE_ALL := src/core/model.c src/core/fileio.c src/core/smf.c src/core/mtk.c src/core/scheduler.c src/core/history.c src/core/player.c \
             src/core/recording.c src/core/overdub.c src/core/inbox.c \
             src/core/editing.c src/core/drums.c src/core/drummap.c src/core/bars.c src/core/playparams.c src/core/eventlist.c src/core/quantize.c src/core/arrangement.c \
@@ -89,7 +98,9 @@ test: $(TESTS)
 	@for t in $(TESTS); do echo "== $$t"; ./$$t || exit 1; done
 
 # A double-clickable build/Miditrak.app with SDL inside it (see tools/make_app.sh).
-app: all
+app:
+	tools/fetch_sdl.sh
+	$(MAKE) UNIVERSAL=1 build/universal/miditrak
 	tools/make_app.sh
 
 clean:
