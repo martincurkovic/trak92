@@ -20,6 +20,11 @@ MidiIn *midiin_open_port(const char *match, Inbox *inbox);
 void midiin_set_thru(MidiIn *m, SinkFn sink, void *ud);
 void midiin_close(MidiIn *m);
 void midiin_print_sources(void);
+/* The same, into a list of up to `max` names of MIDI_NAME_MAX bytes (see midiout.h). Returns how many there are. */
+#ifndef MIDI_NAME_MAX
+#define MIDI_NAME_MAX 128
+#endif
+int  midiin_list(char names[][MIDI_NAME_MAX], int max);
 int  midiin_last_error(void);
 /* Use the packet-list CoreMIDI calls (what macOS 10.13 to 10.15 has) even where the newer ones exist: for tests. */
 void midiin_force_legacy(int on);

@@ -12,6 +12,8 @@
 typedef struct {
     int tips;                       /* hover help on */
     int remember_zoom;              /* keep the Arrange zoom for next time */
+    char midi_out[128];             /* the MIDI output (a destination's name) Play goes to; empty: the virtual port "Miditrak" */
+    char midi_in[128];              /* the MIDI input (a source's name); empty: the virtual port "Miditrak in" */
     int frame_rate;                 /* the SMPTE readout's frames a second: 24, 25 or 30 */
     int play_last;                  /* Play starts where playback last began (see app.c: play_pressed) */
     int play_selection;             /* Play starts at the selected part, when there is one */

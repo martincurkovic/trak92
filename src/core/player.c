@@ -12,7 +12,31 @@ void player_init(Player *p, SinkFn sink, void *ud) {
     dispatcher_init(&p->disp, sink, ud);
 }
 
-void player_free(Player *p) { dispatcher_destroy(&p->disp); }
+void player_free(Player *p) {
+    dispatcher_destroy(&p->disp);
+    free(p->routes);
+    p->routes = NULL;
+    p->nroutes = 0;
+}
+
+void player_set_sink(Player *p, SinkFn sink, void *ud) {
+    if (p->playing) return;
+    p->sink = sink;
+    p->sink_ud = ud;
+    p->disp.sink = sink;
+    p->disp.sink_ud = ud;
+}
+
+void player_set_routes(Player *p, const SinkRoute *routes, int n) {
+    free(p->routes);
+    p->routes = NULL;
+    p->nroutes = 0;
+    if (!routes || n <= 0) return;
+    p->routes = malloc((size_t)n * sizeof *p->routes);
+    if (!p->routes) return;
+    memcpy(p->routes, routes, (size_t)n * sizeof *p->routes);
+    p->nroutes = n;
+}
 
 void player_set_click(Player *p, SinkFn beep, void *ud) { dispatcher_set_click(&p->disp, beep, ud); }
 void player_set_click_mode(Player *p, int midi, int beep) { dispatcher_set_click_mode(&p->disp, midi, beep); }
@@ -30,6 +54,8 @@ void player_panic(Player *p) {
         uint8_t sound[3] = {(uint8_t)(0xB0 | channel), 120, 0};
         p->sink(p->sink_ud, off, 3);
         p->sink(p->sink_ud, sound, 3);
+        for (int t = 0; t < p->nroutes; t++)                         /* and every port a track has of its own */
+            if (p->routes[t].sink) { p->routes[t].sink(p->routes[t].ud, off, 3); p->routes[t].sink(p->routes[t].ud, sound, 3); }
     }
 }
 
@@ -87,6 +113,7 @@ int player_play(Player *p, const Song *song, int allow_empty) {
     if (!silenced) goto fail;
     for (int t = 0; t < song->ntracks; t++) silenced[t] = !track_audible(song, t);
     dispatcher_prepare_mutes(&p->disp, silenced, song->ntracks);
+    dispatcher_prepare_routes(&p->disp, p->routes, p->nroutes);
     free(silenced);
     silenced = NULL;
     p->origin = clock_now();

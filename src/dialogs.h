@@ -9,7 +9,7 @@
 #include "core/model.h"
 #include "wm.h"
 
-enum { PANEL_FILE = 10, PANEL_ALERT = 11, PANEL_PROMPT = 12, PANEL_PREFS = 13, PANEL_PARTINFO = 14 };
+enum { PANEL_FILE = 10, PANEL_ALERT = 11, PANEL_PROMPT = 12, PANEL_PREFS = 13, PANEL_PARTINFO = 14, PANEL_PICKER = 15 };
 
 /* The character a key types in a text field, or 0: letters (shifted for capitals), digits, space and a few
  * safe symbols (. - _ ( ) # + '), never '/' or ':'. The keyboard is assumed US, as SDL keycodes are. */
@@ -37,6 +37,13 @@ Panel *prompt_fields_new(int canvas_w, int canvas_h, const char *title, const Pr
                          int numeric);
 /* An answered prompt's text: field `index` in out. The answer is 0 while open, 1 for OK, -1 for Cancel. */
 int    prompt_field_result(const Panel *p, int index, char *out, size_t size);
+
+/* -- Picker: choose one of a list -------------------------------------------------------- */
+
+/* `items` are copied; `selected` starts highlighted. At most 10 rows show at once, the rest scroll. */
+Panel *picker_new(int canvas_w, int canvas_h, const char *title, const char *prompt, const char *const *items, int n, int selected);
+int    picker_result(const Panel *p);               /* 0 while open, 1 OK, -1 cancelled */
+int    picker_selected(const Panel *p);             /* the row chosen (or highlighted, while open) */
 
 /* -- Preferences ------------------------------------------------------------- */
 

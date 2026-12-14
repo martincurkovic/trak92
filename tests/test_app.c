@@ -7578,6 +7578,192 @@ static void test_about(void) {
     app_close(&app);
 }
 
+/* The channels of the notes an inbox received, as a bit set (bit n: a note-on on channel n; panic's all-notes-off is not a note). */
+static int heard_channels(Inbox *q) {
+    InMsg m;
+    int bits = 0;
+    while (inbox_pop(q, &m)) if (m.len == 3 && (m.b[0] & 0xF0) == 0x90 && m.b[2] > 0) bits |= 1 << (m.b[0] & 15);
+    return bits;
+}
+
+/* Note-offs an inbox received, as the same kind of bit set (note-ons with velocity 0 count too). */
+static int heard_offs(Inbox *q) {
+    InMsg m;
+    int bits = 0;
+    while (inbox_pop(q, &m)) if (m.len == 3 && ((m.b[0] & 0xF0) == 0x80 || ((m.b[0] & 0xF0) == 0x90 && m.b[2] == 0))) bits |= 1 << (m.b[0] & 15);
+    return bits;
+}
+
+/* Per-track outputs, end to end through CoreMIDI: two destinations of our own receive what each track plays; what you play goes to
+ * the selected track's output; the default output can be changed; and the choices are saved and picked in the dialogs. */
+static void test_midi_ports(void) {
+    if (!coremidi_works(20)) return;
+    static Inbox qa, qb, qk;
+    inbox_init(&qa); inbox_init(&qb); inbox_init(&qk);
+    MidiIn *da = midiin_open_virtual("miditrak-port-A", &qa), *db = midiin_open_virtual("miditrak-port-B", &qb);
+    MidiOut *keyboard = midiout_open_virtual("miditrak-port-keys");
+    CHECK(da && db && keyboard);
+    if (!da || !db || !keyboard) { midiin_close(da); midiin_close(db); midiout_close(keyboard); return; }
+    sleep_ms(80);
+    App app;
+    Fb fb = {0};
+    CHECK(app_init(&app, &(AppOptions){NULL, NULL, NULL, 1, NULL, NULL}));
+    fb_resize(&fb, 1024, 768);
+    app_draw(&app, &fb);
+    CHECK(app.midi && app.nports == 0 && app.song.tracks[1].port[0] == 0);
+
+    /* assign: undoable, saved in the song, opened at once; a second assignment of the same is no change */
+    int depth = app.history.npast;
+    CHECK(app_set_track_port(&app, 1, "miditrak-port-A") && app.history.npast == depth + 1);
+    CHECK(strcmp(app.song.tracks[1].port, "miditrak-port-A") == 0 && app.nports == 1 && app.ports[0].out != NULL);
+    CHECK(!app_set_track_port(&app, 1, "miditrak-port-A") && app.history.npast == depth + 1);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.song.tracks[1].port[0] == 0);
+    app_key(&app, SDLK_z, MOD_CMD | MOD_SHIFT);
+    CHECK(strcmp(app.song.tracks[1].port, "miditrak-port-A") == 0);
+
+    /* the Bass track (channel 2) plays to A; the default output has no listener of ours, B stays quiet */
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.player.playing);
+    sleep_ms(650);
+    app_key(&app, SDLK_SPACE, 0);
+    sleep_ms(60);
+    int heard = heard_channels(&qa);
+    CHECK(heard == (1 << 1));                                              /* channel 2 (index 1) and only that, at A */
+    CHECK(heard_channels(&qb) == 0);
+
+    /* the default output moved to B: the other tracks play there, and Bass still plays to A */
+    depth = app.history.npast;
+    CHECK(app_set_output(&app, "miditrak-port-B") && strcmp(app.out_name, "miditrak-port-B") == 0 && app.history.npast == depth);
+    CHECK(strcmp(app.prefs.midi_out, "miditrak-port-B") == 0);
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    sleep_ms(650);
+    app_key(&app, SDLK_SPACE, 0);
+    sleep_ms(60);
+    int a2 = heard_channels(&qa), b2 = heard_channels(&qb);
+    CHECK(a2 == (1 << 1));
+    CHECK((b2 & (1 << 1)) == 0 && (b2 & (1 << 0)) != 0 && (b2 & (1 << 9)) != 0);   /* Piano and Drums at B, never the bass */
+    CHECK(!app_set_output(&app, "no-such-synth-anywhere") && strcmp(app.out_name, "miditrak-port-B") == 0);   /* a bad name changes nothing */
+
+    /* what you play is echoed to the selected track's output */
+    CHECK(app_set_input(&app, "miditrak-port-keys") && strcmp(app.in_name, "miditrak-port-keys") == 0);
+    app.arrange.selected = 1;
+    app_update(&app);
+    sleep_ms(30);
+    const uint8_t note[3] = {0x91, 64, 90};
+    midiout_send(keyboard, note, 3);
+    sleep_ms(120);
+    CHECK(heard_channels(&qa) == (1 << 1) && heard_channels(&qb) == 0);
+    app.arrange.selected = 0;                                              /* the Piano has no output of its own: the default, B */
+    app_update(&app);
+    midiout_send(keyboard, note, 3);
+    sleep_ms(120);
+    CHECK(heard_channels(&qa) == 0 && heard_channels(&qb) == (1 << 1));
+
+    /* a held piano key sounds at the track's output, and its note-off goes to the same place */
+    app_open_key_edit(&app, 1, 0);
+    app_draw(&app, &fb);
+    Panel *p = wm_find(&app.wm, PANEL_KEY);
+    const Part *bass = &app.song.tracks[1].parts[0];
+    Rect r = keyedit_note_rect(p->data, &bass->notes[0]);
+    kdown(&app, p, 10, r.y + 2);
+    sleep_ms(80);
+    int down_a = heard_channels(&qa);
+    kup(&app, p, 10, r.y + 2);
+    sleep_ms(80);
+    CHECK(down_a == (1 << 1) && heard_channels(&qb) == 0);
+    CHECK(heard_offs(&qa) == (1 << 1) && heard_offs(&qb) == 0);                 /* the note-off went to the same output */
+    wm_remove(&app.wm, p);
+
+    /* the dialogs: Structure > Track Output lists the system's outputs without our own ports, and OK assigns the one highlighted */
+    app.arrange.selected = 2;
+    app_action(&app, A_TRACK_OUTPUT);
+    Panel *pick = wm_find(&app.wm, PANEL_PICKER);
+    CHECK(pick != NULL && picker_selected(pick) == 0 && app.pick_n >= 3);
+    int found = -1;
+    for (int i = 1; i < app.pick_n; i++) {
+        CHECK(strcmp(app.pick_name[i], "Miditrak in") != 0);
+        if (strcmp(app.pick_name[i], "miditrak-port-A") == 0) found = i;
+    }
+    CHECK(found > 0);
+    for (int i = 0; i < found; i++) app_key(&app, SDLK_DOWN, 0);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(wm_find(&app.wm, PANEL_PICKER) == NULL && strcmp(app.song.tracks[2].port, "miditrak-port-A") == 0);
+    app_action(&app, A_TRACK_OUTPUT);                                      /* reopened: the current one is highlighted; Default clears it */
+    pick = wm_find(&app.wm, PANEL_PICKER);
+    CHECK(pick && picker_selected(pick) == found);
+    app_key(&app, SDLK_HOME, 0);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[2].port[0] == 0);
+    app_action(&app, A_TRACK_OUTPUT);                                      /* Cancel changes nothing */
+    app_key(&app, SDLK_END, 0);
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(app.song.tracks[2].port[0] == 0 && wm_find(&app.wm, PANEL_PICKER) == NULL);
+    app_action(&app, A_MIDI_OUTPUT);
+    pick = wm_find(&app.wm, PANEL_PICKER);
+    CHECK(pick && picker_selected(pick) > 0);                              /* B is the current output */
+    app_key(&app, SDLK_ESCAPE, 0);
+
+    /* a track whose output is not there is silent rather than sent somewhere else; plugged in later, it plays */
+    CHECK(app_set_track_port(&app, 3, "miditrak-port-late"));
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    sleep_ms(300);
+    app_key(&app, SDLK_SPACE, 0);
+    sleep_ms(50);
+    CHECK((heard_channels(&qb) & (1 << 9)) == 0);                          /* the drums did not leak to the default */
+    static Inbox qc;
+    inbox_init(&qc);
+    MidiIn *late = midiin_open_virtual("miditrak-port-late", &qc);
+    sleep_ms(80);
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    sleep_ms(300);
+    app_key(&app, SDLK_SPACE, 0);
+    sleep_ms(50);
+    CHECK((heard_channels(&qc) & (1 << 9)) != 0);
+    midiin_close(late);
+
+    midiout_close(keyboard);
+    fb_free(&fb);
+    app_close(&app);
+    midiin_close(da);
+    midiin_close(db);
+}
+
+/* A track with an output of its own says so: under its name on tall tracks, and in its tooltip. */
+static void test_track_output_display(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app.tips.delay = 0.0;
+    snprintf(app.song.tracks[1].port, NAME_MAX_LEN, "IAC Driver Bus 1");
+    app_draw(&app, &fb);
+    const char *tip = tip_at(&app, &fb, app.arrange.content.x + 70, row_py(&app, 1));
+    CHECK(tip && strstr(tip, "Plays to IAC Driver Bus 1") != NULL && strstr(tip, "Bass") != NULL);
+    tip = tip_at(&app, &fb, app.arrange.content.x + 70, row_py(&app, 0));              /* a track on the default output has the ordinary tip */
+    CHECK(tip && strstr(tip, "Plays to") == NULL);
+
+    app_action(&app, A_TALLER);
+    app_action(&app, A_TALLER);
+    app_draw(&app, &fb);
+    CHECK(app.arrange.row_h >= 24);
+    Rect c = app.arrange.content;
+    int y0 = c.y + 31 + app.arrange.row_h, ink = 0;                                    /* the second row's lower half, in the name column */
+    for (int y = y0 + app.arrange.row_h - 8; y < y0 + app.arrange.row_h - 3; y++)
+        for (int x = c.x + 50; x < c.x + 130; x++) if (fb.px[y * fb.w + x] == BLACK) ink++;
+    CHECK(ink > 5);
+    int none = 0;                                                                      /* the third row (default output) has nothing there */
+    int y1 = c.y + 31 + 2 * app.arrange.row_h;
+    for (int y = y1 + app.arrange.row_h - 8; y < y1 + app.arrange.row_h - 3; y++)
+        for (int x = c.x + 50; x < c.x + 130; x++) if (fb.px[y * fb.w + x] != WHITE) none++;
+    CHECK(none < 3);
+    fb_free(&fb);
+    app_close(&app);
+}
+
 static void test_part_look(void) {
     App app;
     Fb fb = {0};
@@ -8045,6 +8231,7 @@ int main(int argc, char **argv) {
     if (WANT("tkeys")) test_transport_keys();
     if (WANT("playopts")) test_play_options();
     if (WANT("markers")) test_markers();
+    if (WANT("ports")) { test_midi_ports(); test_track_output_display(); }
     if (WANT("about")) test_about();
     if (WANT("prefs")) test_preferences();
     if (WANT("mute")) test_mute_and_undo(&app, &fb);

@@ -4,6 +4,8 @@
 #ifndef APP_H
 #define APP_H
 
+#include <stdatomic.h>
+
 #include "arrange.h"
 #include "core/history.h"
 #include "core/inbox.h"
@@ -69,7 +71,7 @@ enum { A_FPS24 = 240, A_FPS25, A_FPS30 };
 
 /* Transport > Markers. Rename and Delete act on the marker at the song position (click its tag in the ruler to go there). */
 /* The diamond menu at the left of the menu bar. */
-enum { A_ABOUT = 260 };
+enum { A_ABOUT = 260, A_MIDI_OUTPUT, A_MIDI_INPUT, A_TRACK_OUTPUT };
 
 enum { A_MARKER_ADD = 250, A_MARKER_RENAME, A_MARKER_DELETE, A_MARKER_NEXT, A_MARKER_PREV };
 
@@ -92,6 +94,7 @@ typedef struct App {
     MenuBar menubar;
     Arrange arrange;
     Wm wm;                      /* the floating editor windows over Arrange */
+    int preview_track;          /* the track the sounding preview note belongs to, so its note-off goes to the same output */
     int preview_on, preview_pitch, preview_channel;   /* a note being auditioned from a keyboard or a drum name (see app_preview_note) */
     int click_midi, click_beep; /* the metronome sounds as a MIDI note, as a beep, or both */
     ClickSettings click;        /* the MIDI click's channel, notes and velocities (the Metronome dialog) */
@@ -105,8 +108,17 @@ typedef struct App {
     Song song;
     History history;
     Player player;
-    MidiOut *midi;
+    MidiOut *midi;              /* the default output: the virtual port, or the one chosen in Options > MIDI Output */
     MidiIn *midi_in;
+    char out_name[MIDI_NAME_MAX], in_name[MIDI_NAME_MAX];   /* what was asked for (empty: the virtual ports), for the dialogs */
+    /* The other outputs tracks play to (Structure > Track Output), opened when first needed and kept until the app closes. */
+#define MAX_PORTS 16
+    struct { char name[MIDI_NAME_MAX]; MidiOut *out; } ports[MAX_PORTS];
+    int nports;
+    _Atomic(MidiOut *) thru_out;   /* where what you play is echoed: the selected track's output; read by the input thread */
+    /* The picker open for a choice of port: what it was for, the names behind its rows (row 0 is the default / virtual one). */
+    int pick_kind, pick_track, pick_n;
+    char pick_name[MAX_PORTS * 4][MIDI_NAME_MAX];
     Inbox inbox;                /* filled by the MIDI driver's thread, drained by app_update */
 
     int recording;
@@ -227,6 +239,12 @@ void app_drum_sound_prompt(App *app, int track, int pitch);
  * app also calls when the mouse button is up. Starting another note ends the one sounding. */
 void app_preview_note(App *app, int track, int part, int pitch);
 void app_preview_stop(App *app);
+/* The default MIDI output / input by name ("" is the virtual port): reopened at once, remembered in the preferences. 1 if it worked
+ * (otherwise the old one stays). Stops playing first; refused while recording. */
+int  app_set_output(App *app, const char *name);
+int  app_set_input(App *app, const char *name);
+/* Make a track play to the output called `name` ("" the default one): one undo step. 1 if it changed. */
+int  app_set_track_port(App *app, int track, const char *name);
 /* Change a part's region from inside its editor, as one undo step and without closing the editor: move its start by `dstart` ticks
  * (what is before the new start is cut, the notes keep their place in the song), and its end by `dlength` ticks. 1 if it changed. */
 int  app_edit_region(App *app, int track, int part, int dstart, int dlength);

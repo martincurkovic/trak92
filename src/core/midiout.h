@@ -17,6 +17,9 @@ void midiout_send(MidiOut *m, const uint8_t *msg, int len);
 void midiout_close(MidiOut *m);
 /* Names of the available destinations, one per line on stdout. */
 void midiout_print_destinations(void);
+/* The same, into a list: up to `max` names of MIDI_NAME_MAX bytes. Returns how many there are (which may be more than max). */
+#define MIDI_NAME_MAX 128
+int  midiout_list(char names[][MIDI_NAME_MAX], int max);
 /* The CoreMIDI status of the last open that failed (0 if none), for messages. */
 int  midiout_last_error(void);
 /* Use the packet-list CoreMIDI calls (what macOS 10.13 to 10.15 has) even where the newer ones exist: for tests. */

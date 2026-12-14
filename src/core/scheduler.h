@@ -63,6 +63,8 @@ void schedule_free(Schedule *s);
 double clock_now(void);
 
 typedef void (*SinkFn)(void *ud, const uint8_t *msg, int len);
+/* Where one track's messages go, when it is not to the dispatcher's own sink: sink NULL means the default one. */
+typedef struct { SinkFn sink; void *ud; } SinkRoute;
 
 typedef struct Dispatcher {
     SinkFn sink;
@@ -76,6 +78,8 @@ typedef struct Dispatcher {
     uint8_t *seen;            /* the dispatcher's own copy of mute[], to notice changes */
     uint8_t *held;            /* per track, channel and pitch: notes it has started and not yet ended */
     int nmute;
+    SinkRoute *route;         /* per track, a copy made by dispatcher_prepare_routes; NULL: everything to `sink` */
+    int nroute;
     double first_len, loop_len;
     double origin;
     pthread_t thread;
@@ -91,6 +95,9 @@ int  dispatcher_start(Dispatcher *d, Schedule *schedule, double origin);
  * are not sent, and a note a track was sounding when it is silenced is released at once. Without this
  * call nothing is silenced. */
 void dispatcher_prepare_mutes(Dispatcher *d, const uint8_t *muted, int ntracks);
+/* Before starting: where each track's messages go (copied; a track with sink NULL, or past n, uses the dispatcher's sink). The release of
+ * a silenced track's held notes goes the same way. */
+void dispatcher_prepare_routes(Dispatcher *d, const SinkRoute *routes, int n);
 /* While playing: silence or restore one track. Safe from any thread. */
 void dispatcher_set_mute(Dispatcher *d, int track, int muted);
 int  dispatcher_is_muted(const Dispatcher *d, int track);

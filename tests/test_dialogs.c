@@ -777,7 +777,80 @@ static void test_prompt_fields(void) {
     fb_free(&fb);
 }
 
+/* The picker: one of a list, chosen by keys or clicks, OK or Cancel. */
+static void test_picker(void) {
+    Wm wm;
+    wm_init(&wm);
+    const char *five[] = {"Default output", "IAC Driver Bus 1", "Synth A", "Synth B", "Synth C"};
+    Panel *p = wm_add(&wm, picker_new(640, 480, "Track Output", "Output for track 1:", five, 5, 2));
+    CHECK(p && p->modal && picker_selected(p) == 2 && picker_result(p) == 0);
+    press(&wm, SDLK_DOWN, 0);
+    CHECK(picker_selected(p) == 3);
+    press(&wm, SDLK_END, 0);
+    CHECK(picker_selected(p) == 4);
+    press(&wm, SDLK_DOWN, 0);
+    CHECK(picker_selected(p) == 4);                                   /* held at the end */
+    press(&wm, SDLK_HOME, 0);
+    press(&wm, SDLK_UP, 0);
+    CHECK(picker_selected(p) == 0);
+    press(&wm, SDLK_q, MOD_CMD);                                      /* modal: no shortcuts */
+    CHECK(picker_result(p) == 0);
+    press(&wm, SDLK_RETURN, 0);
+    CHECK(picker_result(p) == 1 && picker_selected(p) == 0);
+    wm_free(&wm);
+
+    wm_init(&wm);
+    p = wm_add(&wm, picker_new(640, 480, "t", "p", five, 5, 0));
+    press(&wm, SDLK_ESCAPE, 0);
+    CHECK(picker_result(p) == -1);
+    wm_free(&wm);
+
+    /* mouse: a click chooses a row, a double-click is OK, the buttons answer when released over them */
+    wm_init(&wm);
+    p = wm_add(&wm, picker_new(640, 480, "t", "p", five, 5, 0));
+    Rect c = chrome_content(p->rect);
+    click(&wm, p, 40, 30 + 2 + 2 * 16 + 4);                           /* the third row */
+    CHECK(picker_selected(p) == 2 && picker_result(p) == 0);
+    click(&wm, p, 40, 30 + 2 + 2 * 16 + 4);
+    CHECK(picker_result(p) == 1 && picker_selected(p) == 2);          /* quickly again: OK */
+    wm_free(&wm);
+    wm_init(&wm);
+    p = wm_add(&wm, picker_new(640, 480, "t", "p", five, 5, 1));
+    c = chrome_content(p->rect);
+    wm_mouse_down(&wm, NULL, c.x + c.w - 14 - 30, c.y + 30 + 5 * 16 + 4 + 14 + 8);          /* OK, pressed... */
+    CHECK(picker_result(p) == 0);
+    wm_mouse_up(&wm, NULL, c.x + c.w - 14 - 30, c.y + 30 + 5 * 16 + 4 + 14 + 8);
+    CHECK(picker_result(p) == 1 && picker_selected(p) == 1);
+    wm_free(&wm);
+
+    /* a long list scrolls: ten rows show, the rest come with the arrows and the wheel; a very long name is cut, not spilled */
+    char many[30][64];
+    const char *ptrs[30];
+    for (int i = 0; i < 30; i++) { snprintf(many[i], sizeof many[i], "Port number %d with a rather long name to cut", i); ptrs[i] = many[i]; }
+    wm_init(&wm);
+    p = wm_add(&wm, picker_new(640, 480, "t", "p", ptrs, 30, 25));
+    CHECK(picker_selected(p) == 25);
+    Fb fb = {0};
+    fb_resize(&fb, 640, 480);
+    wm_draw(&wm, NULL, &fb, rect_make(0, 0, 640, 480));
+    for (int i = 0; i < 40; i++) press(&wm, SDLK_UP, 0);
+    CHECK(picker_selected(p) == 0);
+    wm_draw(&wm, NULL, &fb, rect_make(0, 0, 640, 480));
+    wm_wheel(&wm, NULL, p->rect.x + 40, p->rect.y + 60, 0, -3);
+    wm_draw(&wm, NULL, &fb, rect_make(0, 0, 640, 480));
+    fb_free(&fb);
+    wm_free(&wm);
+
+    /* a tiny canvas and an empty list are survived */
+    wm_init(&wm);
+    CHECK(picker_new(640, 480, "t", "p", five, 0, 0) == NULL);
+    p = wm_add(&wm, picker_new(200, 120, "t", "p", ptrs, 30, 0));
+    CHECK(p != NULL);
+    wm_free(&wm);
+}
+
 int main(void) {
+    test_picker();
     build_tree();
     test_listing();
     test_open_by_keyboard();

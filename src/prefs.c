@@ -39,6 +39,8 @@ int prefs_load(Prefs *p, const char *path) {
         else if (strcmp(line, "remember_zoom") == 0) p->remember_zoom = atoi(v) != 0;
         else if (strcmp(line, "reverse_scroll") == 0) p->reverse_scroll = atoi(v) != 0;
         else if (strcmp(line, "frame_rate") == 0) { int f = atoi(v); if (f == 24 || f == 25 || f == 30) p->frame_rate = f; }
+        else if (strcmp(line, "midi_out") == 0) snprintf(p->midi_out, sizeof p->midi_out, "%s", v);
+        else if (strcmp(line, "midi_in") == 0) snprintf(p->midi_in, sizeof p->midi_in, "%s", v);
         else if (strcmp(line, "play_last") == 0) p->play_last = atoi(v) != 0;
         else if (strcmp(line, "play_selection") == 0) p->play_selection = atoi(v) != 0;
         else if (strcmp(line, "arrange_zoom") == 0) {
@@ -63,6 +65,8 @@ int prefs_save(const Prefs *p, const char *path) {
     fprintf(f, "remember_zoom %d\n", p->remember_zoom ? 1 : 0);
     fprintf(f, "reverse_scroll %d\n", p->reverse_scroll ? 1 : 0);
     fprintf(f, "frame_rate %d\n", p->frame_rate == 24 || p->frame_rate == 30 ? p->frame_rate : 25);
+    if (p->midi_out[0]) fprintf(f, "midi_out %s\n", p->midi_out);
+    if (p->midi_in[0]) fprintf(f, "midi_in %s\n", p->midi_in);
     fprintf(f, "play_last %d\n", p->play_last ? 1 : 0);
     fprintf(f, "play_selection %d\n", p->play_selection ? 1 : 0);
     fprintf(f, "arrange_zoom %.6g\n", p->remember_zoom && p->arrange_zoom > 0 ? p->arrange_zoom : 0.0);

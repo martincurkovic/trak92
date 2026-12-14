@@ -26,6 +26,7 @@ static Song make_song(void) {
     song_add_tempo(&s, 3840, 133.5);
     Track *a = song_add_track(&s, "Lead", 3);
     a->solo = 1;
+    snprintf(a->port, sizeof a->port, "IAC Driver Bus 1");
     Part *p = track_add_part(a, 960, 7680, "Verse");
     p->loop_len = 1920;
     p->mute = 1;
@@ -69,7 +70,7 @@ static int same_song(const Song *a, const Song *b) {
     for (int t = 0; t < a->ntracks; t++) {
         const Track *x = &a->tracks[t], *y = &b->tracks[t];
         if (strcmp(x->name, y->name) || x->channel != y->channel || x->mute != y->mute || x->solo != y->solo) return 0;
-        if (x->drum != y->drum || memcmp(&x->play, &y->play, sizeof x->play)) return 0;
+        if (x->drum != y->drum || memcmp(&x->play, &y->play, sizeof x->play) || strcmp(x->port, y->port)) return 0;
         if (x->nparts != y->nparts) return 0;
         for (int i = 0; i < x->nparts; i++) {
             const Part *p = &x->parts[i], *q = &y->parts[i];
@@ -224,14 +225,39 @@ static void test_forward_compatibility(void) {
     be32(song_body, 480);
     be32(song_body + 4, 0xDEADBEEF);                              /* a field this program has never heard of */
     size_t n = chunk(tail, "SONG", song_body, 8);
-    tinf[0] = 2; tinf[1] = 1; tinf[2] = 1; tinf[3] = 'k'; tinf[4] = 9; tinf[5] = 9;   /* name "k" then new fields */
-    size_t tn = chunk(trak, "TINF", tinf, 6);
+    tinf[0] = 2; tinf[1] = 1; tinf[2] = 1; tinf[3] = 'k'; tinf[4] = 0; tinf[5] = 9; tinf[6] = 9;   /* name "k", no output, then new fields */
+    size_t tn = chunk(trak, "TINF", tinf, 7);
     tn += chunk(trak + tn, "FUTR", (const uint8_t *)"xyz", 3);
     n += chunk(tail + n, "TRAK", trak, tn);
     uint8_t *f = file_of((const char *)tail, n, &size, 1);
     CHECK(reads(f, size, &back, &err) && back.ppqn == 480 && back.ntracks == 1);
     CHECK(strcmp(back.tracks[0].name, "k") == 0 && back.tracks[0].channel == 2 && back.tracks[0].mute == 1);
     song_free(&back);
+    free(f);
+
+    /* a track's output name: kept, a missing one (an older file) is the default, and one that runs off the end of the chunk is refused */
+    tinf[0] = 2; tinf[1] = 0; tinf[2] = 1; tinf[3] = 'k'; tinf[4] = 3; tinf[5] = 'I'; tinf[6] = 'A'; tinf[7] = 'C';
+    tn = chunk(trak, "TINF", tinf, 8);
+    n = chunk(tail, "SONG", song_body, 8);
+    n += chunk(tail + n, "TRAK", trak, tn);
+    f = file_of((const char *)tail, n, &size, 1);
+    CHECK(reads(f, size, &back, &err) && strcmp(back.tracks[0].port, "IAC") == 0);
+    song_free(&back);
+    free(f);
+    tinf[4] = 0;
+    tn = chunk(trak, "TINF", tinf, 5);
+    n = chunk(tail, "SONG", song_body, 8);
+    n += chunk(tail + n, "TRAK", trak, tn);
+    f = file_of((const char *)tail, n, &size, 1);
+    CHECK(reads(f, size, &back, &err) && back.tracks[0].port[0] == 0);   /* no output field at all: the default */
+    song_free(&back);
+    free(f);
+    tinf[4] = 40; tinf[5] = 'x';                                          /* a name, then an output longer than what is left */
+    tn = chunk(trak, "TINF", tinf, 6);
+    n = chunk(tail, "SONG", song_body, 8);
+    n += chunk(tail + n, "TRAK", trak, tn);
+    f = file_of((const char *)tail, n, &size, 1);
+    CHECK(!reads(f, size, &back, &err));
     free(f);
 
     /* a newer format version cannot be read, and says why */

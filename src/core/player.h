@@ -13,6 +13,8 @@ typedef struct Player {
     SinkFn sink;
     void *sink_ud;
     Dispatcher disp;
+    SinkRoute *routes;        /* set by player_set_routes */
+    int nroutes;
     int playing;
     int metronome;
     double playhead;          /* ticks; the song position when stopped */
@@ -42,6 +44,10 @@ void player_set_click_mode(Player *p, int midi, int beep);
 /* Make the playing song's mute and solo state the transport's: a track silenced now stops sounding at once,
  * without restarting anything, and one restored plays from its next event. No effect while stopped. */
 void player_apply_mutes(Player *p, const Song *song);
+/* Where each track plays to (copied; see dispatcher_prepare_routes), used from the next play on. Panic reaches every one of them. */
+void player_set_routes(Player *p, const SinkRoute *routes, int n);
+/* Change the default sink (the output), while stopped. */
+void player_set_sink(Player *p, SinkFn sink, void *ud);
 int  player_track_silenced(const Player *p, int track);
 /* Start from the playhead (from loop_start if cycling and the playhead is outside the loop),
  * after precount_bars of click. Returns 0 if there was nothing to play, unless allow_empty

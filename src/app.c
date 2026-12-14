@@ -91,6 +91,68 @@ static void apply_marks(App *app, const MtkMarks *m) {
     for (int i = 0; i < CUE_POINTS; i++) app->cue[i] = -1;
 }
 
+/* -- MIDI outputs: the default one, and the others tracks can play to ------------------------------------------------- */
+
+static void null_sink(void *ud, const uint8_t *msg, int len) { (void)ud; (void)msg; (void)len; }   /* a track whose output is missing is silent */
+
+/* The output a track plays to by name, opened the first time it is asked for. NULL if there is none by that name (it is tried again
+ * the next time, so plugging a synth in after the song was loaded works). */
+static MidiOut *port_for(App *app, const char *name) {
+    for (int i = 0; i < app->nports; i++)
+        if (strcmp(app->ports[i].name, name) == 0) {
+            if (!app->ports[i].out) app->ports[i].out = midiout_open_port(name);
+            return app->ports[i].out;
+        }
+    if (app->nports >= MAX_PORTS) return NULL;
+    snprintf(app->ports[app->nports].name, MIDI_NAME_MAX, "%s", name);
+    app->ports[app->nports].out = midiout_open_port(name);
+    return app->ports[app->nports++].out;
+}
+
+static MidiOut *port_cached(const App *app, const char *name) {          /* only what is already open: safe to ask every frame */
+    for (int i = 0; i < app->nports; i++) if (strcmp(app->ports[i].name, name) == 0) return app->ports[i].out;
+    return NULL;
+}
+
+/* Say where each track's messages go before a play starts (copied by the player). */
+static void build_routes(App *app) {
+    int n = app->song.ntracks;
+    SinkRoute *routes = n > 0 ? calloc((size_t)n, sizeof *routes) : NULL;
+    if (n > 0 && !routes) { player_set_routes(&app->player, NULL, 0); return; }
+    for (int t = 0; t < n; t++) {
+        const char *name = app->song.tracks[t].port;
+        if (!name[0]) continue;                                         /* the default output */
+        MidiOut *m = port_for(app, name);
+        routes[t] = m ? (SinkRoute){midiout_sink, m} : (SinkRoute){null_sink, NULL};
+    }
+    player_set_routes(&app->player, routes, n);
+    free(routes);
+}
+
+/* Send one message as a track would: to its own output if it has one, else the default. */
+static void send_on_track(App *app, int track, const uint8_t *msg, int len) {
+    if (track >= 0 && track < app->song.ntracks && app->song.tracks[track].port[0]) {
+        MidiOut *m = port_for(app, app->song.tracks[track].port);
+        if (m) midiout_send(m, msg, len);
+        return;                                                         /* missing output: silent, as in playback */
+    }
+    if (app->player.sink) app->player.sink(app->player.sink_ud, msg, len);
+}
+
+/* What you play on the keyboard is echoed to the selected track's output. The input callback reads this pointer, so it is only ever
+ * changed here, on the UI thread, and only to an output that is already open and stays open. */
+static void thru_send(void *ud, const uint8_t *msg, int len) {
+    MidiOut *m = atomic_load((_Atomic(MidiOut *) *)ud);
+    if (m) midiout_send(m, msg, len);
+}
+
+static void update_thru(App *app) {
+    MidiOut *to = app->midi;
+    int t = app->arrange.selected;
+    if (t >= 0 && t < app->song.ntracks && app->song.tracks[t].port[0]) to = port_cached(app, app->song.tracks[t].port);
+    atomic_store(&app->thru_out, to);
+}
+
 int app_init(App *app, const AppOptions *options) {
     memset(app, 0, sizeof *app);
     app->running = 1;
@@ -135,9 +197,16 @@ int app_init(App *app, const AppOptions *options) {
     app->beep_normal_hz = 1000;
     app->dont_quantize = 0;
 
+    const char *want_out = options->midi_match ? options->midi_match : app->prefs.midi_out[0] ? app->prefs.midi_out : NULL;
+    const char *want_in = options->midi_in_match ? options->midi_in_match : app->prefs.midi_in[0] ? app->prefs.midi_in : NULL;
+    if (want_out) snprintf(app->out_name, sizeof app->out_name, "%s", want_out);
+    if (want_in) snprintf(app->in_name, sizeof app->in_name, "%s", want_in);
     if (options->open_midi) {
-        app->midi = options->midi_match ? midiout_open_port(options->midi_match)
-                                        : midiout_open_virtual("Miditrak");
+        app->midi = want_out ? midiout_open_port(want_out) : midiout_open_virtual("Miditrak");
+        if (!app->midi && want_out && !options->midi_match) {            /* a remembered output that is not there now: the virtual port */
+            app->out_name[0] = 0;
+            app->midi = midiout_open_virtual("Miditrak");
+        }
         if (!app->midi) {
             if (options->midi_match && midiout_last_error() == 0)
                 fprintf(stderr, "MIDI unavailable: no destination matching \"%s\"; playing silently\n",
@@ -150,8 +219,11 @@ int app_init(App *app, const AppOptions *options) {
 
     inbox_init(&app->inbox);
     if (options->open_midi) {
-        app->midi_in = options->midi_in_match ? midiin_open_port(options->midi_in_match, &app->inbox)
-                                              : midiin_open_virtual("Miditrak in", &app->inbox);
+        app->midi_in = want_in ? midiin_open_port(want_in, &app->inbox) : midiin_open_virtual("Miditrak in", &app->inbox);
+        if (!app->midi_in && want_in && !options->midi_in_match) {
+            app->in_name[0] = 0;
+            app->midi_in = midiin_open_virtual("Miditrak in", &app->inbox);
+        }
         if (!app->midi_in) {
             if (options->midi_in_match && midiin_last_error() == 0)
                 fprintf(stderr, "MIDI input unavailable: no source matching \"%s\"; recording needs it\n",
@@ -159,8 +231,10 @@ int app_init(App *app, const AppOptions *options) {
             else
                 fprintf(stderr, "MIDI input unavailable (CoreMIDI error %d); recording needs it\n",
                         midiin_last_error());
-        } else if (app->midi)
-            midiin_set_thru(app->midi_in, midiout_sink, app->midi);    /* hear what you play */
+        } else if (app->midi) {
+            atomic_init(&app->thru_out, app->midi);
+            midiin_set_thru(app->midi_in, thru_send, &app->thru_out);    /* hear what you play */
+        }
     }
 
     MenuBar *mb = &app->menubar;
@@ -216,6 +290,8 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(opt, "Click: Beep", "", A_CLICK_BEEP);
     menu_add(opt, "Click: MIDI Note", "", A_CLICK_MIDI);
     menu_add(opt, "Beep Pitch...", "", A_BEEP_PITCH);
+    menu_add(opt, "MIDI Output...", "", A_MIDI_OUTPUT);
+    menu_add(opt, "MIDI Input...", "", A_MIDI_INPUT);
     menu_add_separator(opt);
     menu_add(opt, "Hover Help", "", A_TIPS);
     menu_add_separator(opt);
@@ -291,6 +367,7 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(st, "Move Track Down", "", A_TRACK_DOWN);
     menu_add(st, "Rename Track...", "", A_RENAME_TRACK);
     menu_add(st, "Track Channel...", "", A_TRACK_CHANNEL);
+    menu_add(st, "Track Output...", "", A_TRACK_OUTPUT);
     menu_add_separator(st);
     menu_add(st, "New Part", "Cmd P", A_NEW_PART);
     menu_add(st, "Rename Part...", "", A_RENAME_PART);
@@ -344,6 +421,8 @@ void app_close(App *app) {
     free(app->capture);
     app->capture = NULL;
     midiout_close(app->midi);
+    for (int i = 0; i < app->nports; i++) midiout_close(app->ports[i].out);
+    app->nports = 0;
     clip_free(&app->clip);
     free(app->note_clip);
     app->note_clip = NULL;
@@ -409,6 +488,7 @@ static void poll_midi(App *app);
 
 void app_update(App *app) {
     poll_midi(app);
+    update_thru(app);
     drain_input(app);
     /* While recording, keep going past the end of the song: that is how an empty
      * song gets its first part. */
@@ -454,6 +534,10 @@ int app_animating(const App *app) { return app->player.playing || app_midi_out_l
 int app_waiting_for_tip(const App *app) { return tips_waiting(&app->tips, clock_now()); }
 
 static int selection_start(const App *app);
+static void open_picker(App *app, int kind, int track);
+static int edit_map(App *app, int (*fn)(Song *, const void *), const void *arg);
+static void tell(App *app, const char *message);
+static void apply_pick(App *app, int row);
 static int song_position(const App *app);
 static void ask_text(App *app, int kind, const char *title, const char *label, const char *initial, int maxlen, int numeric);
 static int marker_at(const App *app);
@@ -548,6 +632,9 @@ static void sync_menus(App *app) {
     menubar_set_disabled(mb, A_DUPLICATE_TRACK, tracks == 0);
     menubar_set_disabled(mb, A_RENAME_TRACK, tracks == 0);
     menubar_set_disabled(mb, A_TRACK_CHANNEL, tracks == 0);
+    menubar_set_disabled(mb, A_TRACK_OUTPUT, tracks == 0 || app->recording);
+    menubar_set_disabled(mb, A_MIDI_OUTPUT, app->recording);
+    menubar_set_disabled(mb, A_MIDI_INPUT, app->recording);
     menubar_set_disabled(mb, A_TRACK_UP, tracks == 0 || sel <= 0);
     menubar_set_disabled(mb, A_TRACK_DOWN, tracks == 0 || sel >= tracks - 1);
     menubar_set_disabled(mb, A_NEW_PART, tracks == 0);
@@ -700,6 +787,7 @@ static void play(App *app) {
     int punching = !app->cycle;
     if (app->armed && punching && app->punch_in) app->player.playhead = app->left_loc;
     /* An armed song may be empty: recording into silence is the whole point. */
+    build_routes(app);
     int started = player_play(&app->player, &app->song, app->armed);
     if (started) app->last_start = (int)app->player.start_tick;
     if (started && app->armed) begin_recording(app);
@@ -728,6 +816,117 @@ static void play_from(App *app, int tick) {
     if (app->player.playing) stop(app, 0);
     app->player.playhead = tick;
     play(app);
+}
+
+/* -- choosing outputs and inputs ---------------------------------------------------------------------------------------- */
+
+enum { PICK_NONE = 0, PICK_OUTPUT, PICK_INPUT, PICK_TRACK };
+
+typedef struct { int track; char name[MIDI_NAME_MAX]; } PortEdit;
+static int port_edit_fn(Song *s, const void *arg) {
+    const PortEdit *e = arg;
+    if (e->track < 0 || e->track >= s->ntracks || strcmp(s->tracks[e->track].port, e->name) == 0) return 0;
+    snprintf(s->tracks[e->track].port, NAME_MAX_LEN, "%s", e->name);
+    return 1;
+}
+
+int app_set_track_port(App *app, int track, const char *name) {
+    PortEdit e = {track, ""};
+    snprintf(e.name, sizeof e.name, "%.*s", NAME_MAX_LEN - 1, name ? name : "");
+    if (e.name[0]) port_for(app, e.name);                      /* open it now, so a wrong name is known before the first note */
+    return edit_map(app, port_edit_fn, &e);
+}
+
+static void quiet_thru(App *app, int on_off) {                   /* the input thread must not be inside the old output while it is closed */
+    if (!app->midi_in) return;
+    midiin_set_thru(app->midi_in, on_off ? thru_send : NULL, &app->thru_out);
+}
+
+int app_set_output(App *app, const char *name) {
+    if (app->recording) return 0;
+    if (!name) name = "";
+    if (app->midi && strcmp(name, app->out_name) == 0) return 1;
+    MidiOut *fresh = name[0] ? midiout_open_port(name) : midiout_open_virtual("Miditrak");
+    if (!fresh) return 0;
+    if (app->player.playing) stop(app, 0);
+    app_preview_stop(app);
+    quiet_thru(app, 0);
+    struct timespec ts = {0, 5 * 1000 * 1000};
+    nanosleep(&ts, NULL);                                          /* a message the input thread was sending finishes first */
+    MidiOut *old = app->midi;
+    app->midi = fresh;
+    atomic_store(&app->thru_out, fresh);
+    player_set_sink(&app->player, midiout_sink, fresh);
+    quiet_thru(app, 1);
+    midiout_close(old);
+    snprintf(app->out_name, sizeof app->out_name, "%s", name);
+    snprintf(app->prefs.midi_out, sizeof app->prefs.midi_out, "%s", name);
+    app_save_prefs(app);
+    return 1;
+}
+
+int app_set_input(App *app, const char *name) {
+    if (app->recording) return 0;
+    if (!name) name = "";
+    if (app->midi_in && strcmp(name, app->in_name) == 0) return 1;
+    MidiIn *fresh = name[0] ? midiin_open_port(name, &app->inbox) : midiin_open_virtual("Miditrak in", &app->inbox);
+    if (!fresh) return 0;
+    midiin_close(app->midi_in);
+    app->midi_in = fresh;
+    if (app->midi) midiin_set_thru(fresh, thru_send, &app->thru_out);
+    snprintf(app->in_name, sizeof app->in_name, "%s", name);
+    snprintf(app->prefs.midi_in, sizeof app->prefs.midi_in, "%s", name);
+    app_save_prefs(app);
+    return 1;
+}
+
+/* Row 0 of a picker is the default (or the virtual port); the rows after it are the system's, less our own virtual ports. */
+static void open_picker(App *app, int kind, int track) {
+    app->editing_tempo = 0;
+    app->menubar.open = -1;
+    static char names[MAX_PORTS * 4][MIDI_NAME_MAX];
+    int total = kind == PICK_INPUT ? midiin_list(names, MAX_PORTS * 4) : midiout_list(names, MAX_PORTS * 4);
+    if (total > MAX_PORTS * 4) total = MAX_PORTS * 4;
+    const char *own = kind == PICK_INPUT ? "Miditrak" : "Miditrak in";          /* what we made ourselves is not a place to send to */
+    const char *labels[MAX_PORTS * 4 + 1];
+    int n = 0, selected = 0;
+    const char *current = kind == PICK_OUTPUT ? app->out_name : kind == PICK_INPUT ? app->in_name : app->song.tracks[track].port;
+    app->pick_name[n][0] = 0;
+    labels[n++] = kind == PICK_INPUT ? "Miditrak in (virtual port)" : kind == PICK_OUTPUT ? "Miditrak (virtual port)" : "Default output";
+    for (int i = 0; i < total && n < MAX_PORTS * 4; i++) {
+        if (strcmp(names[i], own) == 0 || !names[i][0]) continue;
+        snprintf(app->pick_name[n], MIDI_NAME_MAX, "%s", names[i]);
+        labels[n] = app->pick_name[n];
+        if (current[0] && strcmp(current, names[i]) == 0) selected = n;
+        n++;
+    }
+    if (current[0] && selected == 0 && n < MAX_PORTS * 4) {                     /* the one asked for is not there now: still shown, so it can be kept */
+        snprintf(app->pick_name[n], MIDI_NAME_MAX, "%s", current);
+        static char missing[MAX_PORTS * 4 + 1][MIDI_NAME_MAX + 16];
+        snprintf(missing[n], sizeof missing[n], "%s (not connected)", current);
+        labels[n] = missing[n];
+        selected = n++;
+    }
+    char prompt[96], title[32];
+    if (kind == PICK_TRACK) snprintf(prompt, sizeof prompt, "Output for track %d, %.40s:", track + 1, app->song.tracks[track].name);
+    else snprintf(prompt, sizeof prompt, kind == PICK_INPUT ? "Where MIDI is recorded from:" : "Where MIDI is played to:");
+    snprintf(title, sizeof title, kind == PICK_INPUT ? "MIDI Input" : kind == PICK_OUTPUT ? "MIDI Output" : "Track Output");
+    if (wm_add(&app->wm, picker_new(app->canvas_w, app->canvas_h, title, prompt, labels, n, selected))) {
+        app->pick_kind = kind;
+        app->pick_track = track;
+        app->pick_n = n;
+    }
+}
+
+static void apply_pick(App *app, int row) {
+    const char *name = app->pick_name[row];
+    if (app->pick_kind == PICK_OUTPUT) {
+        if (!app_set_output(app, name)) tell(app, "That MIDI output could not be opened.");
+    } else if (app->pick_kind == PICK_INPUT) {
+        if (!app_set_input(app, name)) tell(app, "That MIDI input could not be opened.");
+    } else if (app->pick_kind == PICK_TRACK) {
+        app_set_track_port(app, app->pick_track, name);
+    }
 }
 
 /* The Play button, Space and Return: from where the song is, unless Preferences says Play starts from the selection or from the last
@@ -1568,7 +1767,7 @@ static int param_edit_fn(Song *s, const void *arg) {
 void app_preview_stop(App *app) {
     if (!app->preview_on) return;
     app->preview_on = 0;
-    if (app->player.sink) app->player.sink(app->player.sink_ud, (uint8_t[]){(uint8_t)(0x80 | app->preview_channel), (uint8_t)app->preview_pitch, 0}, 3);
+    send_on_track(app, app->preview_track, (uint8_t[]){(uint8_t)(0x80 | app->preview_channel), (uint8_t)app->preview_pitch, 0}, 3);
 }
 
 void app_preview_note(App *app, int track, int part, int pitch) {
@@ -1579,7 +1778,8 @@ void app_preview_note(App *app, int track, int part, int pitch) {
     if (part >= 0 && part < t->nparts && t->parts[part].nnotes > 0) channel = t->parts[part].notes[0].channel;
     Event e = {0, 3, {(uint8_t)(0x90 | (channel & 15)), (uint8_t)pitch, (uint8_t)(app->new_velocity > 0 ? app->new_velocity : 80)}};
     if (t->drum) drum_map_apply(&app->song.drum_map, &e);
-    app->player.sink(app->player.sink_ud, e.b, 3);
+    send_on_track(app, track, e.b, 3);
+    app->preview_track = track;
     app->preview_on = 1;
     app->preview_pitch = e.b[1];
     app->preview_channel = e.b[0] & 15;
@@ -1589,7 +1789,7 @@ static void audition_patch(App *app, int track, int part) {
     if (!app->player.sink) return;
     Event ev[64];
     int n = song_patch_events(&app->song, track, part, ev, 64);
-    for (int i = 0; i < n; i++) app->player.sink(app->player.sink_ud, ev[i].b, ev[i].len);
+    for (int i = 0; i < n; i++) send_on_track(app, track, ev[i].b, ev[i].len);
 }
 
 void app_set_play_param(App *app, int track, int part, int which, int value) {
@@ -2267,6 +2467,14 @@ static void pump(App *app) {
         }
         wm_remove(&app->wm, prefs);
     }
+    Panel *pick = wm_find(&app->wm, PANEL_PICKER);
+    int pick_answer = pick ? picker_result(pick) : 0;
+    if (pick_answer) {
+        int row = picker_selected(pick);
+        wm_remove(&app->wm, pick);
+        if (pick_answer > 0 && row >= 0 && row < app->pick_n) apply_pick(app, row);
+        app->pick_kind = PICK_NONE;
+    }
     Panel *info = wm_find(&app->wm, PANEL_PARTINFO);
     int info_answer = info ? partinfo_result(info) : 0;
     if (info_answer) {
@@ -2399,6 +2607,9 @@ void app_action(App *app, int action) {
     case A_TRACK_DOWN: move_track(app, 1); break;
     case A_RENAME_TRACK: rename_track(app); break;
     case A_TRACK_CHANNEL: edit_channel(app); break;
+    case A_MIDI_OUTPUT: open_picker(app, PICK_OUTPUT, -1); break;
+    case A_MIDI_INPUT: open_picker(app, PICK_INPUT, -1); break;
+    case A_TRACK_OUTPUT: if (app->arrange.selected >= 0 && app->arrange.selected < app->song.ntracks) open_picker(app, PICK_TRACK, app->arrange.selected); break;
     case A_NEW_PART: new_part(app); break;
     case A_RENAME_PART: rename_part(app); break;
     case A_REPEAT: repeat_parts(app); break;

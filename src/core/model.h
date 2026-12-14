@@ -73,6 +73,7 @@ typedef struct {
     int mute;
     int solo;                    /* while any track is soloed, only the soloed ones sound */
     int drum;                    /* a Drum Track: what it plays goes through the song's drum map */
+    char port[NAME_MAX_LEN];     /* the MIDI output it plays to, by the name the system gives it; "" is the default output */
     PlayParams play;             /* play parameters for every part of the track */
     Part *parts; int nparts, cparts;
 } Track;

@@ -652,6 +652,13 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         pen_tip(p, rect_make(COL_M, l.header.y, COL_C - COL_M, list_h), tip_text(TIP_ARR_COL_MUTE));
         pen_tip(p, rect_make(COL_C, l.header.y, COL_NAME - 3 - COL_C, list_h), tip_text(TIP_ARR_COL_TYPE));
         pen_tip(p, rect_make(COL_NAME - 3, l.header.y, COL_CHN - COL_NAME + 3, list_h), tip_text(TIP_ARR_COL_NAME));
+        for (int row = 0; row < a->visible_rows && a->first_track + row < song->ntracks; row++) {       /* a track's own output, where it is not the default */
+            const Track *tr = &song->tracks[a->first_track + row];
+            if (!tr->port[0]) continue;
+            char tip[TIP_TEXT];
+            snprintf(tip, sizeof tip, "%.30s\nPlays to %.50s", tr->name, tr->port);
+            pen_tip(p, rect_make(COL_NAME - 3, l.rows.y + row * row_h(a), COL_CHN - COL_NAME + 3, row_h(a)), tip);
+        }
         pen_tip(p, rect_make(COL_CHN, l.header.y, NAME_W - COL_CHN, list_h), tip_text(TIP_ARR_COL_CHAN));
         pen_tip(p, rect_make(NAME_W + 1, l.rows.y, view_w - NAME_W - 1, l.rows.h), tip_text(TIP_ARR_EMPTY));
         pen_tip(p, l.vbar, tip_text(TIP_ARR_VSCROLL));
@@ -719,7 +726,9 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         char label[NAME_MAX_LEN + 8], chn[8];
         snprintf(label, sizeof label, "%02d  %s", i + 1, t->name);
         fb_set_clip(fb, rect_clip(c, rect_make(c.x + COL_NAME, c.y, COL_CHN - COL_NAME - 3, c.h)));
-        p_text(p, COL_NAME, y + (rh - 8) / 2, label, ink, 1);
+        int taller = t->port[0] && rh >= 24;                                 /* a track with an output of its own names it under its name, when there is room */
+        p_text(p, COL_NAME, taller ? y + 3 : y + (rh - 8) / 2, label, ink, 1);
+        if (taller) pen_text_small(p, COL_NAME + 2, y + rh - 11, t->port, ink);
         fb_set_clip(fb, c);
         channel_label(t, chn, sizeof chn);
         p_text(p, COL_CHN + 3, y + (rh - 8) / 2, chn, ink, 1);

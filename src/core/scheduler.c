@@ -226,6 +226,12 @@ static void realtime_policy(void) {
  * after it counts notes whose start was skipped, so that their ending is skipped too. */
 static uint8_t *skipped_of(Dispatcher *d, uint8_t *held_entry) { return held_entry + (size_t)d->nmute * HELD_PER_TRACK; }
 
+/* Send a message that belongs to a track: to its own port if it has one, else to the default sink. */
+static void send_for(Dispatcher *d, int track, const uint8_t *msg, int len) {
+    if (track >= 0 && track < d->nroute && d->route[track].sink) d->route[track].sink(d->route[track].ud, msg, len);
+    else d->sink(d->sink_ud, msg, len);
+}
+
 /* Release everything a track has sounding. Its scheduled endings will then be skipped. */
 static void release_held(Dispatcher *d, int track) {
     uint8_t *h = d->held + (size_t)track * HELD_PER_TRACK;
@@ -234,7 +240,7 @@ static void release_held(Dispatcher *d, int track) {
             uint8_t *count = &h[ch * 128 + pitch];
             if (!*count) continue;
             uint8_t off[3] = {(uint8_t)(0x80 | ch), (uint8_t)pitch, 0};
-            d->sink(d->sink_ud, off, 3);
+            send_for(d, track, off, 3);
             uint8_t *skip = skipped_of(d, count);
             *skip = (uint8_t)(*skip + *count > 255 ? 255 : *skip + *count);
             *count = 0;
@@ -283,7 +289,7 @@ static void send_item(Dispatcher *d, const Timed *it) {
             (*h)++;
         }
     }
-    d->sink(d->sink_ud, it->msg.b, it->msg.len);
+    send_for(d, t, it->msg.b, it->msg.len);
 }
 
 /* Sleep until `due` (a clock_now value), spinning the last stretch. 0 if stopped first. */
@@ -366,6 +372,18 @@ void dispatcher_prepare_mutes(Dispatcher *d, const uint8_t *muted, int ntracks) 
     for (int t = 0; t < ntracks; t++) { atomic_init(&d->mute[t], muted ? muted[t] != 0 : 0); d->seen[t] = muted ? muted[t] != 0 : 0; }
 }
 
+void dispatcher_prepare_routes(Dispatcher *d, const SinkRoute *routes, int n) {
+    if (d->started) return;
+    free(d->route);
+    d->route = NULL;
+    d->nroute = 0;
+    if (!routes || n <= 0) return;
+    d->route = malloc((size_t)n * sizeof *d->route);
+    if (!d->route) return;                                     /* out of memory: everything to the default */
+    memcpy(d->route, routes, (size_t)n * sizeof *d->route);
+    d->nroute = n;
+}
+
 void dispatcher_set_mute(Dispatcher *d, int track, int muted) {
     if (track >= 0 && track < d->nmute) atomic_store(&d->mute[track], muted != 0);
 }
@@ -410,6 +428,8 @@ void dispatcher_destroy(Dispatcher *d) {
     dispatcher_join(d);
     free((void *)d->mute); free(d->seen); free(d->held);
     d->mute = NULL; d->seen = NULL; d->held = NULL; d->nmute = 0;
+    free(d->route);
+    d->route = NULL; d->nroute = 0;
 }
 
 void dispatcher_join(Dispatcher *d) {

@@ -102,15 +102,22 @@ void midiout_print_destinations(void) {
     }
 }
 
+int midiout_list(char names[][MIDI_NAME_MAX], int max) {
+    ItemCount n = MIDIGetNumberOfDestinations();
+    for (ItemCount i = 0; i < n && (int)i < max; i++) destination_name(MIDIGetDestination(i), names[i], MIDI_NAME_MAX);
+    return (int)n;
+}
+
 MidiOut *midiout_open_port(const char *match) {
     MIDIEndpointRef dest = 0;
     ItemCount n = MIDIGetNumberOfDestinations();
-    for (ItemCount i = 0; i < n && !dest; i++) {
-        char name[256];
-        MIDIEndpointRef e = MIDIGetDestination(i);
-        destination_name(e, name, sizeof name);
-        if (contains_nocase(name, match)) dest = e;
-    }
+    for (int exact = 1; exact >= 0 && !dest; exact--)             /* a name that is exactly right wins over one that merely contains it */
+        for (ItemCount i = 0; i < n && !dest; i++) {
+            char name[256];
+            MIDIEndpointRef e = MIDIGetDestination(i);
+            destination_name(e, name, sizeof name);
+            if (exact ? strcmp(name, match) == 0 : contains_nocase(name, match)) dest = e;
+        }
     if (!dest) return NULL;
     MidiOut *m = calloc(1, sizeof *m);
     if (!m) return NULL;

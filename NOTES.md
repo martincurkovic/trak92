@@ -344,3 +344,15 @@ the count (64), every tick and every name length. The tags are drawn over the to
 their rectangles are kept from the draw for hit testing. The Master Track's items (Add Tempo Change... and the rest) moved from
 Transport to View to make room for the Markers items: with them Transport no longer fit the smallest window.
 
+**Outputs per track.** The engine still only sends through a `SinkFn`: `Track.port` is the output's *name*, saved at the end of the
+track's TINF chunk (older files have none, and one longer than what is left is refused), and the dispatcher keeps a copy of
+`SinkRoute`s (a sink and its user data per track, made by the app from the names before each play: `build_routes`, `player_set_routes`)
+exactly as it keeps the mutes, so nothing on the dispatcher thread ever reads the song. Held notes of a silenced track are released at the
+track's own output, and panic goes to every route as well as the default sink. The app opens the extra outputs lazily and keeps them
+until it quits (a route may be in use by the dispatcher thread), and a name that cannot be opened becomes a route to `null_sink`, not to
+the default: the wrong synth sounding is worse than none. Thru is the exception that needs care: the input callback runs on CoreMIDI's
+thread, so it only reads an atomic pointer to an already-open output (`thru_out`), which the UI thread points at the selected
+track's output each frame. Changing the default output stops playing, mutes thru while the old one is closed (and waits 5 ms for a message
+in flight), then reopens. Exact names are matched before substrings, so "Bus 1" does not catch "Bus 10". The menus' own virtual
+ports ("Miditrak in" as a destination, "Miditrak" as a source) are left out of the pickers.
+

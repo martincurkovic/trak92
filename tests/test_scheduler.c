@@ -1,4 +1,5 @@
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -685,7 +686,59 @@ static void test_click_routing(void) {
     dispatcher_destroy(&bare);
 }
 
+/* Per-track routes: a track with its own sink plays there and not to the default one; the click and the other tracks stay on the default. */
+static int r_n[3];
+static uint8_t r_msg[3][64][3];
+static void route_sink(void *ud, const uint8_t *msg, int len) {
+    int which = (int)(intptr_t)ud;
+    if (len == 3 && r_n[which] < 64) { memcpy(r_msg[which][r_n[which]], msg, 3); r_n[which]++; }
+}
+
+static void test_routes(void) {
+    double secs[] = {0.00, 0.05, 0.30, 0.35, 0.38, 0.40, 0.40};
+    uint8_t msgs[][3] = {{0x90, 60, 100}, {0x90, 70, 100}, {0x80, 60, 0}, {0x90, 62, 100}, {0x99, 76, 100}, {0x80, 62, 0}, {0x80, 70, 0}};
+    int tracks[] = {0, 1, 0, 0, -1, 0, 1};
+    Dispatcher d;
+    dispatcher_init(&d, route_sink, (void *)(intptr_t)0);
+    SinkRoute routes[2] = {{NULL, NULL}, {route_sink, (void *)(intptr_t)1}};       /* track 0: the default; track 1: its own */
+    dispatcher_prepare_mutes(&d, (uint8_t[]){0, 0}, 2);
+    dispatcher_prepare_routes(&d, routes, 2);
+    memset(r_n, 0, sizeof r_n);
+    Schedule sc = timed_events(secs, (const uint8_t (*)[3])msgs, tracks, 7);
+    CHECK(dispatcher_start(&d, &sc, clock_now() + 0.01));
+    sleep_ms(520);
+    dispatcher_join(&d);
+    CHECK(r_n[1] == 2 && r_msg[1][0][0] == 0x90 && r_msg[1][0][1] == 70 && r_msg[1][1][0] == 0x80);     /* track 1's note, at its port */
+    CHECK(r_n[0] == 5);                                                              /* track 0's four and the click, at the default */
+    for (int i = 0; i < r_n[0]; i++) CHECK(r_msg[0][i][1] != 70);
+    CHECK(r_n[2] == 0);
+
+    /* silencing the routed track in mid-note releases the note at its own port, not the default one */
+    dispatcher_prepare_mutes(&d, (uint8_t[]){0, 0}, 2);
+    memset(r_n, 0, sizeof r_n);
+    sc = timed_events(secs, (const uint8_t (*)[3])msgs, tracks, 7);
+    CHECK(dispatcher_start(&d, &sc, clock_now() + 0.01));
+    sleep_ms(120);
+    dispatcher_set_mute(&d, 1, 1);
+    sleep_ms(450);
+    dispatcher_join(&d);
+    CHECK(r_n[1] == 2 && r_msg[1][1][0] == 0x80 && r_msg[1][1][1] == 70);
+    for (int i = 0; i < r_n[0]; i++) CHECK(r_msg[0][i][1] != 70);
+
+    /* routes beyond what is prepared, and none at all, mean the default */
+    dispatcher_prepare_routes(&d, NULL, 0);
+    dispatcher_prepare_mutes(&d, (uint8_t[]){0, 0}, 2);
+    memset(r_n, 0, sizeof r_n);
+    sc = timed_events(secs, (const uint8_t (*)[3])msgs, tracks, 7);
+    CHECK(dispatcher_start(&d, &sc, clock_now() + 0.01));
+    sleep_ms(520);
+    dispatcher_join(&d);
+    CHECK(r_n[0] == 7 && r_n[1] == 0);
+    dispatcher_destroy(&d);
+}
+
 int main(void) {
+    test_routes();
     test_click_settings();
     test_click_routing();
     test_chase();

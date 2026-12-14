@@ -39,6 +39,15 @@ By default the app offers a virtual MIDI output called "Miditrak" (point a
 synth at it) and a virtual input called "Miditrak in". Do not route the
 output back into the input: thru would feed back.
 
+**MIDI outputs and inputs.** *Options > MIDI Output...* chooses where Play goes (a list of the system's destinations, or the virtual
+"Miditrak" port) and *Options > MIDI Input...* where recording comes from; both are remembered in the preferences, and the old
+choice stays if the new one cannot be opened. A command-line `--midi` / `--midi-in` still wins for that run. **Structure > Track
+Output...** makes the selected track play to an output of its own (or back to the default): each track can go to a different
+synth or interface, with the channel it already has. The choice is part of the song (saved in the .mtk by the output's name, undoable),
+a track with its own output names it under its name on tall tracks and in its tooltip, and what you play on the keyboard is
+echoed to the selected track's output. If that output is not connected when the song plays the track is silent rather than sent
+somewhere else, and it plays once the synth is plugged in and Play pressed again. Panic (stopping) reaches every output in use.
+
 ## Using it
 
 **Hover help:** rest the pointer on a control for about half a second and a small box says what it is and how to use

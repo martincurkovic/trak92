@@ -185,15 +185,22 @@ void midiin_print_sources(void) {
     }
 }
 
+int midiin_list(char names[][MIDI_NAME_MAX], int max) {
+    ItemCount n = MIDIGetNumberOfSources();
+    for (ItemCount i = 0; i < n && (int)i < max; i++) source_name(MIDIGetSource(i), names[i], MIDI_NAME_MAX);
+    return (int)n;
+}
+
 MidiIn *midiin_open_port(const char *match, Inbox *inbox) {
     MIDIEndpointRef source = 0;
     ItemCount n = MIDIGetNumberOfSources();
-    for (ItemCount i = 0; i < n && !source; i++) {
-        char name[256];
-        MIDIEndpointRef e = MIDIGetSource(i);
-        source_name(e, name, sizeof name);
-        if (contains_nocase(name, match)) source = e;
-    }
+    for (int exact = 1; exact >= 0 && !source; exact--)           /* a name that is exactly right wins over one that merely contains it */
+        for (ItemCount i = 0; i < n && !source; i++) {
+            char name[256];
+            MIDIEndpointRef e = MIDIGetSource(i);
+            source_name(e, name, sizeof name);
+            if (exact ? strcmp(name, match) == 0 : contains_nocase(name, match)) source = e;
+        }
     if (!source) return NULL;
     MidiIn *m = alloc_in(inbox);
     if (!m) return NULL;

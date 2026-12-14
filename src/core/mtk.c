@@ -175,6 +175,7 @@ uint8_t *mtk_write(const Song *song, const MtkMarks *marks, size_t *size) {
         put8(&b, track->channel);
         put8(&b, (track->mute ? 1 : 0) | (track->solo ? 2 : 0) | (track->drum ? 4 : 0));
         put_string(&b, track->name);
+        put_string(&b, track->port);                             /* appended: the output it plays to (empty: the default) */
         end(&b, at);
         write_play(&b, "TPLY", &track->play);
         for (int p = 0; p < track->nparts; p++) write_part(&b, &track->parts[p]);
@@ -318,6 +319,8 @@ static int read_track(Span in, Song *song, int *parts_left, const char **err) {
             track->drum = (body.p[1] >> 2) & 1;
             size_t pos = 2;
             if (!read_name(&body, &pos, track->name)) FAIL("truncated track name");
+            if (pos < body.n && !read_name(&body, &pos, track->port)) FAIL("truncated track output");
+            for (char *c = track->port; *c; c++) if ((unsigned char)*c < 32) *c = ' ';
         } else if (is(tag, "TPLY")) {
             if (!read_play(body, song->ppqn, &track->play, err)) return 0;
         } else if (is(tag, "PART")) {
