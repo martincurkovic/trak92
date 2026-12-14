@@ -44,6 +44,7 @@ enum {
     A_NEW_TRACK, A_DELETE_TRACK, A_DUPLICATE_TRACK, A_TRACK_UP, A_TRACK_DOWN, A_RENAME_TRACK, A_TRACK_CHANNEL,
     A_NEW_PART, A_RENAME_PART, A_REPEAT, A_SPLIT, A_GLUE, A_DELETE_PARTS, A_SOLO,
     A_CLICK_BEEP, A_CLICK_MIDI, A_BEEP_PITCH, A_UNLOOP, A_TALLER, A_SHORTER, A_ZOOM_IN, A_ZOOM_OUT, A_PART_MUTE,
+    A_METRONOME_DIALOG,
 };
 
 enum { MOD_CMD = 1, MOD_SHIFT = 2, MOD_ALT = 4 };
@@ -62,6 +63,7 @@ typedef struct App {
     Arrange arrange;
     Wm wm;                      /* the floating editor windows over Arrange */
     int click_midi, click_beep; /* the metronome sounds as a MIDI note, as a beep, or both */
+    ClickSettings click;        /* the MIDI click's channel, notes and velocities (the Metronome dialog) */
     int beep_accent_hz, beep_normal_hz;   /* the beep's pitch on the first beat of a bar, and on the others */
     SinkFn beep_sink;           /* the platform's beep, or NULL: set by app_set_beep */
     void (*beep_pitch)(void *ud, int accent_hz, int normal_hz);

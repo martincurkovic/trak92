@@ -22,6 +22,7 @@ typedef struct Player {
 
     /* Set by the caller before player_play. */
     int precount_bars;        /* bars of click before the song starts; 0 = none */
+    ClickSettings click;      /* the MIDI click's channel, notes and velocities (player_init: the defaults) */
     int cycle;                /* loop between loop_start and loop_end (ticks), if loop_end > loop_start */
     int loop_start, loop_end;
 

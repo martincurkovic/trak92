@@ -4,7 +4,7 @@
  *   miditrak --midi NAME                   send to the destination matching NAME
  *   miditrak --midi-in NAME                record from the source matching NAME
  *   miditrak --list-midi                   list MIDI destinations and sources, then exit
- *   miditrak --shot out.bmp [WxH] [N] [key] [drum] [list] [open] [save] [ask] [tall] [zoomin] [hover=X,Y]
+ *   miditrak --shot out.bmp [WxH] [N] [key] [drum] [list] [open] [save] [ask] [metro] [tall] [zoomin] [hover=X,Y]
  *                                           render one frame to a BMP, no window: size, menu N open,
  *                                           windows opened first (editors, file dialogs, the unsaved-changes alert)
  *   miditrak --bench                       time drawing, presenting and live-resize steps */
@@ -68,6 +68,7 @@ static int shot(const char *file, const char *path, int w, int h, int menu, int 
     if (editors & 8) app_action(&app, A_OPEN);
     if (editors & 16) app_action(&app, A_SAVE_AS);
     if (editors & 32) { app_push_undo(&app); app_action(&app, A_QUIT); }
+    if (editors & 256) app_action(&app, A_METRONOME_DIALOG);
     app_draw(&app, &fb);
     if (menu >= 0) app_draw(&app, &fb);    /* second pass: hit rects exist, hover is right */
     if (hover_x >= 0) {                    /* a tooltip: the pointer rests there, with no delay */
@@ -146,6 +147,7 @@ int main(int argc, char **argv) {
                 else if (strcmp(argv[j], "ask") == 0) editors |= 32;
                 else if (strcmp(argv[j], "tall") == 0) editors |= 64;
                 else if (strcmp(argv[j], "zoomin") == 0) editors |= 128;
+                else if (strcmp(argv[j], "metro") == 0) editors |= 256;
                 else if (strncmp(argv[j], "hover=", 6) == 0) sscanf(argv[j] + 6, "%d,%d", &hx, &hy);
                 else menu = atoi(argv[j]);
             }

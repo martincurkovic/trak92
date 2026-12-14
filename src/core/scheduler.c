@@ -41,7 +41,7 @@ static int push(Schedule *s, double seconds, Event e, int track) {
         s->items = p;
         s->cap = cap;
     }
-    s->items[s->n] = (Timed){seconds, e, s->n, track};
+    s->items[s->n] = (Timed){seconds, e, s->n, track, 0};
     s->n++;
     return 1;
 }
@@ -130,15 +130,20 @@ fail:
     return 0;
 }
 
-int schedule_add_precount(Schedule *s, const Song *song, int start_tick, int bars, double *pre_roll) {
+int schedule_add_precount(Schedule *s, const Song *song, int start_tick, int bars, const ClickSettings *click,
+                          double *pre_roll) {
     *pre_roll = 0.0;
     if (bars <= 0) return 1;
+    ClickSettings c;
+    if (click) c = *click; else click_settings_init(&c);
     int beats = bars * 4;
     double beat = song_seconds_per_tick(song, song_bpm_at(song, start_tick)) * song->ppqn;
     for (int i = 0; i < beats; i++) {
         int accent = i % 4 == 0;
-        Event e = {start_tick, 3, {0x99, (uint8_t)(accent ? 76 : 77), (uint8_t)(accent ? 112 : 72)}};
+        Event e = {start_tick, 3, {(uint8_t)(0x90 | c.channel), (uint8_t)(accent ? c.accent_note : c.note),
+                                   (uint8_t)(accent ? c.accent_velocity : c.velocity)}};
         if (!push(s, -(beats - i) * beat, e, -1)) return 0;
+        s->items[s->n - 1].accent = accent;
     }
     *pre_roll = beats * beat;
     return 1;
@@ -148,16 +153,24 @@ void schedule_shift(Schedule *s, double seconds) {
     for (int i = 0; i < s->n; i++) s->items[i].seconds += seconds;
 }
 
-int schedule_add_clicks(Schedule *s, const Song *song, int start_tick, int end_tick) {
+int schedule_add_clicks(Schedule *s, const Song *song, int start_tick, int end_tick, const ClickSettings *click) {
+    ClickSettings c;
+    if (click) c = *click; else click_settings_init(&c);
     int ppqn = song->ppqn;
     double origin = song_seconds_at(song, start_tick);
     for (int tick = (start_tick / ppqn) * ppqn; tick < end_tick; tick += ppqn) {
         if (tick < start_tick) continue;
         int accent = tick % (ppqn * 4) == 0;
-        Event e = {tick, 3, {0x99, (uint8_t)(accent ? 76 : 77), (uint8_t)(accent ? 112 : 72)}};
+        Event e = {tick, 3, {(uint8_t)(0x90 | c.channel), (uint8_t)(accent ? c.accent_note : c.note),
+                             (uint8_t)(accent ? c.accent_velocity : c.velocity)}};
         if (!push(s, song_seconds_at(song, tick) - origin, e, -1)) return 0;
+        s->items[s->n - 1].accent = accent;
     }
     return 1;
+}
+
+void click_settings_init(ClickSettings *c) {
+    *c = (ClickSettings){9, 76, 112, 77, 72};
 }
 
 /* -- dispatcher ----------------------------------------------------------- */
@@ -237,7 +250,12 @@ static void send_item(Dispatcher *d, const Timed *it) {
     int t = it->track;
     if (t < 0) {                                              /* the click: no track, so no mute applies; MIDI, beep or both */
         if (atomic_load(&d->click_midi)) d->sink(d->sink_ud, it->msg.b, it->msg.len);
-        if (atomic_load(&d->click_beep) && d->click_sink) d->click_sink(d->click_ud, it->msg.b, it->msg.len);
+        if (atomic_load(&d->click_beep) && d->click_sink) {
+            /* The beep hears a canonical click (note 76 on the first beat of a bar, 77 on the others),
+             * whatever notes the MIDI click was given in the Metronome dialog. */
+            uint8_t msg[3] = {0x99, (uint8_t)(it->accent ? 76 : 77), 100};
+            d->click_sink(d->click_ud, msg, 3);
+        }
         return;
     }
     if (t >= 0 && t < d->nmute) {

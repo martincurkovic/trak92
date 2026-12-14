@@ -1,6 +1,7 @@
-/* A modal prompt: one or two lines of text with OK and Cancel. Used to rename tracks and parts, to ask for a
- * channel or a count, and (two fields) for the Edit Quantize values. Like the other dialogs it only records an
- * answer; the app reads it. With two fields, Tab or a click moves between them. */
+/* A modal prompt: up to six fields with OK and Cancel. Used to rename tracks and parts, to ask for a
+ * channel or a count, for the Edit Quantize values (two fields) and for the Metronome's channel, notes and
+ * velocities (five). Like the other dialogs it only records an answer; the app reads it. Tab, Up and Down move
+ * between the fields; more than two fields are laid out two to a row. */
 #include <SDL_keycode.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,8 +13,9 @@
 #include "menu.h"
 
 #define WIDTH 340
+#define WIDE 440                     /* more than two fields need room for two columns */
 #define HEIGHT 112
-#define FIELD_STEP 40                /* the extra height of a second field */
+#define FIELD_STEP 40                /* the extra height of another row */
 #define BUTTON_W 76
 #define BUTTON_H 22
 #define MAX_TEXT 63
@@ -26,7 +28,7 @@ typedef struct {
 } Field;
 
 typedef struct {
-    Field field[2];
+    Field field[PROMPT_MAX_FIELDS];
     int nfields, focus;
     int numeric;
     int result;                      /* 0 open, 1 OK, -1 cancelled */
@@ -35,7 +37,14 @@ typedef struct {
 
 enum { BTN_NONE = 0, BTN_CANCEL, BTN_OK };
 
-static Rect field_rect(int w, int index) { return rect_make(12, 34 + index * FIELD_STEP, w - 24, 18); }
+static int columns(int nfields) { return nfields > 2 ? 2 : 1; }
+static int rows(int nfields) { return (nfields + columns(nfields) - 1) / columns(nfields); }
+
+static Rect field_rect(int w, int nfields, int index) {
+    if (columns(nfields) == 1) return rect_make(12, 34 + index * FIELD_STEP, w - 24, 18);
+    int colw = (w - 24 - 12) / 2;
+    return rect_make(12 + (index % 2) * (colw + 12), 34 + (index / 2) * FIELD_STEP, colw, 18);
+}
 static Rect ok_rect(int w, int h) { return rect_make(w - 12 - BUTTON_W, h - 12 - BUTTON_H, BUTTON_W, BUTTON_H); }
 static Rect cancel_rect(int w, int h) { return rect_make(w - 12 - BUTTON_W - 18 - BUTTON_W, h - 12 - BUTTON_H, BUTTON_W, BUTTON_H); }
 
@@ -50,8 +59,8 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
     pen_fill(pen, 0, 0, content.w, content.h, FACE);
     for (int i = 0; i < pr->nfields; i++) {
         const Field *fd = &pr->field[i];
-        pen_text(pen, 12, 14 + i * FIELD_STEP, fd->label, BLACK, 1);
-        Rect f = field_rect(content.w, i);
+        Rect f = field_rect(content.w, pr->nfields, i);
+        pen_text(pen, f.x, f.y - 20, fd->label, BLACK, 1);
         pen_fillr(pen, f, WHITE);
         pen_frame(pen, f, BLACK);
         if (i == pr->focus && pr->nfields > 1) pen_frame(pen, rect_inflate(f, -2, -2), BLACK);    /* which one is typed into */
@@ -84,7 +93,7 @@ static int mouse_down(Panel *p, void *app, int x, int y) {
     Prompt *pr = p->data;
     Rect c = chrome_content(p->rect);
     for (int i = 0; i < pr->nfields; i++)
-        if (rect_contains(field_rect(c.w, i), x, y)) { pr->focus = i; return 1; }
+        if (rect_contains(field_rect(c.w, pr->nfields, i), x, y)) { pr->focus = i; return 1; }
     int b = button_at(p, x, y);
     if (b == BTN_OK && !ok_enabled(pr)) return 1;
     pr->pressed = b;
@@ -117,7 +126,10 @@ static int key_down(Panel *p, void *app, int key, int mods) {
     if (key == SDLK_ESCAPE) pr->result = -1;
     else if (key == SDLK_RETURN || key == SDLK_KP_ENTER) { if (ok_enabled(pr)) pr->result = 1; }
     else if (key == SDLK_TAB || key == SDLK_DOWN || key == SDLK_UP) {
-        if (pr->nfields > 1) pr->focus = key == SDLK_UP ? 0 : key == SDLK_DOWN ? 1 : 1 - pr->focus;
+        if (pr->nfields > 1) {
+            int back = key == SDLK_UP || (key == SDLK_TAB && (mods & MOD_SHIFT));
+            pr->focus = (pr->focus + (back ? pr->nfields - 1 : 1)) % pr->nfields;
+        }
     } else if (key == SDLK_BACKSPACE || key == SDLK_DELETE) {
         if (fd->fresh) fd->text[0] = 0;                     /* the offered text goes in one go */
         else if (len) fd->text[len - 1] = 0;
@@ -146,7 +158,10 @@ static Panel *make(int canvas_w, int canvas_h, const char *title, int nfields, i
     if (!pr) return NULL;
     pr->nfields = nfields;
     pr->numeric = numeric;
-    int w = WIDTH < canvas_w - 8 ? WIDTH : canvas_w - 8, h = HEIGHT + (nfields - 1) * FIELD_STEP + TITLE_H + 3;
+    int want_w = columns(nfields) == 1 ? WIDTH : WIDE;
+    int w = want_w < canvas_w - 8 ? want_w : canvas_w - 8;
+    int h = columns(nfields) == 1 ? HEIGHT + (nfields - 1) * FIELD_STEP + TITLE_H + 3
+                                  : 34 + (rows(nfields) - 1) * FIELD_STEP + 18 + 12 + BUTTON_H + 12 + TITLE_H + 3;
     int y = (canvas_h - h) / 3;
     Rect rect = rect_make((canvas_w - w) / 2, y > MENU_BAR_H + 8 ? y : MENU_BAR_H + 8, w, h);
     Panel *p = panel_new(PANEL_PROMPT, title, rect, 0);
@@ -178,19 +193,31 @@ Panel *prompt2_new(int canvas_w, int canvas_h, const char *title, const char *la
     return p;
 }
 
-int prompt_result(const Panel *p, char *out, size_t size) {
+Panel *prompt_fields_new(int canvas_w, int canvas_h, const char *title, const PromptField *fields, int nfields,
+                         int numeric) {
+    if (!fields || nfields < 1 || nfields > PROMPT_MAX_FIELDS) return NULL;
+    Panel *p = make(canvas_w, canvas_h, title, nfields, numeric);
+    if (!p) return NULL;
+    Prompt *pr = p->data;
+    for (int i = 0; i < nfields; i++)
+        set_field(&pr->field[i], fields[i].label, fields[i].initial, fields[i].maxlen);
+    return p;
+}
+
+int prompt_field_result(const Panel *p, int index, char *out, size_t size) {
     if (!p) return 0;
     const Prompt *pr = p->data;
-    if (pr->result == 1 && out && size) snprintf(out, size, "%s", pr->field[0].text);
+    if (index < 0 || index >= pr->nfields) return 0;
+    if (pr->result == 1 && out && size) snprintf(out, size, "%s", pr->field[index].text);
     return pr->result;
 }
 
+int prompt_result(const Panel *p, char *out, size_t size) {
+    return prompt_field_result(p, 0, out, size);
+}
+
 int prompt2_result(const Panel *p, char *out1, size_t size1, char *out2, size_t size2) {
-    if (!p) return 0;
-    const Prompt *pr = p->data;
-    if (pr->result == 1) {
-        if (out1 && size1) snprintf(out1, size1, "%s", pr->field[0].text);
-        if (out2 && size2 && pr->nfields > 1) snprintf(out2, size2, "%s", pr->field[1].text);
-    }
-    return pr->result;
+    int result = prompt_field_result(p, 0, out1, size1);
+    if (result == 1) prompt_field_result(p, 1, out2, size2);      /* a one-field prompt has nothing there */
+    return result;
 }

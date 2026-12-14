@@ -112,6 +112,12 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
   Makefile uses UBSan for the app and ASan for the tests; (3) CoreMIDI sometimes refuses
   a client with -304 for minutes at a time, see the README.
 
+- **The click is a setting, not song data.** `ClickSettings` (channel, accent note and velocity, other note and
+  velocity) lives in the app, is copied to the `Player` when play begins, takes no undo step and is not saved with the
+  song, the same way the record mode and the grids work. The Metronome dialog edits it; the prompt behind it is the
+  ordinary one, taught to take up to six fields (two to a row) instead of only two. The dispatcher always hands the
+  beep the canonical click (note 76 on the first beat of a bar, 77 on the others), so the beep's two pitches do not
+  depend on the notes the MIDI click was given.
 - **Part length and loops.** A part plays only what lies between its start and its end (`part_messages` clips), so
   shortening a part hides content instead of deleting it. `Part.loop_len` makes it repeat: content is only `[0, loop_len)`,
   replayed until the end (`part_is_looped` says whether it really repeats). Everything that plays or saves goes through

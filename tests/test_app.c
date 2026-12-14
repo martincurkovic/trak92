@@ -3724,6 +3724,67 @@ static void test_beep_settings(void) {
     app_close(&app);
 }
 
+/* -- the Metronome dialog ---------------------------------------------------------------------------- */
+
+static void test_metronome_dialog(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    Menu *opt = &app.menubar.menus[3];
+    int item = -1;
+    for (int i = 0; i < opt->n; i++) if (opt->items[i].action == A_METRONOME_DIALOG) item = i;
+    CHECK(item > 0 && strcmp(opt->items[item].label, "Metronome...") == 0);
+    CHECK(app.click.channel == 9 && app.click.accent_note == 76 && app.click.accent_velocity == 112);
+    CHECK(app.click.note == 77 && app.click.velocity == 72);
+    int depth = app.history.npast;
+
+    /* the dialog starts with what is set; typed values are applied, field by field */
+    app_action(&app, A_METRONOME_DIALOG);
+    CHECK(modal_kind(&app) == PANEL_PROMPT && wm_modal(&app.wm) && app.prompt_kind != 0);
+    type(&app, "60"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "100"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "62"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "40"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "1");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == 0);
+    CHECK(app.click.channel == 0 && app.click.accent_note == 60 && app.click.accent_velocity == 100);
+    CHECK(app.click.note == 62 && app.click.velocity == 40);
+    CHECK(app.history.npast == depth);                             /* a setting, not song data: no undo step */
+    app_draw(&app, &fb);
+
+    /* Esc changes nothing; out-of-range values are brought in range */
+    app_action(&app, A_METRONOME_DIALOG);
+    type(&app, "5");
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(app.click.accent_note == 60);
+    app_action(&app, A_METRONOME_DIALOG);
+    type(&app, "200"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "0"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "300"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "999"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "99");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.click.accent_note == 127 && app.click.accent_velocity == 1);
+    CHECK(app.click.note == 127 && app.click.velocity == 127 && app.click.channel == 15);
+
+    /* the settings reach the transport: with the beep on, the first beat is the accent, and its notes are its own */
+    app_set_beep(&app, fake_beep, NULL, NULL);
+    app.metronome = 1;
+    app.player.metronome = 1;
+    g_fake_beeps = g_fake_accents = 0;
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    sleep_ms(60);
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.player.click.accent_note == 127 && app.player.click.channel == 15);   /* copied in when play began */
+    CHECK(g_fake_beeps >= 1 && g_fake_accents >= 1);
+
+    fb_free(&fb);
+    app_close(&app);
+}
+
 /* -- Arrange: dragging a part's end to resize it, or to loop it ---------------------------------------- */
 
 static void test_part_ends(void) {
@@ -4173,6 +4234,7 @@ int main(int argc, char **argv) {
     if (WANT("equant")) test_edit_quantize();
     if (WANT("tips")) { test_tooltips(); test_tooltip_timing(); }
     if (WANT("beep")) test_beep_settings();
+    if (WANT("metronome")) test_metronome_dialog();
     if (WANT("ends")) test_part_ends();
     if (WANT("resize")) test_editor_resize();
     if (WANT("height")) test_track_height();

@@ -42,7 +42,8 @@ Beep *beep_open(void);
 void  beep_close(Beep *b);                                       /* NULL is fine */
 void  beep_trigger(Beep *b, int accent);
 void  beep_set_pitches(Beep *b, int accent_hz, int normal_hz);
-/* A SinkFn for the dispatcher: a click message becomes a beep (note 76 is the accent, as in the MIDI click). */
+/* A SinkFn for the dispatcher: it sends the click as the canonical note 76 on the first beat of a bar and 77 on
+ * the others, whatever notes the MIDI click was given, so the two pitches stay its own. */
 void  beep_click_sink(void *beep, const uint8_t *msg, int len);
 
 #endif

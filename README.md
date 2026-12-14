@@ -24,9 +24,10 @@ Needs SDL2 (`brew install sdl2`) and the Xcode command-line tools.
 
     ./build/miditrak --shot out.bmp 640x480  render one frame to a BMP, no window
     ./build/miditrak --shot out.bmp 640x480 3   ... with menu 3 (Options) open
-    ./build/miditrak --shot out.bmp 640x480 key drum list open save ask
+    ./build/miditrak --shot out.bmp 640x480 key drum list open save ask metro
                                               ... with windows open: editors, the Open and
-                                              Save As dialogs, the unsaved-changes alert
+                                              Save As dialogs, the unsaved-changes alert, the
+                                              Metronome dialog
     ./build/miditrak --bench                 time draw / present / live-resize steps
 
 By default the app offers a virtual MIDI output called "Miditrak" (point a
@@ -110,6 +111,12 @@ connected, for a drum machine or a synth you can set the volume of. They are ind
 either, both or neither. The beep is on by default (the MIDI click is, if no audio device can be opened), and **Beep
 Pitch...** sets its pitch for the first beat and for the others (100-8000 Hz) and plays one to hear it. The beep goes
 through a small audio buffer, so it can arrive a few milliseconds after a MIDI click.
+
+**Metronome...** (Options) types what the MIDI click sends: its channel and a note and velocity for the first beat of a
+bar and for the others, five fields, with Cubase's own values to begin with (channel 10, 76 at 112 and 77 at 72). Tab
+moves between the fields; values outside the ranges are brought inside them. It is a setting, not song data, so it does
+not mark the song as changed and an undo does not touch it, and a change is heard from the next play. The count-in uses
+the same notes. The beep has its own two pitches, so changing the MIDI click's notes leaves it alone.
 
 **Cue points:** with no editor open, Shift+1 to Shift+9 store the song position as cue point 1-9 and the plain digit
 (or keypad digit) jumps there, carrying on playing if the song is. They show as numbered flags at the foot of the
@@ -243,7 +250,7 @@ plays).
     src/drumedit.c   Drum Edit: step grid
     src/listedit.c   List Edit: every event as a row
     src/arrange.c    the Arrange window: a view over a Song (scrolling, selection, drag); reports clicks as events
-    src/prompt.c     the modal one-line text prompt (rename, channel, repeat count)
+    src/prompt.c     the modal text prompt: one to six fields, typed values (rename, channel, repeat, Metronome)
     src/app.c        song + history + transport + menus; draws into an Fb
     src/demo.c       the built-in four-bar song
     src/main.c       event loop, CLI, --shot, --bench

@@ -10,16 +10,12 @@ reference only: describe what Cubase does, write our own code.
 
 ## Next up (suggested, in this order)
 
-1. **The Metronome dialog**: a typed dialog for the MIDI click's channel, accent and other-beat notes and velocities
-   (the prompt dialog only has two fields: make it take up to six). The click is currently fixed at channel 10, notes
-   76 / 77, velocities 112 / 72 (`schedule_add_clicks`, `schedule_add_precount`), and `beep_click_sink` decides "accent"
-   by note 76, so the dispatcher should hand the beep a canonical accent / normal message instead. **S**
-2. **Key Edit zoom** (time and pitch rows), the same stepped way as Arrange's, and scrolling when a drag reaches the
+1. **Key Edit zoom** (time and pitch rows), the same stepped way as Arrange's, and scrolling when a drag reaches the
    edge of a view (Arrange and Key Edit). **S**
-3. **Transport keys** from the book's keypad table, **auto save + recent files**, **preferences** (and make the
+2. **Transport keys** from the book's keypad table, **auto save + recent files**, **preferences** (and make the
    Arrange zoom and tips-on/off part of them). **S** each
-4. **Drum Map** and Drum Edit's info line / per-hit velocity. **M**
-5. Then the bigger ones: tempo and time-signature changes over time, punch in / out, Inspector play parameters.
+3. **Drum Map** and Drum Edit's info line / per-hit velocity. **M**
+4. Then the bigger ones: tempo and time-signature changes over time, punch in / out, Inspector play parameters.
 
 ## Suggested order (history)
 
@@ -47,12 +43,14 @@ reference only: describe what Cubase does, write our own code.
 - [x] Resizable Key / Drum / List Edit windows; Arrange zoom along time and in track height
 - [x] Count-in (Off / 1 / 2 / 4 bars), left/right locators, cycle playback and cycle recording
   (one take covering the loop), click-the-ruler to move the song position
+- [x] The Metronome dialog: the MIDI click's channel, notes and velocities as typed values; the prompt takes up to
+  six fields, and the beep is told which beat is an accent instead of guessing from note 76
 
 ## Transport and recording
 
 - [x] **Metronome beep** (SDL audio, first-beat and other-beat pitch) alongside the MIDI click.
-- [x] **Count-in (Precount)** [2.6]. Still to do: the book's Metronome dialog (click while
-  playing / recording / count-in only, the MIDI click's channel, notes and velocities as typed values). **S**
+- [x] **Count-in (Precount)** [2.6]. Still to do: the book's "click while playing / recording /
+  count-in only" choice. **S**
 - [x] **Left and right locators** ["The locators"], shown in the transport bar and on the
   ruler. Still to do: type a position into the fields; locator combinations saved and recalled. **S**
 - [x] **Cycle mode** [3.2]: playback loops between the locators, with no stutter.

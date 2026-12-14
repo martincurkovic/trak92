@@ -14,7 +14,13 @@ enum { PANEL_FILE = 10, PANEL_ALERT = 11, PANEL_PROMPT = 12 };
  * safe symbols (. - _ ( ) # + '), never '/' or ':'. The keyboard is assumed US, as SDL keycodes are. */
 int dialog_typed_char(int key, int mods);
 
-/* -- Prompt: one line of text and OK / Cancel ------------------------------------------- */
+/* -- Prompt: typed fields and OK / Cancel ------------------------------------------------ */
+
+/* The most fields a prompt takes: more than two are laid out two to a row. */
+#define PROMPT_MAX_FIELDS 6
+
+/* One field: its label, its starting text (the first thing typed replaces it) and its length limit. */
+typedef struct { const char *label; const char *initial; int maxlen; } PromptField;
 
 /* `initial` starts in the field; the first thing typed replaces it. numeric: digits only. At most maxlen characters. */
 Panel *prompt_new(int canvas_w, int canvas_h, const char *title, const char *label, const char *initial,
@@ -24,6 +30,12 @@ int    prompt_result(const Panel *p, char *out, size_t size);   /* 0 while open,
 Panel *prompt2_new(int canvas_w, int canvas_h, const char *title, const char *label1, const char *initial1, int maxlen1,
                    const char *label2, const char *initial2, int maxlen2);
 int    prompt2_result(const Panel *p, char *out1, size_t size1, char *out2, size_t size2);
+/* A prompt with up to PROMPT_MAX_FIELDS fields; Tab, Up and Down move between them (Tab wraps, Shift-Tab goes back).
+ * numeric applies to every field. NULL if nfields is out of range. */
+Panel *prompt_fields_new(int canvas_w, int canvas_h, const char *title, const PromptField *fields, int nfields,
+                         int numeric);
+/* An answered prompt's text: field `index` in out. The answer is 0 while open, 1 for OK, -1 for Cancel. */
+int    prompt_field_result(const Panel *p, int index, char *out, size_t size);
 
 /* -- Alert ------------------------------------------------------------------ */
 

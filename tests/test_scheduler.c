@@ -48,21 +48,21 @@ static void test_schedule(void) {
     Song m;
     song_init(&m, 480);
     Schedule clicks = {0};
-    CHECK(schedule_add_clicks(&clicks, &m, 0, 1920 * 2));
+    CHECK(schedule_add_clicks(&clicks, &m, 0, 1920 * 2, NULL));
     CHECK(clicks.n == 8);
     CHECK(clicks.items[0].msg.b[1] == 76 && clicks.items[0].msg.b[2] == 112);
     CHECK(clicks.items[1].msg.b[1] == 77 && clicks.items[1].msg.b[2] == 72);
     CHECK(clicks.items[4].msg.b[1] == 76);                       /* bar 2 */
     CHECK(clicks.items[0].msg.b[0] == 0x99);                     /* channel 10 */
     schedule_free(&clicks);
-    CHECK(schedule_add_clicks(&clicks, &m, 700, 1920));          /* mid-beat start: next beat on */
+    CHECK(schedule_add_clicks(&clicks, &m, 700, 1920, NULL));          /* mid-beat start: next beat on */
     CHECK(clicks.items[0].msg.tick == 960);
     schedule_free(&clicks);
     song_free(&m);
 
     /* merging clicks into a schedule keeps it time-ordered */
     Song both = make_song(120.0);
-    CHECK(schedule_build(&both, 0, &sc) && schedule_add_clicks(&sc, &both, 0, 1920));
+    CHECK(schedule_build(&both, 0, &sc) && schedule_add_clicks(&sc, &both, 0, 1920, NULL));
     schedule_sort(&sc);
     for (int i = 1; i < sc.n; i++) CHECK(sc.items[i - 1].seconds <= sc.items[i].seconds);
     schedule_free(&sc);
@@ -88,7 +88,7 @@ static void test_jitter(void) {
     Schedule sc = {0};
     sc.items = malloc(COUNT * sizeof *sc.items);
     sc.n = sc.cap = COUNT;
-    for (int i = 0; i < COUNT; i++) sc.items[i] = (Timed){i * 0.001, {0, 3, {0x90, 60, 100}}, i, -1};
+    for (int i = 0; i < COUNT; i++) sc.items[i] = (Timed){i * 0.001, {0, 3, {0x90, 60, 100}}, i, -1, 0};
 
     Dispatcher d;
     dispatcher_init(&d, stamp_sink, NULL);
@@ -125,7 +125,7 @@ static void test_stop(void) {
     Schedule sc = {0};
     sc.items = malloc(sizeof *sc.items);
     sc.n = sc.cap = 1;
-    sc.items[0] = (Timed){5.0, {0, 3, {0x90, 60, 100}}, 0, -1};
+    sc.items[0] = (Timed){5.0, {0, 3, {0x90, 60, 100}}, 0, -1, 0};
     Dispatcher d;
     dispatcher_init(&d, count_sink, NULL);
     g_sent = 0;
@@ -142,7 +142,7 @@ static void test_stop(void) {
     Schedule again = {0};
     again.items = malloc(sizeof *again.items);
     again.n = again.cap = 1;
-    again.items[0] = (Timed){0.0, {0, 3, {0x90, 60, 100}}, 0, -1};
+    again.items[0] = (Timed){0.0, {0, 3, {0x90, 60, 100}}, 0, -1, 0};
     CHECK(dispatcher_start(&d, &again, clock_now()));
     dispatcher_join(&d);
     CHECK(g_sent == 1);
@@ -191,7 +191,7 @@ static void test_range_and_precount(void) {
     /* count-in: 2 bars = 8 beats of 0.5 s ending at the start, accent on beats 1 and 5 */
     Schedule pre = {0};
     double pre_roll = -1;
-    CHECK(schedule_add_precount(&pre, &s, 0, 2, &pre_roll));
+    CHECK(schedule_add_precount(&pre, &s, 0, 2, NULL, &pre_roll));
     CHECK(pre.n == 8 && near(pre_roll, 4.0));
     CHECK(near(pre.items[0].seconds, -4.0) && near(pre.items[7].seconds, -0.5));
     CHECK(pre.items[0].msg.b[1] == 76 && pre.items[1].msg.b[1] == 77 && pre.items[4].msg.b[1] == 76);
@@ -199,16 +199,16 @@ static void test_range_and_precount(void) {
     schedule_shift(&pre, pre_roll);
     CHECK(near(pre.items[0].seconds, 0.0) && near(pre.items[7].seconds, 3.5));
     schedule_free(&pre);
-    CHECK(schedule_add_precount(&pre, &s, 0, 0, &pre_roll) && pre.n == 0 && pre_roll == 0.0);
+    CHECK(schedule_add_precount(&pre, &s, 0, 0, NULL, &pre_roll) && pre.n == 0 && pre_roll == 0.0);
     song_free(&s);
 
     /* the count-in follows the tempo in force at the start tick */
     Song fast = make_song(240.0);
-    CHECK(schedule_add_precount(&pre, &fast, 0, 1, &pre_roll) && near(pre_roll, 1.0));
+    CHECK(schedule_add_precount(&pre, &fast, 0, 1, NULL, &pre_roll) && near(pre_roll, 1.0));
     schedule_free(&pre);
     song_add_tempo(&fast, 960, 60.0);
     CHECK(near(song_bpm_at(&fast, 0), 240.0) && near(song_bpm_at(&fast, 959), 240.0) && near(song_bpm_at(&fast, 960), 60.0));
-    CHECK(schedule_add_precount(&pre, &fast, 960, 1, &pre_roll) && near(pre_roll, 4.0));
+    CHECK(schedule_add_precount(&pre, &fast, 960, 1, NULL, &pre_roll) && near(pre_roll, 4.0));
     schedule_free(&pre);
     song_free(&fast);
 }
@@ -226,7 +226,7 @@ static Schedule make_pitches(const double *seconds, const uint8_t *pitches, int 
     Schedule sc = {0};
     sc.items = malloc((size_t)n * sizeof *sc.items);
     sc.n = sc.cap = n;
-    for (int i = 0; i < n; i++) sc.items[i] = (Timed){seconds[i], {0, 3, {0x90, pitches[i], 100}}, i, -1};
+    for (int i = 0; i < n; i++) sc.items[i] = (Timed){seconds[i], {0, 3, {0x90, pitches[i], 100}}, i, -1, 0};
     return sc;
 }
 
@@ -421,7 +421,7 @@ static Schedule timed_events(const double *secs, const uint8_t (*msgs)[3], const
     Schedule sc = {0};
     sc.items = malloc((size_t)n * sizeof *sc.items);
     sc.n = sc.cap = n;
-    for (int i = 0; i < n; i++) sc.items[i] = (Timed){secs[i], {0, 3, {msgs[i][0], msgs[i][1], msgs[i][2]}}, i, tracks[i]};
+    for (int i = 0; i < n; i++) sc.items[i] = (Timed){secs[i], {0, 3, {msgs[i][0], msgs[i][1], msgs[i][2]}}, i, tracks[i], 0};
     return sc;
 }
 static int count_msg(int status, int data1) {
@@ -516,6 +516,47 @@ static int g_clicks_midi, g_clicks_beep;
 static void click_midi_sink(void *ud, const uint8_t *msg, int len) { (void)ud; (void)msg; (void)len; g_clicks_midi++; }
 static void click_beep_sink(void *ud, const uint8_t *msg, int len) { (void)ud; (void)msg; (void)len; g_clicks_beep++; }
 
+static uint8_t g_midi_msg[8][3], g_beep_msg[8][3];
+static int g_midi_n, g_beep_n;
+static void midi_copy_sink(void *ud, const uint8_t *msg, int len) {
+    (void)ud;
+    if (g_midi_n < 8 && len == 3) memcpy(g_midi_msg[g_midi_n++], msg, 3);
+}
+static void beep_copy_sink(void *ud, const uint8_t *msg, int len) {
+    (void)ud;
+    if (g_beep_n < 8 && len == 3) memcpy(g_beep_msg[g_beep_n++], msg, 3);
+}
+
+/* -- the Metronome setting ----------------------------------------------------------------------------------------- */
+
+static void test_click_settings(void) {
+    ClickSettings def;
+    click_settings_init(&def);
+    CHECK(def.channel == 9 && def.accent_note == 76 && def.accent_velocity == 112);
+    CHECK(def.note == 77 && def.velocity == 72);                   /* Cubase's own: channel 10, 76 / 77, 112 / 72 */
+
+    Song s;
+    song_init(&s, 480);
+    s.tempos[0].bpm = 120.0;
+    ClickSettings c = {0, 60, 100, 62, 40};                        /* channel 1, its own notes and velocities */
+    Schedule sc = {0};
+    CHECK(schedule_add_clicks(&sc, &s, 0, 1920 * 2, &c));
+    CHECK(sc.n == 8);
+    CHECK(sc.items[0].msg.b[0] == 0x90 && sc.items[0].msg.b[1] == 60 && sc.items[0].msg.b[2] == 100);
+    CHECK(sc.items[0].accent && !sc.items[1].accent && sc.items[4].accent);   /* the bar's first beat is still the accent */
+    CHECK(sc.items[1].msg.b[0] == 0x90 && sc.items[1].msg.b[1] == 62 && sc.items[1].msg.b[2] == 40);
+    schedule_free(&sc);
+
+    /* the count-in uses the same setting */
+    double pre_roll = 0;
+    CHECK(schedule_add_precount(&sc, &s, 0, 1, &c, &pre_roll));
+    CHECK(sc.n == 4 && near(pre_roll, 2.0));
+    CHECK(sc.items[0].msg.b[1] == 60 && sc.items[0].msg.b[2] == 100 && sc.items[0].accent);
+    CHECK(sc.items[1].msg.b[1] == 62 && sc.items[1].msg.b[2] == 40 && !sc.items[1].accent);
+    schedule_free(&sc);
+    song_free(&s);
+}
+
 static void test_click_routing(void) {
     /* eight clicks (no track) and two notes of track 0, 20 ms apart */
     double secs[10];
@@ -565,6 +606,25 @@ static void test_click_routing(void) {
     CHECK(g_clicks_midi == 8 && g_clicks_beep == 8);               /* track 0's notes are muted; the clicks are not */
     dispatcher_destroy(&d);
 
+    /* the beep hears a canonical accent / normal click, whatever notes and channel the MIDI click was given */
+    Dispatcher canon;
+    dispatcher_init(&canon, midi_copy_sink, NULL);
+    dispatcher_set_click(&canon, beep_copy_sink, NULL);
+    dispatcher_set_click_mode(&canon, 1, 1);
+    g_midi_n = g_beep_n = 0;
+    Schedule custom = {0};
+    custom.items = malloc(2 * sizeof *custom.items);
+    custom.n = custom.cap = 2;
+    custom.items[0] = (Timed){0.0, {0, 3, {0x92, 60, 90}}, 0, -1, 1};
+    custom.items[1] = (Timed){0.04, {0, 3, {0x92, 62, 50}}, 1, -1, 0};
+    CHECK(dispatcher_start(&canon, &custom, clock_now() + 0.01));
+    sleep_ms(120);
+    dispatcher_join(&canon);
+    CHECK(g_midi_n == 2 && g_midi_msg[0][0] == 0x92 && g_midi_msg[0][1] == 60 && g_midi_msg[1][1] == 62);
+    CHECK(g_beep_n == 2 && g_beep_msg[0][0] == 0x99 && g_beep_msg[0][1] == 76);
+    CHECK(g_beep_msg[1][0] == 0x99 && g_beep_msg[1][1] == 77);     /* the beep's own accent and normal notes */
+    dispatcher_destroy(&canon);
+
     Dispatcher bare;
     dispatcher_init(&bare, click_midi_sink, NULL);
     dispatcher_set_click_mode(&bare, 0, 1);                         /* beep asked for, but no sink was ever set */
@@ -578,6 +638,7 @@ static void test_click_routing(void) {
 }
 
 int main(void) {
+    test_click_settings();
     test_click_routing();
     test_chase();
     test_tags_and_solo();

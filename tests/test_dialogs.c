@@ -627,6 +627,91 @@ static void test_prompt2(void) {
     fb_free(&fb);
 }
 
+static void test_prompt_fields(void) {
+    Wm wm;
+    wm_init(&wm);
+    char out[40];
+    const PromptField fields[] = {
+        {"Accent note (0-127):", "76", 3},
+        {"Accent velocity (1-127):", "112", 3},
+        {"Other note (0-127):", "77", 3},
+        {"Other velocity (1-127):", "72", 3},
+        {"MIDI channel (1-16):", "10", 2},
+    };
+    Panel *p = wm_add(&wm, prompt_fields_new(640, 480, "Metronome", fields, 5, 1));
+    CHECK(p && p->modal);
+    CHECK(prompt_field_result(p, 0, out, sizeof out) == 0);          /* nothing to read while it is open */
+    CHECK(prompt_field_result(p, 99, out, sizeof out) == 0);
+    Fb fb = {0};
+    CHECK(fb_resize(&fb, 640, 480));
+    wm_draw(&wm, NULL, &fb, rect_make(0, 20, 640, 460));
+
+    /* five fields, two to a row: typing replaces each offered value, Tab walks them in order */
+    press(&wm, SDLK_a, 0);                                          /* numbers only */
+    press(&wm, SDLK_6, 0); press(&wm, SDLK_0, 0);                   /* accent note */
+    press(&wm, SDLK_TAB, 0);
+    press(&wm, SDLK_1, 0); press(&wm, SDLK_0, 0); press(&wm, SDLK_0, 0);
+    press(&wm, SDLK_TAB, 0);
+    press(&wm, SDLK_6, 0); press(&wm, SDLK_2, 0);
+    press(&wm, SDLK_TAB, 0);
+    press(&wm, SDLK_4, 0); press(&wm, SDLK_0, 0);
+    press(&wm, SDLK_TAB, 0);
+    press(&wm, SDLK_1, 0);
+    press(&wm, SDLK_RETURN, 0);
+    const char *want[] = {"60", "100", "62", "40", "1"};
+    for (int i = 0; i < 5; i++)
+        CHECK(prompt_field_result(p, i, out, sizeof out) == 1 && strcmp(out, want[i]) == 0);
+    wm_free(&wm);
+
+    /* Up and Shift-Tab go back, wrapping; a click chooses a field */
+    p = wm_add(&wm, prompt_fields_new(640, 480, "t", fields, 5, 1));
+    press(&wm, SDLK_UP, 0);                                         /* from the first field back to the last */
+    press(&wm, SDLK_9, 0);
+    press(&wm, SDLK_RETURN, 0);
+    CHECK(prompt_field_result(p, 4, out, sizeof out) == 1 && strcmp(out, "9") == 0);
+    CHECK(prompt_field_result(p, 0, out, sizeof out) == 1 && strcmp(out, "76") == 0);
+    wm_free(&wm);
+
+    p = wm_add(&wm, prompt_fields_new(640, 480, "t", fields, 5, 1));
+    Rect c = chrome_content(p->rect);
+    int colw = (c.w - 24 - 12) / 2;
+    wm_mouse_down(&wm, NULL, c.x + 12 + colw + 12 + 5, c.y + 34 + 9);      /* the second field of the first row */
+    wm_mouse_up(&wm, NULL, c.x + 12 + colw + 12 + 5, c.y + 34 + 9);
+    press(&wm, SDLK_7, 0);
+    press(&wm, SDLK_TAB, MOD_SHIFT);                                /* back to the first */
+    press(&wm, SDLK_8, 0);
+    press(&wm, SDLK_RETURN, 0);
+    CHECK(prompt_field_result(p, 0, out, sizeof out) == 1 && strcmp(out, "8") == 0);
+    CHECK(prompt_field_result(p, 1, out, sizeof out) == 1 && strcmp(out, "7") == 0);
+    wm_free(&wm);
+
+    /* an empty field dims OK, as with the one-line prompt; Esc gives up */
+    p = wm_add(&wm, prompt_fields_new(640, 480, "t", (const PromptField[]){{"a", "", 3}}, 1, 1));
+    press(&wm, SDLK_RETURN, 0);
+    CHECK(prompt_field_result(p, 0, out, sizeof out) == 0);
+    press(&wm, SDLK_ESCAPE, 0);
+    CHECK(prompt_field_result(p, 0, out, sizeof out) == -1);
+    wm_free(&wm);
+
+    /* six fields are the most, and even six fit a 320x240 window */
+    const PromptField six[] = {{"a", "1", 3}, {"b", "2", 3}, {"c", "3", 3},
+                               {"d", "4", 3}, {"e", "5", 3}, {"f", "6", 3}};
+    CHECK(prompt_fields_new(640, 480, "t", six, 0, 1) == NULL);
+    CHECK(prompt_fields_new(640, 480, "t", NULL, 3, 1) == NULL);
+    CHECK(prompt_fields_new(640, 480, "t", six, PROMPT_MAX_FIELDS + 1, 1) == NULL);
+    p = wm_add(&wm, prompt_fields_new(320, 240, "t", six, 6, 1));
+    CHECK(p != NULL);
+    Fb small = {0};
+    CHECK(fb_resize(&small, 320, 240));
+    wm_draw(&wm, NULL, &small, rect_make(0, 20, 320, 220));
+    press(&wm, SDLK_RETURN, 0);
+    CHECK(prompt_field_result(p, 5, out, sizeof out) == 1 && strcmp(out, "6") == 0);
+    fb_free(&small);
+    wm_free(&wm);
+    CHECK(prompt_field_result(NULL, 0, out, sizeof out) == 0);
+    fb_free(&fb);
+}
+
 int main(void) {
     build_tree();
     test_listing();
@@ -637,6 +722,7 @@ int main(void) {
     test_alert();
     test_prompt();
     test_prompt2();
+    test_prompt_fields();
     remove_tree();
     return finish();
 }

@@ -8,6 +8,7 @@ void player_init(Player *p, SinkFn sink, void *ud) {
     memset(p, 0, sizeof *p);
     p->sink = sink;
     p->sink_ud = ud;
+    click_settings_init(&p->click);
     dispatcher_init(&p->disp, sink, ud);
 }
 
@@ -59,18 +60,18 @@ int player_play(Player *p, const Song *song, int allow_empty) {
     Schedule first, loop = {0};
     uint8_t *silenced = NULL;
     if (!schedule_build_range(song, p->start_tick, p->looping ? p->loop_end : -1, &first)) return 0;
-    if (p->metronome && !schedule_add_clicks(&first, song, p->start_tick, p->looping ? p->loop_end : horizon)) goto fail;
+    if (p->metronome && !schedule_add_clicks(&first, song, p->start_tick, p->looping ? p->loop_end : horizon, &p->click)) goto fail;
     int content = first.n;                                   /* the click counts: it makes an empty song playable */
     if (p->looping) {
         if (!schedule_build_range(song, p->loop_start, p->loop_end, &loop)) goto fail;
-        if (p->metronome && !schedule_add_clicks(&loop, song, p->loop_start, p->loop_end)) goto fail;
+        if (p->metronome && !schedule_add_clicks(&loop, song, p->loop_start, p->loop_end, &p->click)) goto fail;
         schedule_sort(&loop);
         content += loop.n;
     }
     if (content == 0 && !allow_empty) goto fail;
 
     p->pre_roll = 0.0;
-    if (!schedule_add_precount(&first, song, p->start_tick, p->precount_bars, &p->pre_roll)) goto fail;
+    if (!schedule_add_precount(&first, song, p->start_tick, p->precount_bars, &p->click, &p->pre_roll)) goto fail;
     schedule_shift(&first, p->pre_roll);
     schedule_sort(&first);
 

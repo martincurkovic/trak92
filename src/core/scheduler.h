@@ -19,9 +19,22 @@
 /* Seconds early to send. 0: C has no interpreter overhead to absorb. */
 #define DISPATCH_EARLY 0.0
 
-/* track: the song track a message comes from, or -1 for the click, which no mute silences. */
-typedef struct { double seconds; Event msg; int seq; int track; } Timed;
+/* track: the song track a message comes from, or -1 for the click, which no mute silences.
+ * accent: 1 on the click's first beat of a bar, so the beep can tell the two apart whatever notes the
+ * MIDI click was given. Nothing else uses it. */
+typedef struct { double seconds; Event msg; int seq; int track; int accent; } Timed;
 typedef struct { Timed *items; int n, cap; } Schedule;
+
+/* The MIDI click, as the Metronome dialog types it: a channel and a note and velocity for the first beat
+ * of a bar and for the others. Not song data, so it is not saved or undoable. */
+typedef struct {
+    int channel;                      /* 0-15 */
+    int accent_note, accent_velocity; /* the first beat of a bar */
+    int note, velocity;               /* the other beats */
+} ClickSettings;
+
+/* Cubase's Metronome defaults: channel 10, notes 76 / 77, velocities 112 / 72. */
+void click_settings_init(ClickSettings *c);
 
 /* Messages from start_tick on, in seconds relative to start_tick. 1 on success. */
 int  schedule_build(const Song *song, int start_tick, Schedule *out);
@@ -35,11 +48,14 @@ int  schedule_build(const Song *song, int start_tick, Schedule *out);
  * channel-mode messages. Notes are never chased. */
 int  schedule_build_range(const Song *song, int from_tick, int to_tick, Schedule *out);
 /* A count-in: `bars` bars of click (accent on each bar's first beat) ending at start_tick, at
- * the tempo in force there. The clicks have negative seconds; *pre_roll is their length. */
-int  schedule_add_precount(Schedule *s, const Song *song, int start_tick, int bars, double *pre_roll);
+ * the tempo in force there. The clicks have negative seconds; *pre_roll is their length.
+ * `click` is the Metronome setting, or NULL for the defaults. */
+int  schedule_add_precount(Schedule *s, const Song *song, int start_tick, int bars, const ClickSettings *click,
+                           double *pre_roll);
 void schedule_shift(Schedule *s, double seconds);   /* add to every item's time */
-/* Metronome: a click on every beat in [start_tick, end_tick), accented on bar 1. */
-int  schedule_add_clicks(Schedule *s, const Song *song, int start_tick, int end_tick);
+/* Metronome: a click on every beat in [start_tick, end_tick), accented on bar 1.
+ * `click` is the Metronome setting, or NULL for the defaults. */
+int  schedule_add_clicks(Schedule *s, const Song *song, int start_tick, int end_tick, const ClickSettings *click);
 void schedule_sort(Schedule *s);       /* stable, by seconds */
 void schedule_free(Schedule *s);
 

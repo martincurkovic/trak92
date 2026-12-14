@@ -18,7 +18,9 @@ _Static_assert(ARR_MOD_SHIFT == MOD_SHIFT && ARR_MOD_ALT == MOD_ALT, "Arrange re
 _Static_assert(REC_NEW == OD_NEW && REC_MERGE == OD_MERGE && REC_REPLACE == OD_REPLACE,
                "the UI's record modes and the engine's must agree");
 
-enum { PK_NONE, PK_TRACK_NAME, PK_PART_NAME, PK_CHANNEL, PK_REPEAT, PK_QUANTIZE, PK_BEEP };      /* what a prompt is asking */
+enum { PK_NONE, PK_TRACK_NAME, PK_PART_NAME, PK_CHANNEL, PK_REPEAT, PK_QUANTIZE, PK_BEEP, PK_METRONOME };      /* what a prompt is asking */
+
+#define PROMPT_TEXT 80                   /* what one prompt field can hold: room to spare */
 
 static void set_title(App *app, const char *path) {
     if (!path || !path[0]) { snprintf(app->title, sizeof app->title, "Untitled"); return; }
@@ -57,6 +59,7 @@ int app_init(App *app, const AppOptions *options) {
     app->new_velocity = 100;
     app->click_beep = 1;
     app->click_midi = 1;                                    /* until the platform offers a beep, the click is the MIDI one */
+    click_settings_init(&app->click);
     app->beep_accent_hz = 1500;
     app->beep_normal_hz = 1000;
     app->dont_quantize = 0;
@@ -130,6 +133,7 @@ int app_init(App *app, const AppOptions *options) {
     menu_add_separator(opt);
     menu_add(opt, "Record Arm", "R", A_ARM);
     menu_add(opt, "Metronome", "M", A_METRO);
+    menu_add(opt, "Metronome...", "", A_METRONOME_DIALOG);
     menu_add(opt, "Click: Beep", "", A_CLICK_BEEP);
     menu_add(opt, "Click: MIDI Note", "", A_CLICK_MIDI);
     menu_add(opt, "Beep Pitch...", "", A_BEEP_PITCH);
@@ -437,6 +441,7 @@ static void finish_recording(App *app, double end_position) {
 
 static void play(App *app) {
     app->player.metronome = app->metronome;
+    app->player.click = app->click;
     app->player.cycle = app->cycle;
     app->player.loop_start = app->left_loc;
     app->player.loop_end = app->right_loc;
@@ -787,20 +792,42 @@ static void beep_pitch_dialog(App *app) {
         app->prompt_kind = PK_BEEP;
 }
 
-static void apply_prompt(App *app, const char *text, const char *text2) {
+/* The book's Metronome box: the MIDI click's channel and its notes and velocities. The fields are laid out
+ * two to a row, the accent pair first. */
+static void metronome_dialog(App *app) {
+    char accent_note[4], accent_vel[4], note[4], vel[4], channel[4];
+    snprintf(accent_note, sizeof accent_note, "%d", app->click.accent_note);
+    snprintf(accent_vel, sizeof accent_vel, "%d", app->click.accent_velocity);
+    snprintf(note, sizeof note, "%d", app->click.note);
+    snprintf(vel, sizeof vel, "%d", app->click.velocity);
+    snprintf(channel, sizeof channel, "%d", app->click.channel + 1);
+    const PromptField fields[] = {
+        {"Accent note (0-127):", accent_note, 3},
+        {"Accent vel (1-127):", accent_vel, 3},
+        {"Other note (0-127):", note, 3},
+        {"Other vel (1-127):", vel, 3},
+        {"MIDI channel (1-16):", channel, 2},
+    };
+    app->editing_tempo = 0;
+    app->menubar.open = -1;
+    if (wm_add(&app->wm, prompt_fields_new(app->canvas_w, app->canvas_h, "Metronome", fields, 5, 1)))
+        app->prompt_kind = PK_METRONOME;
+}
+
+static void apply_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) {
     int track = app->prompt_track, part = app->prompt_part;
     switch (app->prompt_kind) {
     case PK_TRACK_NAME:
-        if (track < 0 || track >= app->song.ntracks || strcmp(app->song.tracks[track].name, text) == 0 || !begin_edit(app)) break;
-        snprintf(app->song.tracks[track].name, NAME_MAX_LEN, "%s", text);
+        if (track < 0 || track >= app->song.ntracks || strcmp(app->song.tracks[track].name, text[0]) == 0 || !begin_edit(app)) break;
+        snprintf(app->song.tracks[track].name, NAME_MAX_LEN, "%s", text[0]);
         break;
     case PK_PART_NAME:
         if (track < 0 || track >= app->song.ntracks || part < 0 || part >= app->song.tracks[track].nparts) break;
-        if (strcmp(app->song.tracks[track].parts[part].name, text) == 0 || !begin_edit(app)) break;
-        snprintf(app->song.tracks[track].parts[part].name, NAME_MAX_LEN, "%s", text);
+        if (strcmp(app->song.tracks[track].parts[part].name, text[0]) == 0 || !begin_edit(app)) break;
+        snprintf(app->song.tracks[track].parts[part].name, NAME_MAX_LEN, "%s", text[0]);
         break;
     case PK_CHANNEL: {
-        int channel = atoi(text);
+        int channel = atoi(text[0]);
         if (channel < 1) channel = 1;
         if (channel > 16) channel = 16;
         if (track < 0 || track >= app->song.ntracks || app->song.tracks[track].channel == channel - 1 || !begin_edit(app)) break;
@@ -808,7 +835,7 @@ static void apply_prompt(App *app, const char *text, const char *text2) {
         break;
     }
     case PK_BEEP: {
-        int accent = atoi(text), normal = atoi(text2);
+        int accent = atoi(text[0]), normal = atoi(text[1]);
         app->beep_accent_hz = accent < 100 ? 100 : accent > 8000 ? 8000 : accent;
         app->beep_normal_hz = normal < 100 ? 100 : normal > 8000 ? 8000 : normal;
         if (app->beep_pitch) app->beep_pitch(app->beep_ud, app->beep_accent_hz, app->beep_normal_hz);
@@ -818,8 +845,18 @@ static void apply_prompt(App *app, const char *text, const char *text2) {
         }
         break;
     }
+    case PK_METRONOME: {
+        int channel = atoi(text[4]), accent_note = atoi(text[0]), accent_vel = atoi(text[1]);
+        int note = atoi(text[2]), vel = atoi(text[3]);
+        app->click.channel = channel < 1 ? 0 : channel > 16 ? 15 : channel - 1;
+        app->click.accent_note = accent_note < 0 ? 0 : accent_note > 127 ? 127 : accent_note;
+        app->click.accent_velocity = accent_vel < 1 ? 1 : accent_vel > 127 ? 127 : accent_vel;
+        app->click.note = note < 0 ? 0 : note > 127 ? 127 : note;
+        app->click.velocity = vel < 1 ? 1 : vel > 127 ? 127 : vel;
+        break;
+    }
     case PK_QUANTIZE: {
-        int strength = atoi(text), dont = atoi(text2);
+        int strength = atoi(text[0]), dont = atoi(text[1]);
         if (strength < 0) strength = 0;
         if (strength > 100) strength = 100;
         if (dont < 0) dont = 0;
@@ -830,7 +867,7 @@ static void apply_prompt(App *app, const char *text, const char *text2) {
     }
     case PK_REPEAT: {
         PartRef refs[ARR_MAX_SEL + 1];
-        int n = selected_parts(app, refs, ARR_MAX_SEL + 1), copies = atoi(text);
+        int n = selected_parts(app, refs, ARR_MAX_SEL + 1), copies = atoi(text[0]);
         if (copies < 1) copies = 1;
         if (n == 0 || !begin_edit(app)) break;
         end_edit(app, arr_repeat_parts(&app->song, refs, n, copies) > 0);
@@ -1207,11 +1244,15 @@ static void pump(App *app) {
         answered(app, kind, button);
     }
     Panel *prompt = wm_find(&app->wm, PANEL_PROMPT);
-    char text[80], text2[80] = "";
-    int answer = prompt ? prompt2_result(prompt, text, sizeof text, text2, sizeof text2) : 0;
+    char text[PROMPT_MAX_FIELDS][PROMPT_TEXT];
+    int answer = prompt ? prompt_result(prompt, NULL, 0) : 0;
     if (answer) {
+        for (int i = 0; i < PROMPT_MAX_FIELDS; i++) {
+            text[i][0] = 0;
+            if (answer > 0) prompt_field_result(prompt, i, text[i], sizeof text[i]);
+        }
         wm_remove(&app->wm, prompt);
-        if (answer > 0) apply_prompt(app, text, text2);
+        if (answer > 0) apply_prompt(app, text);
         app->prompt_kind = PK_NONE;
     }
     Panel *dialog = wm_find(&app->wm, PANEL_FILE);
@@ -1309,6 +1350,7 @@ void app_action(App *app, int action) {
     case A_CLICK_BEEP: if (!app->beep_failed) { app->click_beep = !app->click_beep; apply_click(app); } break;
     case A_CLICK_MIDI: app->click_midi = !app->click_midi; apply_click(app); break;
     case A_BEEP_PITCH: beep_pitch_dialog(app); break;
+    case A_METRONOME_DIALOG: metronome_dialog(app); break;
     case A_STRENGTH_25: app->strength = 25; break;
     case A_STRENGTH_50: app->strength = 50; break;
     case A_STRENGTH_75: app->strength = 75; break;
