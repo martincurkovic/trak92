@@ -45,8 +45,17 @@ typedef struct {
     int channel;                 /* default for an empty track, 0-15 */
     int mute;
     int solo;                    /* while any track is soloed, only the soloed ones sound */
+    int drum;                    /* a Drum Track: what it plays goes through the song's drum map */
     Part *parts; int nparts, cparts;
 } Track;
+
+/* One drum sound. `in` is the pitch the notes of a Drum Track are stored with (and the row Drum Edit shows them
+ * in); what is sent is `out`, on `channel` (-1: the channel the note has). Changing `out` or `channel` re-aims the
+ * sound without touching a single note. `in` is unique within the map. */
+#define DRUM_MAP_MAX 64
+#define DRUM_NAME_MAX 24
+typedef struct { uint8_t in, out; int8_t channel; char name[DRUM_NAME_MAX]; } DrumSound;
+typedef struct { DrumSound sound[DRUM_MAP_MAX]; int n; } DrumMap;
 
 typedef struct { int tick; double bpm; } Tempo;
 
@@ -56,6 +65,7 @@ typedef struct {
     int ppqn;
     Track *tracks; int ntracks, ctracks;
     Tempo *tempos; int ntempos, ctempos;
+    DrumMap drum_map;            /* one for the song; empty (n == 0) until one is made */
 } Song;
 
 int  song_init(Song *s, int ppqn);          /* 1 on success */

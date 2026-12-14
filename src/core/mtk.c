@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "drummap.h"
 #include "fileio.h"
 #include "smf.h"
 
@@ -119,12 +120,24 @@ uint8_t *mtk_write(const Song *song, const MtkMarks *marks, size_t *size) {
     }
     end(&b, at);
 
+    if (song->drum_map.n > 0) {
+        at = begin(&b, "DRUM");
+        for (int i = 0; i < song->drum_map.n; i++) {
+            const DrumSound *d = &song->drum_map.sound[i];
+            put8(&b, d->in);
+            put8(&b, d->out);
+            put8(&b, d->channel);
+            put_string(&b, d->name);
+        }
+        end(&b, at);
+    }
+
     for (int t = 0; t < song->ntracks; t++) {
         const Track *track = &song->tracks[t];
         size_t trak = begin(&b, "TRAK");
         at = begin(&b, "TINF");
         put8(&b, track->channel);
-        put8(&b, (track->mute ? 1 : 0) | (track->solo ? 2 : 0));
+        put8(&b, (track->mute ? 1 : 0) | (track->solo ? 2 : 0) | (track->drum ? 4 : 0));
         put_string(&b, track->name);
         end(&b, at);
         for (int p = 0; p < track->nparts; p++) write_part(&b, &track->parts[p]);
@@ -240,6 +253,7 @@ static int read_track(Span in, Song *song, int *parts_left, const char **err) {
             track->channel = body.p[0];
             track->mute = body.p[1] & 1;
             track->solo = (body.p[1] >> 1) & 1;
+            track->drum = (body.p[1] >> 2) & 1;
             size_t pos = 2;
             if (!read_name(&body, &pos, track->name)) FAIL("truncated track name");
         } else if (is(tag, "PART")) {
@@ -258,6 +272,27 @@ static int read_tempos(Span body, Song *song, const char **err) {
         memcpy(&bpm, &bits, sizeof bpm);
         if (!in_ticks(tick) || !isfinite(bpm) || bpm < 1.0 || bpm > 1000.0) FAIL("a tempo is out of range");
         if (!song_add_tempo(song, tick, bpm)) FAIL("out of memory");
+    }
+    return 1;
+}
+
+static int read_drum_map(Span body, Song *song, const char **err) {
+    size_t pos = 0;
+    while (pos < body.n) {
+        if (body.n - pos < 4) FAIL("truncated drum map");
+        int in = body.p[pos], out = body.p[pos + 1], channel = (int8_t)body.p[pos + 2];
+        size_t len = body.p[pos + 3];
+        pos += 4;
+        if (len > body.n - pos) FAIL("truncated drum map");
+        char name[DRUM_NAME_MAX];
+        size_t keep = len < DRUM_NAME_MAX - 1 ? len : DRUM_NAME_MAX - 1;
+        memcpy(name, body.p + pos, keep);
+        name[keep] = 0;
+        pos += len;
+        if (in > 127 || out > 127 || channel < -1 || channel > 15) FAIL("a drum sound is out of range");
+        if (drum_map_find(&song->drum_map, in) >= 0) FAIL("two drum sounds share an input note");
+        if (song->drum_map.n >= DRUM_MAP_MAX) FAIL("too many drum sounds");
+        drum_map_add(&song->drum_map, in, out, channel, name);
     }
     return 1;
 }
@@ -307,10 +342,11 @@ int mtk_read(const uint8_t *data, size_t size, Song *out, MtkMarks *marks, const
                 else if (!song_init(&song, (int)ppqn)) { good = 0; *err = "out of memory"; }
                 else { song.ntempos = 0; have_song = 1; }       /* the file's tempos replace the default */
             }
-        } else if (!have_song && (is(tag, "TEMP") || is(tag, "TRAK"))) {
+        } else if (!have_song && (is(tag, "TEMP") || is(tag, "TRAK") || is(tag, "DRUM"))) {
             good = 0;
             *err = "the song header is missing";
         } else if (is(tag, "TEMP")) good = read_tempos(body, &song, err);
+        else if (is(tag, "DRUM")) good = read_drum_map(body, &song, err);
         else if (is(tag, "TRAK")) good = read_track(body, &song, &parts_left, err);
         else if (is(tag, "MARK")) good = read_marks(body, marks, err);
         if (!good) { ok = 0; break; }

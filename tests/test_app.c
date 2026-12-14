@@ -18,6 +18,8 @@
 #include "core/eventlist.h"
 #include "core/midiout.h"
 #include "editors.h"
+#include "core/drummap.h"
+#include "core/drums.h"
 #include "core/mtk.h"
 #include "core/smf.h"
 #include "dialogs.h"
@@ -1639,7 +1641,7 @@ static void test_drum_edit(void) {
     DrumEdit *d = p->data;
     Part *part = &app.song.tracks[3].parts[0];
     int rows[128];
-    int nrows = drumedit_rows(part, rows), has36 = 0, has46 = 0, row46 = -1;
+    int nrows = drumedit_rows(&app.song, 3, part, rows), has36 = 0, has46 = 0, row46 = -1;
     for (int i = 0; i < nrows; i++) { if (rows[i] == 36) has36 = 1; if (rows[i] == 46) { has46 = 1; row46 = i; } }
     CHECK(has36 && has46 && nrows >= 16);                              /* the core kit, even when the part is sparse */
     for (int i = 1; i < nrows; i++) CHECK(rows[i] > rows[i - 1]);      /* ascending */
@@ -3381,7 +3383,8 @@ static void test_live_mute_and_solo(void) {
     app_key(&app, SDLK_s, 0);
     app_draw(&app, &fb);
     Menu *st = &app.menubar.menus[7];
-    int solo_item = st->n - 1;
+    int solo_item = -1;
+    for (int i = 0; i < st->n; i++) if (st->items[i].action == A_SOLO) solo_item = i;
     CHECK(st->items[solo_item].action == A_SOLO && st->items[solo_item].checked);
     app_key(&app, SDLK_z, MOD_CMD);
     CHECK(!app.song.tracks[1].solo);
@@ -4093,6 +4096,217 @@ static void test_beep_settings(void) {
 }
 
 /* -- the Metronome dialog ---------------------------------------------------------------------------- */
+
+/* -- the drum map ---------------------------------------------------------------------------------------- */
+
+static int notes_with(const App *app, int track, int pitch) {
+    int n = 0;
+    for (int p = 0; p < app->song.tracks[track].nparts; p++)
+        for (int i = 0; i < app->song.tracks[track].parts[p].nnotes; i++)
+            n += app->song.tracks[track].parts[p].notes[i].pitch == pitch;
+    return n;
+}
+
+/* What the transport would send for `track`: the note-ons, as (pitch, channel) pairs counted. */
+static int sent(const App *app, int track, int pitch, int channel) {
+    TaggedEvent *ev;
+    int n, count = 0;
+    if (!song_events_tagged(&app->song, 0, &ev, &n)) return -1;
+    for (int i = 0; i < n; i++)
+        count += ev[i].track == track && (ev[i].e.b[0] & 0xF0) == 0x90 && ev[i].e.b[1] == pitch && (ev[i].e.b[0] & 15) == channel;
+    free(ev);
+    return count;
+}
+
+static void test_drum_map(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app.arrange.selected = 3;                                  /* the demo's Drums track */
+    app_draw(&app, &fb);
+
+    /* the commands exist; the sound commands wait for a Drum Edit in front */
+    CHECK(menu_item(&app, A_DRUM_TRACK) && menu_item(&app, A_DRUM_SOUND) && menu_item(&app, A_DRUM_NAME) && menu_item(&app, A_DRUM_STANDARD));
+    CHECK(menu_item(&app, A_DRUM_SOUND)->disabled && menu_item(&app, A_DRUM_NAME)->disabled && !menu_item(&app, A_DRUM_TRACK)->disabled);
+    CHECK(!app.song.tracks[3].drum && app.song.drum_map.n == 0 && !menu_item(&app, A_DRUM_TRACK)->checked);
+
+    /* Drum Track on: one undo step, the map starts as the standard kit, nothing stored changes */
+    int depth = app.history.npast, hits36 = notes_with(&app, 3, 36);
+    app_action(&app, A_DRUM_TRACK);
+    CHECK(app.song.tracks[3].drum && app.song.drum_map.n == DRUMS_COUNT && app.history.npast == depth + 1);
+    CHECK(strcmp(app.song.drum_map.sound[0].name, "Kick") == 0 && notes_with(&app, 3, 36) == hits36);
+    app_draw(&app, &fb);
+    CHECK(menu_item(&app, A_DRUM_TRACK)->checked);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(!app.song.tracks[3].drum && app.song.drum_map.n == 0);
+    app_key(&app, SDLK_z, MOD_CMD | MOD_SHIFT);
+    CHECK(app.song.tracks[3].drum && app.song.drum_map.n == DRUMS_COUNT);
+
+    /* Drum Edit lists the map's sounds in the map's order, named by the map */
+    app_open_drum_edit(&app, 3, 0);
+    Panel *p = wm_find(&app.wm, PANEL_DRUM);
+    CHECK(p != NULL);
+    app_draw(&app, &fb);
+    DrumEdit *d = p->data;
+    int rows[128], nrows = drumedit_rows(&app.song, 3, &app.song.tracks[3].parts[0], rows);
+    CHECK(nrows >= DRUMS_COUNT);
+    for (int i = 0; i < DRUMS_COUNT; i++) CHECK(rows[i] == DRUMS_FIRST + i);
+    d->sel_row = 2;                                            /* the snare, input note 38 */
+    app_draw(&app, &fb);
+    CHECK(drumedit_selected_pitch(&app, p) == 38);
+    CHECK(!menu_item(&app, A_DRUM_SOUND)->disabled && !menu_item(&app, A_DRUM_NAME)->disabled);
+    char buf[16];
+    CHECK(strcmp(drumedit_sound_name(&app.song, 3, 38, buf, sizeof buf), "Snare") == 0);
+    CHECK(strcmp(drumedit_sound_name(&app.song, 0, 38, buf, sizeof buf), "Snare") == 0);          /* an ordinary track: General MIDI names */
+
+    /* aim the snare at another note and channel: the stored notes do not change, what is sent does */
+    int snares = notes_with(&app, 3, 38);
+    CHECK(snares > 0 && sent(&app, 3, 38, 9) >= snares);
+    depth = app.history.npast;
+    app_action(&app, A_DRUM_SOUND);
+    CHECK(modal_kind(&app) == PANEL_PROMPT && app.prompt_kind != 0);
+    type(&app, "38"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "60"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "3");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == 0 && app.history.npast == depth + 1);
+    int snare = drum_map_find(&app.song.drum_map, 38);
+    CHECK(snare == 2 && app.song.drum_map.sound[snare].out == 60 && app.song.drum_map.sound[snare].channel == 2);
+    CHECK(notes_with(&app, 3, 38) == snares && sent(&app, 3, 60, 2) == snares && sent(&app, 3, 38, 9) == 0);
+    app_draw(&app, &fb);                                       /* the row says where the sound goes */
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.song.drum_map.sound[2].out == 38 && sent(&app, 3, 38, 9) == snares);
+    app_key(&app, SDLK_z, MOD_CMD | MOD_SHIFT);
+
+    /* a changed input note takes the notes with it; one that is taken is refused, with no undo step */
+    depth = app.history.npast;
+    app_action(&app, A_DRUM_SOUND);
+    type(&app, "99"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "60"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "3");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.history.npast == depth + 1 && notes_with(&app, 3, 38) == 0 && notes_with(&app, 3, 99) == snares);
+    CHECK(drum_map_find(&app.song.drum_map, 99) == 2 && drum_map_find(&app.song.drum_map, 38) == -1);
+    CHECK(sent(&app, 3, 60, 2) == snares);
+    app_draw(&app, &fb);
+    CHECK(drumedit_selected_pitch(&app, p) == 99);              /* the cursor stays on the sound */
+    depth = app.history.npast;
+    app_action(&app, A_DRUM_SOUND);
+    type(&app, "36"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "60"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "3");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == PANEL_ALERT && app.history.npast == depth && app.song.drum_map.sound[2].in == 99);
+    app_draw(&app, &fb);
+    answer_alert(&app, 0);
+    CHECK(modal_kind(&app) == 0 && notes_with(&app, 3, 99) == snares);
+    app_action(&app, A_DRUM_SOUND);                             /* Esc changes nothing */
+    type(&app, "1");
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(modal_kind(&app) == 0 && app.history.npast == depth);
+
+    /* a name */
+    app_action(&app, A_DRUM_NAME);
+    CHECK(modal_kind(&app) == PANEL_PROMPT);
+    type(&app, "Gong");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(strcmp(app.song.drum_map.sound[2].name, "Gong") == 0 && app.history.npast == depth + 1);
+    app_draw(&app, &fb);
+    CHECK(strcmp(drumedit_sound_name(&app.song, 3, 99, buf, sizeof buf), "Gong") == 0);
+
+    /* a double-click on a sound's name opens the sound; a single one only selects it */
+    app_draw(&app, &fb);
+    d->sel_row = 0;
+    click_panel(&app, p, 10, DRUM_HEADER_H + 2 * DRUM_ROW_H + 5);
+    CHECK(modal_kind(&app) == 0 && d->sel_row == 2);
+    click_panel(&app, p, 10, DRUM_HEADER_H + 2 * DRUM_ROW_H + 5);
+    CHECK(modal_kind(&app) == PANEL_PROMPT);
+    app_key(&app, SDLK_ESCAPE, 0);
+
+    /* the velocity of a hit: shown in the info line, typed in a box, one undo step; with no hit it is the velocity of new hits */
+    const Part *part = &app.song.tracks[3].parts[0];
+    int hit = -1;
+    for (int i = 0; i < part->nnotes; i++) if (part->notes[i].pitch == 99) hit = i;
+    CHECK(hit >= 0);
+    d->sel_row = 2;
+    d->sel_step = part->notes[hit].tick / d->step_ticks;
+    app_draw(&app, &fb);
+    Rect vf = d->vel_field;
+    CHECK(vf.w > 0);
+    depth = app.history.npast;
+    click_panel(&app, p, vf.x + vf.w / 2, vf.y + vf.h / 2);
+    CHECK(modal_kind(&app) == PANEL_PROMPT);
+    type(&app, "64");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[3].parts[0].notes[hit].velocity == 64 && app.history.npast == depth + 1);
+    click_panel(&app, p, vf.x + vf.w / 2, vf.y + vf.h / 2);       /* the same number: nothing to undo */
+    type(&app, "64");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.history.npast == depth + 1);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.song.tracks[3].parts[0].notes[hit].velocity != 64);
+    app_key(&app, SDLK_z, MOD_CMD | MOD_SHIFT);
+
+    d->sel_row = 5;                                            /* a place with no hit: the box sets the new-hit velocity */
+    d->sel_step = 3;
+    app_draw(&app, &fb);
+    depth = app.history.npast;
+    int existing = -1;
+    part = &app.song.tracks[3].parts[0];                       /* undo replaced the song: never keep a part pointer across one */
+    for (int i = 0; i < part->nnotes; i++) if (part->notes[i].pitch == rows[5] && part->notes[i].tick == 3 * d->step_ticks) existing = i;
+    CHECK(existing < 0);
+    vf = d->vel_field;
+    click_panel(&app, p, vf.x + vf.w / 2, vf.y + vf.h / 2);
+    type(&app, "77");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.new_velocity == 77 && app.history.npast == depth);
+    Rect content = chrome_content(p->rect);
+    Rect cell = drumedit_cell(d, &app.song.tracks[3].parts[0], content.w, 5, 3);
+    int before = app.song.tracks[3].parts[0].nnotes;
+    click_panel(&app, p, cell.x + cell.w / 2, cell.y + cell.h / 2);
+    CHECK(app.song.tracks[3].parts[0].nnotes == before + 1 && app.song.tracks[3].parts[0].notes[before].velocity == 77);
+    app_key(&app, SDLK_z, MOD_CMD);
+
+    /* Drum Track off asks which notes to keep; Cancel leaves it, Out Notes writes what the map sends, In Notes what was recorded */
+    app_action(&app, A_DRUM_TRACK);
+    CHECK(modal_kind(&app) == PANEL_ALERT);
+    app_draw(&app, &fb);
+    answer_alert(&app, 0);
+    CHECK(modal_kind(&app) == 0 && app.song.tracks[3].drum && count_kind(&app, PANEL_DRUM) == 1);
+    depth = app.history.npast;
+    app_action(&app, A_DRUM_TRACK);
+    app_draw(&app, &fb);
+    answer_alert(&app, 2);                                     /* Out Notes */
+    CHECK(!app.song.tracks[3].drum && notes_with(&app, 3, 99) == 0 && notes_with(&app, 3, 60) == snares);
+    CHECK(app.history.npast == depth + 1 && count_kind(&app, PANEL_DRUM) == 0);       /* the editor is closed, as for any structure change */
+    for (int i = 0; i < app.song.tracks[3].parts[0].nnotes; i++)
+        if (app.song.tracks[3].parts[0].notes[i].pitch == 60) CHECK(app.song.tracks[3].parts[0].notes[i].channel == 2);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.song.tracks[3].drum && notes_with(&app, 3, 99) == snares);
+    app.arrange.selected = 3;
+    app_action(&app, A_DRUM_TRACK);
+    app_draw(&app, &fb);
+    answer_alert(&app, 1);                                     /* In Notes */
+    CHECK(!app.song.tracks[3].drum && notes_with(&app, 3, 99) == snares);
+
+    /* the map is saved with the song, and the standard kit can be put back (one undo step) */
+    size_t size;
+    uint8_t *data = mtk_write(&app.song, NULL, &size);
+    Song back;
+    const char *err = NULL;
+    CHECK(data && mtk_read(data, size, &back, NULL, &err) && back.drum_map.n == app.song.drum_map.n);
+    CHECK(back.drum_map.sound[2].in == 99 && strcmp(back.drum_map.sound[2].name, "Gong") == 0 && back.drum_map.sound[2].channel == 2);
+    song_free(&back);
+    free(data);
+    depth = app.history.npast;
+    app_action(&app, A_DRUM_STANDARD);
+    CHECK(app.history.npast == depth + 1 && app.song.drum_map.n == DRUMS_COUNT && app.song.drum_map.sound[2].in == 38);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.song.drum_map.sound[2].in == 99);
+
+    fb_free(&fb);
+    app_close(&app);
+}
 
 static void test_metronome_dialog(void) {
     App app;
@@ -4832,6 +5046,7 @@ int main(int argc, char **argv) {
     if (WANT("tips")) { test_tooltips(); test_tooltip_timing(); }
     if (WANT("beep")) test_beep_settings();
     if (WANT("metronome")) test_metronome_dialog();
+    if (WANT("drummap")) test_drum_map();
     if (WANT("ends")) test_part_ends();
     if (WANT("resize")) test_editor_resize();
     if (WANT("height")) test_track_height();

@@ -566,6 +566,7 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         if (t->mute) p_fillr(p, rect_inflate(mute, -1, -1), ink);
 
         if (t->solo) p_text(p, COL_C + 4, y + (rh - 8) / 2, "S", ink, 1);   /* a soloed track shows an S where the note glyph is */
+        else if (t->drum) p_text(p, COL_C + 4, y + (rh - 8) / 2, "D", ink, 1);   /* and a Drum Track a D */
         else note_glyph(p, COL_C + 5, y + (rh - 10) / 2, ink);
         char label[NAME_MAX_LEN + 8], chn[8];
         snprintf(label, sizeof label, "%02d  %s", i + 1, t->name);

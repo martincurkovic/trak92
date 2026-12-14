@@ -178,3 +178,18 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
   extension. A song opened from a MIDI file has no path of its own (`App.origin` remembers the file, only to title the
   window and to propose a name and folder), so Save cannot overwrite the MIDI file with a lossy copy. Auto save writes
   `Backup.mtk`. Export MIDI File / Export Format 0 are copies, as before.
+- **The drum map is applied at playback and export, never to the stored notes.** The handbook keeps drum notes in 64
+  fixed internal slots and has the map translate in and out; that scheme exists only because of its own file format. Here
+  a Drum Track's notes keep the pitch they were recorded with, which *is* the sound's input note (so Key and List Edit
+  see ordinary notes), and `DrumMap` (in `Song`, so undo and `.mtk` carry it) says what to send: an output note and
+  a channel (-1: the note's own). `song_events_tagged` applies it to the messages of tracks with `Track.drum`, so a live
+  edit of the map is heard on the next play, and `smf.c` applies it when exporting, because a MIDI file has no map. Only note
+  off, note on and poly aftertouch are mapped (a controller whose number happens to equal a drum note is not). The
+  input note is unique per sound (`drum_map_find` relies on it, and `.mtk` rejects a file that breaks it); changing it
+  goes through `drum_retarget_input`, which moves the notes of every Drum Track so none is orphaned. Switching a track back
+  to a MIDI track asks, as the book does, whether to keep In or Out notes (`drum_track_to_midi`). A new Drum Track
+  seeds the map with the General MIDI kit, and editing a sound seeds it too, so the rows never collapse to one.
+  Drum Edit's rows are the map's order followed by any other pitch the part uses; on an ordinary track they are the
+  core kit and what is used. Per-hit velocity is the note's velocity (the book's fixed LV1-4 levels per sound are not
+  built): the info line edits it through a prompt, a new hit takes `App.new_velocity` (shared with Key Edit), and the
+  block's height shows it.

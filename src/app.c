@@ -10,6 +10,8 @@
 #include "core/recording.h"
 #include <sys/stat.h>
 
+#include "core/drummap.h"
+#include "core/drums.h"
 #include "core/mtk.h"
 #include "core/smf.h"
 #include "dialogs.h"
@@ -19,7 +21,8 @@ _Static_assert(ARR_MOD_SHIFT == MOD_SHIFT && ARR_MOD_ALT == MOD_ALT, "Arrange re
 _Static_assert(REC_NEW == OD_NEW && REC_MERGE == OD_MERGE && REC_REPLACE == OD_REPLACE,
                "the UI's record modes and the engine's must agree");
 
-enum { PK_NONE, PK_TRACK_NAME, PK_PART_NAME, PK_CHANNEL, PK_REPEAT, PK_QUANTIZE, PK_BEEP, PK_METRONOME };      /* what a prompt is asking */
+enum { PK_NONE, PK_TRACK_NAME, PK_PART_NAME, PK_CHANNEL, PK_REPEAT, PK_QUANTIZE, PK_BEEP, PK_METRONOME,
+       PK_DRUM_SOUND, PK_DRUM_NAME, PK_DRUM_VELOCITY };      /* what a prompt is asking */
 
 #define PROMPT_TEXT 80                   /* what one prompt field can hold: room to spare */
 
@@ -258,6 +261,11 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(st, "Delete Parts", "Del", A_DELETE_PARTS);
     menu_add_separator(st);
     menu_add(st, "Solo Track", "S", A_SOLO);
+    menu_add_separator(st);
+    menu_add(st, "Drum Track", "", A_DRUM_TRACK);
+    menu_add(st, "Drum Sound...", "", A_DRUM_SOUND);
+    menu_add(st, "Name Sound...", "", A_DRUM_NAME);
+    menu_add(st, "Standard Drum Map", "", A_DRUM_STANDARD);
 
     sync_recent_menu(app);
     app->tips.enabled = app->prefs.tips != 0;
@@ -439,6 +447,15 @@ static void sync_menus(App *app) {
     menubar_set_disabled(mb, A_SOLO, tracks == 0);
     menubar_set_disabled(mb, A_REVERT, app->path[0] == 0 || !app_dirty(app));
     menubar_set_checked(mb, A_SOLO, sel >= 0 && sel < tracks && app->song.tracks[sel].solo);
+    int drum_track = front && front->kind == PANEL_DRUM ? ((const DrumEdit *)front->data)->track : sel;
+    int drum_ok = drum_track >= 0 && drum_track < tracks;
+    int sound_ok = front && front->kind == PANEL_DRUM && drum_ok && app->song.tracks[drum_track].drum &&
+                   drumedit_selected_pitch(app, front) >= 0;
+    menubar_set_disabled(mb, A_DRUM_TRACK, !drum_ok);
+    menubar_set_checked(mb, A_DRUM_TRACK, drum_ok && app->song.tracks[drum_track].drum);
+    menubar_set_disabled(mb, A_DRUM_SOUND, !sound_ok);
+    menubar_set_disabled(mb, A_DRUM_NAME, !sound_ok);
+    menubar_set_disabled(mb, A_DRUM_STANDARD, tracks == 0);
     menubar_set_disabled(mb, A_UNDO, !history_can_undo(&app->history));
     menubar_set_disabled(mb, A_REDO, !history_can_redo(&app->history));
 }
@@ -935,6 +952,8 @@ static void preferences_dialog(App *app) {
                                      app->prefs.remember_zoom, app->prefs.autosave_minutes));
 }
 
+static void apply_drum_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]);
+
 static void apply_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) {
     int track = app->prompt_track, part = app->prompt_part;
     switch (app->prompt_kind) {
@@ -994,7 +1013,7 @@ static void apply_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEX
         end_edit(app, arr_repeat_parts(&app->song, refs, n, copies) > 0);
         break;
     }
-    default: break;
+    default: apply_drum_prompt(app, text); break;
     }
 }
 
@@ -1128,7 +1147,7 @@ static void button(App *app, int which) {
 
 /* -- files, and the questions that come with them --------------------------- */
 
-enum { ASK_NONE, ASK_UNSAVED, ASK_OVERWRITE, ASK_NOTICE, ASK_REVERT };
+enum { ASK_NONE, ASK_UNSAVED, ASK_OVERWRITE, ASK_NOTICE, ASK_REVERT, ASK_DRUM_OFF };
 enum { THEN_NONE, THEN_NEW, THEN_OPEN, THEN_QUIT };
 
 int app_dirty(const App *app) { return app->history.edits != app->saved_edits; }
@@ -1150,6 +1169,145 @@ static void notice(App *app, const char *what, const char *path, const char *why
     snprintf(message, sizeof message, "Could not %s \"%s\": %s.", what, base_name(path), why ? why : "unknown error");
     static const char *const ok[] = {"OK"};
     ask(app, ASK_NOTICE, message, 1, ok, 0, 0);
+}
+
+static void tell(App *app, const char *message) {
+    static const char *const ok[] = {"OK"};
+    ask(app, ASK_NOTICE, message, 1, ok, 0, 0);
+}
+
+/* -- the drum map ------------------------------------------------------------ */
+
+/* The track the drum commands are about: the one in the front Drum Edit, else the selected track. */
+static int drum_target(App *app) {
+    Panel *front = wm_top(&app->wm);
+    int track = front && front->kind == PANEL_DRUM ? ((const DrumEdit *)front->data)->track : app->arrange.selected;
+    return track >= 0 && track < app->song.ntracks ? track : -1;
+}
+
+static void toggle_drum_track(App *app) {
+    int track = drum_target(app);
+    if (track < 0) return;
+    Track *t = &app->song.tracks[track];
+    if (!t->drum) {                                          /* it becomes a Drum Track: the notes stay, the map starts as the kit */
+        if (!begin_edit(app)) return;
+        t->drum = 1;
+        if (app->song.drum_map.n == 0) drum_map_standard(&app->song.drum_map);
+        return;
+    }
+    app->prompt_track = track;                               /* back to a MIDI track: the book asks which notes the parts keep */
+    static const char *const labels[] = {"Cancel", "In Notes", "Out Notes"};
+    ask(app, ASK_DRUM_OFF, "Turn this Drum Track into a MIDI track. Should its parts keep the notes they were recorded with, "
+        "or the notes the drum map sends?", 3, labels, 2, 0);
+}
+
+static int clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+/* The sound for input note `pitch`, made if the map has none yet (and the map made, from the standard kit, if it
+ * is empty). -1 if the map is full. Call after begin_edit: it changes the song. */
+static int ensure_sound(App *app, int pitch) {
+    DrumMap *m = &app->song.drum_map;
+    if (m->n == 0) drum_map_standard(m);
+    int i = drum_map_find(m, pitch);
+    if (i >= 0) return i;
+    char buf[16];
+    return drum_map_add(m, pitch, pitch, -1, drums_name_for(pitch, buf, sizeof buf));
+}
+
+void app_drum_sound_prompt(App *app, int track, int pitch) {
+    if (track < 0 || track >= app->song.ntracks || !app->song.tracks[track].drum || pitch < 0 || pitch > 127) return;
+    int i = drum_map_find(&app->song.drum_map, pitch);
+    char in[8], out[8], chn[8];
+    snprintf(in, sizeof in, "%d", pitch);
+    snprintf(out, sizeof out, "%d", i >= 0 ? app->song.drum_map.sound[i].out : pitch);
+    snprintf(chn, sizeof chn, "%d", i >= 0 ? app->song.drum_map.sound[i].channel + 1 : 0);
+    const PromptField fields[] = {
+        {"Input note (0-127):", in, 3},
+        {"Output note (0-127):", out, 3},
+        {"Channel (1-16, 0 = as recorded):", chn, 2},
+    };
+    app->editing_tempo = 0;
+    app->menubar.open = -1;
+    app->prompt_track = track;
+    app->prompt_pitch = pitch;
+    if (wm_add(&app->wm, prompt_fields_new(app->canvas_w, app->canvas_h, "Drum Sound", fields, 3, 1)))
+        app->prompt_kind = PK_DRUM_SOUND;
+}
+
+static void name_drum_sound(App *app) {
+    Panel *front = wm_top(&app->wm);
+    int pitch = drumedit_selected_pitch(app, front), track = drum_target(app);
+    if (pitch < 0 || track < 0 || !app->song.tracks[track].drum) return;
+    char buf[16];
+    int i = drum_map_find(&app->song.drum_map, pitch);
+    app->prompt_track = track;
+    app->prompt_pitch = pitch;
+    ask_text(app, PK_DRUM_NAME, "Name Sound", "Sound name:",
+             i >= 0 ? app->song.drum_map.sound[i].name : drums_name_for(pitch, buf, sizeof buf), DRUM_NAME_MAX - 1, 0);
+}
+
+void app_drum_velocity_prompt(App *app, int track, int part, int pitch, int tick) {
+    if (track < 0 || track >= app->song.ntracks || part < 0 || part >= app->song.tracks[track].nparts) return;
+    const Part *p = &app->song.tracks[track].parts[part];
+    int vel = app->new_velocity;
+    for (int i = 0; i < p->nnotes; i++) if (p->notes[i].pitch == pitch && p->notes[i].tick == tick) vel = p->notes[i].velocity;
+    char text[8];
+    snprintf(text, sizeof text, "%d", vel);
+    app->prompt_track = track;
+    app->prompt_part = part;
+    app->prompt_pitch = pitch;
+    app->prompt_tick = tick;
+    ask_text(app, PK_DRUM_VELOCITY, "Velocity", "Velocity (1-127):", text, 3, 1);
+}
+
+static void standard_drum_map(App *app) {
+    if (app->song.ntracks == 0 || !begin_edit(app)) return;
+    drum_map_standard(&app->song.drum_map);
+}
+
+/* Apply the answers of the drum prompts. Everything that can be refused is checked before the song is touched, so a
+ * refusal leaves no half-made change and no undo step. */
+static void apply_drum_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) {
+    int track = app->prompt_track, pitch = app->prompt_pitch;
+    if (track < 0 || track >= app->song.ntracks) return;
+    Song *song = &app->song;
+    switch (app->prompt_kind) {
+    case PK_DRUM_SOUND: {
+        if (!song->tracks[track].drum) return;
+        int in = clamp(atoi(text[0]), 0, 127), out = clamp(atoi(text[1]), 0, 127);
+        int chn = atoi(text[2]);
+        chn = chn < 1 ? -1 : chn > 16 ? 15 : chn - 1;
+        int have = drum_map_find(&song->drum_map, pitch);
+        int other = in != pitch ? drum_map_find(&song->drum_map, in) : -1;
+        if (other >= 0) { tell(app, "Another drum sound already has that input note."); return; }
+        if (have < 0 && song->drum_map.n >= DRUM_MAP_MAX && song->drum_map.n > 0) { tell(app, "The drum map is full."); return; }
+        if (!begin_edit(app)) return;
+        int i = ensure_sound(app, pitch);
+        if (i >= 0 && in != pitch) drum_retarget_input(song, i, in);
+        if (i >= 0) drum_map_aim(&song->drum_map, i, out, chn);
+        break;
+    }
+    case PK_DRUM_NAME: {
+        if (!song->tracks[track].drum) return;
+        if (drum_map_find(&song->drum_map, pitch) < 0 && song->drum_map.n >= DRUM_MAP_MAX) { tell(app, "The drum map is full."); return; }
+        if (!begin_edit(app)) return;
+        int i = ensure_sound(app, pitch);
+        if (i >= 0) drum_map_name(&song->drum_map, i, text[0]);
+        break;
+    }
+    case PK_DRUM_VELOCITY: {
+        int vel = clamp(atoi(text[0]), 1, 127), part = app->prompt_part, tick = app->prompt_tick;
+        if (part < 0 || part >= song->tracks[track].nparts) return;
+        Part *p = &song->tracks[track].parts[part];
+        int hit = -1;
+        for (int i = 0; i < p->nnotes; i++) if (p->notes[i].pitch == pitch && p->notes[i].tick == tick) hit = i;
+        if (hit < 0) { app->new_velocity = vel; return; }          /* no hit there: the number is for new hits, a setting */
+        if (p->notes[hit].velocity == vel || !begin_edit(app)) return;
+        p->notes[hit].velocity = (uint8_t)vel;
+        break;
+    }
+    default: break;
+    }
 }
 
 /* Where a dialog starts: the folder of the current file, else the home folder. */
@@ -1335,6 +1493,10 @@ static void answered(App *app, int kind, int button) {
         else if (button == 1) app->then = THEN_NONE;                                                          /* Cancel */
         else save(app);                                                                                       /* Save */
         break;
+    case ASK_DRUM_OFF:
+        if (button != 0 && app->prompt_track >= 0 && app->prompt_track < app->song.ntracks && begin_edit(app))
+            end_edit(app, drum_track_to_midi(&app->song, app->prompt_track, button == 2));
+        break;
     case ASK_REVERT:
         if (button == 1) {
             char path[1024];
@@ -1467,6 +1629,14 @@ void app_action(App *app, int action) {
     case A_GOTO_LEFT: if (!app->recording) seek(app, app->left_loc); break;
     case A_GOTO_RIGHT: if (!app->recording) seek(app, app->right_loc); break;
     case A_SOLO: toggle_solo(app, app->arrange.selected); break;
+    case A_DRUM_TRACK: toggle_drum_track(app); break;
+    case A_DRUM_SOUND: {
+        int pitch = drumedit_selected_pitch(app, wm_top(&app->wm)), track = drum_target(app);
+        if (pitch >= 0 && track >= 0) app_drum_sound_prompt(app, track, pitch);
+        break;
+    }
+    case A_DRUM_NAME: name_drum_sound(app); break;
+    case A_DRUM_STANDARD: standard_drum_map(app); break;
     case A_CUT: case A_COPY: case A_PASTE: case A_SELECT_ALL: {
         Panel *top = wm_top(&app->wm);
         if (top && top->kind == PANEL_KEY) {                 /* in Key Edit the Edit commands are about notes */

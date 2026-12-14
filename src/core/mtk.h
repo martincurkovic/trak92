@@ -8,8 +8,10 @@
  *
  *   SONG    u32 ppqn
  *   TEMP    (u32 tick, f64 bpm as its 8 IEEE bytes) ...   the tempo map
+ *   DRUM    (u8 input note, u8 output note, i8 channel or -1, u8 name length, name) ...   the drum map, in order;
+ *           left out when the map is empty. Input notes are unique.
  *   TRAK    one per track, in order:
- *     TINF    u8 channel, u8 flags (1 mute, 2 solo), u8 name length, name
+ *     TINF    u8 channel, u8 flags (1 mute, 2 solo, 4 Drum Track), u8 name length, name
  *     PART    one per part, in order:
  *       PINF    i32 start, i32 length, i32 loop_len, u8 flags (1 mute), u8 name length, name
  *       NOTE    (i32 tick, i32 length, u8 pitch, u8 velocity, u8 channel) ...

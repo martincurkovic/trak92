@@ -10,10 +10,8 @@ reference only: describe what Cubase does, write our own code.
 
 ## Next up (suggested, in this order)
 
-1. **Drum Map** and Drum Edit's info line / per-hit velocity. **M**. Decided: the map is stored in the `.mtk` file (a
-   new chunk, see NOTES.md), notes keep the pitches they were recorded with and the map is applied at playback, and a
-   track has a **Drum** flag (stored in its `TINF`) that says it goes through the map.
-2. Then the bigger ones: tempo and time-signature changes over time, punch in / out, Inspector play parameters.
+1. The bigger ones: tempo and time-signature changes over time, punch in / out, Inspector play parameters (non-destructive
+   play parameters would now be a new chunk in the .mtk, like the drum map). Drum step input fits with Key Edit's.
 
 ## Suggested order (history)
 
@@ -52,6 +50,8 @@ reference only: describe what Cubase does, write our own code.
 - [x] **Our own song format, `.mtk`** (chunked, versioned, forward-compatible, tested against corrupted files): Save and
   Auto save write it, Open reads it or a MIDI file by content, and Export MIDI File / Export Format 0 write SMF. It
   holds loops, part / track mute and solo, and the locators and cue points
+- [x] The drum map and Drum Tracks (Drum Edit shows the map's sounds, names and where they go), and Drum Edit's info line
+  with per-hit velocity; see the List and Drum Edit section
 
 ## Transport and recording
 
@@ -155,9 +155,14 @@ reference only: describe what Cubase does, write our own code.
   event types it should know: controller, pitch bend, channel / poly pressure, program
   change, text, mute and stop events ["The event list"]. **M**
 - [ ] List Edit: wheel scrolling, shift-select. **S**
-- [ ] **Drum Map** [11.5]: per-sound input note, output note, channel and name, saved
-  with the song; **step input**; convert between maps. **M** / **L**
-- [ ] Drum Edit: **Info line** (position, velocity), per-hit velocity. **S**
+- [x] **Drum Map** [11.5]: per-sound input note, output note, channel and name, saved with the song (.mtk); a Drum
+  Track flag; the map applied at play and export; converting a Drum Track back to MIDI (In / Out notes).
+  - [ ] **Step input** from the keyboard (play a drum, it is entered and the cursor advances), and MIDI-in
+    assignment of a sound's notes (the book's MIDI In / Ear icons). **M**
+  - [ ] Per-sound quantize, the four fixed levels (LV1-4) per sound, reordering sounds by dragging, saving and
+    loading a drum map on its own (a `.drm`-like file), more than one map. **S** each
+- [x] Drum Edit: **info line** (sound, position, velocity) and per-hit velocity (typed in the info line; shown as the
+  height of the hit).
 
 ## Files and housekeeping ["Data Management"]
 

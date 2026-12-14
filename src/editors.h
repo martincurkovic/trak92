@@ -75,19 +75,28 @@ void keyedit_select_all(struct App *app, Panel *p);
 
 /* -- Drum Edit --------------------------------------------------------------- */
 
-#define DRUM_LABEL_W 132
+#define DRUM_LABEL_W 176
 #define DRUM_ROW_H 18
-#define DRUM_HEADER_H 18
+#define DRUM_INFO_H 18               /* the info line along the top */
+#define DRUM_HEADER_H (DRUM_INFO_H + 18)   /* the info line and the column heads: the grid starts below */
 
 typedef struct {
     int track, part;
     int step_ticks;
     int sel_row, sel_step;
     int first_row;
+    Rect vel_field;              /* the velocity in the info line, which a click edits (panel-local; empty if none) */
+    int last_label_row;          /* a click on a sound's name, for the double-click that edits the sound */
+    double last_label_time;
 } DrumEdit;
 
-/* The sound rows: the core kit plus anything else the part already uses, ascending. */
-int  drumedit_rows(const Part *p, int out[128]);
+/* The sound rows, as the input notes they stand for. On a Drum Track with a drum map: the map's sounds in its
+ * order, then any other pitch the part uses. Otherwise the core kit plus whatever the part uses, ascending. */
+int  drumedit_rows(const Song *song, int track, const Part *p, int out[128]);
+/* The name a sound goes by: the drum map's (on a Drum Track), else the General MIDI drum name. */
+const char *drumedit_sound_name(const Song *song, int track, int pitch, char *buf, int size);
+/* The input note of the row the front Drum Edit has selected, or -1. */
+int  drumedit_selected_pitch(const struct App *app, const Panel *p);
 Rect drumedit_cell(const DrumEdit *d, const Part *p, int content_w, int row, int step);
 
 /* -- List Edit --------------------------------------------------------------- */

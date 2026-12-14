@@ -1,5 +1,6 @@
 #include "smf.h"
 
+#include "drummap.h"
 #include "fileio.h"
 
 #include <limits.h>
@@ -328,8 +329,9 @@ static int olist_reserve(OList *l, int extra) {
     return 1;
 }
 
-/* Append every part of `track` as absolute-time messages. 0 on out-of-memory. */
-static int collect_track(OList *l, const Track *track) {
+/* Append every part of `track` as absolute-time messages. A Drum Track is written as what it plays: its notes go
+ * through the drum map, because a MIDI file has no map to apply later. 0 on out-of-memory. */
+static int collect_track(OList *l, const Song *song, const Track *track) {
     for (int p = 0; p < track->nparts; p++) {
         Event *msgs;
         int n;
@@ -338,6 +340,7 @@ static int collect_track(OList *l, const Track *track) {
         for (int m = 0; m < n; m++, l->n++) {
             l->v[l->n].e = msgs[m];
             l->v[l->n].e.tick = track->parts[p].start + msgs[m].tick;
+            if (track->drum) drum_map_apply(&song->drum_map, &l->v[l->n].e);
             l->v[l->n].seq = l->n;
             l->v[l->n].tempo = 0;
         }
@@ -377,7 +380,7 @@ static uint8_t *write_song(const Song *song, size_t *size, int format0) {
             all.v[all.n].tempo = i + 1;
         }
         for (int t = 0; t < song->ntracks; t++)
-            if (!collect_track(&all, &song->tracks[t])) { free(all.v); free(out.p); return NULL; }
+            if (!collect_track(&all, song, &song->tracks[t])) { free(all.v); free(out.p); return NULL; }
         put_ordered(&body, all.v, all.n, song);
         free(all.v);
         put(&body, "\x00\xff\x2f\x00", 4);
@@ -414,7 +417,7 @@ static uint8_t *write_song(const Song *song, size_t *size, int format0) {
         /* Merge every part into one time-ordered stream (stable, so a part's own
          * offs-before-ons order survives). */
         OList merged = {0};
-        if (!collect_track(&merged, track)) { free(merged.v); out.bad = 1; break; }
+        if (!collect_track(&merged, song, track)) { free(merged.v); out.bad = 1; break; }
         put_ordered(&body, merged.v, merged.n, song);
         free(merged.v);
         put(&body, "\x00\xff\x2f\x00", 4);

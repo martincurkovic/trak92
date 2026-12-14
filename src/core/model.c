@@ -1,5 +1,7 @@
 #include "model.h"
 
+#include "drummap.h"
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -72,6 +74,7 @@ int part_clone(Part *dst, const Part *src) {
 int song_clone(Song *dst, const Song *src) {
     memset(dst, 0, sizeof *dst);
     dst->ppqn = src->ppqn;
+    dst->drum_map = src->drum_map;
     if (src->ntempos) {
         dst->tempos = malloc((size_t)src->ntempos * sizeof *dst->tempos);
         if (!dst->tempos) return 0;
@@ -300,6 +303,7 @@ int song_events_tagged(const Song *s, int audible_only, TaggedEvent **out, int *
                 items[k].track = i;
                 items[k].e = msgs[m];
                 items[k].e.tick = items[k].tick;
+                if (s->tracks[i].drum) drum_map_apply(&s->drum_map, &items[k].e);     /* what a Drum Track plays, not what it stores */
             }
             free(msgs);
         }

@@ -242,18 +242,33 @@ plays).
   Esc or a click elsewhere gives up). It applies to every selected note; Pitch only when exactly one is selected.
   With nothing selected the Vel field reads "New Vel" and sets the velocity of the notes you draw (default 100).
 
+**The drum map and Drum Tracks** (the handbook's chapter 11.5). **Structure > Drum Track** marks the selected track (a
+**D** in the track list's C column) as a Drum Track, and its parts play through the song's *drum map*: a list of
+sounds, each with an **input note** (the pitch the track's notes are stored with, and the sound's row in Drum Edit), an
+**output note** and **channel** (what is actually sent; the channel may be "as recorded"), and a **name**. So a kit can
+be moved to another instrument by changing the output notes alone, and the recorded notes are never touched. A sound's
+row shows where it goes (`>62 ch3`) when that is not where it was recorded. In Drum Edit, double-click a sound's name,
+or use **Structure > Drum Sound...**, to set its three numbers, and **Name Sound...** to name it; a new Drum Track starts
+with the standard General MIDI kit, which **Standard Drum Map** puts back. Changing a sound's *input* note moves the
+notes that used it on every Drum Track, so none are orphaned; two sounds cannot share an input note. Switching Drum
+Track off asks whether the parts should keep the notes they were recorded with (**In Notes**) or the notes the map
+sends (**Out Notes**); a saved or exported MIDI file always has what the track plays, since a MIDI file has no map.
+The map and the flag are saved in the .mtk song. One map per song, as in Cubase. (Not yet: step input from the
+keyboard, per-sound quantize, the book's four fixed levels per sound, reordering sounds.)
+
 **Editors** (View menu, or double-click a part for Key Edit; every edit is one undo step):
 
 | Editor | How |
 |---|---|
 | Key Edit | described above |
-| Drum Edit (Cmd+D) | click a cell to toggle a hit; arrows move the cursor, Space/Return toggles. One row per drum sound, one column per sixteenth; the core kit is always shown |
+| Drum Edit (Cmd+D) | click a cell to toggle a hit; arrows move the cursor, Space/Return toggles. One row per drum sound, one column per step; the core kit is always shown, or on a Drum Track the sounds of the drum map. The info line shows the sound, the position and the velocity of the hit at the cursor (click the velocity to type one); a hit's block is as tall as its velocity |
 | List Edit (Cmd+L) | arrows move, a digit starts editing the column (Return commits, Esc cancels), Delete removes the row, - / + nudge it one grid step |
 
 ## Layout
 
     src/core/        THE ENGINE. No SDL, no UI includes.
       model.c          Song / Track / Part / Note / Event, tempo map
+      drummap.c        the drum map: input / output notes, channel, name; applied at play and export
       smf.c            Standard MIDI File read + write (bounds-checked)
       mtk.c            the song format (.mtk): chunked, versioned, bounds-checked; opens either kind by content
       fileio.c         read a whole file, replace one atomically

@@ -7,7 +7,9 @@
 #include <string.h>
 
 #include "app.h"
+#include "core/drummap.h"
 #include "core/drums.h"
+#include "core/scheduler.h"          /* clock_now, for double-click timing */
 #include "core/editing.h"
 #include "editors.h"
 #include "tip_text.h"
@@ -22,13 +24,34 @@ static Part *part_of(App *app, const DrumEdit *d) {
     return &t->parts[d->part];
 }
 
-int drumedit_rows(const Part *p, int out[128]) {
-    char used[128] = {0};
+static int is_drum_track(const Song *song, int track) { return track >= 0 && track < song->ntracks && song->tracks[track].drum; }
+
+int drumedit_rows(const Song *song, int track, const Part *p, int out[128]) {
+    char used[128] = {0}, placed[128] = {0};
+    int n = 0, mapped = is_drum_track(song, track) && song->drum_map.n > 0;
+    if (mapped)
+        for (int i = 0; i < song->drum_map.n; i++) { out[n++] = song->drum_map.sound[i].in; placed[song->drum_map.sound[i].in] = 1; }
     for (int i = 0; i < p->nnotes; i++) used[p->notes[i].pitch & 127] = 1;
-    for (int i = 0; i < DRUMS_COUNT; i++) used[DRUMS_FIRST + i] = 1;
-    int n = 0;
-    for (int pitch = 0; pitch < 128; pitch++) if (used[pitch]) out[n++] = pitch;
+    if (!mapped) for (int i = 0; i < DRUMS_COUNT; i++) used[DRUMS_FIRST + i] = 1;
+    for (int pitch = 0; pitch < 128; pitch++) if (used[pitch] && !placed[pitch]) out[n++] = pitch;
     return n;
+}
+
+const char *drumedit_sound_name(const Song *song, int track, int pitch, char *buf, int size) {
+    if (is_drum_track(song, track)) {
+        int i = drum_map_find(&song->drum_map, pitch);
+        if (i >= 0 && song->drum_map.sound[i].name[0]) return song->drum_map.sound[i].name;
+    }
+    return drums_name_for(pitch, buf, size);
+}
+
+int drumedit_selected_pitch(const App *app, const Panel *p) {
+    if (!p || p->kind != PANEL_DRUM) return -1;
+    const DrumEdit *d = p->data;
+    const Part *part = part_of((App *)app, d);
+    if (!part) return -1;
+    int rows[128], n = drumedit_rows(&app->song, d->track, part, rows);
+    return d->sel_row >= 0 && d->sel_row < n ? rows[d->sel_row] : -1;
 }
 
 static int channel_of(const Part *p) { return p->nnotes ? p->notes[0].channel : 9; }
@@ -49,6 +72,12 @@ Rect drumedit_cell(const DrumEdit *d, const Part *p, int content_w, int row, int
     return rect_make(DRUM_LABEL_W + step * sw, DRUM_HEADER_H + (row - d->first_row) * DRUM_ROW_H, sw, DRUM_ROW_H);
 }
 
+static int find_hit(const Part *part, int pitch, int tick) {
+    for (int i = 0; i < part->nnotes; i++)
+        if (part->notes[i].pitch == pitch && part->notes[i].tick == tick) return i;
+    return -1;
+}
+
 static int valid(const Panel *p, const void *vapp) { return part_of((App *)vapp, p->data) != NULL; }
 
 /* The columns follow the Snap value, kept between an eighth of a beat and two beats so the
@@ -57,6 +86,27 @@ static void follow_snap(const App *app, DrumEdit *d) {
     int ppqn = app->song.ppqn, step = app_snap_ticks(app);
     int lo = ppqn / 8 > 0 ? ppqn / 8 : 1, hi = ppqn * 2;
     d->step_ticks = step < lo ? lo : step > hi ? hi : step;
+}
+
+/* The info line: the sound at the cursor, where in the song, and the velocity of the hit there. With no hit the
+ * velocity is the one a new hit will get; either way a click on it asks for a number. */
+static void draw_info(App *app, DrumEdit *d, const Part *part, Pen *pen, int w, const int *rows, int nrows) {
+    pen_fill(pen, 0, 0, w, DRUM_INFO_H, FACE);
+    pen_hline(pen, 0, DRUM_INFO_H - 1, w, BLACK);
+    d->vel_field = rect_make(0, 0, 0, 0);
+    if (d->sel_row < 0 || d->sel_row >= nrows) return;
+    int pitch = rows[d->sel_row], tick = d->sel_step * d->step_ticks;
+    int hit = find_hit(part, pitch, tick), at = part->start + tick, bar = app->song.ppqn * 4;
+    char buf[16], line[96];
+    snprintf(line, sizeof line, "%d  %s    Pos %d.%d.%d", pitch, drumedit_sound_name(&app->song, d->track, pitch, buf, sizeof buf),
+             at / bar + 1, at % bar / app->song.ppqn + 1, at % app->song.ppqn);
+    pen_text(pen, 6, 4, line, BLACK, 1);
+    char value[24];
+    snprintf(value, sizeof value, "%s %d", hit >= 0 ? "Vel" : "New Vel", hit >= 0 ? part->notes[hit].velocity : app->new_velocity);
+    int x = 6 + text_width(line, 1) + 18;
+    d->vel_field = rect_make(x - 3, 1, text_width(value, 1) + 6, DRUM_INFO_H - 3);
+    pen_tip(pen, d->vel_field, tip_text(hit >= 0 ? TIP_DRUM_VELOCITY : TIP_DRUM_NEWVEL));
+    pen_text(pen, x, 4, value, BLACK, 1);
 }
 
 static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
@@ -74,21 +124,22 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
     pen_tip(pen, rect_make(0, DRUM_HEADER_H, DRUM_LABEL_W, h - DRUM_HEADER_H), tip_text(TIP_DRUM_LABELS));
 
     int rows[128];
-    int nrows = drumedit_rows(part, rows);
+    int nrows = drumedit_rows(&app->song, d->track, part, rows);
     int visible = visible_rows(h);
     if (d->sel_row >= nrows) d->sel_row = nrows - 1;
     if (d->sel_row < d->first_row) d->first_row = d->sel_row;
     if (d->sel_row >= d->first_row + visible) d->first_row = d->sel_row - visible + 1;
     d->first_row = imax(0, imin(d->first_row, imax(0, nrows - visible)));
 
-    pen_fill(pen, 0, 0, w, DRUM_HEADER_H, FACE);
-    pen_text(pen, 6, 5, "SOUND", BLACK, 1);
+    pen_fill(pen, 0, DRUM_INFO_H, w, DRUM_HEADER_H - DRUM_INFO_H, FACE);
+    pen_text(pen, 6, DRUM_INFO_H + 4, "SOUND", BLACK, 1);
     pen_hline(pen, 0, DRUM_HEADER_H - 1, w, BLACK);
     for (int step = 0; step < steps; step += 16) {               /* bar numbers, one per sixteen steps */
         char n[8];
         snprintf(n, sizeof n, "%d", step / 16 + 1);
-        pen_text_small(pen, DRUM_LABEL_W + step * sw + 2, 5, n, BLACK);
+        pen_text_small(pen, DRUM_LABEL_W + step * sw + 2, DRUM_INFO_H + 5, n, BLACK);
     }
+    draw_info(app, d, part, pen, w, rows, nrows);
     pen_vline(pen, DRUM_LABEL_W, 0, h, BLACK);
 
     for (int pos = 0; pos < visible; pos++) {
@@ -96,9 +147,19 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
         pen_hline(pen, 0, y + DRUM_ROW_H - 1, w, BLACK);
         int index = d->first_row + pos;
         if (index >= nrows) continue;
-        char buf[16], label[40];
-        snprintf(label, sizeof label, "%d  %s", rows[index], drums_name_for(rows[index], buf, sizeof buf));
-        pen_text(pen, 6, y + 5, label, BLACK, 1);
+        char buf[16], label[48];
+        snprintf(label, sizeof label, "%d  %s", rows[index], drumedit_sound_name(&app->song, d->track, rows[index], buf, sizeof buf));
+        pen_text(pen, 6, y + 4, label, BLACK, 1);
+        int si = is_drum_track(&app->song, d->track) ? drum_map_find(&app->song.drum_map, rows[index]) : -1;
+        if (si >= 0) {                                                /* where the sound is sent, when that is not where it was recorded */
+            const DrumSound *snd = &app->song.drum_map.sound[si];
+            if (snd->out != snd->in || snd->channel >= 0) {
+                char out[16];
+                if (snd->channel >= 0) snprintf(out, sizeof out, ">%d ch%d", snd->out, snd->channel + 1);
+                else snprintf(out, sizeof out, ">%d", snd->out);
+                pen_text_small(pen, DRUM_LABEL_W - 4 - text_width_small(out), y + 6, out, BLACK);
+            }
+        }
     }
 
     for (int step = 0; step <= steps; step++) {                 /* every step, heavier every beat */
@@ -114,7 +175,9 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
         if (row < 0 || row < d->first_row || row >= d->first_row + visible) continue;
         Rect cell = drumedit_cell(d, part, w, row, part->notes[i].tick / d->step_ticks);
         if (rect_right(cell) < DRUM_LABEL_W || cell.y > h) continue;
-        pen_fillr(pen, rect_inflate(cell, -3, -3), BLACK);
+        Rect hit = rect_inflate(cell, -3, -3);                          /* the harder the hit, the taller the block */
+        int tall = 2 + part->notes[i].velocity * (hit.h - 2) / 127;
+        pen_fillr(pen, rect_make(hit.x, rect_bottom(hit) - tall, hit.w, tall), BLACK);
     }
 
     if (d->sel_row >= d->first_row && d->sel_row < d->first_row + visible && d->sel_step < steps) {
@@ -134,16 +197,14 @@ static void toggle(App *app, DrumEdit *d) {
     Part *part = part_of(app, d);
     if (!part) return;
     int rows[128];
-    int nrows = drumedit_rows(part, rows);
+    int nrows = drumedit_rows(&app->song, d->track, part, rows);
     if (d->sel_row < 0 || d->sel_row >= nrows) return;
     int pitch = rows[d->sel_row], tick = d->sel_step * d->step_ticks;
-    int existing = -1;
-    for (int i = 0; i < part->nnotes; i++)
-        if (part->notes[i].pitch == pitch && part->notes[i].tick == tick) { existing = i; break; }
+    int existing = find_hit(part, pitch, tick);
 
     if (!app_push_undo(app)) return;
     if (existing >= 0) editing_remove_note(part, existing);
-    else if (editing_insert_note(part, tick, pitch, d->step_ticks, 100, channel_of(part)) < 0) app_drop_undo(app);
+    else if (editing_insert_note(part, tick, pitch, d->step_ticks, app->new_velocity, channel_of(part)) < 0) app_drop_undo(app);
 }
 
 static int mouse_down(Panel *p, void *vapp, int x, int y) {
@@ -151,11 +212,34 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
     DrumEdit *d = p->data;
     follow_snap(app, d);
     Part *part = part_of(app, d);
-    if (!part || x < DRUM_LABEL_W || y < DRUM_HEADER_H) return 0;
+    if (!part) return 0;
+    if (y < DRUM_INFO_H) {                                  /* the velocity in the info line is typed into a box */
+        if (rect_contains(d->vel_field, x, y) && d->vel_field.w > 0) {
+            int rows[128], n = drumedit_rows(&app->song, d->track, part, rows);
+            if (d->sel_row >= 0 && d->sel_row < n)
+                app_drum_velocity_prompt(app, d->track, d->part, rows[d->sel_row], d->sel_step * d->step_ticks);
+        }
+        return 1;
+    }
+    if (y < DRUM_HEADER_H) return 0;
     Rect content = chrome_content(p->rect);
     int steps = steps_of(d, part), sw = step_width(d, part, content.w);
     int rows[128];
-    int nrows = drumedit_rows(part, rows);
+    int nrows = drumedit_rows(&app->song, d->track, part, rows);
+    if (x < DRUM_LABEL_W) {                                 /* a sound's name: select it; twice, to edit the sound */
+        int row = d->first_row + (y - DRUM_HEADER_H) / DRUM_ROW_H;
+        if (row >= nrows) return 0;
+        d->sel_row = row;
+        double now = clock_now();
+        if (d->last_label_row == row + 1 && now - d->last_label_time < 0.4) {
+            d->last_label_row = 0;
+            app_drum_sound_prompt(app, d->track, rows[row]);
+        } else {
+            d->last_label_row = row + 1;                    /* +1: zero-initialised state must not mean "row 0" */
+            d->last_label_time = now;
+        }
+        return 1;
+    }
     int step = (x - DRUM_LABEL_W) / sw, row = d->first_row + (y - DRUM_HEADER_H) / DRUM_ROW_H;
     if (step >= steps || row >= nrows) return 0;
     d->sel_row = row;
@@ -171,7 +255,7 @@ static int key_down(Panel *p, void *vapp, int key, int mods) {
     Part *part = part_of(app, d);
     if (!part || (mods & MOD_CMD)) return 0;
     int rows[128];
-    int nrows = drumedit_rows(part, rows), steps = steps_of(d, part);
+    int nrows = drumedit_rows(&app->song, d->track, part, rows), steps = steps_of(d, part);
 
     switch (key) {
     case SDLK_UP: d->sel_row = imax(0, d->sel_row - 1); return 1;

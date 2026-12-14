@@ -51,6 +51,9 @@ enum {
 /* The File menu's recent files: A_RECENT0 + i, up to PREFS_MAX_RECENT of them. */
 enum { A_RECENT0 = 170 };
 
+/* The drum map: Structure > Drum Track, and (with Drum Edit in front) the sound under the cursor. */
+enum { A_DRUM_TRACK = 180, A_DRUM_SOUND, A_DRUM_NAME, A_DRUM_STANDARD };
+
 enum { MOD_CMD = 1, MOD_SHIFT = 2, MOD_ALT = 4 };
 
 #define CUE_POINTS 9
@@ -110,6 +113,7 @@ typedef struct App {
     Note *note_clip; int nnote_clip;   /* the notes last cut or copied in Key Edit, ticks from the first */
     int prompt_kind;            /* what the prompt on screen is for (PK_*) */
     int prompt_track, prompt_part;
+    int prompt_pitch, prompt_tick;   /* a drum sound's input note, and a hit's position, for the drum prompts */
     NoteValue snap;             /* where the mouse puts notes in the editors */
     NoteValue quant;            /* what Q and the other quantize functions move notes to */
     int strength;               /* Iterative Quantize: percent of the way to move */
@@ -174,6 +178,11 @@ void app_drop_undo(App *app);
  * the track or part does not exist. */
 void app_open_key_edit(App *app, int track, int part);
 void app_open_drum_edit(App *app, int track, int part);
+/* Drum Edit asks for these: the numbers of the sound whose input note is `pitch` (on a Drum Track), and the
+ * velocity of the hit at `tick` (or, where there is none, of new hits). Each opens a prompt; the answer is applied
+ * by the app, as one undo step. */
+void app_drum_sound_prompt(App *app, int track, int pitch);
+void app_drum_velocity_prompt(App *app, int track, int part, int pitch, int tick);
 void app_open_list_edit(App *app);
 
 /* Type-in tempo: the text is parsed, clamped to 20..300 and applied (undoable).
