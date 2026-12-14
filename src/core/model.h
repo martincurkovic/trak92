@@ -55,6 +55,9 @@ typedef struct {
 int  song_init(Song *s, int ppqn);          /* 1 on success */
 void song_free(Song *s);
 int  song_clone(Song *dst, const Song *src);
+void part_free(Part *p);                    /* releases its arrays and zeroes it */
+void track_free(Track *t);                  /* releases the track's parts */
+int  part_clone(Part *dst, const Part *src);   /* a deep copy; 0 on out-of-memory (dst is then empty) */
 
 Track *song_add_track(Song *s, const char *name, int channel);
 Part  *track_add_part(Track *t, int start, int length, const char *name);

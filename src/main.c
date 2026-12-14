@@ -20,6 +20,10 @@
 
 /* Keys that auto-repeat when held: the ones for moving and deleting, never the ones
  * that toggle (Space, Return, letters). */
+static int modifier_bits(unsigned mod) {
+    return ((mod & KMOD_GUI) ? MOD_CMD : 0) | ((mod & KMOD_SHIFT) ? MOD_SHIFT : 0) | ((mod & KMOD_ALT) ? MOD_ALT : 0);
+}
+
 static int key_repeats(int sym) {
     switch (sym) {
     case SDLK_BACKSPACE:
@@ -170,8 +174,7 @@ int main(int argc, char **argv) {
                 break;
             case SDL_KEYDOWN: {
                 if (e.key.repeat && !key_repeats(e.key.keysym.sym)) break;   /* holding Space must not toggle */
-                int mods = ((e.key.keysym.mod & KMOD_GUI) ? MOD_CMD : 0) |
-                           ((e.key.keysym.mod & KMOD_SHIFT) ? MOD_SHIFT : 0);
+                int mods = modifier_bits(e.key.keysym.mod);
                 app_key(&app, e.key.keysym.sym, mods);
                 break;
             }
@@ -181,11 +184,15 @@ int main(int argc, char **argv) {
                 break;
             case SDL_MOUSEBUTTONDOWN:
                 if (e.button.button != SDL_BUTTON_LEFT) break;
+                app_set_mods(&app, modifier_bits(SDL_GetModState()));
                 screen_to_logical(&screen, e.button.x, e.button.y, &lx, &ly);
                 app_mouse_down(&app, lx, ly);
                 break;
             case SDL_MOUSEWHEEL:
-                app_wheel(&app, app.mouse_x, app.mouse_y, e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y);
+                {
+                    int flip = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1 : 1;
+                    app_wheel(&app, app.mouse_x, app.mouse_y, -flip * e.wheel.x, flip * e.wheel.y);
+                }
                 break;
             case SDL_DROPFILE:
                 app_open_file(&app, e.drop.file);
@@ -193,6 +200,7 @@ int main(int argc, char **argv) {
                 break;
             case SDL_MOUSEBUTTONUP:
                 if (e.button.button != SDL_BUTTON_LEFT) break;
+                app_set_mods(&app, modifier_bits(SDL_GetModState()));
                 screen_to_logical(&screen, e.button.x, e.button.y, &lx, &ly);
                 app_mouse_up(&app, lx, ly);
                 break;

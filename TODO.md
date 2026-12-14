@@ -12,8 +12,7 @@ reference only: describe what Cubase does, write our own code.
 
 1. ~~Count-in, locators and cycle recording~~ (done; Mix cycle and Punch cycle remain).
 2. ~~Snap value + the quantize family~~ (done; Analytic / Match / Groove remain).
-3. Track and part handling in Arrange (new/delete/rename tracks, move, copy, repeat,
-   split, glue, clipboard). Without these you cannot arrange, only record.
+3. ~~Track and part handling in Arrange~~ (done; merge, the toolbox, part resize and the Inspector remain).
 4. Key Edit completeness: multi-select, resize, controller display.
 5. Chase events and live mute/solo, the correctness items that make playback from the
    middle of a song sound right.
@@ -27,6 +26,7 @@ reference only: describe what Cubase does, write our own code.
 - [x] Snapshot undo; window drag/raise/modal; zoom 1-3x
 - [x] Snap value and Quantize value (1/1-1/64, triplet, dotted); Over, Note-On and Iterative
   Quantize; Delete Doubles
+- [x] Arrange: tracks and parts (select, drag, copy, repeat, split, glue, clipboard), scrolling
 - [x] Count-in (Off / 1 / 2 / 4 bars), left/right locators, cycle playback and cycle recording
   (one take covering the loop), click-the-ruler to move the song position
 
@@ -51,7 +51,7 @@ reference only: describe what Cubase does, write our own code.
   the right state. **M**
 - [ ] **Cue points** ["Cue points"]: store and jump to song positions. **S**
 - [x] Click the ruler to move the song position.
-- [ ] **Follow Song** (the view scrolls with the playhead); needs Arrange scrolling. **S**
+- [x] **Follow Song** while playing.
 - [ ] Transport keys as in the book's keypad table: Enter record, 0 / Space play, 1 / 2
   rewind / fast forward, 3 / 9 left / right locator, `/` cycle, `*` record. **S**
 - [ ] **MIDI clock out + Song Position Pointer**, then clock **in** to follow another
@@ -62,23 +62,22 @@ reference only: describe what Cubase does, write our own code.
 
 ## Arrange: tracks and parts [chapters 2-4]
 
-- [ ] **New / delete / rename track**, change a track's MIDI channel and instrument name,
-  type a part name. **S**
-- [ ] **Move and copy tracks** ["Moving Tracks", "Copying Tracks"]. **S**
-- [ ] **Select parts**: shift-click, rubber band (a band only needs to *touch* a part;
-  Shift lets you pick abutting ones) ["Selecting Parts"]. **S**
-- [ ] **Move and copy parts by dragging**; dropping below the last track makes a new
-  track; dragging past the right edge scrolls. **M**
-- [ ] **Repeat parts** (Cmd+K): N consecutive copies [3.10]. **S**
-- [ ] **Merge parts** (drag one onto another with a modifier: notes merge at the drop
-  position, or replace in Replace mode) ["Merging Parts"]. **M**
-- [ ] **Clipboard**: cut / copy / paste parts at the song position; later notes and
-  events in the editors [4.2.10]. **M**
-- [ ] **Toolbox** [3.13]: pencil (draw a part between locators), eraser, scissors
-  (split), glue (join), magnifier, part-mute. A tear-off palette as on the Mac [20.10]. **M**
-- [ ] **Scrolling and zoom in Arrange**, horizontal and vertical ["Part Display" zoom, chapter 2]. The scroll bars
-  are drawn but not interactive. **M**
-- [ ] **Inspector** ["The Inspector"]: non-destructive *play parameters* per track and part. Each
+- [x] **New / delete / duplicate / move / rename track**, change a track's MIDI channel, rename a part.
+- [x] **Select parts**: click, Shift-click, rubber band ["Selecting Parts"].
+- [x] **Move and copy parts by dragging** (Alt to copy), snapped to the Snap value; dropping below the
+  last track makes a track. Still to do: the view scrolling while you drag near an edge. **S**
+- [x] **Repeat parts** (Cmd+K) [3.10], **split** at the song position, **glue**, **new part** between the
+  locators, **delete**.
+- [x] **Clipboard**: cut / copy / paste parts [4.2.10]. Notes and events in the editors still need theirs.
+- [x] **Scrolling in Arrange**, both ways, wheel / arrows / pages / thumbs, with Follow Song while playing.
+  Still to do: zoom, in and out [2.4]. **S**
+- [ ] **Merge parts** (drag one onto another with a modifier: notes merge at the drop position, or
+  replace in Replace mode) ["Merging Parts"]. **M**
+- [ ] **Toolbox** [3.13]: pencil, eraser, scissors, glue, magnifier, part-mute as clickable tools, with the
+  tear-off palette as on the Mac [20.10]. (Split and glue exist as commands.) **M**
+- [ ] **Part resize** by dragging an edge, and part mute ("Part Mute"). **S**
+- [ ] **Move and copy tracks by dragging** in the list (there are menu commands). **S**
+- [ ] **Inspector** [4.1-4.2]: non-destructive *play parameters* per track and part. Each
   one applies at playback, never to the stored data:
   - [ ] Transpose, Velocity (offset), Compression (%) **S** each
   - [ ] Length (%), Delay (ticks; notes can't leave the part) **S** each

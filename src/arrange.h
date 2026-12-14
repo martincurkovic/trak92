@@ -1,16 +1,26 @@
 /* The Arrange window: info strip, track list, bar ruler, parts, scroll bars and
  * the transport strip, in System 7 chrome.
  *
- * It is a view over a Song. It owns only UI state (selection, the pressed
- * transport button) and never edits the song: a click comes back as an
- * ArrangeEvent for the app to act on, which is what lets undo live in one place. */
+ * It is a view over a Song. It owns only UI state (selection, scroll position, a drag in progress,
+ * the pressed transport button) and never edits the song: a click or a finished drag comes back as an
+ * ArrangeEvent for the app to act on, which is what lets undo live in one place.
+ *
+ * Selection: `selected` is the record track; `selected_part` (or -1) is the part last clicked; `sel`
+ * holds any further parts picked with Shift-click or the rubber band. The selected parts are
+ * all of those together (arrange_selection). Parts are addressed by index, so the app clears the
+ * selection when the song is replaced (arrange_song_replaced). */
 #ifndef ARRANGE_H
 #define ARRANGE_H
 
+#include "core/arrangement.h"
 #include "core/model.h"
 #include "gfx.h"
 
 #define TRANSPORT_BUTTONS 8
+#define ARR_MAX_SEL 256
+
+/* Modifier bits, the same values as the app's MOD_SHIFT / MOD_ALT. */
+enum { ARR_MOD_SHIFT = 2, ARR_MOD_ALT = 4 };
 
 /* Transport button indices, in drawing order. */
 enum { BTN_ZERO, BTN_REWIND, BTN_FORWARD, BTN_STOP, BTN_PLAY, BTN_RECORD, BTN_CLICK, BTN_CYCLE };
@@ -26,38 +36,73 @@ typedef struct {
     int cycle;              /* looping between the locators */
     int left, right;        /* locators, in ticks */
     const char *snap, *quant;   /* "1/16", "1/8T": shown in the info strip */
+    int snap_ticks;         /* what dragging a part snaps to */
     const char *tempo_edit; /* text being typed into the tempo field, or NULL */
     const Event *capture;   /* what has been recorded so far, absolute ticks (note-ons are shown) */
     int ncapture;
     int active;             /* the front window: drawn with the ruled title bar */
 } ArrangeView;
 
-typedef enum { AR_NONE, AR_TOGGLE_MUTE, AR_BUTTON, AR_EDIT_TEMPO, AR_OPEN_PART,
-               AR_SEEK, AR_LOCATORS } ArrangeEventKind;
+typedef enum {
+    AR_NONE, AR_TOGGLE_MUTE, AR_BUTTON, AR_EDIT_TEMPO, AR_OPEN_PART,
+    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_RENAME_TRACK, AR_EDIT_CHANNEL,
+} ArrangeEventKind;
 /* index: the track, or the button; part: for AR_OPEN_PART, a double-click on a part.
  * AR_SEEK: a click on the ruler, to song position `tick`. AR_LOCATORS: dragging along the
- * ruler, which sets the locators to tick..tick2 (snapped to beats, tick < tick2). */
+ * ruler, which sets the locators to tick..tick2 (snapped to beats, tick < tick2).
+ * AR_MOVE_PARTS: the selected parts were dragged by `tick` ticks and `tick2` tracks; index is 1 to copy
+ * (Alt held when released). AR_RENAME_TRACK / AR_EDIT_CHANNEL: a double-click on a track's name / channel. */
 typedef struct { ArrangeEventKind kind; int index; int part; int tick, tick2; } ArrangeEvent;
+
+typedef enum { DRAG_NONE, DRAG_RULER, DRAG_PARTS, DRAG_BAND, DRAG_VTHUMB, DRAG_HTHUMB } ArrangeDrag;
 
 typedef struct {
     int selected;           /* selected (record) track */
-    int selected_part;      /* part of that track, or -1 */
+    int selected_part;      /* part of that track last clicked, or -1 */
+    PartRef sel[ARR_MAX_SEL]; int nsel;   /* more selected parts (not including the one above) */
     int pressed;            /* transport button being held, or -1 */
+    int first_track;        /* scroll: the track at the top of the list */
+    int scroll_tick;        /* scroll: the tick at the left edge of the parts */
 
     Rect button[TRANSPORT_BUTTONS];   /* canvas coordinates, from the last draw */
     Rect tempo_field;
     double last_click_time;           /* for double-click: when, and on which part */
     int last_click_track, last_click_part;
+    double last_name_time;            /* ... and on a track's name or channel */
+    int last_name_track, last_name_col;
     Rect content;                     /* the window's content area, likewise */
-    int ruler_down, ruler_dragged;    /* a press on the ruler: a click seeks, a drag sets locators */
-    int ruler_x, ruler_tick;
+    int visible_rows, view_ticks;     /* how much fits, from the last draw */
+    int snap_ticks;
+
+    ArrangeDrag drag;                 /* a press in progress */
+    int press_x, press_y, press_tick, press_row;
+    int drag_moved, drag_dtick, drag_dtrack;     /* DRAG_PARTS: where it would drop */
+    int ruler_dragged;
+    Rect band;                        /* DRAG_BAND, in canvas coordinates */
+    PartRef base[ARR_MAX_SEL]; int nbase;        /* what was selected before a Shift-band began */
+    int grab;                         /* DRAG_*THUMB: pixels from the thumb's start to the press */
 } Arrange;
 
 void arrange_init(Arrange *a);
 void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *view, int mouse_x);
-ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y);
-/* Pointer moved with the button down: returns AR_LOCATORS while dragging along the ruler. */
+ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int mods);
+/* Pointer moved with the button down: updates a drag, and returns AR_LOCATORS while dragging along the ruler. */
 ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y);
-void arrange_mouse_up(Arrange *a);
+/* Returns AR_MOVE_PARTS when a drag of parts is dropped somewhere new. */
+ArrangeEvent arrange_mouse_up(Arrange *a, int mods);
+/* dx, dy: wheel clicks (dy > 0 scrolls up, dx > 0 scrolls left). */
+void arrange_wheel(Arrange *a, const Song *song, int dx, int dy);
+
+/* The selected parts: the primary one and the rest, valid and without repeats. Returns how many fit in `out`. */
+int  arrange_selection(const Arrange *a, const Song *song, PartRef *out, int max);
+int  arrange_is_selected(const Arrange *a, int track, int part);
+void arrange_select_none(Arrange *a);                  /* no parts selected (the record track stays) */
+void arrange_select(Arrange *a, const PartRef *refs, int n);   /* exactly these; the record track follows the first */
+void arrange_song_replaced(Arrange *a);                /* undo, redo, a new document: indices mean nothing now */
+/* Select the previous / next track (delta -1 / +1), keeping it in view. */
+void arrange_step_track(Arrange *a, const Song *song, int delta);
+/* Select the previous / next part of the record track by start time. */
+void arrange_step_part(Arrange *a, const Song *song, int delta);
+void arrange_show_track(Arrange *a, int track);        /* scroll so it is visible */
 
 #endif

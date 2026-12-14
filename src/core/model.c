@@ -31,13 +31,13 @@ int song_init(Song *s, int ppqn) {
     return song_add_tempo(s, 0, DEFAULT_BPM);
 }
 
-static void part_free(Part *p) {
+void part_free(Part *p) {
     free(p->events);
     free(p->notes);
     memset(p, 0, sizeof *p);
 }
 
-static void track_free(Track *t) {
+void track_free(Track *t) {
     for (int i = 0; i < t->nparts; i++) part_free(&t->parts[i]);
     free(t->parts);
     memset(t, 0, sizeof *t);
@@ -50,7 +50,7 @@ void song_free(Song *s) {
     memset(s, 0, sizeof *s);
 }
 
-static int part_clone(Part *dst, const Part *src) {
+int part_clone(Part *dst, const Part *src) {
     *dst = *src;
     dst->events = NULL; dst->cevents = dst->nevents = 0;
     dst->notes = NULL;  dst->cnotes = dst->nnotes = 0;

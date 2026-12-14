@@ -18,6 +18,14 @@ int  chrome_in_title(Rect window, int x, int y);
  * label; inactive ones are plain white with bare text, as in System 7. */
 void chrome_window(Fb *fb, Rect window, const char *title, int active, int closable, int shadow);
 
+/* Scroll bars. `first` is where the thumb starts (0..1 of the way along) and `visible` the fraction of
+ * the content it spans; see chrome_scroll_fraction for a list of rows. */
+typedef struct { int arrow, start, length, thumb_pos, thumb_len; } ScrollGeom;   /* along the bar's axis */
+enum { SB_NONE, SB_BACK, SB_FORWARD, SB_PAGE_BACK, SB_PAGE_FORWARD, SB_THUMB };
+ScrollGeom chrome_vscroll_geom(Rect r, double first, double visible);
+ScrollGeom chrome_hscroll_geom(Rect r, double first, double visible);
+/* Which part of the bar (x, y) is on: an SB_* value. */
+int  chrome_scroll_hit(ScrollGeom g, Rect r, int vertical, int x, int y);
 void chrome_vscrollbar(Fb *fb, Rect r, double first, double visible);
 void chrome_hscrollbar(Fb *fb, Rect r, double first, double visible);
 

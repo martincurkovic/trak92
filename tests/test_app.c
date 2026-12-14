@@ -7,6 +7,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <math.h>
 #include "app.h"
 #include "check.h"
 #include "coremidi_probe.h"
@@ -1771,6 +1772,514 @@ static void test_quantize(void) {
     app_close(&app);
 }
 
+/* -- Arrange: selection, drag, scrolling, tracks and parts --------------------------------- */
+
+static int part_px(App *app, int tick) { return app->arrange.content.x + 170 + (int)floor((tick - app->arrange.scroll_tick) * 0.04); }
+static int row_py(App *app, int track) { return app->arrange.content.y + 31 + (track - app->arrange.first_track) * 16 + 2 + 6; }
+
+static void press_part(App *app, int track, int part) {
+    const Part *p = &app->song.tracks[track].parts[part];
+    app_mouse_down(app, part_px(app, p->start) + 8, row_py(app, track));
+}
+static void click_part(App *app, int track, int part) { press_part(app, track, part); app_mouse_up(app, 0, 0); }
+
+static int nselected(App *app) {
+    PartRef refs[ARR_MAX_SEL + 1];
+    return arrange_selection(&app->arrange, &app->song, refs, ARR_MAX_SEL + 1);
+}
+
+static void test_arrange_selection(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+
+    click_part(&app, 1, 0);
+    CHECK(app.arrange.selected == 1 && app.arrange.selected_part == 0 && nselected(&app) == 1);
+    app.mods = MOD_SHIFT;
+    click_part(&app, 3, 0);                                    /* shift adds */
+    CHECK(nselected(&app) == 2 && arrange_is_selected(&app.arrange, 1, 0) && arrange_is_selected(&app.arrange, 3, 0));
+    click_part(&app, 0, 0);
+    CHECK(nselected(&app) == 3);
+    click_part(&app, 3, 0);                                    /* and takes away */
+    CHECK(nselected(&app) == 2 && !arrange_is_selected(&app.arrange, 3, 0));
+    click_part(&app, 0, 0);
+    click_part(&app, 1, 0);                                    /* removing the primary one */
+    CHECK(nselected(&app) == 0);
+    app.mods = 0;
+
+    click_part(&app, 0, 0);
+    app.mods = MOD_SHIFT;
+    click_part(&app, 2, 0);
+    app.mods = 0;
+    press_part(&app, 2, 0);                                    /* a plain press on a selected part keeps the group for dragging */
+    CHECK(nselected(&app) == 2);
+    app_mouse_up(&app, 0, 0);
+    click_part(&app, 1, 0);                                    /* a plain click elsewhere replaces it */
+    CHECK(nselected(&app) == 1 && arrange_is_selected(&app.arrange, 1, 0));
+
+    /* empty space deselects; so does the track list's other columns */
+    app_mouse_down(&app, part_px(&app, 20000), row_py(&app, 1));
+    app_mouse_up(&app, 0, 0);
+    CHECK(nselected(&app) == 0);
+
+    /* a rubber band picks everything it touches, and live: shrinking it lets go */
+    int x_start = part_px(&app, 20000), y0 = row_py(&app, 0) - 4;
+    app_mouse_down(&app, x_start, y0);
+    app_mouse_move(&app, part_px(&app, 3000), row_py(&app, 1) + 4);
+    CHECK(nselected(&app) == 2 && arrange_is_selected(&app.arrange, 0, 0) && arrange_is_selected(&app.arrange, 1, 0));
+    app_draw(&app, &fb);                                       /* the band is drawn without trouble */
+    app_mouse_move(&app, part_px(&app, 3000), row_py(&app, 3) + 4);
+    CHECK(nselected(&app) == 4);
+    app_mouse_move(&app, part_px(&app, 3000), row_py(&app, 0) + 4);
+    CHECK(nselected(&app) == 1);
+    app_mouse_up(&app, 0, 0);
+    CHECK(nselected(&app) == 1 && app.arrange.drag == DRAG_NONE);
+
+    /* a band that touches nothing selects nothing; a shifted band adds to what was there */
+    click_part(&app, 2, 0);
+    app.mods = MOD_SHIFT;
+    app_mouse_down(&app, part_px(&app, 20000), row_py(&app, 0) - 4);
+    app_mouse_move(&app, part_px(&app, 3000), row_py(&app, 0) + 4);
+    app_mouse_up(&app, 0, 0);
+    app.mods = 0;
+    CHECK(nselected(&app) == 2 && arrange_is_selected(&app.arrange, 2, 0) && arrange_is_selected(&app.arrange, 0, 0));
+    app_mouse_down(&app, part_px(&app, 20000), row_py(&app, 0) - 4);
+    app_mouse_move(&app, part_px(&app, 19000), row_py(&app, 0) + 4);
+    app_mouse_up(&app, 0, 0);
+    CHECK(nselected(&app) == 0);
+
+    /* double-click still opens Key Edit, and a drag does not count as one */
+    click_part(&app, 1, 0);
+    click_part(&app, 1, 0);
+    CHECK(count_kind(&app, PANEL_KEY) == 1);
+    wm_remove(&app.wm, wm_find(&app.wm, PANEL_KEY));
+
+    /* the keys, when no editor is open: track up/down, part left/right */
+    app.arrange.selected = 0;
+    app_key(&app, SDLK_DOWN, 0);
+    CHECK(app.arrange.selected == 1 && nselected(&app) == 0);
+    app_key(&app, SDLK_DOWN, 0);
+    app_key(&app, SDLK_DOWN, 0);
+    app_key(&app, SDLK_DOWN, 0);
+    CHECK(app.arrange.selected == 3);                          /* stops at the last */
+    app_key(&app, SDLK_UP, 0);
+    CHECK(app.arrange.selected == 2);
+    app_key(&app, SDLK_RIGHT, 0);
+    CHECK(app.arrange.selected_part == 0);
+    app_key(&app, SDLK_RIGHT, 0);
+    CHECK(app.arrange.selected_part == 0);                     /* only one part */
+    app_key(&app, SDLK_LEFT, 0);
+    CHECK(app.arrange.selected_part == 0);
+    app.arrange.selected = 0;
+    track_add_part(&app.song.tracks[0], 20000, 480, "later");
+    track_add_part(&app.song.tracks[0], 10000, 480, "middle");   /* out of order in the array on purpose */
+    arrange_select_none(&app.arrange);
+    app_key(&app, SDLK_RIGHT, 0);
+    CHECK(app.arrange.selected_part == 0);                     /* from nothing, the first in time */
+    app_key(&app, SDLK_RIGHT, 0);
+    CHECK(app.arrange.selected_part == 2);                     /* "middle" is next by start */
+    app_key(&app, SDLK_RIGHT, 0);
+    CHECK(app.arrange.selected_part == 1);                     /* then "later" */
+    app_key(&app, SDLK_LEFT, 0);
+    CHECK(app.arrange.selected_part == 2);
+
+    /* with an editor open the same keys are the editor's, not Arrange's */
+    app_open_key_edit(&app, 0, 0);
+    int track_before = app.arrange.selected;
+    app_key(&app, SDLK_DOWN, 0);
+    CHECK(app.arrange.selected == track_before);
+    int parts_before = app.song.tracks[0].nparts;
+    app_key(&app, SDLK_DELETE, 0);
+    CHECK(app.song.tracks[0].nparts == parts_before);
+
+    fb_free(&fb);
+    app_close(&app);
+}
+
+static void test_arrange_drag(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    int depth = app.history.npast;
+
+    /* a press that barely moves is a click, not a move */
+    press_part(&app, 1, 0);
+    app_mouse_move(&app, part_px(&app, 0) + 10, row_py(&app, 1));
+    app_mouse_up(&app, 0, 0);
+    CHECK(app.history.npast == depth && app.song.tracks[1].parts[0].start == 0);
+
+    /* drag right and down one track: one undo step, the part ends up on the next track, snapped */
+    press_part(&app, 1, 0);
+    int x0 = part_px(&app, 0) + 8;
+    app_mouse_move(&app, x0 + 50, row_py(&app, 1) + 3);
+    app_mouse_move(&app, x0 + 100, row_py(&app, 2));                   /* 100 px is 2500 ticks: snapped to 2520 */
+    app_draw(&app, &fb);                                               /* the ghost is drawn */
+    CHECK(app.arrange.drag_moved && app.arrange.drag_dtick == 2520 && app.arrange.drag_dtrack == 1);
+    CHECK(app.song.tracks[1].nparts == 1);                             /* nothing has changed yet */
+    app_mouse_up(&app, x0 + 100, row_py(&app, 2));
+    CHECK(app.history.npast == depth + 1);
+    CHECK(app.song.tracks[1].nparts == 0 && app.song.tracks[2].nparts == 2);
+    CHECK(app.song.tracks[2].parts[1].start == 2520 && strcmp(app.song.tracks[2].parts[1].name, "Bass") == 0);
+    CHECK(nselected(&app) == 1 && arrange_is_selected(&app.arrange, 2, 1));       /* the moved part stays selected */
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.song.tracks[1].nparts == 1 && app.song.tracks[1].parts[0].start == 0 && app.song.tracks[2].nparts == 1);
+    CHECK(nselected(&app) == 0);                                       /* indices mean nothing after undo */
+
+    /* Alt on release copies instead */
+    press_part(&app, 0, 0);
+    app_mouse_move(&app, x0 + 60, row_py(&app, 0));
+    app.mods = MOD_ALT;
+    app_mouse_up(&app, x0 + 60, row_py(&app, 0));
+    app.mods = 0;
+    CHECK(app.song.tracks[0].nparts == 2 && app.song.tracks[0].parts[0].start == 0 && app.song.tracks[0].parts[1].start == 1560);
+    app_key(&app, SDLK_z, MOD_CMD);
+
+    /* clamped at the left edge and the top; dropping below the last track makes a new one */
+    press_part(&app, 3, 0);
+    app_mouse_move(&app, x0 - 100, row_py(&app, 3) - 60);
+    app_mouse_up(&app, x0 - 100, row_py(&app, 3) - 60);
+    CHECK(app.song.tracks[3].nparts == 0 && app.song.tracks[0].nparts == 2 && app.song.tracks[0].parts[1].start == 0);   /* up as far as it goes, and not before 0 */
+    app_key(&app, SDLK_z, MOD_CMD);
+    press_part(&app, 3, 0);
+    app_mouse_move(&app, x0 + 1, row_py(&app, 3) + 16);
+    app_mouse_up(&app, x0 + 1, row_py(&app, 3) + 16);
+    CHECK(app.song.ntracks == 5 && app.song.tracks[4].nparts == 1 && strcmp(app.song.tracks[4].name, "Track 5") == 0);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.song.ntracks == 4);
+    press_part(&app, 3, 0);                                            /* but only one track past the end */
+    app_mouse_move(&app, x0 + 1, row_py(&app, 3) + 100);
+    CHECK(app.arrange.drag_dtrack == 1);
+    app_mouse_up(&app, 0, 0);
+    app_key(&app, SDLK_z, MOD_CMD);
+
+    /* dragging one of several selected parts moves them all together */
+    click_part(&app, 0, 0);
+    app.mods = MOD_SHIFT;
+    click_part(&app, 1, 0);
+    app.mods = 0;
+    press_part(&app, 1, 0);
+    app_mouse_move(&app, x0 + 40, row_py(&app, 1) + 20);
+    app_mouse_up(&app, x0 + 40, row_py(&app, 1) + 20);
+    CHECK(app.song.tracks[0].nparts == 0 && app.song.tracks[1].nparts == 1 && app.song.tracks[2].nparts == 2);
+    CHECK(nselected(&app) == 2 && app.song.tracks[1].parts[0].start == app.song.tracks[2].parts[1].start);
+    app_key(&app, SDLK_z, MOD_CMD);
+
+    /* not while recording */
+    app.recording = 1;
+    press_part(&app, 1, 0);
+    app_mouse_move(&app, x0 + 80, row_py(&app, 1));
+    int d = app.history.npast;
+    app_mouse_up(&app, x0 + 80, row_py(&app, 1));
+    app.recording = 0;
+    CHECK(app.history.npast == d && app.song.tracks[1].parts[0].start == 0);
+
+    /* an editor open on a part that moved is closed rather than left pointing at the wrong one */
+    app_open_key_edit(&app, 1, 0);
+    CHECK(count_kind(&app, PANEL_KEY) == 1);
+    wm_remove(&app.wm, wm_find(&app.wm, PANEL_KEY));
+    app_open_list_edit(&app);
+    fb_free(&fb);
+    app_close(&app);
+}
+
+static void test_arrange_scrolling(void) {
+    App app;
+    Fb fb = {0};
+    CHECK(app_init(&app, &(AppOptions){NULL, NULL, NULL, 0}));
+    fb_resize(&fb, 640, 300);                                          /* a short window: a few rows */
+    app_draw(&app, &fb);
+    CHECK(arr_ensure_tracks(&app.song, 30));
+    track_add_part(&app.song.tracks[25], 480, 960, "far");
+    app_draw(&app, &fb);
+    int rows = app.arrange.visible_rows;
+    CHECK(rows >= 3 && rows < 30 && app.arrange.first_track == 0);
+
+    /* the wheel scrolls the tracks, within range */
+    app_wheel(&app, 400, 150, 0, -2);
+    CHECK(app.arrange.first_track == 2);
+    app_wheel(&app, 400, 150, 0, 1);
+    CHECK(app.arrange.first_track == 1);
+    app_wheel(&app, 400, 150, 0, 100);
+    CHECK(app.arrange.first_track == 0);
+    app_wheel(&app, 400, 150, 0, -100);
+    CHECK(app.arrange.first_track == 30 - rows);
+    app_draw(&app, &fb);
+
+    /* hit-testing follows the scroll: a click selects the track drawn there */
+    app_wheel(&app, 400, 150, 0, 100);
+    app.arrange.first_track = 24;
+    app_draw(&app, &fb);
+    click_part(&app, 25, 0);
+    CHECK(app.arrange.selected == 25 && app.arrange.selected_part == 0);
+    app_mouse_down(&app, app.arrange.content.x + 60, row_py(&app, 26));       /* the name of track 27 */
+    app_mouse_up(&app, 0, 0);
+    CHECK(app.arrange.selected == 26);
+
+    /* the scroll bar: arrows, page clicks and dragging the thumb */
+    app.arrange.first_track = 0;
+    app_draw(&app, &fb);
+    Rect c = app.arrange.content;
+    int vx = c.x + c.w - 8, vtop = c.y + 15, vbottom = c.y + c.h - 52 - 16;      /* the bar spans the header band and the rows */
+    app_mouse_down(&app, vx, vbottom - 4);                             /* the down arrow */
+    app_mouse_up(&app, 0, 0);
+    CHECK(app.arrange.first_track == 1);
+    app_mouse_down(&app, vx, vtop + 4);                                /* the up arrow */
+    app_mouse_up(&app, 0, 0);
+    CHECK(app.arrange.first_track == 0);
+    app_mouse_down(&app, vx, vbottom - 20);                            /* below the thumb: a page */
+    app_mouse_up(&app, 0, 0);
+    CHECK(app.arrange.first_track == rows);
+    app_draw(&app, &fb);
+    app_mouse_down(&app, vx, vtop + 20);                               /* above it */
+    app_mouse_up(&app, 0, 0);
+    CHECK(app.arrange.first_track == 0);
+    app_draw(&app, &fb);
+    double vis = (double)rows / 30;
+    ScrollGeom g = chrome_vscroll_geom(rect_make(c.w - 16, 15, 16, vbottom - vtop), 0.0, vis);
+    app_mouse_down(&app, vx, c.y + g.thumb_pos + 3);                   /* the thumb itself */
+    CHECK(app.arrange.drag == DRAG_VTHUMB);
+    app_mouse_move(&app, vx, c.y + g.start + g.length - 3);            /* dragged to the bottom */
+    CHECK(app.arrange.first_track == 30 - rows);
+    app_mouse_move(&app, vx, c.y + g.start - 40);                      /* and past the top */
+    CHECK(app.arrange.first_track == 0);
+    app_mouse_up(&app, 0, 0);
+    CHECK(app.arrange.drag == DRAG_NONE);
+
+    /* sideways: the wheel, then the bar; the ruler and parts follow */
+    int bar = app.song.ppqn * 4;
+    CHECK(app.arrange.scroll_tick == 0);
+    app_wheel(&app, 400, 150, -3, 0);
+    CHECK(app.arrange.scroll_tick == 3 * app.song.ppqn);
+    app_wheel(&app, 400, 150, 100, 0);
+    CHECK(app.arrange.scroll_tick == 0);
+    app.arrange.scroll_tick = bar;                                     /* one bar in */
+    app_draw(&app, &fb);
+    click_part(&app, 0, 0);                                            /* the first part now starts left of the view */
+    app_mouse_down(&app, part_px(&app, 3 * bar), c.y + 15 + 8);        /* the ruler, at bar 4 */
+    app_mouse_up(&app, 0, 0);
+    CHECK(app.player.playhead >= 3 * bar - 120 && app.player.playhead <= 3 * bar + 120);
+    int h_y = c.y + c.h - 52 - 8;
+    app.arrange.scroll_tick = 0;
+    app_draw(&app, &fb);
+    app_mouse_down(&app, c.x + c.w - 16 - 14, h_y);                    /* the right arrow */
+    app_mouse_up(&app, 0, 0);
+    CHECK(app.arrange.scroll_tick == app.song.ppqn);
+    app_mouse_down(&app, c.x + c.w - 16 - 60, h_y);                    /* the track beyond the thumb: a page */
+    app_mouse_up(&app, 0, 0);
+    CHECK(app.arrange.scroll_tick > app.song.ppqn);
+    app.arrange.scroll_tick = 0;
+
+    /* following the song: playing past the right edge scrolls to keep the playhead in view */
+    app.player.playhead = 6 * bar;
+    app.player.playing = 1;
+    app.player.looping = 0;
+    app_draw(&app, &fb);
+    CHECK(app.arrange.scroll_tick > 0);                                /* it scrolled (as far as the song allows) */
+    app.player.playing = 0;
+    app.player.playhead = 0;
+
+    /* arrow keys keep the selected track in view */
+    app.arrange.first_track = 0;
+    app.arrange.selected = 0;
+    for (int i = 0; i < rows + 2; i++) app_key(&app, SDLK_DOWN, 0);
+    CHECK(app.arrange.selected == rows + 2 && app.arrange.first_track > 0 && app.arrange.selected < app.arrange.first_track + rows);
+    for (int i = 0; i < rows + 2; i++) app_key(&app, SDLK_UP, 0);
+    CHECK(app.arrange.first_track == 0);
+
+    /* shrinking the song brings the scroll back into range */
+    app.arrange.first_track = 25;
+    app.song.ntracks = 6;
+    app_draw(&app, &fb);
+    CHECK(app.arrange.first_track <= 6 && app.arrange.first_track >= 0);
+    app.song.ntracks = 30;
+
+    fb_free(&fb);
+    app_close(&app);
+}
+
+static int count_parts(App *app) {
+    int n = 0;
+    for (int t = 0; t < app->song.ntracks; t++) n += app->song.tracks[t].nparts;
+    return n;
+}
+
+static void test_tracks_and_parts(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    int depth = app.history.npast;
+
+    /* new track */
+    app_key(&app, SDLK_t, MOD_CMD);
+    CHECK(app.song.ntracks == 5 && app.arrange.selected == 4 && strcmp(app.song.tracks[4].name, "Track 5") == 0);
+    CHECK(app.history.npast == depth + 1);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.song.ntracks == 4);
+
+    /* rename a track by menu, in a prompt: typing replaces the offered text; Esc changes nothing */
+    app.arrange.selected = 1;
+    app_action(&app, A_RENAME_TRACK);
+    CHECK(wm_find(&app.wm, PANEL_PROMPT) != NULL && wm_modal(&app.wm));
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(wm_find(&app.wm, PANEL_PROMPT) == NULL && strcmp(app.song.tracks[1].name, "Bass") == 0);
+    app_action(&app, A_RENAME_TRACK);
+    type(&app, "Sub Bass");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(strcmp(app.song.tracks[1].name, "Sub Bass") == 0 && app.history.npast == depth + 1);
+    app_action(&app, A_RENAME_TRACK);
+    app_key(&app, SDLK_RETURN, 0);                                     /* OK with the same name: no undo step */
+    CHECK(app.history.npast == depth + 1);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(strcmp(app.song.tracks[1].name, "Bass") == 0);
+
+    /* a double-click on the name or the channel opens the right prompt */
+    app_draw(&app, &fb);
+    int name_x = app.arrange.content.x + 70, chn_x = app.arrange.content.x + 150, y = row_py(&app, 2);
+    app_mouse_down(&app, name_x, y); app_mouse_up(&app, 0, 0);
+    app_mouse_down(&app, name_x, y); app_mouse_up(&app, 0, 0);
+    CHECK(wm_find(&app.wm, PANEL_PROMPT) != NULL && app.prompt_kind != 0 && app.arrange.selected == 2);
+    app_key(&app, SDLK_ESCAPE, 0);
+    app_mouse_down(&app, chn_x, y); app_mouse_up(&app, 0, 0);
+    app_mouse_down(&app, chn_x, y); app_mouse_up(&app, 0, 0);
+    CHECK(wm_find(&app.wm, PANEL_PROMPT) != NULL);
+    type(&app, "7");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[2].channel == 6 && app.song.tracks[2].parts[0].notes[0].channel == 6);   /* every note moves too */
+    CHECK(app.song.tracks[1].parts[0].notes[0].channel == 1);
+    app_action(&app, A_TRACK_CHANNEL);
+    type(&app, "99");                                                  /* clamped to 16; only digits are taken */
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[2].channel == 15);
+    app_key(&app, SDLK_z, MOD_CMD);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.song.tracks[2].channel == 2);
+
+    /* duplicate, move, delete */
+    app.arrange.selected = 0;
+    app_action(&app, A_DUPLICATE_TRACK);
+    CHECK(app.song.ntracks == 5 && app.arrange.selected == 1 && strcmp(app.song.tracks[1].name, "Piano copy") == 0);
+    app_action(&app, A_TRACK_DOWN);
+    CHECK(app.arrange.selected == 2 && strcmp(app.song.tracks[2].name, "Piano copy") == 0 && strcmp(app.song.tracks[1].name, "Bass") == 0);
+    app_action(&app, A_TRACK_UP);
+    app_action(&app, A_TRACK_UP);
+    CHECK(app.arrange.selected == 0 && strcmp(app.song.tracks[0].name, "Piano copy") == 0);
+    app_action(&app, A_TRACK_UP);                                      /* already first: nothing, and no undo step */
+    int d = app.history.npast;
+    app_action(&app, A_TRACK_UP);
+    CHECK(app.history.npast == d);
+    app_action(&app, A_DELETE_TRACK);
+    CHECK(app.song.ntracks == 4 && app.arrange.selected == 0 && strcmp(app.song.tracks[0].name, "Piano") == 0);
+    for (int i = 0; i < 5; i++) app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.song.ntracks == 4 && strcmp(app.song.tracks[1].name, "Bass") == 0);
+
+    /* new part between the locators on the record track; rename it */
+    app.left_loc = 960;
+    app.right_loc = 2880;
+    app.arrange.selected = 2;
+    app_key(&app, SDLK_p, MOD_CMD);
+    CHECK(app.song.tracks[2].nparts == 2 && app.song.tracks[2].parts[1].start == 960 && app.song.tracks[2].parts[1].length == 1920);
+    CHECK(strcmp(app.song.tracks[2].parts[1].name, "Part") == 0 && arrange_is_selected(&app.arrange, 2, 1));
+    app_action(&app, A_RENAME_PART);
+    type(&app, "Verse");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(strcmp(app.song.tracks[2].parts[1].name, "Verse") == 0);
+
+    /* repeat: a prompt for the count */
+    int before = count_parts(&app);
+    app_key(&app, SDLK_k, MOD_CMD);
+    type(&app, "3");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(count_parts(&app) == before + 3 && app.song.tracks[2].parts[2].start == 960 + 1920);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(count_parts(&app) == before);
+
+    /* split at the song position, then glue them back */
+    arrange_select(&app.arrange, &(PartRef){1, 0}, 1);
+    app.player.playhead = 3840;
+    app_key(&app, SDLK_b, MOD_CMD);
+    CHECK(app.song.tracks[1].nparts == 2 && app.song.tracks[1].parts[0].length == 3840 && app.song.tracks[1].parts[1].start == 3840);
+    int bass_notes = app.song.tracks[1].parts[0].nnotes + app.song.tracks[1].parts[1].nnotes;
+    CHECK(bass_notes == 16);
+    arrange_select(&app.arrange, (PartRef[]){{1, 0}, {1, 1}}, 2);
+    app_key(&app, SDLK_j, MOD_CMD);
+    CHECK(app.song.tracks[1].nparts == 1 && app.song.tracks[1].parts[0].length == 7680 && app.song.tracks[1].parts[0].nnotes == 16);
+    app.player.playhead = 99999;                                       /* a split outside the part does nothing */
+    arrange_select(&app.arrange, &(PartRef){1, 0}, 1);
+    d = app.history.npast;
+    app_key(&app, SDLK_b, MOD_CMD);
+    CHECK(app.history.npast == d);
+    app.player.playhead = 0;
+
+    /* clipboard: copy, paste at the song position on the selected track, cut, select all, delete */
+    arrange_select(&app.arrange, &(PartRef){0, 0}, 1);
+    app_key(&app, SDLK_c, MOD_CMD);
+    CHECK(app.clip.n == 1);
+    app.arrange.selected = 3;
+    app.player.playhead = 8000;
+    before = count_parts(&app);
+    app_key(&app, SDLK_v, MOD_CMD);
+    CHECK(count_parts(&app) == before + 1 && app.song.tracks[3].nparts == 2 && app.song.tracks[3].parts[1].start == 8000);
+    CHECK(arrange_is_selected(&app.arrange, 3, 1) && nselected(&app) == 1);
+    app_key(&app, SDLK_x, MOD_CMD);                                    /* cut the pasted one */
+    CHECK(count_parts(&app) == before && app.clip.n == 1 && nselected(&app) == 0);
+    app_key(&app, SDLK_a, MOD_CMD);
+    CHECK(nselected(&app) == count_parts(&app));
+    app_key(&app, SDLK_DELETE, 0);
+    CHECK(count_parts(&app) == 0 && nselected(&app) == 0);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(count_parts(&app) == before);
+    app_key(&app, SDLK_v, MOD_CMD);                                    /* the clipboard survives edits and undo */
+    CHECK(count_parts(&app) == before + 1);
+
+    /* pasting a group below the last track makes tracks */
+    arrange_select(&app.arrange, (PartRef[]){{2, 0}, {3, 0}}, 2);
+    app_key(&app, SDLK_c, MOD_CMD);
+    app.arrange.selected = 3;
+    app_key(&app, SDLK_v, MOD_CMD);
+    CHECK(app.song.ntracks == 5);
+
+    /* the menu knows what is possible */
+    app_draw(&app, &fb);
+    app_action(&app, A_SELECT_ALL);
+    arrange_select_none(&app.arrange);
+    app_draw(&app, &fb);
+    Menu *st = &app.menubar.menus[7];
+    CHECK(strcmp(st->title, "Structure") == 0);
+    CHECK(st->items[10].disabled);                                     /* Repeat Parts with nothing selected */
+    CHECK(app.menubar.menus[1].items[3].disabled && !app.menubar.menus[1].items[5].disabled);   /* Cut off, Paste on */
+
+    /* structure changes close part editors; recording blocks them all */
+    app_open_key_edit(&app, 1, 0);
+    app_open_list_edit(&app);
+    app_action(&app, A_NEW_TRACK);
+    CHECK(count_kind(&app, PANEL_KEY) == 0 && count_kind(&app, PANEL_LIST) == 1);
+    int tracks = app.song.ntracks;
+    app.recording = 1;
+    app_action(&app, A_NEW_TRACK);
+    app_action(&app, A_DELETE_TRACK);
+    app_action(&app, A_CUT);
+    app.recording = 0;
+    CHECK(app.song.ntracks == tracks);
+
+    /* an empty song: every command is safe */
+    while (app.song.ntracks) arr_delete_track(&app.song, 0);
+    app.arrange.selected = 0;
+    arrange_song_replaced(&app.arrange);
+    app_draw(&app, &fb);
+    for (int a = A_CUT; a <= A_DELETE_PARTS; a++) {
+        app_action(&app, a);
+        if (wm_find(&app.wm, PANEL_PROMPT)) app_key(&app, SDLK_ESCAPE, 0);
+    }
+    app_key(&app, SDLK_DOWN, 0);
+    app_key(&app, SDLK_RIGHT, 0);
+    app_draw(&app, &fb);
+    app_action(&app, A_NEW_TRACK);
+    CHECK(app.song.ntracks == 1);
+
+    fb_free(&fb);
+    app_close(&app);
+}
+
 int main(int argc, char **argv) {
     const char *only = argc > 1 ? argv[1] : NULL;     /* e.g. `test_app files,e2e` to run part of it */
 #define WANT(name) (!only || strstr(only, name))
@@ -1789,6 +2298,10 @@ int main(int argc, char **argv) {
     if (WANT("dimmed")) test_dimmed_items();
     if (WANT("robust")) test_robust_drawing();
     if (WANT("files")) test_files();
+    if (WANT("arrsel")) test_arrange_selection();
+    if (WANT("arrdrag")) test_arrange_drag();
+    if (WANT("arrscroll")) test_arrange_scrolling();
+    if (WANT("arrtracks")) test_tracks_and_parts();
     if (WANT("snap")) test_snap();
     if (WANT("quantize")) test_quantize();
     if (WANT("cycle")) test_locators_and_cycle();

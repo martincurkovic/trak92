@@ -14,8 +14,11 @@
 #include "dialogs.h"
 #include "editors.h"
 
+_Static_assert(ARR_MOD_SHIFT == MOD_SHIFT && ARR_MOD_ALT == MOD_ALT, "Arrange reads the app's modifier bits");
 _Static_assert(REC_NEW == OD_NEW && REC_MERGE == OD_MERGE && REC_REPLACE == OD_REPLACE,
                "the UI's record modes and the engine's must agree");
+
+enum { PK_NONE, PK_TRACK_NAME, PK_PART_NAME, PK_CHANNEL, PK_REPEAT };      /* what a prompt is asking */
 
 static void set_title(App *app, const char *path) {
     if (!path || !path[0]) { snprintf(app->title, sizeof app->title, "Untitled"); return; }
@@ -93,6 +96,11 @@ int app_init(App *app, const AppOptions *options) {
     Menu *edit = menubar_add(mb, "Edit");
     menu_add(edit, "Undo", "Cmd Z", A_UNDO);
     menu_add(edit, "Redo", "Shift Cmd Z", A_REDO);
+    menu_add_separator(edit);
+    menu_add(edit, "Cut", "Cmd X", A_CUT);
+    menu_add(edit, "Copy", "Cmd C", A_COPY);
+    menu_add(edit, "Paste", "Cmd V", A_PASTE);
+    menu_add(edit, "Select All", "Cmd A", A_SELECT_ALL);
 
     Menu *view = menubar_add(mb, "View");
     menu_add(view, "Key Edit", "", A_KEY_EDIT);
@@ -146,6 +154,22 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(quant, "Strength: 50%", "", A_STRENGTH_50);
     menu_add(quant, "Strength: 75%", "", A_STRENGTH_75);
     menu_add(quant, "Strength: 100%", "", A_STRENGTH_100);
+
+    Menu *st = menubar_add(mb, "Structure");
+    menu_add(st, "New Track", "Cmd T", A_NEW_TRACK);
+    menu_add(st, "Duplicate Track", "", A_DUPLICATE_TRACK);
+    menu_add(st, "Delete Track", "", A_DELETE_TRACK);
+    menu_add(st, "Move Track Up", "", A_TRACK_UP);
+    menu_add(st, "Move Track Down", "", A_TRACK_DOWN);
+    menu_add(st, "Rename Track...", "", A_RENAME_TRACK);
+    menu_add(st, "Track Channel...", "", A_TRACK_CHANNEL);
+    menu_add_separator(st);
+    menu_add(st, "New Part", "Cmd P", A_NEW_PART);
+    menu_add(st, "Rename Part...", "", A_RENAME_PART);
+    menu_add(st, "Repeat Parts...", "Cmd K", A_REPEAT);
+    menu_add(st, "Split at Song Position", "Cmd B", A_SPLIT);
+    menu_add(st, "Glue Parts", "Cmd J", A_GLUE);
+    menu_add(st, "Delete Parts", "Del", A_DELETE_PARTS);
     return 1;
 }
 
@@ -159,6 +183,7 @@ void app_close(App *app) {
     free(app->capture);
     app->capture = NULL;
     midiout_close(app->midi);
+    clip_free(&app->clip);
     history_free(&app->history);
     song_free(&app->song);
     app->midi = NULL;
@@ -226,6 +251,25 @@ static void sync_menus(App *app) {
     menubar_set_checked(mb, A_ZOOM1, app->zoom == 1);
     menubar_set_checked(mb, A_ZOOM2, app->zoom == 2);
     menubar_set_checked(mb, A_ZOOM3, app->zoom == 3);
+    PartRef refs[ARR_MAX_SEL + 1];
+    int nsel = arrange_selection(&app->arrange, &app->song, refs, ARR_MAX_SEL + 1);
+    int tracks = app->song.ntracks, sel = app->arrange.selected;
+    menubar_set_disabled(mb, A_CUT, nsel == 0);
+    menubar_set_disabled(mb, A_COPY, nsel == 0);
+    menubar_set_disabled(mb, A_PASTE, app->clip.n == 0);
+    menubar_set_disabled(mb, A_SELECT_ALL, tracks == 0);
+    menubar_set_disabled(mb, A_DELETE_PARTS, nsel == 0);
+    menubar_set_disabled(mb, A_REPEAT, nsel == 0);
+    menubar_set_disabled(mb, A_SPLIT, nsel == 0);
+    menubar_set_disabled(mb, A_GLUE, nsel < 2);
+    menubar_set_disabled(mb, A_RENAME_PART, nsel == 0);
+    menubar_set_disabled(mb, A_DELETE_TRACK, tracks == 0);
+    menubar_set_disabled(mb, A_DUPLICATE_TRACK, tracks == 0);
+    menubar_set_disabled(mb, A_RENAME_TRACK, tracks == 0);
+    menubar_set_disabled(mb, A_TRACK_CHANNEL, tracks == 0);
+    menubar_set_disabled(mb, A_TRACK_UP, tracks == 0 || sel <= 0);
+    menubar_set_disabled(mb, A_TRACK_DOWN, tracks == 0 || sel >= tracks - 1);
+    menubar_set_disabled(mb, A_NEW_PART, tracks == 0);
     menubar_set_disabled(mb, A_UNDO, !history_can_undo(&app->history));
     menubar_set_disabled(mb, A_REDO, !history_can_redo(&app->history));
 }
@@ -247,7 +291,7 @@ void app_draw(App *app, Fb *fb) {
         .playing = app->player.playing, .armed = app->armed, .recording = app->recording,
         .metronome = app->metronome, .rec_mode = app->rec_mode,
         .counting_in = player_counting_in(&app->player), .cycle = app->cycle,
-        .left = app->left_loc, .right = app->right_loc,
+        .left = app->left_loc, .right = app->right_loc, .snap_ticks = app_snap_ticks(app),
         .tempo_edit = app->editing_tempo ? app->tempo_buf : NULL,
         .capture = app->capture, .ncapture = app->ncapture,
         .active = app->wm.n == 0,
@@ -376,7 +420,7 @@ static void toggle_modifier(NoteValue *v, int triplet) {
 static void quantize(App *app, int action) {
     if (app->recording) return;
     typedef struct { int track, part, note; } Target;
-    Target targets[64];
+    Target targets[ARR_MAX_SEL];
     int ntargets = 0;
     Panel *top = wm_top(&app->wm);
     if (top && top->kind == PANEL_KEY) {
@@ -385,10 +429,13 @@ static void quantize(App *app, int action) {
     } else if (top && top->kind == PANEL_DRUM) {
         const DrumEdit *d = top->data;
         targets[ntargets++] = (Target){d->track, d->part, -1};
-    } else if (app->arrange.selected < app->song.ntracks) {
-        int track = app->arrange.selected;
-        for (int j = 0; j < app->song.tracks[track].nparts && ntargets < 64; j++)
-            if (app->arrange.selected_part < 0 || app->arrange.selected_part == j)
+    } else {
+        PartRef refs[ARR_MAX_SEL + 1];
+        int n = arrange_selection(&app->arrange, &app->song, refs, ARR_MAX_SEL + 1);
+        for (int i = 0; i < n && ntargets < ARR_MAX_SEL; i++) targets[ntargets++] = (Target){refs[i].track, refs[i].part, -1};
+        int track = app->arrange.selected;                    /* none selected: every part of the record track */
+        if (n == 0 && track >= 0 && track < app->song.ntracks)
+            for (int j = 0; j < app->song.tracks[track].nparts && ntargets < ARR_MAX_SEL; j++)
                 targets[ntargets++] = (Target){track, j, -1};
     }
     if (ntargets == 0 || !app_push_undo(app)) return;
@@ -412,10 +459,219 @@ static void quantize(App *app, int action) {
     if (action == A_DELETE_DOUBLES) wm_song_replaced(&app->wm);   /* note indices shifted: editors forget their selection */
 }
 
+/* -- tracks, parts and the clipboard ------------------------------------------ */
+
+/* Part editors hold (track, part) indices, which structural edits shift: close them rather than let
+ * one quietly show a different part. List Edit shows the whole song, so it only drops its selection. */
+static void structure_changed(App *app) {
+    for (int i = app->wm.n - 1; i >= 0; i--) {
+        Panel *p = app->wm.panels[i];
+        if (p->kind == PANEL_KEY || p->kind == PANEL_DRUM) wm_remove(&app->wm, p);
+    }
+    wm_song_replaced(&app->wm);
+}
+
+/* Take the undo snapshot; false if recording (the song is not ours to change yet) or out of memory. */
+static int begin_edit(App *app) { return !app->recording && app_push_undo(app); }
+
+static void end_edit(App *app, int changed) {
+    if (!changed) app_drop_undo(app);
+    else structure_changed(app);
+}
+
+static int selected_parts(App *app, PartRef *out, int max) { return arrange_selection(&app->arrange, &app->song, out, max); }
+
+static void select_track(App *app, int track) {
+    app->arrange.selected = track;
+    arrange_select_none(&app->arrange);
+    arrange_show_track(&app->arrange, track);
+}
+
+static void new_track(App *app) {
+    if (!begin_edit(app)) return;
+    int ok = arr_ensure_tracks(&app->song, app->song.ntracks + 1);
+    if (ok) select_track(app, app->song.ntracks - 1);
+    end_edit(app, ok);
+}
+
+static void delete_track(App *app) {
+    int track = app->arrange.selected;
+    if (track < 0 || track >= app->song.ntracks || !begin_edit(app)) return;
+    int ok = arr_delete_track(&app->song, track);
+    if (ok) select_track(app, track < app->song.ntracks ? track : app->song.ntracks - 1);
+    end_edit(app, ok);
+}
+
+static void duplicate_track(App *app) {
+    if (app->arrange.selected >= app->song.ntracks || !begin_edit(app)) return;
+    int made = arr_duplicate_track(&app->song, app->arrange.selected);
+    if (made >= 0) select_track(app, made);
+    end_edit(app, made >= 0);
+}
+
+static void move_track(App *app, int delta) {
+    int from = app->arrange.selected, to = from + delta;
+    if (from < 0 || to < 0 || to >= app->song.ntracks || !begin_edit(app)) return;
+    int ok = arr_move_track(&app->song, from, to) >= 0;
+    if (ok) select_track(app, to);
+    end_edit(app, ok);
+}
+
+static void new_part(App *app) {
+    int track = app->arrange.selected;
+    if (track < 0 || track >= app->song.ntracks || !begin_edit(app)) return;
+    int made = arr_new_part(&app->song.tracks[track], app->left_loc, app->right_loc - app->left_loc, "Part");
+    if (made >= 0) arrange_select(&app->arrange, &(PartRef){track, made}, 1);
+    end_edit(app, made >= 0);
+}
+
+static void delete_parts(App *app) {
+    PartRef refs[ARR_MAX_SEL + 1];
+    int n = selected_parts(app, refs, ARR_MAX_SEL + 1);
+    if (n == 0 || !begin_edit(app)) return;
+    int removed = arr_delete_parts(&app->song, refs, n);
+    arrange_select_none(&app->arrange);
+    end_edit(app, removed > 0);
+}
+
+static void copy_parts(App *app) {
+    PartRef refs[ARR_MAX_SEL + 1];
+    int n = selected_parts(app, refs, ARR_MAX_SEL + 1);
+    if (n > 0) clip_copy(&app->clip, &app->song, refs, n);
+}
+
+static void cut_parts(App *app) {
+    PartRef refs[ARR_MAX_SEL + 1];
+    if (app->recording || selected_parts(app, refs, ARR_MAX_SEL + 1) == 0) return;
+    copy_parts(app);
+    delete_parts(app);
+}
+
+static void paste_parts(App *app) {
+    if (app->clip.n == 0 || app->song.ntracks == 0 || !begin_edit(app)) return;
+    PartRef out[ARR_MAX_SEL];
+    int n = app->clip.n < ARR_MAX_SEL ? app->clip.n : ARR_MAX_SEL;
+    int placed = clip_paste(&app->clip, &app->song, song_position(app), app->arrange.selected, out);
+    if (placed > 0) arrange_select(&app->arrange, out, n);
+    end_edit(app, placed > 0);
+}
+
+static void select_all_parts(App *app) {
+    PartRef refs[ARR_MAX_SEL];
+    int n = 0;
+    for (int t = 0; t < app->song.ntracks; t++)
+        for (int p = 0; p < app->song.tracks[t].nparts && n < ARR_MAX_SEL; p++) refs[n++] = (PartRef){t, p};
+    if (n) arrange_select(&app->arrange, refs, n);
+}
+
+static void split_parts(App *app) {
+    PartRef refs[ARR_MAX_SEL + 1];
+    int n = selected_parts(app, refs, ARR_MAX_SEL + 1);
+    if (n == 0 || !begin_edit(app)) return;
+    end_edit(app, arr_split_parts(&app->song, refs, n, song_position(app)) > 0);
+}
+
+static void glue_parts(App *app) {
+    PartRef refs[ARR_MAX_SEL + 1];
+    int n = selected_parts(app, refs, ARR_MAX_SEL + 1);
+    if (n < 2 || !begin_edit(app)) return;
+    int absorbed = arr_glue_parts(&app->song, refs, n);
+    arrange_select_none(&app->arrange);                       /* the survivors' indices may have shifted */
+    end_edit(app, absorbed > 0);
+}
+
+/* Drop of a drag in Arrange: move (or, with Alt, copy) the selected parts. */
+static void move_selected_parts(App *app, int dtick, int dtrack, int copy) {
+    PartRef refs[ARR_MAX_SEL + 1], out[ARR_MAX_SEL + 1];
+    int n = selected_parts(app, refs, ARR_MAX_SEL + 1);
+    if (n == 0 || !begin_edit(app)) return;
+    int placed = arr_move_parts(&app->song, refs, n, dtick, dtrack, copy, out);
+    if (placed > 0) arrange_select(&app->arrange, out, n);
+    end_edit(app, placed > 0);
+}
+
+static void ask_text(App *app, int kind, const char *title, const char *label, const char *initial, int maxlen, int numeric) {
+    app->editing_tempo = 0;
+    app->menubar.open = -1;
+    if (wm_add(&app->wm, prompt_new(app->canvas_w, app->canvas_h, title, label, initial, maxlen, numeric)))
+        app->prompt_kind = kind;
+}
+
+static int primary_part(const App *app, PartRef *out) {
+    PartRef refs[ARR_MAX_SEL + 1];
+    int n = arrange_selection(&app->arrange, &app->song, refs, ARR_MAX_SEL + 1);
+    if (n == 0) return 0;
+    *out = refs[0];                                           /* the last clicked comes first */
+    return 1;
+}
+
+static void rename_track(App *app) {
+    int track = app->arrange.selected;
+    if (track < 0 || track >= app->song.ntracks) return;
+    app->prompt_track = track;
+    ask_text(app, PK_TRACK_NAME, "Rename Track", "Track name:", app->song.tracks[track].name, NAME_MAX_LEN - 1, 0);
+}
+
+static void edit_channel(App *app) {
+    int track = app->arrange.selected;
+    if (track < 0 || track >= app->song.ntracks) return;
+    char now[8];
+    snprintf(now, sizeof now, "%d", app->song.tracks[track].channel + 1);
+    app->prompt_track = track;
+    ask_text(app, PK_CHANNEL, "Track Channel", "MIDI channel (1-16), for every note on the track:", now, 2, 1);
+}
+
+static void rename_part(App *app) {
+    PartRef ref;
+    if (!primary_part(app, &ref)) return;
+    app->prompt_track = ref.track;
+    app->prompt_part = ref.part;
+    ask_text(app, PK_PART_NAME, "Rename Part", "Part name:", app->song.tracks[ref.track].parts[ref.part].name, NAME_MAX_LEN - 1, 0);
+}
+
+static void repeat_parts(App *app) {
+    PartRef refs[ARR_MAX_SEL + 1];
+    if (selected_parts(app, refs, ARR_MAX_SEL + 1) == 0) return;
+    ask_text(app, PK_REPEAT, "Repeat Parts", "Number of copies:", "1", 2, 1);
+}
+
+static void apply_prompt(App *app, const char *text) {
+    int track = app->prompt_track, part = app->prompt_part;
+    switch (app->prompt_kind) {
+    case PK_TRACK_NAME:
+        if (track < 0 || track >= app->song.ntracks || strcmp(app->song.tracks[track].name, text) == 0 || !begin_edit(app)) break;
+        snprintf(app->song.tracks[track].name, NAME_MAX_LEN, "%s", text);
+        break;
+    case PK_PART_NAME:
+        if (track < 0 || track >= app->song.ntracks || part < 0 || part >= app->song.tracks[track].nparts) break;
+        if (strcmp(app->song.tracks[track].parts[part].name, text) == 0 || !begin_edit(app)) break;
+        snprintf(app->song.tracks[track].parts[part].name, NAME_MAX_LEN, "%s", text);
+        break;
+    case PK_CHANNEL: {
+        int channel = atoi(text);
+        if (channel < 1) channel = 1;
+        if (channel > 16) channel = 16;
+        if (track < 0 || track >= app->song.ntracks || app->song.tracks[track].channel == channel - 1 || !begin_edit(app)) break;
+        arr_set_track_channel(&app->song.tracks[track], channel - 1);
+        break;
+    }
+    case PK_REPEAT: {
+        PartRef refs[ARR_MAX_SEL + 1];
+        int n = selected_parts(app, refs, ARR_MAX_SEL + 1), copies = atoi(text);
+        if (copies < 1) copies = 1;
+        if (n == 0 || !begin_edit(app)) break;
+        end_edit(app, arr_repeat_parts(&app->song, refs, n, copies) > 0);
+        break;
+    }
+    default: break;
+    }
+}
+
 static void undo_redo(App *app, int redo) {
     stop(app, 0);                    /* a held schedule would play the old song */
     int ok = redo ? history_redo(&app->history, &app->song) : history_undo(&app->history, &app->song);
     if (ok) {                        /* the song object was replaced: panels' selections mean nothing now */
+        arrange_song_replaced(&app->arrange);
         wm_song_replaced(&app->wm);
         wm_prune(&app->wm, app);
     }
@@ -709,6 +965,14 @@ static void pump(App *app) {
         wm_remove(&app->wm, alert);
         answered(app, kind, button);
     }
+    Panel *prompt = wm_find(&app->wm, PANEL_PROMPT);
+    char text[80];
+    int answer = prompt ? prompt_result(prompt, text, sizeof text) : 0;
+    if (answer) {
+        wm_remove(&app->wm, prompt);
+        if (answer > 0) apply_prompt(app, text);
+        app->prompt_kind = PK_NONE;
+    }
     Panel *dialog = wm_find(&app->wm, PANEL_FILE);
     char path[1100];
     int result = dialog ? filedialog_result(dialog, path, sizeof path) : 0;
@@ -757,6 +1021,23 @@ void app_action(App *app, int action) {
     }
     case A_GOTO_LEFT: if (!app->recording) seek(app, app->left_loc); break;
     case A_GOTO_RIGHT: if (!app->recording) seek(app, app->right_loc); break;
+    case A_CUT: cut_parts(app); break;
+    case A_COPY: copy_parts(app); break;
+    case A_PASTE: paste_parts(app); break;
+    case A_SELECT_ALL: select_all_parts(app); break;
+    case A_NEW_TRACK: new_track(app); break;
+    case A_DELETE_TRACK: delete_track(app); break;
+    case A_DUPLICATE_TRACK: duplicate_track(app); break;
+    case A_TRACK_UP: move_track(app, -1); break;
+    case A_TRACK_DOWN: move_track(app, 1); break;
+    case A_RENAME_TRACK: rename_track(app); break;
+    case A_TRACK_CHANNEL: edit_channel(app); break;
+    case A_NEW_PART: new_part(app); break;
+    case A_RENAME_PART: rename_part(app); break;
+    case A_REPEAT: repeat_parts(app); break;
+    case A_SPLIT: split_parts(app); break;
+    case A_GLUE: glue_parts(app); break;
+    case A_DELETE_PARTS: delete_parts(app); break;
     case A_OVER_QUANTIZE: case A_NOTE_ON_QUANTIZE: case A_ITERATIVE_QUANTIZE: case A_DELETE_DOUBLES:
         quantize(app, action);
         break;
@@ -802,13 +1083,15 @@ static void handle_mouse_down(App *app, int x, int y) {
         app->editing_tempo = 0;
         return;
     }
-    ArrangeEvent e = arrange_mouse_down(&app->arrange, &app->song, x, y);
+    ArrangeEvent e = arrange_mouse_down(&app->arrange, &app->song, x, y, app->mods);
     if (e.kind != AR_EDIT_TEMPO) app->editing_tempo = 0;     /* clicking away abandons the edit */
     switch (e.kind) {
     case AR_TOGGLE_MUTE: toggle_mute(app, e.index); break;
     case AR_BUTTON: button(app, e.index); break;
     case AR_OPEN_PART: app_open_key_edit(app, e.index, e.part); break;
     case AR_SEEK: if (!app->recording) seek(app, e.tick); break;
+    case AR_RENAME_TRACK: rename_track(app); break;
+    case AR_EDIT_CHANNEL: edit_channel(app); break;
     case AR_EDIT_TEMPO:
         if (!app->recording) { app->editing_tempo = 1; app->tempo_buf[0] = 0; }
         break;
@@ -820,17 +1103,20 @@ void app_mouse_up(App *app, int x, int y) {
     app->mouse_x = x;
     app->mouse_y = y;
     int dragged_loop = app->arrange.ruler_dragged;
-    arrange_mouse_up(&app->arrange);
+    ArrangeEvent e = arrange_mouse_up(&app->arrange, app->mods);
     if (dragged_loop && app->cycle) restart_if_playing(app);      /* the new loop, once, not on every pixel */
+    if (e.kind == AR_MOVE_PARTS) move_selected_parts(app, e.tick, e.tick2, e.index);
     wm_mouse_up(&app->wm, app, x, y);
     pump(app);
 }
 
-void app_wheel(App *app, int x, int y, int dy) {
+void app_wheel(App *app, int x, int y, int dx, int dy) {
     app->mouse_x = x;
     app->mouse_y = y;
-    wm_wheel(&app->wm, app, x, y, dy);
+    if (!wm_wheel(&app->wm, app, x, y, dy) && !wm_modal(&app->wm)) arrange_wheel(&app->arrange, &app->song, dx, dy);
 }
+
+void app_set_mods(App *app, int mods) { app->mods = mods; }
 
 void app_mouse_move(App *app, int x, int y) {
     app->mouse_x = x;
@@ -876,7 +1162,26 @@ static int handle_key(App *app, int key, int mods) {
         case SDLK_1: app_action(app, A_ZOOM1); return 1;
         case SDLK_2: app_action(app, A_ZOOM2); return 1;
         case SDLK_3: app_action(app, A_ZOOM3); return 1;
+        case SDLK_x: app_action(app, A_CUT); return 1;
+        case SDLK_c: app_action(app, A_COPY); return 1;
+        case SDLK_v: app_action(app, A_PASTE); return 1;
+        case SDLK_a: app_action(app, A_SELECT_ALL); return 1;
+        case SDLK_t: app_action(app, A_NEW_TRACK); return 1;
+        case SDLK_k: app_action(app, A_REPEAT); return 1;
+        case SDLK_p: app_action(app, A_NEW_PART); return 1;
+        case SDLK_b: app_action(app, A_SPLIT); return 1;
+        case SDLK_j: app_action(app, A_GLUE); return 1;
         default: return 0;
+        }
+    }
+    if (app->wm.n == 0) {                                   /* with no editor open, the keys are Arrange's */
+        switch (key) {
+        case SDLK_UP: arrange_step_track(&app->arrange, &app->song, -1); return 1;
+        case SDLK_DOWN: arrange_step_track(&app->arrange, &app->song, 1); return 1;
+        case SDLK_LEFT: arrange_step_part(&app->arrange, &app->song, -1); return 1;
+        case SDLK_RIGHT: arrange_step_part(&app->arrange, &app->song, 1); return 1;
+        case SDLK_DELETE: case SDLK_BACKSPACE: app_action(app, A_DELETE_PARTS); return 1;
+        default: break;
         }
     }
     switch (key) {

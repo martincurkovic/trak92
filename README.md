@@ -45,6 +45,29 @@ record-arm, Click (metronome). Click the tempo field and type a tempo (20-300);
 Return commits, Esc cancels; it is undoable. In Arrange, click `A` to arm a track,
 `M` to mute it (mute takes effect on the next play), double-click a part to open Key Edit.
 
+**Arrange: tracks and parts.** Click a part to select it (double-click opens Key Edit); Shift-click adds
+or removes one; drag across empty space for a rubber band that picks every part it touches (Shift keeps
+what was selected). Drag selected parts to move them, snapped to the Snap value; hold Alt when you let go
+to copy instead. Dropping below the last track makes a new one, and nothing goes before bar 1 or above
+the first track. Up / Down choose the track and Left / Right the part (by start time) when no editor is
+open; Delete removes the selected parts. The list scrolls: the wheel (sideways too), the arrows, the
+page areas and the thumbs all work, and while the song plays the view follows it. Double-click a track's
+name to rename it, or its channel to change it (every note on the track moves to that channel).
+
+| Command | Key | Notes |
+|---|---|---|
+| New Track | Cmd+T | at the bottom, and selected; also Duplicate, Delete, Move Track Up / Down, Rename, Channel |
+| New Part | Cmd+P | on the selected track, from the left to the right locator |
+| Repeat Parts | Cmd+K | asks how many; each copy starts where the one before it ends |
+| Split at Song Position | Cmd+B | notes starting before the cut stay left; a held note keeps its length |
+| Glue Parts | Cmd+J | joins the selected parts of each track into the earliest one |
+| Cut / Copy / Paste | Cmd+X / C / V | paste puts the earliest part at the song position, on the selected track |
+| Select All | Cmd+A | |
+
+They are in the Edit and Structure menus; items that cannot apply are dimmed. Every one is a single undo
+step, and none does anything while recording. A structure change closes open Key and Drum Edit windows,
+since they find their part by position; List Edit stays open.
+
 **Locators and cycle:** the locators mark a stretch of the song (bars 1-5 to begin with; they are
 not saved in the file). Click the ruler to move the song position; drag along it to set the
 locators to the beats you cover. The Left and Right fields show them, and flags and a bar mark
@@ -118,7 +141,9 @@ does nothing, and leaves no undo step, if no note would move.
       scheduler.c      schedule building, metronome, the dispatcher thread
       player.c         the transport: play / stop / position, via a SinkFn
       history.c        snapshot undo
-      editing.c        note edits: snap, insert, remove, transpose, nudge, quantize
+      editing.c        note edits: snap, insert, remove, transpose, nudge
+      quantize.c       note values (the grids) and Over / Note-On / Iterative Quantize, Delete Doubles
+      arrangement.c    tracks and parts as containers: move, copy, repeat, split, glue, the clipboard
       drums.c          General MIDI drum names
       eventlist.c      the flat event view List Edit shows, and editing a row
       recording.c      pairs incoming note-ons/offs into a take (pure)
@@ -138,7 +163,8 @@ does nothing, and leaves no undo step, if no note would move.
     src/keyedit.c    Key Edit: piano roll
     src/drumedit.c   Drum Edit: step grid
     src/listedit.c   List Edit: every event as a row
-    src/arrange.c    the Arrange window: a view over a Song; reports clicks as events
+    src/arrange.c    the Arrange window: a view over a Song (scrolling, selection, drag); reports clicks as events
+    src/prompt.c     the modal one-line text prompt (rename, channel, repeat count)
     src/app.c        song + history + transport + menus; draws into an Fb
     src/demo.c       the built-in four-bar song
     src/main.c       event loop, CLI, --shot, --bench
@@ -204,7 +230,8 @@ Known limits:
   schedule was built from the old song; rebuilding it would cut held notes).
 - Key Edit shows pitches 80 and below and does not scroll; Drum Edit and List Edit scroll.
 - Notes cannot be resized by dragging an edge, and there is no multi-note selection.
-- Arrange does not scroll, and neither does the wheel in List Edit.
+- Arrange cannot zoom, and the wheel does not scroll List Edit. Dragging a part does not scroll the view
+  at the edges, and there is no merge (Cubase's Ctrl+Alt drag) or toolbox yet.
 - Recording while cycling does not play back the earlier passes on the next one (Cubase's
   "Mix cycle" does); the take appears when you stop. There is no Punch cycle mode yet.
 - The locators and cycle are fixed to a 4/4 grid and are not saved with the song.

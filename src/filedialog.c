@@ -325,14 +325,15 @@ static int mouse_down(Panel *p, void *app, int x, int y) {
         return 1;
     }
     if (rect_contains(l.bar, x, y)) {
-        int arrow = 11, top = l.bar.y + arrow + 2, span = l.bar.h - 2 * arrow - 4;
         double visible = f->n ? (double)l.rows / f->n : 1.0;
-        int th = imax(14, imin(span, (int)(span * visible)));
-        int ty = top + (int)((span - th) * chrome_scroll_fraction(f->first, f->n, l.rows));
-        if (y < l.bar.y + 1 + arrow) scroll_by(f, l.rows, -1);
-        else if (y > rect_bottom(l.bar) - arrow - 1) scroll_by(f, l.rows, 1);
-        else if (y < ty) scroll_by(f, l.rows, -l.rows);
-        else if (y >= ty + th) scroll_by(f, l.rows, l.rows);
+        ScrollGeom g = chrome_vscroll_geom(l.bar, chrome_scroll_fraction(f->first, f->n, l.rows), visible);
+        switch (chrome_scroll_hit(g, l.bar, 1, x, y)) {
+        case SB_BACK: scroll_by(f, l.rows, -1); break;
+        case SB_FORWARD: scroll_by(f, l.rows, 1); break;
+        case SB_PAGE_BACK: scroll_by(f, l.rows, -l.rows); break;
+        case SB_PAGE_FORWARD: scroll_by(f, l.rows, l.rows); break;
+        default: break;
+        }
         return 1;
     }
     if (rect_contains(l.list, x, y) && x < l.bar.x) {
@@ -371,17 +372,20 @@ static void wheel(Panel *p, void *app, int x, int y, int dy) {
     scroll_by(f, rows_of(f, p), -3 * dy);
 }
 
-/* The printable character for a key, or 0. File names get letters, digits and a
- * few safe symbols; never '/' or ':'. */
-static int typed_char(int key, int mods) {
+int dialog_typed_char(int key, int mods) {
     int shift = (mods & MOD_SHIFT) != 0;
     if (key >= SDLK_a && key <= SDLK_z) return shift ? toupper(key) : key;
-    if (key >= SDLK_0 && key <= SDLK_9) return shift ? 0 : key;
+    if (key >= SDLK_0 && key <= SDLK_9) {
+        if (!shift) return key;
+        return key == SDLK_9 ? '(' : key == SDLK_0 ? ')' : key == SDLK_3 ? '#' : 0;
+    }
     if (key >= SDLK_KP_1 && key <= SDLK_KP_9) return '1' + (key - SDLK_KP_1);
     if (key == SDLK_KP_0) return '0';
     if (key == SDLK_SPACE) return ' ';
     if (key == SDLK_PERIOD || key == SDLK_KP_PERIOD) return '.';
     if (key == SDLK_MINUS) return shift ? '_' : '-';
+    if (key == SDLK_EQUALS) return shift ? '+' : 0;
+    if (key == SDLK_QUOTE && !shift) return '\'';
     return 0;
 }
 
@@ -430,7 +434,7 @@ static int key_down(Panel *p, void *app, int key, int mods) {
         size_t len = strlen(f->name);
         if (key == SDLK_BACKSPACE || key == SDLK_DELETE) { if (len) f->name[len - 1] = 0; }
         else {
-            int ch = typed_char(key, mods);
+            int ch = dialog_typed_char(key, mods);
             if (ch && len < NAME_MAX_CHARS) { f->name[len] = (char)ch; f->name[len + 1] = 0; }
         }
     } else {
@@ -442,7 +446,7 @@ static int key_down(Panel *p, void *app, int key, int mods) {
             parent_of(dir);
             change_dir(f, dir, from[0] ? from : NULL, rows);
         } else {
-            int ch = typed_char(key, 0);
+            int ch = dialog_typed_char(key, 0);
             if (ch && ch != ' ') jump_to_letter(f, ch, rows);
         }
     }

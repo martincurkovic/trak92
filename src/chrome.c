@@ -44,24 +44,57 @@ static void scroll_arrow(Fb *fb, Rect box, int dx, int dy) {
     else fb_triangle_v(fb, cx - 4, cy - 2, 9, 5, dy, BLACK);
 }
 
+/* Where the parts of a scroll bar are, along its axis: shared by drawing and hit-testing. */
+ScrollGeom chrome_vscroll_geom(Rect r, double first, double visible) {
+    ScrollGeom g;
+    g.arrow = r.w - 2 < 11 ? r.w - 2 : 11;
+    g.start = r.y + g.arrow + 2;
+    g.length = r.h - 2 * g.arrow - 4;
+    if (g.length < 1) { g.length = 0; g.thumb_pos = g.start; g.thumb_len = 0; return g; }
+    g.thumb_len = (int)(g.length * visible);
+    if (g.thumb_len < 14) g.thumb_len = 14;
+    if (g.thumb_len > g.length) g.thumb_len = g.length;
+    if (first < 0) first = 0;
+    if (first > 1) first = 1;
+    g.thumb_pos = g.start + (int)((g.length - g.thumb_len) * first);
+    return g;
+}
+
+ScrollGeom chrome_hscroll_geom(Rect r, double first, double visible) {
+    ScrollGeom g;
+    g.arrow = r.h - 1;
+    g.start = r.x + g.arrow;                                 /* just inside the left arrow box (which overlaps its frame) */
+    g.length = r.w - 2 * g.arrow - 2;
+    if (g.length < 1) { g.length = 0; g.thumb_pos = g.start; g.thumb_len = 0; return g; }
+    g.thumb_len = (int)((g.length - 2) * visible);
+    if (g.thumb_len < 14) g.thumb_len = 14;
+    if (g.thumb_len > g.length - 2) g.thumb_len = g.length - 2;
+    if (first < 0) first = 0;
+    if (first > 1) first = 1;
+    g.thumb_pos = g.start + 1 + (int)((g.length - 2 - g.thumb_len) * first);
+    return g;
+}
+
+int chrome_scroll_hit(ScrollGeom g, Rect r, int vertical, int x, int y) {
+    if (!rect_contains(r, x, y)) return SB_NONE;
+    int pos = vertical ? y : x, lo = vertical ? r.y : r.x, hi = vertical ? rect_bottom(r) : rect_right(r);
+    if (pos < lo + g.arrow + (vertical ? 1 : 0)) return SB_BACK;
+    if (pos >= hi - g.arrow - (vertical ? 1 : 0)) return SB_FORWARD;
+    if (pos < g.thumb_pos) return SB_PAGE_BACK;
+    if (pos >= g.thumb_pos + g.thumb_len) return SB_PAGE_FORWARD;
+    return SB_THUMB;
+}
+
 void chrome_vscrollbar(Fb *fb, Rect r, double first, double visible) {
     fb_fill(fb, r, FACE);
     fb_frame(fb, r, BLACK);
-    int arrow = r.w - 2 < 11 ? r.w - 2 : 11;
-    Rect up = rect_make(r.x + 1, r.y + 1, r.w - 2, arrow);
-    Rect down = rect_make(r.x + 1, rect_bottom(r) - arrow - 1, r.w - 2, arrow);
+    ScrollGeom g = chrome_vscroll_geom(r, first, visible);
+    Rect up = rect_make(r.x + 1, r.y + 1, r.w - 2, g.arrow);
+    Rect down = rect_make(r.x + 1, rect_bottom(r) - g.arrow - 1, r.w - 2, g.arrow);
     fb_fill(fb, up, WHITE); fb_frame(fb, up, BLACK); scroll_arrow(fb, up, 0, -1);
     fb_fill(fb, down, WHITE); fb_frame(fb, down, BLACK); scroll_arrow(fb, down, 0, 1);
-
-    int top = r.y + arrow + 2, span = r.h - 2 * arrow - 4;
-    if (span < 1) return;
-    int th = (int)(span * visible);
-    if (th < 14) th = 14;
-    if (th > span) th = span;
-    if (first < 0) first = 0;
-    if (first > 1) first = 1;
-    int ty = top + (int)((span - th) * first);
-    Rect thumb = rect_make(r.x + 2, ty, r.w - 4, th);
+    if (g.length < 1) return;
+    Rect thumb = rect_make(r.x + 2, g.thumb_pos, r.w - 4, g.thumb_len);
     fb_fill(fb, thumb, WHITE);
     fb_frame(fb, thumb, BLACK);
     for (int y = thumb.y + 3; y < rect_bottom(thumb) - 2; y += 2)
@@ -71,21 +104,16 @@ void chrome_vscrollbar(Fb *fb, Rect r, double first, double visible) {
 void chrome_hscrollbar(Fb *fb, Rect r, double first, double visible) {
     fb_fill(fb, r, WHITE);
     fb_hline(fb, r.x, r.y, r.w, BLACK);
-    int arrow = r.h - 1;
-    Rect left = rect_make(r.x, r.y, arrow + 1, r.h);
-    Rect right = rect_make(rect_right(r) - arrow - 1, r.y, arrow + 1, r.h);
+    ScrollGeom g = chrome_hscroll_geom(r, first, visible);
+    Rect left = rect_make(r.x, r.y, g.arrow + 1, r.h);
+    Rect right = rect_make(rect_right(r) - g.arrow - 1, r.y, g.arrow + 1, r.h);
     fb_fill(fb, left, WHITE); fb_frame(fb, left, BLACK); scroll_arrow(fb, left, -1, 0);
     fb_fill(fb, right, WHITE); fb_frame(fb, right, BLACK); scroll_arrow(fb, right, 1, 0);
 
     Rect track = rect_make(rect_right(left) - 1, r.y + 1, right.x - rect_right(left) + 2, r.h - 2);
     fb_dither(fb, rect_inflate(track, -1, -1));
-    int tw = (int)((track.w - 2) * visible);
-    if (tw < 14) tw = 14;
-    if (tw > track.w - 2) tw = track.w - 2;
-    if (first < 0) first = 0;
-    if (first > 1) first = 1;
-    int tx = track.x + 1 + (int)((track.w - 2 - tw) * first);
-    Rect thumb = rect_make(tx, r.y, tw, r.h);
+    if (g.length < 1) return;
+    Rect thumb = rect_make(g.thumb_pos, r.y, g.thumb_len, r.h);
     fb_fill(fb, thumb, WHITE);
     fb_frame(fb, thumb, BLACK);
 }

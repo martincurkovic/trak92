@@ -484,6 +484,88 @@ static void test_alert(void) {
     fb_free(&fb);
 }
 
+static void test_prompt(void) {
+    Wm wm;
+    wm_init(&wm);
+    char out[80];
+    Panel *p = wm_add(&wm, prompt_new(640, 480, "Rename Track", "Track name:", "Bass", 10, 0));
+    CHECK(p && p->modal && prompt_result(p, out, sizeof out) == 0);
+    Fb fb = {0};
+    CHECK(fb_resize(&fb, 640, 480));
+    wm_draw(&wm, NULL, &fb, rect_make(0, 20, 640, 460));
+
+    /* the offered text is replaced by the first thing typed; the rest appends */
+    press(&wm, SDLK_s, MOD_SHIFT);
+    press(&wm, SDLK_u, 0);
+    press(&wm, SDLK_b, 0);
+    press(&wm, SDLK_SLASH, 0);                                     /* not a name character */
+    press(&wm, SDLK_9, MOD_SHIFT);
+    press(&wm, SDLK_2, 0);
+    press(&wm, SDLK_0, MOD_SHIFT);
+    press(&wm, SDLK_q, MOD_CMD);                                   /* no shortcuts while it is up */
+    CHECK(prompt_result(p, out, sizeof out) == 0);
+    press(&wm, SDLK_BACKSPACE, 0);
+    press(&wm, SDLK_RETURN, 0);
+    CHECK(prompt_result(p, out, sizeof out) == 1 && strcmp(out, "Sub(2") == 0);
+    wm_free(&wm);
+
+    /* Backspace on the offered text clears it all, and an empty name cannot be accepted */
+    p = wm_add(&wm, prompt_new(640, 480, "t", "l", "Piano", 63, 0));
+    press(&wm, SDLK_BACKSPACE, 0);
+    press(&wm, SDLK_RETURN, 0);
+    CHECK(prompt_result(p, out, sizeof out) == 0);
+    Rect c = chrome_content(p->rect);
+    wm_mouse_down(&wm, NULL, c.x + c.w - 12 - 40, c.y + c.h - 12 - 11);      /* the OK button: dimmed */
+    wm_mouse_up(&wm, NULL, c.x + c.w - 12 - 40, c.y + c.h - 12 - 11);
+    CHECK(prompt_result(p, out, sizeof out) == 0);
+    press(&wm, SDLK_a, 0);
+    press(&wm, SDLK_ESCAPE, 0);
+    CHECK(prompt_result(p, out, sizeof out) == -1);
+    wm_free(&wm);
+
+    /* numeric: digits only, and a length limit */
+    p = wm_add(&wm, prompt_new(640, 480, "t", "Channel:", "1", 2, 1));
+    press(&wm, SDLK_a, 0);
+    press(&wm, SDLK_KP_5, 0);
+    press(&wm, SDLK_1, 0);
+    press(&wm, SDLK_2, 0);                                         /* a third digit: over the limit */
+    press(&wm, SDLK_RETURN, 0);
+    CHECK(prompt_result(p, out, sizeof out) == 1 && strcmp(out, "51") == 0);
+    wm_free(&wm);
+
+    /* the buttons, and sliding off one before releasing */
+    p = wm_add(&wm, prompt_new(640, 480, "t", "l", "x", 10, 0));
+    c = chrome_content(p->rect);
+    int ok_x = c.x + c.w - 12 - 38, cancel_x = c.x + c.w - 12 - 76 - 18 - 38, by = c.y + c.h - 12 - 11;
+    wm_mouse_down(&wm, NULL, ok_x, by);
+    wm_mouse_move(&wm, NULL, c.x + 5, c.y + 5);
+    wm_mouse_up(&wm, NULL, c.x + 5, c.y + 5);
+    CHECK(prompt_result(p, out, sizeof out) == 0);
+    wm_mouse_down(&wm, NULL, ok_x, by);
+    wm_draw(&wm, NULL, &fb, rect_make(0, 20, 640, 460));            /* drawn pressed */
+    wm_mouse_up(&wm, NULL, ok_x, by);
+    CHECK(prompt_result(p, out, sizeof out) == 1 && strcmp(out, "x") == 0);
+    wm_free(&wm);
+    p = wm_add(&wm, prompt_new(640, 480, "t", "l", "x", 10, 0));
+    wm_mouse_down(&wm, NULL, cancel_x, by);
+    wm_mouse_up(&wm, NULL, cancel_x, by);
+    CHECK(prompt_result(p, out, sizeof out) == -1);
+    wm_free(&wm);
+
+    /* small canvases and long labels and text do not overflow */
+    p = wm_add(&wm, prompt_new(200, 150, "t", "a very long label that cannot possibly fit in a small window at all", "", 63, 0));
+    for (int i = 0; i < 70; i++) press(&wm, SDLK_w, 0);
+    Fb small = {0};
+    CHECK(fb_resize(&small, 200, 150));
+    wm_draw(&wm, NULL, &small, rect_make(0, 20, 200, 130));
+    press(&wm, SDLK_RETURN, 0);
+    CHECK(prompt_result(p, out, sizeof out) == 1 && strlen(out) == 63);
+    fb_free(&small);
+    wm_free(&wm);
+    CHECK(prompt_result(NULL, out, sizeof out) == 0);
+    fb_free(&fb);
+}
+
 int main(void) {
     build_tree();
     test_listing();
@@ -492,6 +574,7 @@ int main(void) {
     test_save();
     test_scrolling_and_drawing();
     test_alert();
+    test_prompt();
     remove_tree();
     return finish();
 }

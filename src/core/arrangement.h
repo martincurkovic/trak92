@@ -1,0 +1,64 @@
+/* Arrange-page operations: tracks and parts as containers. Pure, like editing.c: they change the
+ * Song in place and the caller snapshots it first (history_push), so undo is a copy.
+ *
+ * Parts are addressed by (track, part) index. An index is only good until parts are removed from
+ * that track, so operations that take several PartRefs say what they do to the indices. Notes and
+ * events live inside a part at ticks relative to it, so moving a part never touches them.
+ *
+ * Out-of-memory leaves the song valid but possibly partly changed, and is reported by a 0 / -1. */
+#ifndef CORE_ARRANGEMENT_H
+#define CORE_ARRANGEMENT_H
+
+#include "model.h"
+
+typedef struct { int track, part; } PartRef;
+
+/* -- tracks ------------------------------------------------------------------------ */
+
+/* Make sure there are at least `n` tracks, naming new ones "Track N" on channel (N-1) % 16, but
+ * skipping channel 10 (the drums) unless it is the only choice. 1 on success. */
+int  arr_ensure_tracks(Song *s, int n);
+int  arr_delete_track(Song *s, int track);
+/* Move a track so it ends at index `to` (the others shift). Returns `to`, or -1 if out of range. */
+int  arr_move_track(Song *s, int from, int to);
+/* A copy, with its parts, inserted right after the original. Returns its index, or -1. */
+int  arr_duplicate_track(Song *s, int track);
+/* The track's channel (0-15), applied to every note and every channel message in it, as Cubase does. */
+void arr_set_track_channel(Track *t, int channel);
+
+/* -- parts ---------------------------------------------------------------------------- */
+
+/* A new empty part at [start, start + length). Returns its index in the track, or -1. */
+int  arr_new_part(Track *t, int start, int length, const char *name);
+/* Remove the listed parts (any order, duplicates ignored). Returns how many were removed. */
+int  arr_delete_parts(Song *s, const PartRef *refs, int n);
+/* Move (or, with copy, duplicate) parts by `dtick` and `dtrack`. The group is clamped so that nothing
+ * starts before tick 0 or lands on a track before the first; tracks beyond the last are created.
+ * Moving removes the originals, so existing indices in those tracks are no longer valid: `out`
+ * (n entries, may be NULL) receives where each part ended up. Returns how many were placed. */
+int  arr_move_parts(Song *s, const PartRef *refs, int n, int dtick, int dtrack, int copy, PartRef *out);
+/* `copies` consecutive copies after each part (each starts where the one before it ends). The
+ * originals keep their indices. Returns how many parts were added. */
+int  arr_repeat_parts(Song *s, const PartRef *refs, int n, int copies);
+/* Cut every listed part that contains `tick` strictly inside it into two. Notes and events starting
+ * before the cut stay in the left part, the rest go to the right one (a note held across keeps its
+ * length). The right part is appended to the track, so no index moves. Returns how many were split. */
+int  arr_split_parts(Song *s, const PartRef *refs, int n, int tick);
+/* Join the listed parts, per track, into the earliest of each track; the others are removed.
+ * Returns how many parts were absorbed (0 if no track had two or more listed). */
+int  arr_glue_parts(Song *s, const PartRef *refs, int n);
+
+/* -- clipboard ------------------------------------------------------------------------ */
+
+typedef struct { int track; Part part; } ClipItem;      /* part.start is as copied; track is the source track */
+typedef struct { ClipItem *items; int n; int min_track, min_start; } Clip;
+
+void clip_free(Clip *c);
+/* Copy parts into the clipboard (replacing what it held). 1 on success. */
+int  clip_copy(Clip *c, const Song *s, const PartRef *refs, int n);
+/* Paste so that the earliest part starts at `tick` and the first track's parts go to `track`, others
+ * keeping their relative track and time offsets. Tracks are created as needed. Returns how many
+ * parts were pasted; `out` (c->n entries, may be NULL) receives where. */
+int  clip_paste(const Clip *c, Song *s, int tick, int track, PartRef *out);
+
+#endif

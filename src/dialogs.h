@@ -8,7 +8,18 @@
 
 #include "wm.h"
 
-enum { PANEL_FILE = 10, PANEL_ALERT = 11 };
+enum { PANEL_FILE = 10, PANEL_ALERT = 11, PANEL_PROMPT = 12 };
+
+/* The character a key types in a text field, or 0: letters (shifted for capitals), digits, space and a few
+ * safe symbols (. - _ ( ) # + '), never '/' or ':'. The keyboard is assumed US, as SDL keycodes are. */
+int dialog_typed_char(int key, int mods);
+
+/* -- Prompt: one line of text and OK / Cancel ------------------------------------------- */
+
+/* `initial` starts in the field; the first thing typed replaces it. numeric: digits only. At most maxlen characters. */
+Panel *prompt_new(int canvas_w, int canvas_h, const char *title, const char *label, const char *initial,
+                  int maxlen, int numeric);
+int    prompt_result(const Panel *p, char *out, size_t size);   /* 0 while open, 1 OK (text in out), -1 cancelled */
 
 /* -- Alert ------------------------------------------------------------------ */
 

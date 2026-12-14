@@ -10,6 +10,7 @@
 #include "core/midiin.h"
 #include "core/midiout.h"
 #include "core/model.h"
+#include "core/arrangement.h"
 #include "core/player.h"
 #include "core/quantize.h"
 #include "gfx.h"
@@ -36,7 +37,14 @@ enum {
     A_STRENGTH_25 = 130, A_STRENGTH_50, A_STRENGTH_75, A_STRENGTH_100,
 };
 
-enum { MOD_CMD = 1, MOD_SHIFT = 2 };
+/* Arrange: tracks, parts and the clipboard. */
+enum {
+    A_CUT = 140, A_COPY, A_PASTE, A_SELECT_ALL,
+    A_NEW_TRACK, A_DELETE_TRACK, A_DUPLICATE_TRACK, A_TRACK_UP, A_TRACK_DOWN, A_RENAME_TRACK, A_TRACK_CHANNEL,
+    A_NEW_PART, A_RENAME_PART, A_REPEAT, A_SPLIT, A_GLUE, A_DELETE_PARTS,
+};
+
+enum { MOD_CMD = 1, MOD_SHIFT = 2, MOD_ALT = 4 };
 
 typedef struct {
     const char *file;           /* a .mid to open, or NULL for the demo song */
@@ -73,6 +81,10 @@ typedef struct App {
     char save_path[1024];       /* the file waiting for permission to be replaced */
     char title[256];
     int armed, metronome, rec_mode;
+    int mods;                   /* modifier keys held at the last mouse event (MOD_*) */
+    Clip clip;                  /* the parts last cut or copied */
+    int prompt_kind;            /* what the prompt on screen is for (PK_*) */
+    int prompt_track, prompt_part;
     NoteValue snap;             /* where the mouse puts notes in the editors */
     NoteValue quant;            /* what Q and the other quantize functions move notes to */
     int strength;               /* Iterative Quantize: percent of the way to move */
@@ -96,7 +108,8 @@ void app_action(App *app, int action);
 void app_mouse_down(App *app, int x, int y);
 void app_mouse_up(App *app, int x, int y);
 void app_mouse_move(App *app, int x, int y);
-void app_wheel(App *app, int x, int y, int dy);        /* dy > 0: scroll up */
+void app_wheel(App *app, int x, int y, int dx, int dy);   /* dy > 0: scroll up, dx > 0: scroll left */
+void app_set_mods(App *app, int mods);      /* the platform layer reports the modifier keys before mouse events */
 /* mods: MOD_CMD / MOD_SHIFT. Returns 1 if handled. */
 int  app_key(App *app, int key, int mods);
 

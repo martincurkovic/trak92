@@ -17,11 +17,11 @@ endif
 BUILD := build
 CORE_ALL := src/core/model.c src/core/smf.c src/core/scheduler.c src/core/history.c src/core/player.c \
             src/core/recording.c src/core/overdub.c src/core/inbox.c \
-            src/core/editing.c src/core/drums.c src/core/eventlist.c src/core/quantize.c \
+            src/core/editing.c src/core/drums.c src/core/eventlist.c src/core/quantize.c src/core/arrangement.c \
             src/core/midiout_macos.c src/core/midiin_macos.c
 APP_SRC := src/main.c src/app.c src/demo.c src/arrange.c src/menu.c src/screen.c src/gfx.c src/font.c \
            src/chrome.c src/wm.c src/keyedit.c src/drumedit.c src/listedit.c \
-           src/alert.c src/filedialog.c \
+           src/alert.c src/filedialog.c src/prompt.c \
            src/geometry.c $(CORE_ALL)
 APP_OBJ := $(APP_SRC:src/%.c=$(BUILD)/%.o)
 
@@ -40,22 +40,22 @@ $(BUILD):
 # Tests need no SDL: they cover the pure parts and the engine.
 CORE_SRC := src/core/model.c src/core/smf.c src/core/scheduler.c src/core/history.c src/core/player.c \
             src/core/recording.c src/core/overdub.c src/core/inbox.c \
-            src/core/editing.c src/core/drums.c src/core/eventlist.c src/core/quantize.c
+            src/core/editing.c src/core/drums.c src/core/eventlist.c src/core/quantize.c src/core/arrangement.c
 TESTS := $(BUILD)/test_geometry $(BUILD)/test_gfx $(BUILD)/test_model $(BUILD)/test_smf \
          $(BUILD)/test_scheduler $(BUILD)/test_history $(BUILD)/test_player $(BUILD)/test_midiout \
          $(BUILD)/test_app $(BUILD)/test_recording $(BUILD)/test_overdub $(BUILD)/test_inbox \
-         $(BUILD)/test_midiin $(BUILD)/test_editing $(BUILD)/test_wm $(BUILD)/test_dialogs $(BUILD)/test_quantize
-$(BUILD)/test_model $(BUILD)/test_smf $(BUILD)/test_scheduler $(BUILD)/test_history $(BUILD)/test_player $(BUILD)/test_recording $(BUILD)/test_overdub $(BUILD)/test_inbox $(BUILD)/test_editing $(BUILD)/test_quantize: $(BUILD)/test_%: tests/test_%.c $(CORE_SRC) $(wildcard src/core/*.h tests/check.h) | $(BUILD)
+         $(BUILD)/test_midiin $(BUILD)/test_editing $(BUILD)/test_wm $(BUILD)/test_dialogs $(BUILD)/test_quantize $(BUILD)/test_arrangement
+$(BUILD)/test_model $(BUILD)/test_smf $(BUILD)/test_scheduler $(BUILD)/test_history $(BUILD)/test_player $(BUILD)/test_recording $(BUILD)/test_overdub $(BUILD)/test_inbox $(BUILD)/test_editing $(BUILD)/test_quantize $(BUILD)/test_arrangement: $(BUILD)/test_%: tests/test_%.c $(CORE_SRC) $(wildcard src/core/*.h tests/check.h) | $(BUILD)
 	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc -o $@ $< $(CORE_SRC)
 $(BUILD)/test_wm: tests/test_wm.c src/wm.c src/chrome.c src/gfx.c src/font.c $(wildcard src/*.h tests/check.h) | $(BUILD)
 	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc -o $@ tests/test_wm.c src/wm.c src/chrome.c src/gfx.c src/font.c
 
-$(BUILD)/test_dialogs: tests/test_dialogs.c src/alert.c src/filedialog.c src/wm.c src/chrome.c src/gfx.c src/font.c src/core/scheduler.c src/core/model.c $(wildcard src/*.h src/core/*.h tests/check.h) | $(BUILD)
-	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc $(SDL_CFLAGS) -o $@ tests/test_dialogs.c src/alert.c src/filedialog.c src/wm.c src/chrome.c src/gfx.c src/font.c src/core/scheduler.c src/core/model.c
+$(BUILD)/test_dialogs: tests/test_dialogs.c src/alert.c src/filedialog.c src/prompt.c src/wm.c src/chrome.c src/gfx.c src/font.c src/core/scheduler.c src/core/model.c $(wildcard src/*.h src/core/*.h tests/check.h) | $(BUILD)
+	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc $(SDL_CFLAGS) -o $@ tests/test_dialogs.c src/alert.c src/filedialog.c src/prompt.c src/wm.c src/chrome.c src/gfx.c src/font.c src/core/scheduler.c src/core/model.c
 
 # The app layer, headless: UI + engine, no window and no screen.c.
 APP_LIB := src/app.c src/demo.c src/arrange.c src/menu.c src/gfx.c src/font.c \
-          src/chrome.c src/wm.c src/keyedit.c src/drumedit.c src/listedit.c src/alert.c src/filedialog.c $(CORE_SRC) \
+          src/chrome.c src/wm.c src/keyedit.c src/drumedit.c src/listedit.c src/alert.c src/filedialog.c src/prompt.c $(CORE_SRC) \
           src/core/midiout_macos.c src/core/midiin_macos.c
 $(BUILD)/test_app: tests/test_app.c tests/coremidi_probe.c $(APP_LIB) $(wildcard src/*.h src/core/*.h tests/check.h) | $(BUILD)
 	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc $(SDL_CFLAGS) -o $@ tests/test_app.c tests/coremidi_probe.c $(APP_LIB) -framework CoreMIDI -framework CoreFoundation

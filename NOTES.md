@@ -62,6 +62,12 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
   Cubase: Snap is for the mouse, Quantize is for Q. Grids are computed from the song's ppqn, never a
   fixed tick count. The quantize family lives in `core/quantize.c` and is pure (a Part in, a Part
   changed, returning how many notes moved so the app can drop an empty undo step).
+- **Arrange selection is a primary part plus a list.** `selected` (the record track) with `selected_part`
+  is the part last clicked; `sel[]` holds the rest. Both are by index, so any structural edit, undo or new
+  document drops or remaps them (`arrange_song_replaced`), and Key / Drum Edit windows, which find their part
+  by position, are closed by a structural edit instead of being left pointing at a different part. The
+  operations themselves are pure (`core/arrangement.c`, tested in `test_arrangement`); Arrange only reports
+  that a drag was dropped, and the app applies it in one undo step.
 - **Notes are first class**, not derived from events. Events hold raw bytes for
   controllers and everything else. `part_messages` merges both at playback and
   save time.
