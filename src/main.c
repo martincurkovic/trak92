@@ -4,7 +4,7 @@
  *   miditrak --midi NAME                   send to the destination matching NAME
  *   miditrak --midi-in NAME                record from the source matching NAME
  *   miditrak --list-midi                   list MIDI destinations and sources, then exit
- *   miditrak --shot out.bmp [WxH] [N] [key] [drum] [list] [open] [save] [ask]
+ *   miditrak --shot out.bmp [WxH] [N] [key] [drum] [list] [open] [save] [ask] [hover=X,Y]
  *                                           render one frame to a BMP, no window: size, menu N open,
  *                                           windows opened first (editors, file dialogs, the unsaved-changes alert)
  *   miditrak --bench                       time drawing, presenting and live-resize steps */
@@ -47,7 +47,7 @@ static int save_bmp(const Fb *fb, const char *path) {
     return ok;
 }
 
-static int shot(const char *file, const char *path, int w, int h, int menu, int editors) {
+static int shot(const char *file, const char *path, int w, int h, int menu, int editors, int hover_x, int hover_y) {
     App app;
     AppOptions opt = {file, NULL, NULL, 0};
     if (!app_init(&app, &opt)) return 1;
@@ -65,6 +65,11 @@ static int shot(const char *file, const char *path, int w, int h, int menu, int 
     if (editors & 32) { app_push_undo(&app); app_action(&app, A_QUIT); }
     app_draw(&app, &fb);
     if (menu >= 0) app_draw(&app, &fb);    /* second pass: hit rects exist, hover is right */
+    if (hover_x >= 0) {                    /* a tooltip: the pointer rests there, with no delay */
+        app.tips.delay = 0;
+        app_mouse_move(&app, hover_x, hover_y);
+        app_draw(&app, &fb);
+    }
     int ok = save_bmp(&fb, path);
     fb_free(&fb);
     app_close(&app);
@@ -125,7 +130,7 @@ int main(int argc, char **argv) {
         }
         if (strcmp(argv[i], "--shot") == 0) {
             if (i + 1 >= argc) { fprintf(stderr, "--shot needs an output path\n"); return 2; }
-            int w = 640, h = 480, menu = -1, editors = 0;
+            int w = 640, h = 480, menu = -1, editors = 0, hx = -1, hy = -1;
             for (int j = i + 2; j < argc; j++) {
                 if (strchr(argv[j], 'x')) sscanf(argv[j], "%dx%d", &w, &h);
                 else if (strcmp(argv[j], "key") == 0) editors |= 1;
@@ -134,9 +139,10 @@ int main(int argc, char **argv) {
                 else if (strcmp(argv[j], "open") == 0) editors |= 8;
                 else if (strcmp(argv[j], "save") == 0) editors |= 16;
                 else if (strcmp(argv[j], "ask") == 0) editors |= 32;
+                else if (strncmp(argv[j], "hover=", 6) == 0) sscanf(argv[j] + 6, "%d,%d", &hx, &hy);
                 else menu = atoi(argv[j]);
             }
-            return shot(opt.file, argv[i + 1], w, h, menu, editors);
+            return shot(opt.file, argv[i + 1], w, h, menu, editors, hx, hy);
         }
         if (strcmp(argv[i], "--midi") == 0 && i + 1 < argc) { opt.midi_match = argv[++i]; continue; }
         if (strcmp(argv[i], "--midi-in") == 0 && i + 1 < argc) { opt.midi_in_match = argv[++i]; continue; }
@@ -163,7 +169,7 @@ int main(int argc, char **argv) {
         int dirty = 0;
         /* While the song plays the playhead moves, so wake often; otherwise twice a
          * second is enough to keep the menu-bar clock honest. */
-        if (!SDL_WaitEventTimeout(&e, app_animating(&app) ? 16 : 500)) dirty = 1;
+        if (!SDL_WaitEventTimeout(&e, app_animating(&app) ? 16 : app_waiting_for_tip(&app) ? 60 : 500)) dirty = 1;
         else do {
             dirty = 1;
             int lx, ly;

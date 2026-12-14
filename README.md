@@ -35,6 +35,13 @@ output back into the input: thru would feed back.
 
 ## Using it
 
+**Hover help:** rest the pointer on a control for about half a second and a small box says what it is and how to use
+it, in the manner of System 7's Balloon Help: the transport buttons and fields, the track list columns, the ruler,
+parts, scroll bars, and the Key, Drum and List Edit controls. It stays while you move about inside the same control,
+goes away when you click or press a key (until the pointer moves again), and is never shown while a menu is down or a
+dialog is up, or through a window to what is underneath it. All the text is in one file, `src/tips.def`, one line per
+tip, so it can be read through and edited without touching any code (`test_tips` checks it is complete and fits).
+
 **Keys:** Space play/stop, Esc stop, Home rewind, R arm, M metronome, C cycle, Q / W / E quantize,
 `[` / `]` set the left / right locator to the song position,
 Cmd+Z / Shift+Cmd+Z undo/redo, Cmd+N/O/S/Shift+S new/open/save/save as,
@@ -141,6 +148,8 @@ Drum Edit, or otherwise the selected part in Arrange (every part of the track if
 | Iterative Quantize | E | each start moves Strength % (25/50/75/100) of the way, so repeating it closes in without arriving |
 | Delete Doubles | | of notes with the same pitch, channel and start, keep the longest |
 
+**Edit Quantize...** (Quantize menu) types the Iterative strength (0-100 %, not only the 25/50/75/100 presets) and
+"Don't Quantize": notes already within that many ticks of a line are left alone. Tab moves between the two fields.
 None of them change note lengths. Each is one undo step (Cmd+Z is also the book's "Undo Quantize"), and
 does nothing, and leaves no undo step, if no note would move.
 
@@ -197,6 +206,8 @@ plays).
     src/font.c       the font, one ASCII-art line per glyph
     src/screen.c     SDL window, texture, zoom, live-resize repaint
     src/menu.c       menu bar and pull-downs
+    src/tips.c       hover help: regions registered while drawing, shown after the pointer rests
+    src/tips.def     every tooltip's text, one line each (tip_text.c / tip_text.h turn it into a table and IDs)
     src/chrome.c     window frame, title bar, scroll bars, and the Pen (draw relative to a window)
     src/wm.c         floating windows: z-order, drag, close, modal; knows nothing about the app
     src/alert.c      the modal alert: a message and up to three buttons

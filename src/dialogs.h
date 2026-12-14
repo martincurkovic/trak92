@@ -20,6 +20,10 @@ int dialog_typed_char(int key, int mods);
 Panel *prompt_new(int canvas_w, int canvas_h, const char *title, const char *label, const char *initial,
                   int maxlen, int numeric);
 int    prompt_result(const Panel *p, char *out, size_t size);   /* 0 while open, 1 OK (text in out), -1 cancelled */
+/* The same with two numeric fields (Tab moves between them); each needs something in it for OK to work. */
+Panel *prompt2_new(int canvas_w, int canvas_h, const char *title, const char *label1, const char *initial1, int maxlen1,
+                   const char *label2, const char *initial2, int maxlen2);
+int    prompt2_result(const Panel *p, char *out1, size_t size1, char *out2, size_t size2);
 
 /* -- Alert ------------------------------------------------------------------ */
 

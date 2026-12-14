@@ -15,6 +15,7 @@
 #include "core/quantize.h"
 #include "gfx.h"
 #include "menu.h"
+#include "tips.h"
 #include "wm.h"
 
 enum {
@@ -34,7 +35,7 @@ enum {
     A_SNAP_DIV0 = 100, A_SNAP_TRIPLET = 107, A_SNAP_DOTTED,
     A_QUANT_DIV0 = 110, A_QUANT_TRIPLET = 117, A_QUANT_DOTTED,
     A_OVER_QUANTIZE = 120, A_NOTE_ON_QUANTIZE, A_ITERATIVE_QUANTIZE, A_DELETE_DOUBLES,
-    A_STRENGTH_25 = 130, A_STRENGTH_50, A_STRENGTH_75, A_STRENGTH_100,
+    A_STRENGTH_25 = 130, A_STRENGTH_50, A_STRENGTH_75, A_STRENGTH_100, A_EDIT_QUANTIZE,
 };
 
 /* Arrange: tracks, parts and the clipboard. */
@@ -59,6 +60,7 @@ typedef struct App {
     MenuBar menubar;
     Arrange arrange;
     Wm wm;                      /* the floating editor windows over Arrange */
+    Tips tips;                  /* hover help: regions are registered as things are drawn */
     int canvas_w, canvas_h;     /* last drawn size, so new windows open where they fit */
     Song song;
     History history;
@@ -94,6 +96,7 @@ typedef struct App {
     NoteValue snap;             /* where the mouse puts notes in the editors */
     NoteValue quant;            /* what Q and the other quantize functions move notes to */
     int strength;               /* Iterative Quantize: percent of the way to move */
+    int dont_quantize;          /* Iterative Quantize: leave notes this close (ticks) to a line alone */
     int cycle;                  /* loop between the locators */
     int left_loc, right_loc;    /* ticks; not part of the song file */
     int cue[CUE_POINTS];        /* cue points 1-9, in ticks, or -1 where unset; not saved either */
@@ -110,6 +113,7 @@ int  app_init(App *app, const AppOptions *options);   /* 0 on failure (message o
 void app_close(App *app);
 void app_update(App *app);                  /* every loop turn: follow the transport, take in MIDI */
 int  app_animating(const App *app);         /* 1 while the screen changes by itself */
+int  app_waiting_for_tip(const App *app);   /* 1 while a tooltip is about to appear: redraw soon */
 void app_draw(App *app, Fb *fb);
 void app_action(App *app, int action);
 void app_mouse_down(App *app, int x, int y);

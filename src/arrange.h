@@ -36,6 +36,7 @@ typedef struct {
     int cycle;              /* looping between the locators */
     int left, right;        /* locators, in ticks */
     const char *snap, *quant;   /* "1/16", "1/8T": shown in the info strip */
+    struct Tips *tips;      /* where to register hover help, or NULL */
     const int *cue;         /* cue points in ticks, -1 where unset (CUE_POINTS of them), or NULL */
     int ncue;
     int snap_ticks;         /* what dragging a part snaps to */

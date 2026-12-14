@@ -28,6 +28,7 @@ reference only: describe what Cubase does, write our own code.
 - [x] Key Edit: scrolling, multi-note selection, group move, resize, note clipboard, info strip, velocity lane
 - [x] Arrange: tracks and parts (select, drag, copy, repeat, split, glue, clipboard), scrolling
 - [x] Chase events; mute and solo that change live while playing
+- [x] Hover help (tooltips) on the controls of Arrange, Key, Drum and List Edit
 - [x] Count-in (Off / 1 / 2 / 4 bars), left/right locators, cycle playback and cycle recording
   (one take covering the loop), click-the-ruler to move the song position
 
@@ -114,7 +115,7 @@ reference only: describe what Cubase does, write our own code.
   triplet and dotted. Still to do: the book's number-key entry (1-7, T, .) and a pop-up on the info line.
 - [x] **Over Quantize**, **Note-On Quantize**, **Iterative Quantize** (strength; the "Don't Quantize"
   window is in the engine but not yet in a dialog) and **Delete Doubles**.
-- [ ] **Edit Quantize dialog**: strength and Don't Quantize as typed values rather than four presets. **S**
+- [x] **Edit Quantize dialog**: strength (0-100) and Don't Quantize (ticks) typed in a two-field dialog.
 - [ ] **Analytic Quantize** (finds the grid for you: eighths and triplets in one part) and **Match
   Quantize** (use another part's timing as the grid), **Auto Quantize** while recording. **M** each
 - [ ] **Undo Quantize** that survives other edits (ordinary undo covers the common case). **S**
@@ -154,6 +155,11 @@ reference only: describe what Cubase does, write our own code.
   transform them (transpose, scale velocity, invert, random...) with presets. **L**
 - [ ] **MIDI Mixer** [chapter 12]: faders / pan / mutes that send controllers, can be
   recorded as events, with snapshots. **L**
+
+## Polish
+
+- [x] **Tooltips**, as above. Still to do: tips on the menu bar items and the file dialog's buttons; a preference to
+  turn them off (the `enabled` flag exists); the toolbox buttons when they exist.
 
 ## Out of scope
 

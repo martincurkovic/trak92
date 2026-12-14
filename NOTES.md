@@ -70,6 +70,14 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
   by position, are closed by a structural edit instead of being left pointing at a different part. The
   operations themselves are pure (`core/arrangement.c`, tested in `test_arrangement`); Arrange only reports
   that a drag was dropped, and the app applies it in one undo step.
+- **Hover help is registered while drawing**, not looked up separately: each panel adds (region, text) to a table
+  as it draws, later regions are on top, and a window or open menu "blocks" what is under it, so a tip can never
+  describe something that is covered, and the text always matches what is on screen. Time is passed in, so it is
+  tested without waiting. The main loop wakes every 60 ms only while a tip is about to appear. The wording lives in
+  `src/tips.def` (an X-macro list, so an ID and its text are one line and cannot drift apart).
+- **Disabled text is a solid grey, not a 1-bit dither.** A checkerboard drops half the pixels of a 5x7 glyph and is
+  unreadable; `fb_text_dim` blends the ink toward whatever background is already on screen, so it reads on white
+  and on the window grey alike (`test_gfx` checks the contrast).
 - **Notes are first class**, not derived from events. Events hold raw bytes for
   controllers and everything else. `part_messages` merges both at playback and
   save time.

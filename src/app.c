@@ -18,7 +18,7 @@ _Static_assert(ARR_MOD_SHIFT == MOD_SHIFT && ARR_MOD_ALT == MOD_ALT, "Arrange re
 _Static_assert(REC_NEW == OD_NEW && REC_MERGE == OD_MERGE && REC_REPLACE == OD_REPLACE,
                "the UI's record modes and the engine's must agree");
 
-enum { PK_NONE, PK_TRACK_NAME, PK_PART_NAME, PK_CHANNEL, PK_REPEAT };      /* what a prompt is asking */
+enum { PK_NONE, PK_TRACK_NAME, PK_PART_NAME, PK_CHANNEL, PK_REPEAT, PK_QUANTIZE };      /* what a prompt is asking */
 
 static void set_title(App *app, const char *path) {
     if (!path || !path[0]) { snprintf(app->title, sizeof app->title, "Untitled"); return; }
@@ -33,6 +33,7 @@ int app_init(App *app, const AppOptions *options) {
     app->rec_mode = REC_MERGE;
     arrange_init(&app->arrange);
     wm_init(&app->wm);
+    tips_init(&app->tips);
     app->canvas_w = 1024;
     app->canvas_h = 768;
     history_init(&app->history, 0);
@@ -54,6 +55,7 @@ int app_init(App *app, const AppOptions *options) {
     app->snap = app->quant = (NoteValue){16, 0, 0};
     app->strength = 50;
     app->new_velocity = 100;
+    app->dont_quantize = 0;
 
     if (options->open_midi) {
         app->midi = options->midi_match ? midiout_open_port(options->midi_match)
@@ -159,6 +161,7 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(quant, "Strength: 50%", "", A_STRENGTH_50);
     menu_add(quant, "Strength: 75%", "", A_STRENGTH_75);
     menu_add(quant, "Strength: 100%", "", A_STRENGTH_100);
+    menu_add(quant, "Edit Quantize...", "", A_EDIT_QUANTIZE);
 
     Menu *st = menubar_add(mb, "Structure");
     menu_add(st, "New Track", "Cmd T", A_NEW_TRACK);
@@ -233,6 +236,7 @@ void app_update(App *app) {
 }
 
 int app_animating(const App *app) { return app->player.playing; }
+int app_waiting_for_tip(const App *app) { return tips_waiting(&app->tips, clock_now()); }
 
 static void sync_menus(App *app) {
     MenuBar *mb = &app->menubar;
@@ -303,6 +307,8 @@ void app_draw(App *app, Fb *fb) {
     wm_prune(&app->wm, app);
     fb_reset_clip(fb);
     fb_fill(fb, rect_make(0, 0, fb->w, fb->h), WHITE);
+    tips_begin(&app->tips);                                 /* the regions are registered again as things are drawn */
+    app->wm.tips = &app->tips;
 
     char snap_label[12], quant_label[12];
     note_value_name(app->snap, snap_label, sizeof snap_label);
@@ -314,7 +320,7 @@ void app_draw(App *app, Fb *fb) {
         .metronome = app->metronome, .rec_mode = app->rec_mode,
         .counting_in = player_counting_in(&app->player), .cycle = app->cycle,
         .left = app->left_loc, .right = app->right_loc, .snap_ticks = app_snap_ticks(app),
-        .cue = app->cue, .ncue = CUE_POINTS,
+        .cue = app->cue, .ncue = CUE_POINTS, .tips = &app->tips,
         .tempo_edit = app->editing_tempo ? app->tempo_buf : NULL,
         .capture = app->capture, .ncapture = app->ncapture,
         .active = app->wm.n == 0,
@@ -325,6 +331,8 @@ void app_draw(App *app, Fb *fb) {
     menubar_draw_bar(&app->menubar, fb, fb->w);
     /* Last: a pull-down hangs over the window below it. */
     menubar_draw_drop(&app->menubar, fb, app->mouse_x, app->mouse_y);
+    if (app->menubar.open >= 0 || wm_modal(&app->wm)) tips_block(&app->tips, rect_make(0, 0, fb->w, fb->h));   /* none while a menu is down or a dialog is up */
+    tips_draw(&app->tips, fb, clock_now(), rect_make(0, MENU_BAR_H, fb->w, fb->h - MENU_BAR_H));
 }
 
 /* -- transport ------------------------------------------------------------ */
@@ -487,7 +495,7 @@ static void quantize(App *app, int action) {
             switch (action) {
             case A_OVER_QUANTIZE: changed += quantize_over(part, grid, chord, only, n); break;
             case A_NOTE_ON_QUANTIZE: changed += quantize_note_on(part, grid, only, n); break;
-            case A_ITERATIVE_QUANTIZE: changed += quantize_iterative(part, grid, app->strength, 0, only, n); break;
+            case A_ITERATIVE_QUANTIZE: changed += quantize_iterative(part, grid, app->strength, app->dont_quantize, only, n); break;
             case A_DELETE_DOUBLES: changed += quantize_delete_doubles(part); break;
             default: break;
             }
@@ -675,7 +683,19 @@ static void repeat_parts(App *app) {
     ask_text(app, PK_REPEAT, "Repeat Parts", "Number of copies:", "1", 2, 1);
 }
 
-static void apply_prompt(App *app, const char *text) {
+static void edit_quantize(App *app) {
+    char strength[8], dont[8];
+    snprintf(strength, sizeof strength, "%d", app->strength);
+    snprintf(dont, sizeof dont, "%d", app->dont_quantize);
+    app->editing_tempo = 0;
+    app->menubar.open = -1;
+    if (wm_add(&app->wm, prompt2_new(app->canvas_w, app->canvas_h, "Edit Quantize",
+                                     "Iterative strength, 0-100 (percent of the way to the line):", strength, 3,
+                                     "Don't Quantize: leave notes this close to a line (ticks):", dont, 4)))
+        app->prompt_kind = PK_QUANTIZE;
+}
+
+static void apply_prompt(App *app, const char *text, const char *text2) {
     int track = app->prompt_track, part = app->prompt_part;
     switch (app->prompt_kind) {
     case PK_TRACK_NAME:
@@ -693,6 +713,16 @@ static void apply_prompt(App *app, const char *text) {
         if (channel > 16) channel = 16;
         if (track < 0 || track >= app->song.ntracks || app->song.tracks[track].channel == channel - 1 || !begin_edit(app)) break;
         arr_set_track_channel(&app->song.tracks[track], channel - 1);
+        break;
+    }
+    case PK_QUANTIZE: {
+        int strength = atoi(text), dont = atoi(text2);
+        if (strength < 0) strength = 0;
+        if (strength > 100) strength = 100;
+        if (dont < 0) dont = 0;
+        if (dont > app->song.ppqn * 4) dont = app->song.ppqn * 4;     /* more than a bar means "never quantize" */
+        app->strength = strength;                                    /* settings, not song data: no undo step */
+        app->dont_quantize = dont;
         break;
     }
     case PK_REPEAT: {
@@ -1074,11 +1104,11 @@ static void pump(App *app) {
         answered(app, kind, button);
     }
     Panel *prompt = wm_find(&app->wm, PANEL_PROMPT);
-    char text[80];
-    int answer = prompt ? prompt_result(prompt, text, sizeof text) : 0;
+    char text[80], text2[80] = "";
+    int answer = prompt ? prompt2_result(prompt, text, sizeof text, text2, sizeof text2) : 0;
     if (answer) {
         wm_remove(&app->wm, prompt);
-        if (answer > 0) apply_prompt(app, text);
+        if (answer > 0) apply_prompt(app, text, text2);
         app->prompt_kind = PK_NONE;
     }
     Panel *dialog = wm_find(&app->wm, PANEL_FILE);
@@ -1165,6 +1195,7 @@ void app_action(App *app, int action) {
     case A_SNAP_DOTTED: toggle_modifier(&app->snap, 0); break;
     case A_QUANT_TRIPLET: toggle_modifier(&app->quant, 1); break;
     case A_QUANT_DOTTED: toggle_modifier(&app->quant, 0); break;
+    case A_EDIT_QUANTIZE: edit_quantize(app); break;
     case A_STRENGTH_25: app->strength = 25; break;
     case A_STRENGTH_50: app->strength = 50; break;
     case A_STRENGTH_75: app->strength = 75; break;
@@ -1188,6 +1219,7 @@ static void handle_mouse_down(App *app, int x, int y);
 void app_mouse_down(App *app, int x, int y) {
     app->mouse_x = x;
     app->mouse_y = y;
+    tips_dismiss(&app->tips);                              /* a click answers the question the tip was asking */
     if (wm_modal(&app->wm)) wm_mouse_down(&app->wm, app, x, y);   /* menus and Arrange are out of reach */
     else handle_mouse_down(app, x, y);
     pump(app);
@@ -1241,6 +1273,7 @@ void app_set_mods(App *app, int mods) { app->mods = mods; }
 void app_mouse_move(App *app, int x, int y) {
     app->mouse_x = x;
     app->mouse_y = y;
+    tips_pointer(&app->tips, x, y, clock_now());
     menubar_motion(&app->menubar, x, y);
     wm_mouse_move(&app->wm, app, x, y);
     if (!wm_modal(&app->wm)) {
@@ -1252,6 +1285,7 @@ void app_mouse_move(App *app, int x, int y) {
 static int handle_key(App *app, int key, int mods);
 
 int app_key(App *app, int k, int mods) {
+    tips_dismiss(&app->tips);
     if (wm_modal(&app->wm)) {                             /* a dialog owns the keyboard, Cmd keys included */
         wm_key_down(&app->wm, app, k, mods);
         pump(app);

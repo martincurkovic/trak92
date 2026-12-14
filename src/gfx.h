@@ -47,7 +47,10 @@ void fb_triangle_v(Fb *f, int x, int y, int w, int h, int dir, uint32_t c);
 #define FONT_H 9
 int  text_width(const char *s, int scale);
 void fb_text(Fb *f, int x, int y, const char *s, uint32_t c, int scale);
-void fb_text_dim(Fb *f, int x, int y, const char *s, uint32_t c);  /* disabled look */
+/* Disabled text: `c` blended DIM_PERCENT of the way toward the background already on screen at (x, y), so it is a
+ * solid grey that reads on white and on the window grey alike. */
+#define DIM_PERCENT 38
+void fb_text_dim(Fb *f, int x, int y, const char *s, uint32_t c);
 
 /* font.c */
 const char *font_art(int ch);   /* 35 chars: 7 rows of 5 ('#' set, '.' clear), or NULL */

@@ -175,6 +175,22 @@ static void test_dimmed_items(void) {
     app_key(&app, SDLK_ESCAPE, 0);
     CHECK(app.menubar.open == -1);
 
+    /* the dimmed item is legible: drawn in one solid grey, not a speckle (the Undo item, on the menu's white) */
+    {
+        Rect item = app.menubar.item_rect[0];
+        uint32_t colours[4];
+        int ncolours = 0, grey_pixels = 0;
+        for (int y = item.y; y < rect_bottom(item); y++)
+            for (int x = item.x + 2; x < item.x + 60; x++) {
+                uint32_t px = fb.px[y * fb.w + x];
+                int known = 0;
+                for (int i = 0; i < ncolours; i++) known |= colours[i] == px;
+                if (!known && ncolours < 4) colours[ncolours++] = px;
+                if (px != WHITE) grey_pixels++;
+            }
+        CHECK(ncolours == 2 && grey_pixels > 20);                          /* the white of the menu and one grey */
+    }
+
     /* View's editors exist now: not dimmed */
     CHECK(!app.menubar.menus[2].items[0].disabled && !app.menubar.menus[2].items[2].disabled);
     fb_free(&fb);
@@ -252,6 +268,7 @@ static int count_kind(App *app, int kind);
 static int modal_kind(App *app) {
     if (wm_find(&app->wm, PANEL_ALERT)) return PANEL_ALERT;
     if (wm_find(&app->wm, PANEL_FILE)) return PANEL_FILE;
+    if (wm_find(&app->wm, PANEL_PROMPT)) return PANEL_PROMPT;
     return 0;
 }
 
@@ -3335,6 +3352,253 @@ static void test_keyedit_velocity(void) {
     app_close(&app);
 }
 
+static void test_edit_quantize(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    CHECK(app.strength == 50 && app.dont_quantize == 0);
+    app_draw(&app, &fb);
+    Menu *quant = &app.menubar.menus[6];
+    CHECK(strcmp(quant->items[quant->n - 1].label, "Edit Quantize...") == 0 && quant->items[quant->n - 1].action == A_EDIT_QUANTIZE);
+    int depth = app.history.npast;
+
+    /* the dialog starts with the current values; typed values are applied, in the right fields */
+    app_action(&app, A_EDIT_QUANTIZE);
+    CHECK(modal_kind(&app) == PANEL_PROMPT && wm_modal(&app.wm));
+    type(&app, "30");
+    app_key(&app, SDLK_TAB, 0);
+    type(&app, "20");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == 0 && app.strength == 30 && app.dont_quantize == 20 && app.history.npast == depth);
+
+    /* Esc changes nothing; out-of-range values are brought in range */
+    app_action(&app, A_EDIT_QUANTIZE);
+    type(&app, "99");
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(app.strength == 30);
+    app_action(&app, A_EDIT_QUANTIZE);
+    type(&app, "250");
+    app_key(&app, SDLK_TAB, 0);
+    type(&app, "9999");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.strength == 100 && app.dont_quantize == app.song.ppqn * 4);
+    app_action(&app, A_EDIT_QUANTIZE);
+    type(&app, "0");
+    app_key(&app, SDLK_TAB, 0);
+    type(&app, "0");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.strength == 0 && app.dont_quantize == 0);
+
+    /* Iterative Quantize uses both: notes already within Don't Quantize of a line stay, the rest move by Strength */
+    app.arrange.selected = 1;
+    Part *part = &app.song.tracks[1].parts[0];
+    part->nnotes = 0;
+    part_add_note(part, (Note){115, 100, 60, 90, 1});                /* 5 from the line at 120 */
+    part_add_note(part, (Note){100, 100, 62, 90, 1});                /* 20 from it */
+    app_action(&app, A_EDIT_QUANTIZE);
+    type(&app, "100");
+    app_key(&app, SDLK_TAB, 0);
+    type(&app, "10");
+    app_key(&app, SDLK_RETURN, 0);
+    app_key(&app, SDLK_e, 0);
+    CHECK(part->notes[0].tick == 115 && part->notes[1].tick == 120);
+
+    /* a dialog is modal, and does not open while another is up */
+    app_action(&app, A_EDIT_QUANTIZE);
+    app_action(&app, A_EDIT_QUANTIZE);
+    CHECK(count_kind(&app, PANEL_PROMPT) == 1);
+    app_key(&app, SDLK_ESCAPE, 0);
+
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* -- hover help ------------------------------------------------------------------------------- */
+
+/* Move the pointer, redraw, and say what tip is showing (NULL if none). */
+static const char *tip_at(App *app, Fb *fb, int x, int y) {
+    app_mouse_move(app, x, y);
+    app_draw(app, fb);
+    return tips_current(&app->tips, clock_now(), NULL);
+}
+
+static int has(const char *text, const char *needle) { return text && strstr(text, needle) != NULL; }
+
+static void test_tooltips(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app.tips.delay = 0.0;                                    /* tests do not wait; the delay has its own test below */
+    app_draw(&app, &fb);
+
+    /* every transport control explains itself */
+    static const char *const expect[TRANSPORT_BUTTONS] = {"start", "Back one bar", "Forward one bar", "Stop", "Play", "Record", "metronome", "Cycle"};
+    for (int i = 0; i < TRANSPORT_BUTTONS; i++) {
+        Rect b = app.arrange.button[i];
+        const char *tip = tip_at(&app, &fb, b.x + b.w / 2, b.y + b.h / 2);
+        CHECK(has(tip, expect[i]));
+    }
+    Rect tempo = app.arrange.tempo_field;
+    CHECK(has(tip_at(&app, &fb, tempo.x + 5, tempo.y + 5), "Tempo"));
+    CHECK(has(tip_at(&app, &fb, tempo.x + 5, tempo.y + tempo.h + 8), "Tempo"));          /* the label below the field too */
+    CHECK(has(tip_at(&app, &fb, tempo.x + tempo.w + 60, tempo.y + 5), "Song position"));
+    CHECK(has(tip_at(&app, &fb, tempo.x + tempo.w + 200, tempo.y + 5), "Time signature"));
+    CHECK(has(tip_at(&app, &fb, tempo.x + tempo.w + 270, tempo.y + 5), "Left locator"));
+    CHECK(has(tip_at(&app, &fb, tempo.x + tempo.w + 420, tempo.y + 5), "Right locator"));
+
+    /* the track list, ruler, parts and scroll bars */
+    Rect c = app.arrange.content;
+    int row = c.y + 31 + 8;
+    CHECK(has(tip_at(&app, &fb, c.x + 6, row), "Record track"));
+    CHECK(has(tip_at(&app, &fb, c.x + 20, row), "Mute"));
+    CHECK(has(tip_at(&app, &fb, c.x + 36, row), "Track type"));
+    CHECK(has(tip_at(&app, &fb, c.x + 80, row), "Track name"));
+    CHECK(has(tip_at(&app, &fb, c.x + 150, row), "MIDI channel"));
+    CHECK(has(tip_at(&app, &fb, c.x + 300, c.y + 22), "Bar ruler"));
+    CHECK(has(tip_at(&app, &fb, c.x + 10, c.y + 7), "Mouse position"));
+    CHECK(has(tip_at(&app, &fb, c.x + 200, c.y + 7), "Record mode"));
+    CHECK(has(tip_at(&app, &fb, c.x + 330, c.y + 7), "Snap"));
+    const char *part_tip = tip_at(&app, &fb, c.x + 250, row);                               /* on the Piano part */
+    CHECK(has(part_tip, "Piano") && has(part_tip, "Double-click"));
+    part_tip = tip_at(&app, &fb, c.x + 250, row + 16);
+    CHECK(has(part_tip, "Bass"));                                                          /* each part names itself */
+    CHECK(has(tip_at(&app, &fb, c.x + c.w - 8, c.y + 100), "Scroll the tracks"));
+    CHECK(has(tip_at(&app, &fb, c.x + 400, c.y + c.h - 52 - 8), "Scroll the song"));
+    CHECK(has(tip_at(&app, &fb, c.x + 600, row + 80), "Drag across parts"));               /* empty space in the track area */
+    CHECK(tip_at(&app, &fb, c.x + c.w + 5, c.y + 5) == NULL);                              /* outside the window: nothing */
+
+    /* the two lines are separated; the second says how */
+    const char *ruler = tip_at(&app, &fb, c.x + 300, c.y + 22);
+    CHECK(strchr(ruler, '\n') != NULL);
+
+    /* a window over Arrange blocks what is under it, and has its own */
+    app_open_key_edit(&app, 0, 0);
+    app_draw(&app, &fb);
+    Panel *kp = wm_find(&app.wm, PANEL_KEY);
+    Rect kc = chrome_content(kp->rect);
+    const char *under = tip_at(&app, &fb, kc.x + KEY_W + 40, kc.y + KEY_INFO_H + 30);
+    CHECK(has(under, "draw a note") && !has(under, "Drag across parts"));
+    CHECK(has(tip_at(&app, &fb, kc.x + 20, kc.y + KEY_INFO_H + 40), "Keyboard"));
+    CHECK(has(tip_at(&app, &fb, kc.x + KEY_W + 20, kc.y + kc.h - KEY_SCROLL - 10), "Velocity"));
+    CHECK(has(tip_at(&app, &fb, kc.x + kc.w - 8, kc.y + 100), "Scroll the pitches"));
+    CHECK(has(tip_at(&app, &fb, kc.x + KEY_W + 60, kc.y + kc.h - 6), "Scroll through the part"));
+    /* the typeable info fields, with and without a selection */
+    app_draw(&app, &fb);
+    KeyEdit *k = kp->data;
+    Rect vel = k->field[KF_VELOCITY];
+    CHECK(vel.w > 0 && has(tip_at(&app, &fb, kc.x + vel.x + 3, kc.y + vel.y + 3), "notes you draw next"));
+    k->selected = 0;
+    app_draw(&app, &fb);
+    vel = k->field[KF_VELOCITY];
+    Rect len = k->field[KF_LENGTH], pitch = k->field[KF_PITCH];
+    CHECK(has(tip_at(&app, &fb, kc.x + vel.x + 3, kc.y + vel.y + 3), "Velocity of the selected"));
+    CHECK(has(tip_at(&app, &fb, kc.x + len.x + 3, kc.y + len.y + 3), "Length"));
+    CHECK(has(tip_at(&app, &fb, kc.x + pitch.x + 3, kc.y + pitch.y + 3), "Pitch"));
+    wm_remove(&app.wm, kp);
+
+    /* Drum Edit and List Edit */
+    app.arrange.selected = 3;
+    app_action(&app, A_DRUM_EDIT);
+    app_draw(&app, &fb);
+    Panel *dp = wm_find(&app.wm, PANEL_DRUM);
+    Rect dc = chrome_content(dp->rect);
+    CHECK(has(tip_at(&app, &fb, dc.x + DRUM_LABEL_W + 40, dc.y + DRUM_HEADER_H + 30), "add or remove a hit"));
+    CHECK(has(tip_at(&app, &fb, dc.x + 40, dc.y + DRUM_HEADER_H + 30), "Drum sounds"));
+    wm_remove(&app.wm, dp);
+    app_action(&app, A_LIST_EDIT);
+    app_draw(&app, &fb);
+    Panel *lp = wm_find(&app.wm, PANEL_LIST);
+    Rect lc = chrome_content(lp->rect);
+    CHECK(has(tip_at(&app, &fb, lc.x + 100, lc.y + 5), "List Edit"));
+    wm_remove(&app.wm, lp);
+
+    /* a dialog blocks everything and shows no tip of its own; so does an open menu */
+    app_action(&app, A_RENAME_TRACK);
+    app_draw(&app, &fb);
+    CHECK(tip_at(&app, &fb, c.x + 250, row) == NULL);
+    app_key(&app, SDLK_ESCAPE, 0);
+    app_draw(&app, &fb);
+    Rect file = app.menubar.title[0];
+    app_mouse_down(&app, file.x + 4, file.y + 4);
+    CHECK(app.menubar.open == 0 && tip_at(&app, &fb, c.x + 250, row) == NULL);
+    app_key(&app, SDLK_ESCAPE, 0);
+    app_draw(&app, &fb);
+    app_mouse_move(&app, c.x + 200, row + 1);               /* (the key above dismissed the tip: the pointer has to move) */
+
+    /* a click or a key puts it away until the pointer moves again */
+    CHECK(tip_at(&app, &fb, c.x + 250, row) != NULL);
+    app_mouse_down(&app, c.x + 250, row);
+    app_mouse_up(&app, c.x + 250, row);
+    app_draw(&app, &fb);
+    CHECK(tips_current(&app.tips, clock_now(), NULL) == NULL);
+    CHECK(tip_at(&app, &fb, c.x + 252, row) != NULL);
+    app_key(&app, SDLK_a, 0);
+    CHECK(tips_current(&app.tips, clock_now(), NULL) == NULL);
+
+    /* a tip is drawn on the screen: some pixels near the pointer change */
+    app_key(&app, SDLK_ESCAPE, 0);
+    Fb before = {0};
+    CHECK(fb_resize(&before, fb.w, fb.h));
+    app_mouse_move(&app, c.x + 450, row + 100);
+    app.tips.delay = 100.0;
+    app_draw(&app, &before);
+    app.tips.delay = 0.0;
+    app_mouse_move(&app, c.x + 451, row + 100);
+    app_draw(&app, &fb);
+    int differing = 0;
+    for (int i = 0; i < fb.w * fb.h; i++) differing += fb.px[i] != before.px[i];
+    CHECK(differing > 200);
+    fb_free(&before);
+
+    /* many tracks and parts fill the table without overflowing it */
+    CHECK(arr_ensure_tracks(&app.song, 60));
+    for (int t = 0; t < 60; t++) for (int i = 0; i < 6; i++) track_add_part(&app.song.tracks[t], i * 100, 90, "p");
+    Fb tall = {0};
+    CHECK(fb_resize(&tall, 800, 3000));
+    app_draw(&app, &tall);
+    CHECK(app.tips.n <= TIPS_MAX);
+    fb_free(&tall);
+
+    fb_free(&fb);
+    app_close(&app);
+}
+
+static void test_tooltip_timing(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app.tips.delay = 0.12;
+    app_draw(&app, &fb);
+    Rect b = app.arrange.button[BTN_PLAY];
+    CHECK(!app_waiting_for_tip(&app));                       /* no pointer yet */
+    app_mouse_move(&app, b.x + 5, b.y + 5);
+    app_draw(&app, &fb);
+    CHECK(app_waiting_for_tip(&app) && tips_current(&app.tips, clock_now(), NULL) == NULL);   /* not yet: the pointer must rest */
+    sleep_ms(60);
+    app_mouse_move(&app, b.x + 6, b.y + 5);                  /* moving about restarts the wait */
+    app_draw(&app, &fb);
+    sleep_ms(80);
+    CHECK(tips_current(&app.tips, clock_now(), NULL) == NULL && app_waiting_for_tip(&app));
+    sleep_ms(80);
+    app_draw(&app, &fb);
+    CHECK(has(tips_current(&app.tips, clock_now(), NULL), "Play") && !app_waiting_for_tip(&app));
+    app_mouse_move(&app, b.x + 8, b.y + 8);                  /* still inside: stays up */
+    app_draw(&app, &fb);
+    CHECK(has(tips_current(&app.tips, clock_now(), NULL), "Play"));
+    app_mouse_move(&app, b.x + 400, b.y - 150);              /* away, over the track area: that has its own tip, still to be waited for */
+    app_draw(&app, &fb);
+    CHECK(!has(tips_current(&app.tips, clock_now(), NULL), "Play"));
+
+    /* switched off, nothing is ever shown */
+    app.tips.enabled = 0;
+    app_mouse_move(&app, b.x + 5, b.y + 5);
+    sleep_ms(150);
+    app_draw(&app, &fb);
+    CHECK(tips_current(&app.tips, clock_now(), NULL) == NULL && !app_waiting_for_tip(&app));
+    fb_free(&fb);
+    app_close(&app);
+}
+
 int main(int argc, char **argv) {
     const char *only = argc > 1 ? argv[1] : NULL;     /* e.g. `test_app files,e2e` to run part of it */
 #define WANT(name) (!only || strstr(only, name))
@@ -3367,6 +3631,8 @@ int main(int argc, char **argv) {
     if (WANT("arrtracks")) test_tracks_and_parts();
     if (WANT("snap")) test_snap();
     if (WANT("quantize")) test_quantize();
+    if (WANT("equant")) test_edit_quantize();
+    if (WANT("tips")) { test_tooltips(); test_tooltip_timing(); }
     if (WANT("cycle")) test_locators_and_cycle();
     if (WANT("cyclerun")) test_cycle_playback();
     if (WANT("countin")) test_count_in_and_loop_recording();

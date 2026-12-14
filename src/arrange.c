@@ -2,6 +2,7 @@
 
 #include "chrome.h"
 #include "core/scheduler.h"      /* clock_now, for double-click timing */
+#include "tip_text.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -127,6 +128,10 @@ static Rect labelled_field(Pen *p, int x, int y, const char *label, const char *
     return box;
 }
 
+/* The transport buttons' tips are TIP_BTN_ZERO + the button's index (they are in the same order). */
+_Static_assert(TIP_BTN_CYCLE - TIP_BTN_ZERO == BTN_CYCLE - BTN_ZERO, "tips.def lists the transport buttons in their drawing order");
+static const char *button_tip(int button) { return tip_text((TipId)(TIP_BTN_ZERO + button)); }
+
 static void draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t) {
     const int bar_ticks = v->song->ppqn * 4;
     p_fillr(p, t, FACE);
@@ -140,6 +145,7 @@ static void draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t) {
         if (!on) p_frame(p, box, BLACK);
         transport_symbol(p, box, i, on ? WHITE : BLACK);
         a->button[i] = rect_make(p->ox + box.x, p->oy + box.y, box.w, box.h);
+        pen_tip(p, box, button_tip(i));
         x += BUTTON_W + 3;
     }
 
@@ -154,6 +160,7 @@ static void draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t) {
         p_text(p, b.x + (b.w - text_width(texts[i].label, 1)) / 2, b.y + (b.h - FONT_CAP) / 2,
                texts[i].label, on ? WHITE : BLACK, 1);
         a->button[texts[i].which] = rect_make(p->ox + b.x, p->oy + b.y, b.w, b.h);
+        pen_tip(p, b, button_tip(texts[i].which));
         x = rect_right(b) + 3;
         last = b;
     }
@@ -171,10 +178,13 @@ static void draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t) {
 
     Rect box = labelled_field(p, x, y, "Tempo", tempo, 5);
     a->tempo_field = rect_make(p->ox + box.x, p->oy + box.y, box.w, box.h);
+    pen_tip(p, rect_make(box.x, box.y, box.w, box.h + 14), tip_text(TIP_TEMPO));
     x = rect_right(box) + 15;
     box = labelled_field(p, x, y, "Song Position", position, 10);
+    pen_tip(p, rect_make(box.x, box.y, box.w, box.h + 14), tip_text(TIP_POSITION));
     x = rect_right(box) + 15;
     box = labelled_field(p, x, y, "Signature", "4/4", 3);
+    pen_tip(p, rect_make(box.x, box.y, box.w, box.h + 14), tip_text(TIP_SIGNATURE));
 
     /* The locators, when there is room for them. */
     for (int i = 0; i < 2; i++) {
@@ -185,6 +195,7 @@ static void draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t) {
         int fx = rect_right(box) + 15;
         if (fx + 10 * FONT_ADVANCE * 2 + 14 > t.w - 6) break;
         box = labelled_field(p, fx, y, i == 0 ? "Left" : "Right", text, 10);
+        pen_tip(p, rect_make(box.x, box.y, box.w, box.h + 14), tip_text(i == 0 ? TIP_LOCATOR_LEFT : TIP_LOCATOR_RIGHT));
     }
 
     /* Where a take will go, just after the last field (not pinned to the window's
@@ -346,7 +357,7 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
     Rect c = chrome_content(window);
     a->content = c;
     fb_set_clip(fb, c);
-    Pen pen = {fb, c.x, c.y}, *p = &pen;
+    Pen pen = {fb, c.x, c.y, v->tips}, *p = &pen;
     Layout l = layout(c.w, c.h);
     int bar_ticks = song->ppqn * 4, beat = song->ppqn;
     int view_w = l.rows.w;
@@ -445,6 +456,23 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
     static const int rules[] = {COL_M, COL_C, COL_NAME - 3, COL_CHN, NAME_W};
     for (int i = 0; i < 5; i++) p_vline(p, rules[i], l.header.y, rect_bottom(l.rows) - l.header.y, BLACK);
 
+    if (p->tips) {                                       /* hover help: the general regions first, so parts sit on top of them */
+        int rows_bottom = rect_bottom(l.rows), list_h = rows_bottom - l.header.y;
+        pen_tip(p, rect_make(0, 0, NAME_W - 1, INFO_H - 1), tip_text(TIP_ARR_MOUSE));
+        pen_tip(p, rect_make(NAME_W, 0, 150, INFO_H - 1), tip_text(TIP_ARR_RECMODE));
+        pen_tip(p, rect_make(NAME_W + 150, 0, view_w - NAME_W - 150, INFO_H - 1),
+                tip_text(TIP_ARR_GRIDS));
+        pen_tip(p, rect_make(NAME_W, l.header.y, view_w - NAME_W, HEADER_H),
+                tip_text(TIP_ARR_RULER));
+        pen_tip(p, rect_make(0, l.header.y, COL_M, list_h), tip_text(TIP_ARR_COL_ARM));
+        pen_tip(p, rect_make(COL_M, l.header.y, COL_C - COL_M, list_h), tip_text(TIP_ARR_COL_MUTE));
+        pen_tip(p, rect_make(COL_C, l.header.y, COL_NAME - 3 - COL_C, list_h), tip_text(TIP_ARR_COL_TYPE));
+        pen_tip(p, rect_make(COL_NAME - 3, l.header.y, COL_CHN - COL_NAME + 3, list_h), tip_text(TIP_ARR_COL_NAME));
+        pen_tip(p, rect_make(COL_CHN, l.header.y, NAME_W - COL_CHN, list_h), tip_text(TIP_ARR_COL_CHAN));
+        pen_tip(p, rect_make(NAME_W + 1, l.rows.y, view_w - NAME_W - 1, l.rows.h), tip_text(TIP_ARR_EMPTY));
+        pen_tip(p, l.vbar, tip_text(TIP_ARR_VSCROLL));
+        pen_tip(p, l.hbar, tip_text(TIP_ARR_HSCROLL));
+    }
     Rect parts_area = rect_clip(c, rect_make(c.x + NAME_W + 1, c.y, view_w - NAME_W - 1, c.h));
     int visible = a->visible_rows;
     for (int row = 0; row < visible; row++) {
@@ -481,6 +509,11 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
             p_frame(p, block, BLACK);
             if (arrange_is_selected(a, i, j)) p_frame(p, rect_inflate(block, -1, -1), BLACK);
             p_text(p, block.x + 4, block.y + 2, part->name, BLACK, 1);
+            if (p->tips) {
+                char tip[TIP_TEXT];
+                snprintf(tip, sizeof tip, "%.40s\n%s", part->name, tip_text(TIP_ARR_PART));
+                pen_tip(p, rect_clip(block, rect_make(NAME_W + 1, l.rows.y, view_w - NAME_W - 1, l.rows.h)), tip);
+            }
         }
         fb_set_clip(fb, c);
     }

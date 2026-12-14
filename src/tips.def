@@ -1,0 +1,61 @@
+/* All the hover-help text in one place, for reading through and editing. Nothing else in the program
+ * contains a tooltip: change a line here and rebuild.
+ *
+ *   TIP(ID, "text")
+ *
+ * A tip is one or two lines: the second, after \n, says how to use it. Keep a line under about 75 characters
+ * so it fits a small window (the box is clipped to the screen), the whole tip under 120 (test_tips checks both,
+ * and that no text is empty or repeated), and name keys the way the menus do. The IDs
+ * are only for the program: their order does not matter, except that the TIP_BTN_ ones stay in the order
+ * of the transport buttons.
+ *
+ * This file is included twice (tip_text.h makes the IDs, tip_text.c the table), so it must contain only TIP lines
+ * and comments. */
+
+/* -- Arrange: the transport bar ------------------------------------------------------------------------- */
+TIP(TIP_BTN_ZERO,       "Go to the start\nStops, and puts the song position at bar 1 (Home)")
+TIP(TIP_BTN_REWIND,     "Back one bar")
+TIP(TIP_BTN_FORWARD,    "Forward one bar")
+TIP(TIP_BTN_STOP,       "Stop (Esc)")
+TIP(TIP_BTN_PLAY,       "Play, or stop (Space)\nPlays from the song position")
+TIP(TIP_BTN_RECORD,     "Record: arms recording (R)\nThe next Play records into the selected track")
+TIP(TIP_BTN_CLICK,      "Click: the metronome on or off (M)")
+TIP(TIP_BTN_CYCLE,      "Cycle: loop between the locators (C)\nA count-in, if set, comes before the first pass")
+TIP(TIP_TEMPO,          "Tempo in beats per minute\nClick, type a number from 20 to 300 and press Return")
+TIP(TIP_POSITION,       "Song position: bar . beat . tick")
+TIP(TIP_SIGNATURE,      "Time signature (always 4/4 for now)")
+TIP(TIP_LOCATOR_LEFT,   "Left locator: where a cycle begins\n[ sets it to the song position; or drag on the ruler")
+TIP(TIP_LOCATOR_RIGHT,  "Right locator: where a cycle ends\n] sets it to the song position; or drag on the ruler")
+
+/* -- Arrange: the info strip, track list and parts --------------------------------------------------------- */
+TIP(TIP_ARR_MOUSE,      "Mouse position, in bars and beats")
+TIP(TIP_ARR_RECMODE,    "Record mode: where a recording goes\n(Options menu: New Part, Overdub, Replace)")
+TIP(TIP_ARR_GRIDS,      "Snap: where the mouse puts things. Quantize: what Q moves notes to\n(Snap and Quantize menus)")
+TIP(TIP_ARR_RULER,      "Bar ruler\nClick to move the song position; drag along it to set the locators")
+TIP(TIP_ARR_COL_ARM,    "Record track\nClick a box to choose where the next recording goes")
+TIP(TIP_ARR_COL_MUTE,   "Mute\nClick a box to silence a track, even while playing")
+TIP(TIP_ARR_COL_TYPE,   "Track type\nAn S here means the track is soloed (S key)")
+TIP(TIP_ARR_COL_NAME,   "Track name\nClick to select; double-click to rename")
+TIP(TIP_ARR_COL_CHAN,   "MIDI channel\nDouble-click to change it for the whole track")
+TIP(TIP_ARR_EMPTY,      "Drag across parts to select them\nShift keeps what is already selected")
+TIP(TIP_ARR_VSCROLL,    "Scroll the tracks")
+TIP(TIP_ARR_HSCROLL,    "Scroll the song")
+TIP(TIP_ARR_PART,       "Double-click to edit it. Drag to move, Alt-drag to copy")   /* under the part's name */
+
+/* -- Key Edit ------------------------------------------------------------------------------------------- */
+TIP(TIP_KEY_LENGTH,     "Length of the selected notes, in ticks\nClick, type a number and press Return")
+TIP(TIP_KEY_PITCH,      "Pitch of the selected note, 0-127\nClick, type a number and press Return")
+TIP(TIP_KEY_VELOCITY,   "Velocity of the selected notes, 1-127\nClick, type a number and press Return")
+TIP(TIP_KEY_NEWVEL,     "Velocity of the notes you draw next, 1-127\nClick, type a number and press Return")
+TIP(TIP_KEY_GRID,       "Click empty grid to draw a note; drag for a rubber band\nDrag a note to move it, or its right edge to resize it")
+TIP(TIP_KEY_KEYBOARD,   "Keyboard\nThe pitch of each row")
+TIP(TIP_KEY_LANE,       "Velocity: one bar per note\nClick a bar and drag up or down; selected notes change together")
+TIP(TIP_KEY_VSCROLL,    "Scroll the pitches")
+TIP(TIP_KEY_HSCROLL,    "Scroll through the part")
+
+/* -- Drum Edit and List Edit ------------------------------------------------------------------------------ */
+TIP(TIP_DRUM_PANEL,     "Drum Edit: one row per drum sound, one column per step\nThe steps follow the Snap value")
+TIP(TIP_DRUM_GRID,      "Click a cell to add or remove a hit\nArrows move the cursor; Space or Return toggles it")
+TIP(TIP_DRUM_LABELS,    "Drum sounds\nThe core kit is always listed")
+TIP(TIP_LIST_PANEL,     "List Edit: every event in the song, in time order\nClick a row, type a number to edit it; Return applies, Esc cancels")
+TIP(TIP_LIST_ROWS,      "Delete removes the row; - and + nudge it by one Snap step")

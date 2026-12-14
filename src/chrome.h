@@ -5,6 +5,7 @@
 #define CHROME_H
 
 #include "gfx.h"
+#include "tips.h"
 
 #define TITLE_H 20
 #define CLOSE_SIZE 11
@@ -39,8 +40,12 @@ double chrome_scroll_fraction(int first, int n, int rows);
 
 /* -- Pen ------------------------------------------------------------------ */
 
-typedef struct { Fb *fb; int ox, oy; } Pen;
+typedef struct { Fb *fb; int ox, oy; Tips *tips; } Pen;
 
+/* Hover help for a region (window-local); nothing happens where there is no tip table. */
+static inline void pen_tip(Pen *p, Rect r, const char *text) {
+    if (p->tips) tips_add(p->tips, rect_make(p->ox + r.x, p->oy + r.y, r.w, r.h), text);
+}
 static inline void pen_fill(Pen *p, int x, int y, int w, int h, uint32_t c) {
     fb_fill(p->fb, rect_make(p->ox + x, p->oy + y, w, h), c);
 }

@@ -10,6 +10,7 @@
 #include "core/editing.h"
 #include "core/eventlist.h"
 #include "editors.h"
+#include "tip_text.h"
 
 static int imin(int a, int b) { return a < b ? a : b; }
 static int imax(int a, int b) { return a > b ? a : b; }
@@ -29,6 +30,8 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
     ListEdit *l = p->data;
     int w = content.w, h = content.h;
     pen_fill(pen, 0, 0, w, h, WHITE);
+    pen_tip(pen, rect_make(0, 0, w, h), tip_text(TIP_LIST_PANEL));
+    pen_tip(pen, rect_make(0, LIST_HEADER_H, w, h - LIST_HEADER_H), tip_text(TIP_LIST_ROWS));
 
     Row *rows;
     int n;

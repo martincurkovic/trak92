@@ -83,9 +83,10 @@ void wm_draw(Wm *wm, void *app, Fb *fb, Rect screen) {
         fb_reset_clip(fb);
         chrome_window(fb, p->rect, p->title, p == wm_top(wm), p->closable, 1);
         Rect content = chrome_content(p->rect);
+        if (wm->tips) tips_block(wm->tips, rect_make(p->rect.x, p->rect.y, p->rect.w + 1, p->rect.h + 1));   /* nothing below shows through */
         if (p->draw) {
             fb_set_clip(fb, content);
-            Pen pen = {fb, content.x, content.y};
+            Pen pen = {fb, content.x, content.y, wm->tips};
             p->draw(p, app, &pen, rect_make(0, 0, content.w, content.h));
         }
     }

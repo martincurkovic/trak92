@@ -125,7 +125,7 @@ int text_width(const char *s, int scale) {
     return n > 0 ? (n * FONT_ADVANCE - 1) * scale : 0;
 }
 
-static void glyph(Fb *f, int x, int y, int ch, uint32_t c, int scale, int dim) {
+static void glyph(Fb *f, int x, int y, int ch, uint32_t c, int scale) {
     const char *art = font_art(ch);
     if (!art) return;
     int oy = font_drops(ch) ? 2 * scale : 0;
@@ -133,18 +133,28 @@ static void glyph(Fb *f, int x, int y, int ch, uint32_t c, int scale, int dim) {
         for (int col = 0; col < 5; col++) {
             if (art[row * 5 + col] != '#') continue;
             int px = x + col * scale, py = y + oy + row * scale;
-            if (scale == 1) {
-                if (!dim || ((px + py) & 1) == 0) fb_pixel(f, px, py, c);
-            } else {
-                fb_fill(f, rect_make(px, py, scale, scale), c);
-            }
+            if (scale == 1) fb_pixel(f, px, py, c);
+            else fb_fill(f, rect_make(px, py, scale, scale), c);
         }
 }
 
 void fb_text(Fb *f, int x, int y, const char *s, uint32_t c, int scale) {
-    for (; *s; s++, x += FONT_ADVANCE * scale) glyph(f, x, y, (unsigned char)*s, c, scale, 0);
+    for (; *s; s++, x += FONT_ADVANCE * scale) glyph(f, x, y, (unsigned char)*s, c, scale);
+}
+
+/* Ink moved part of the way toward the background: a solid mid-tone, which stays legible at this size.
+ * (A checkerboard, the classic 1-bit "grey", leaves half of each 5x7 glyph's pixels out and cannot be read.) */
+static uint32_t toward(uint32_t ink, uint32_t background, int percent) {
+    uint32_t out = 0xFF000000u;
+    for (int shift = 0; shift <= 16; shift += 8) {
+        int a = (int)((ink >> shift) & 0xFF), b = (int)((background >> shift) & 0xFF);
+        out |= (uint32_t)((a * (100 - percent) + b * percent) / 100) << shift;
+    }
+    return out;
 }
 
 void fb_text_dim(Fb *f, int x, int y, const char *s, uint32_t c) {
-    for (; *s; s++, x += FONT_ADVANCE) glyph(f, x, y, (unsigned char)*s, c, 1, 1);
+    uint32_t background = x >= 0 && y >= 0 && x < f->w && y < f->h ? f->px[y * f->w + x] : WHITE;
+    uint32_t grey = toward(c, background, DIM_PERCENT);
+    for (; *s; s++, x += FONT_ADVANCE) glyph(f, x, y, (unsigned char)*s, grey, 1);
 }

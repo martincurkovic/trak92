@@ -15,6 +15,7 @@
 #include "chrome.h"
 #include "core/editing.h"
 #include "editors.h"
+#include "tip_text.h"
 
 #define DRAG_SLOP 4
 #define EDGE_PX 4               /* how close to a note's right end counts as its edge */
@@ -313,6 +314,12 @@ static void pitch_name(int pitch, char *out, size_t size) {
     snprintf(out, size, "%s%d", names[pitch % 12], pitch / 12 - 1);
 }
 
+/* Hover help for the typeable fields: [0] with notes selected, [1] with none (only the velocity field is shown then). */
+static const TipId FIELD_TIPS[KF_COUNT][2] = {
+    {TIP_KEY_LENGTH, TIP_NONE},
+    {TIP_KEY_PITCH, TIP_NONE},
+    {TIP_KEY_VELOCITY, TIP_KEY_NEWVEL}};
+
 static void draw_info(App *app, KeyEdit *k, const Part *part, Pen *pen, int w) {
     pen_fill(pen, 0, 0, w, KEY_INFO_H, FACE);
     pen_hline(pen, 0, KEY_INFO_H - 1, w, BLACK);
@@ -328,6 +335,7 @@ static void draw_info(App *app, KeyEdit *k, const Part *part, Pen *pen, int w) {
         int width_ = text_width(text_, 1); \
         Rect box_ = rect_make(x - 3, 1, width_ + 6, KEY_INFO_H - 3); \
         k->field[id] = box_; \
+        pen_tip(pen, box_, tip_text(FIELD_TIPS[(id)][chosen >= 1 ? 0 : 1])); \
         if (k->edit_field == (id)) { \
             snprintf(text_, sizeof text_, "%s %s_", (label), k->edit_buf); \
             box_.w = text_width(text_, 1) + 6; \
@@ -463,6 +471,14 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
     if (x >= KEY_W && x < grid_w)
         for (int y = KEY_INFO_H; y < grid_h; y += 2) pen_pixel(pen, x, y, BLACK);
 
+    if (pen->tips) {                                           /* hover help: the general regions first, the fields on top */
+        pen_tip(pen, rect_make(KEY_W, KEY_INFO_H, grid_w - KEY_W, grid_h - KEY_INFO_H),
+                tip_text(TIP_KEY_GRID));
+        pen_tip(pen, rect_make(0, KEY_INFO_H, KEY_W, grid_h - KEY_INFO_H), tip_text(TIP_KEY_KEYBOARD));
+        pen_tip(pen, lane_rect(w, h), tip_text(TIP_KEY_LANE));
+        pen_tip(pen, vbar_rect(w, h), tip_text(TIP_KEY_VSCROLL));
+        pen_tip(pen, hbar_rect(w, h), tip_text(TIP_KEY_HSCROLL));
+    }
     draw_lane(app, k, part, pen, w, h);
     draw_info(app, k, part, pen, w);
     int extent = extent_ticks(part, app->song.ppqn);

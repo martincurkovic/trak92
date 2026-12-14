@@ -10,6 +10,7 @@
 #include "core/drums.h"
 #include "core/editing.h"
 #include "editors.h"
+#include "tip_text.h"
 
 static int imin(int a, int b) { return a < b ? a : b; }
 static int imax(int a, int b) { return a > b ? a : b; }
@@ -67,6 +68,10 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
     if (!part) return;
     int w = content.w, h = content.h;
     int steps = steps_of(d, part), sw = step_width(d, part, w);
+    pen_tip(pen, rect_make(0, 0, w, h), tip_text(TIP_DRUM_PANEL));
+    pen_tip(pen, rect_make(DRUM_LABEL_W, DRUM_HEADER_H, w - DRUM_LABEL_W, h - DRUM_HEADER_H),
+            tip_text(TIP_DRUM_GRID));
+    pen_tip(pen, rect_make(0, DRUM_HEADER_H, DRUM_LABEL_W, h - DRUM_HEADER_H), tip_text(TIP_DRUM_LABELS));
 
     int rows[128];
     int nrows = drumedit_rows(part, rows);

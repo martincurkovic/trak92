@@ -36,11 +36,14 @@ struct Panel {
     void (*destroy)(Panel *p);
 };
 
+struct Tips;
+
 typedef struct {
     Panel *panels[WM_MAX_PANELS];   /* back to front; the last is the active window */
     int n;
     Panel *dragging;
     int drag_dx, drag_dy;
+    struct Tips *tips;          /* where panels register hover help, or NULL (set by the app each frame) */
 } Wm;
 
 Panel *panel_new(int kind, const char *title, Rect rect, int closable);

@@ -566,6 +566,67 @@ static void test_prompt(void) {
     fb_free(&fb);
 }
 
+static void test_prompt2(void) {
+    Wm wm;
+    wm_init(&wm);
+    char a[40], b[40];
+    Panel *p = wm_add(&wm, prompt2_new(640, 480, "Edit Quantize", "Strength:", "50", 3, "Don't quantize:", "0", 4));
+    CHECK(p && p->modal && prompt2_result(p, a, sizeof a, b, sizeof b) == 0);
+    Fb fb = {0};
+    CHECK(fb_resize(&fb, 640, 480));
+    wm_draw(&wm, NULL, &fb, rect_make(0, 20, 640, 460));
+
+    /* typing goes to the first field (replacing what was offered); Tab moves to the second; letters are ignored */
+    press(&wm, SDLK_7, 0);
+    press(&wm, SDLK_a, 0);
+    press(&wm, SDLK_5, 0);
+    press(&wm, SDLK_TAB, 0);
+    press(&wm, SDLK_1, 0);
+    press(&wm, SDLK_2, 0);
+    press(&wm, SDLK_KP_0, 0);
+    press(&wm, SDLK_RETURN, 0);
+    CHECK(prompt2_result(p, a, sizeof a, b, sizeof b) == 1 && strcmp(a, "75") == 0 && strcmp(b, "120") == 0);
+    wm_free(&wm);
+
+    /* both need something in them; Up and Down choose a field; each has its own length limit */
+    p = wm_add(&wm, prompt2_new(640, 480, "t", "one", "1", 3, "two", "2", 2));
+    press(&wm, SDLK_DOWN, 0);
+    press(&wm, SDLK_BACKSPACE, 0);                                  /* clears the offered second value */
+    press(&wm, SDLK_RETURN, 0);
+    CHECK(prompt2_result(p, a, sizeof a, b, sizeof b) == 0);        /* OK is not available with a field empty */
+    press(&wm, SDLK_8, 0); press(&wm, SDLK_8, 0); press(&wm, SDLK_8, 0);
+    press(&wm, SDLK_UP, 0);
+    press(&wm, SDLK_9, 0); press(&wm, SDLK_9, 0); press(&wm, SDLK_9, 0); press(&wm, SDLK_9, 0);
+    press(&wm, SDLK_RETURN, 0);
+    CHECK(prompt2_result(p, a, sizeof a, b, sizeof b) == 1 && strcmp(a, "999") == 0 && strcmp(b, "88") == 0);
+    wm_free(&wm);
+
+    /* clicking a field focuses it; the buttons and Esc work as in the one-field prompt */
+    p = wm_add(&wm, prompt2_new(640, 480, "t", "one", "1", 3, "two", "2", 3));
+    Rect c = chrome_content(p->rect);
+    wm_mouse_down(&wm, NULL, c.x + 50, c.y + 34 + 40 + 9);
+    wm_mouse_up(&wm, NULL, c.x + 50, c.y + 34 + 40 + 9);
+    press(&wm, SDLK_6, 0);
+    wm_draw(&wm, NULL, &fb, rect_make(0, 20, 640, 460));
+    int ok_x = c.x + c.w - 12 - 38, by = c.y + c.h - 12 - 11;
+    wm_mouse_down(&wm, NULL, ok_x, by);
+    wm_mouse_up(&wm, NULL, ok_x, by);
+    CHECK(prompt2_result(p, a, sizeof a, b, sizeof b) == 1 && strcmp(a, "1") == 0 && strcmp(b, "6") == 0);
+    wm_free(&wm);
+    p = wm_add(&wm, prompt2_new(640, 480, "t", "one", "1", 3, "two", "2", 3));
+    press(&wm, SDLK_ESCAPE, 0);
+    CHECK(prompt2_result(p, a, sizeof a, b, sizeof b) == -1);
+    wm_free(&wm);
+
+    /* the one-field prompt is unchanged, and still answers prompt2_result */
+    p = wm_add(&wm, prompt_new(640, 480, "t", "l", "ab", 10, 0));
+    press(&wm, SDLK_RETURN, 0);
+    b[0] = 0;
+    CHECK(prompt2_result(p, a, sizeof a, b, sizeof b) == 1 && strcmp(a, "ab") == 0 && b[0] == 0);
+    wm_free(&wm);
+    fb_free(&fb);
+}
+
 int main(void) {
     build_tree();
     test_listing();
@@ -575,6 +636,7 @@ int main(void) {
     test_scrolling_and_drawing();
     test_alert();
     test_prompt();
+    test_prompt2();
     remove_tree();
     return finish();
 }
