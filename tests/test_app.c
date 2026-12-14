@@ -7400,6 +7400,7 @@ static __attribute__((noinline)) void test_midi_lamps(void) {
     app_draw(&app, &fb);
     CHECK(!app_midi_in_lit(&app) && !app_midi_out_lit(&app) && !app_animating(&app));
     CHECK(lamp_black(&app, &fb, 0) == 0 && lamp_black(&app, &fb, 1) == 0);             /* dark when quiet */
+    app.lamp_seconds = 1.0;                                                            /* a lamp stays lit long enough for a busy machine to look at it */
 
     /* a message comes in: the In lamp lights (the app plays it through, so Out lights too), then both go out again */
     const uint8_t on[3] = {0x90, 64, 90};
@@ -7410,7 +7411,7 @@ static __attribute__((noinline)) void test_midi_lamps(void) {
     CHECK(app_midi_out_lit(&app));
     app_draw(&app, &fb);
     CHECK(lamp_black(&app, &fb, 0) == 16 && lamp_black(&app, &fb, 1) == 16);           /* both squares solid */
-    sleep_ms(150);
+    sleep_ms(1100);
     app_update(&app);
     app_draw(&app, &fb);
     CHECK(!app_midi_in_lit(&app) && !app_midi_out_lit(&app) && !app_animating(&app));

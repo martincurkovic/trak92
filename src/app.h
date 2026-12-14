@@ -169,6 +169,7 @@ typedef struct App {
     NoteValue snap;             /* where the mouse puts notes in the editors */
     unsigned long midi_out_seen, midi_in_seen;   /* the message counts last looked at; a change lights the lamp for a moment */
     double midi_out_until, midi_in_until;
+    double lamp_seconds;        /* how long a lamp stays lit (0: the usual short flash); tests lengthen it so a stalled machine cannot miss one */
     int last_start;             /* where playback last began (ticks), or -1 before the first play */
     int snap_auto;              /* Snap > Auto: instead, the finest division the zoom leaves room for (see app_snap_for_zoom) */
     NoteValue quant;            /* what Q and the other quantize functions move notes to */

@@ -587,10 +587,10 @@ void app_update(App *app) {
 /* The MIDI lamps: each message that goes out or comes in lights its lamp for a short while, however many follow. */
 #define MIDI_LAMP_SECONDS 0.07
 static void poll_midi(App *app) {
-    double now = clock_now();
+    double now = clock_now(), lit = app->lamp_seconds > 0 ? app->lamp_seconds : MIDI_LAMP_SECONDS;
     unsigned long out = midiout_count(app->midi), in = midiin_count(app->midi_in);
-    if (out != app->midi_out_seen) { app->midi_out_seen = out; app->midi_out_until = now + MIDI_LAMP_SECONDS; }
-    if (in != app->midi_in_seen) { app->midi_in_seen = in; app->midi_in_until = now + MIDI_LAMP_SECONDS; }
+    if (out != app->midi_out_seen) { app->midi_out_seen = out; app->midi_out_until = now + lit; }
+    if (in != app->midi_in_seen) { app->midi_in_seen = in; app->midi_in_until = now + lit; }
 }
 int app_midi_out_lit(const App *app) { return clock_now() < app->midi_out_until; }
 int app_midi_in_lit(const App *app) { return clock_now() < app->midi_in_until; }
