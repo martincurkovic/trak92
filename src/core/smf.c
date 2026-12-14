@@ -1,5 +1,7 @@
 #include "smf.h"
 
+#include "fileio.h"
+
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -311,27 +313,37 @@ static void put_tempo(Buf *body, double bpm) {
     put8(body, (int)(micro & 0xFF));
 }
 
-/* Append every part of `track` to list[*k ...] as absolute-time messages. 0 on out-of-memory. */
-static int collect_track(Ordered *list, int *k, const Track *track) {
+/* The messages on their way out. A looped part plays far more than it holds, so the size is not known until
+ * part_messages has expanded it: the list grows as parts are added. */
+typedef struct { Ordered *v; int n, cap; } OList;
+
+static int olist_reserve(OList *l, int extra) {
+    if (l->n + extra <= l->cap) return 1;
+    int cap = l->cap ? l->cap : 64;
+    while (cap < l->n + extra) cap *= 2;
+    Ordered *p = realloc(l->v, (size_t)cap * sizeof *p);
+    if (!p) return 0;
+    l->v = p;
+    l->cap = cap;
+    return 1;
+}
+
+/* Append every part of `track` as absolute-time messages. 0 on out-of-memory. */
+static int collect_track(OList *l, const Track *track) {
     for (int p = 0; p < track->nparts; p++) {
         Event *msgs;
         int n;
         if (!part_messages(&track->parts[p], &msgs, &n)) return 0;
-        for (int m = 0; m < n; m++, (*k)++) {
-            list[*k].e = msgs[m];
-            list[*k].e.tick = track->parts[p].start + msgs[m].tick;
-            list[*k].seq = *k;
-            list[*k].tempo = 0;
+        if (!olist_reserve(l, n)) { free(msgs); return 0; }
+        for (int m = 0; m < n; m++, l->n++) {
+            l->v[l->n].e = msgs[m];
+            l->v[l->n].e.tick = track->parts[p].start + msgs[m].tick;
+            l->v[l->n].seq = l->n;
+            l->v[l->n].tempo = 0;
         }
         free(msgs);
     }
     return 1;
-}
-
-static int track_message_count(const Track *track) {
-    int total = 0;
-    for (int p = 0; p < track->nparts; p++) total += track->parts[p].nevents + 2 * track->parts[p].nnotes;
-    return total;
 }
 
 /* Sort and write a list as one track body's events (delta times and messages). */
@@ -357,20 +369,17 @@ static uint8_t *write_song(const Song *song, size_t *size, int format0) {
     put16(&out, (uint32_t)song->ppqn);
 
     if (format0) {
-        int total = song->ntempos;
-        for (int t = 0; t < song->ntracks; t++) total += track_message_count(&song->tracks[t]);
-        Ordered *all = malloc((size_t)(total > 0 ? total : 1) * sizeof *all);
-        if (!all) { free(out.p); return NULL; }
-        int k = 0;
-        for (int i = 0; i < song->ntempos; i++, k++) {            /* tempos first, so they precede notes at the same tick */
-            all[k].e = (Event){song->tempos[i].tick, 0, {0, 0, 0}};
-            all[k].seq = k;
-            all[k].tempo = i + 1;
+        OList all = {0};
+        if (!olist_reserve(&all, song->ntempos)) { free(out.p); return NULL; }
+        for (int i = 0; i < song->ntempos; i++, all.n++) {      /* tempos first, so they precede notes at the same tick */
+            all.v[all.n].e = (Event){song->tempos[i].tick, 0, {0, 0, 0}};
+            all.v[all.n].seq = all.n;
+            all.v[all.n].tempo = i + 1;
         }
         for (int t = 0; t < song->ntracks; t++)
-            if (!collect_track(all, &k, &song->tracks[t])) { free(all); free(out.p); return NULL; }
-        put_ordered(&body, all, k, song);
-        free(all);
+            if (!collect_track(&all, &song->tracks[t])) { free(all.v); free(out.p); return NULL; }
+        put_ordered(&body, all.v, all.n, song);
+        free(all.v);
         put(&body, "\x00\xff\x2f\x00", 4);
         put_chunk(&out, &body);
         free(body.p);
@@ -404,13 +413,10 @@ static uint8_t *write_song(const Song *song, size_t *size, int format0) {
 
         /* Merge every part into one time-ordered stream (stable, so a part's own
          * offs-before-ons order survives). */
-        int total = track_message_count(track);
-        Ordered *merged = total ? malloc((size_t)total * sizeof *merged) : NULL;
-        if (total && !merged) { out.bad = 1; break; }
-        int k = 0;
-        if (!collect_track(merged, &k, track)) { free(merged); out.bad = 1; break; }
-        put_ordered(&body, merged, k, song);
-        free(merged);
+        OList merged = {0};
+        if (!collect_track(&merged, track)) { free(merged.v); out.bad = 1; break; }
+        put_ordered(&body, merged.v, merged.n, song);
+        free(merged.v);
         put(&body, "\x00\xff\x2f\x00", 4);
         put_chunk(&out, &body);
     }
@@ -429,33 +435,12 @@ int smf_load(const char *path, Song *out, const char **err) {
     static const char *none;
     if (!err) err = &none;
     memset(out, 0, sizeof *out);
-    FILE *f = fopen(path, "rb");
-    if (!f) FAIL("cannot open the file");
-    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); FAIL("cannot read the file"); }
-    long len = ftell(f);
-    if (len < 0 || len > 64L * 1024 * 1024) { fclose(f); FAIL("file is empty or too large"); }
-    rewind(f);
-    uint8_t *data = malloc((size_t)len + 1);
-    if (!data) { fclose(f); FAIL("out of memory"); }
-    size_t got = fread(data, 1, (size_t)len, f);
-    fclose(f);
-    if (got != (size_t)len) { free(data); FAIL("cannot read the file"); }
-    int ok = smf_read(data, got, out, err);
+    size_t size;
+    uint8_t *data = fileio_read(path, &size, err);
+    if (!data) return 0;
+    int ok = smf_read(data, size, out, err);
     free(data);
     return ok;
-}
-
-static int save_bytes(uint8_t *data, size_t size, const char *path, const char **err) {
-    if (!data) FAIL("out of memory");
-    char tmp[1024];
-    if (snprintf(tmp, sizeof tmp, "%s.tmp", path) >= (int)sizeof tmp) { free(data); FAIL("path too long"); }
-    FILE *f = fopen(tmp, "wb");
-    if (!f) { free(data); FAIL("cannot write the file"); }
-    int ok = fwrite(data, 1, size, f) == size;
-    ok = (fclose(f) == 0) && ok;
-    free(data);
-    if (!ok || rename(tmp, path) != 0) { remove(tmp); FAIL("cannot write the file"); }
-    return 1;
 }
 
 int smf_save(const Song *song, const char *path, const char **err) {
@@ -463,7 +448,7 @@ int smf_save(const Song *song, const char *path, const char **err) {
     if (!err) err = &none;
     size_t size = 0;
     uint8_t *data = smf_write(song, &size);
-    return save_bytes(data, size, path, err);
+    return fileio_save(data, size, path, err);
 }
 
 int smf_save_format0(const Song *song, const char *path, const char **err) {
@@ -471,5 +456,5 @@ int smf_save_format0(const Song *song, const char *path, const char **err) {
     if (!err) err = &none;
     size_t size = 0;
     uint8_t *data = smf_write_format0(song, &size);
-    return save_bytes(data, size, path, err);
+    return fileio_save(data, size, path, err);
 }

@@ -18,6 +18,7 @@
 #include "core/eventlist.h"
 #include "core/midiout.h"
 #include "editors.h"
+#include "core/mtk.h"
 #include "core/smf.h"
 #include "dialogs.h"
 
@@ -260,7 +261,7 @@ static void write_song(const char *name, int ntracks) {
     char path[400];
     in_dir(path, sizeof path, name);
     const char *err;
-    CHECK(smf_save(&s, path, &err));
+    CHECK(mtk_save(&s, NULL, path, &err));
     song_free(&s);
 }
 
@@ -317,7 +318,7 @@ static int ntracks_of(const char *name) {
     in_dir(path, sizeof path, name);
     Song s;
     const char *err;
-    if (!smf_load(path, &s, &err)) return -1;
+    if (!mtk_open_any(path, &s, NULL, NULL, &err)) return -1;
     int n = s.ntracks;
     song_free(&s);
     return n;
@@ -325,15 +326,15 @@ static int ntracks_of(const char *name) {
 
 static void test_files(void) {
     make_files_dir();
-    write_song("one.mid", 4);
+    write_song("one.mtk", 4);
     App app;
     Fb fb = {0};
 
     /* starting from a file: titled, clean, and Save writes back to it without asking anything */
-    fresh_in_files(&app, &fb, "one.mid");
-    CHECK(app.song.ntracks == 4 && strcmp(app.title, "one.mid") == 0 && !app_dirty(&app));
+    fresh_in_files(&app, &fb, "one.mtk");
+    CHECK(app.song.ntracks == 4 && strcmp(app.title, "one.mtk") == 0 && !app_dirty(&app));
     app_key(&app, SDLK_s, MOD_CMD);
-    CHECK(modal_kind(&app) == 0 && ntracks_of("one.mid") == 4);
+    CHECK(modal_kind(&app) == 0 && ntracks_of("one.mtk") == 4);
     edit_something(&app);
     CHECK(app_dirty(&app));
     app_key(&app, SDLK_s, MOD_CMD);
@@ -344,7 +345,7 @@ static void test_files(void) {
     AppOptions bad = {"build/no-such-file.mid", NULL, NULL, 0, NULL, NULL};
     CHECK(!app_init(&app, &bad));
     char junk_path[400];
-    in_dir(junk_path, sizeof junk_path, "junk.mid");
+    in_dir(junk_path, sizeof junk_path, "junk.mtk");
     FILE *f = fopen(junk_path, "wb");
     fputs("this is not a midi file at all", f);
     fclose(f);
@@ -376,10 +377,10 @@ static void test_files(void) {
     type(&app, "first");
     app_key(&app, SDLK_RETURN, 0);
     CHECK(modal_kind(&app) == 0 && app.wm.n == 0);
-    CHECK(file_exists("first.mid") && ntracks_of("first.mid") == 4);
+    CHECK(file_exists("first.mtk") && ntracks_of("first.mtk") == 4);
     char want[400];
-    in_dir(want, sizeof want, "first.mid");
-    CHECK(strcmp(app.path, want) == 0 && strcmp(app.title, "first.mid") == 0 && !app_dirty(&app));
+    in_dir(want, sizeof want, "first.mtk");
+    CHECK(strcmp(app.path, want) == 0 && strcmp(app.title, "first.mtk") == 0 && !app_dirty(&app));
 
     /* Save As onto an existing file asks first; Cancel goes back to the dialog, not out of it */
     app_key(&app, SDLK_s, MOD_CMD | MOD_SHIFT);
@@ -406,22 +407,22 @@ static void test_files(void) {
     app_draw(&app, &fb);
     answer_alert(&app, 1);                                    /* Replace */
     CHECK(modal_kind(&app) == 0);
-    in_dir(want, sizeof want, "one.mid");
-    CHECK(strcmp(app.path, want) == 0 && strcmp(app.title, "one.mid") == 0);
+    in_dir(want, sizeof want, "one.mtk");
+    CHECK(strcmp(app.path, want) == 0 && strcmp(app.title, "one.mtk") == 0);
 
     /* a save that fails says so, and the song stays unsaved */
     edit_something(&app);
-    snprintf(app.path, sizeof app.path, "%s/no/such/folder/x.mid", g_dir);
+    snprintf(app.path, sizeof app.path, "%s/no/such/folder/x.mtk", g_dir);
     app_key(&app, SDLK_s, MOD_CMD);
     CHECK(modal_kind(&app) == PANEL_ALERT && app_dirty(&app));
     app_draw(&app, &fb);
     answer_alert(&app, 0);                                    /* OK */
     CHECK(modal_kind(&app) == 0 && app_dirty(&app));
-    in_dir(app.path, sizeof app.path, "one.mid");
+    in_dir(app.path, sizeof app.path, "one.mtk");
     app_close(&app);
 
     /* New: clean, so it just happens; the song, undo history, editors and playback all reset */
-    fresh_in_files(&app, &fb, "one.mid");
+    fresh_in_files(&app, &fb, "one.mtk");
     app_open_key_edit(&app, 0, 0);
     app_key(&app, SDLK_SPACE, 0);                             /* Space falls through the editor to the transport */
     CHECK(app.player.playing && app.wm.n == 1);
@@ -449,11 +450,11 @@ static void test_files(void) {
     /* ... and Save: with a path it saves then carries on; without one it asks where, and
      * cancelling that abandons the New too */
     app_close(&app);
-    fresh_in_files(&app, &fb, "one.mid");
+    fresh_in_files(&app, &fb, "one.mtk");
     edit_something(&app);
     app_action(&app, A_NEW);
     app_key(&app, SDLK_RETURN, 0);                            /* Return is the default: Save */
-    CHECK(modal_kind(&app) == 0 && app.song.ntracks == 1 && ntracks_of("one.mid") == 4 && !app_dirty(&app));
+    CHECK(modal_kind(&app) == 0 && app.song.ntracks == 1 && ntracks_of("one.mtk") == 4 && !app_dirty(&app));
     app_close(&app);
 
     fresh_in_files(&app, &fb, NULL);
@@ -468,17 +469,17 @@ static void test_files(void) {
     for (int i = 0; i < 20; i++) app_key(&app, SDLK_BACKSPACE, 0);
     type(&app, "kept");
     app_key(&app, SDLK_RETURN, 0);
-    CHECK(modal_kind(&app) == 0 && file_exists("kept.mid") && app.song.ntracks == 1 && !app_dirty(&app));
+    CHECK(modal_kind(&app) == 0 && file_exists("kept.mtk") && app.song.ntracks == 1 && !app_dirty(&app));
     app_close(&app);
 
     /* Open: choose a file in the dialog */
-    write_song("small.mid", 2);
-    fresh_in_files(&app, &fb, "one.mid");
+    write_song("small.mtk", 2);
+    fresh_in_files(&app, &fb, "one.mtk");
     app_key(&app, SDLK_o, MOD_CMD);
     CHECK(modal_kind(&app) == PANEL_FILE);
     type(&app, "s");
     app_key(&app, SDLK_RETURN, 0);
-    CHECK(modal_kind(&app) == 0 && app.song.ntracks == 2 && strcmp(app.title, "small.mid") == 0 && !app_dirty(&app));
+    CHECK(modal_kind(&app) == 0 && app.song.ntracks == 2 && strcmp(app.title, "small.mtk") == 0 && !app_dirty(&app));
     CHECK(!history_can_undo(&app.history));
 
     /* Open with unsaved changes: asked after choosing, and Cancel keeps the current song */
@@ -498,8 +499,8 @@ static void test_files(void) {
     app_key(&app, SDLK_RETURN, 0);
     app_draw(&app, &fb);
     answer_alert(&app, 2);                                    /* Save: writes small.mid, then opens one.mid */
-    CHECK(modal_kind(&app) == 0 && app.song.ntracks == 4 && strcmp(app.title, "one.mid") == 0);
-    CHECK(ntracks_of("small.mid") == 2);                      /* the changed small song was saved, still 2 tracks */
+    CHECK(modal_kind(&app) == 0 && app.song.ntracks == 4 && strcmp(app.title, "one.mtk") == 0);
+    CHECK(ntracks_of("small.mtk") == 2);                      /* the changed small song was saved, still 2 tracks */
 
     /* a file that will not open: told why, and the song stays */
     app_key(&app, SDLK_o, MOD_CMD);
@@ -508,16 +509,16 @@ static void test_files(void) {
     CHECK(modal_kind(&app) == PANEL_ALERT && app.song.ntracks == 4);
     app_draw(&app, &fb);
     answer_alert(&app, 0);
-    CHECK(modal_kind(&app) == 0 && app.song.ntracks == 4 && strcmp(app.title, "one.mid") == 0);
+    CHECK(modal_kind(&app) == 0 && app.song.ntracks == 4 && strcmp(app.title, "one.mtk") == 0);
 
     /* dropping a file on the window: same as choosing it; ignored while a dialog is up or for no name */
     app_open_file(&app, NULL);
     app_open_file(&app, "");
     CHECK(modal_kind(&app) == 0);
     char small[400];
-    in_dir(small, sizeof small, "small.mid");
+    in_dir(small, sizeof small, "small.mtk");
     app_open_file(&app, small);
-    CHECK(app.song.ntracks == 2 && strcmp(app.title, "small.mid") == 0);
+    CHECK(app.song.ntracks == 2 && strcmp(app.title, "small.mtk") == 0);
     app_action(&app, A_OPEN);
     app_open_file(&app, want);
     CHECK(modal_kind(&app) == PANEL_FILE && app.song.ntracks == 2);
@@ -542,10 +543,10 @@ static void test_files(void) {
     app_key(&app, SDLK_q, MOD_CMD);                           /* still unsaved, so asked again */
     CHECK(app.running && modal_kind(&app) == PANEL_ALERT);
     app_key(&app, SDLK_RETURN, 0);                            /* the default, Save: writes the file, then quits */
-    CHECK(!app.running && !app_dirty(&app) && ntracks_of("small.mid") == 2);
+    CHECK(!app.running && !app_dirty(&app) && ntracks_of("small.mtk") == 2);
     app_close(&app);
 
-    fresh_in_files(&app, &fb, "one.mid");
+    fresh_in_files(&app, &fb, "one.mtk");
     app_action(&app, A_QUIT);
     CHECK(!app.running && modal_kind(&app) == 0);             /* clean: straight out */
     app_close(&app);
@@ -566,15 +567,25 @@ static int file_format(const char *name) {
     return got == sizeof h ? (h[8] << 8) | h[9] : -1;
 }
 
+static int file_starts(const char *name, const char *magic) {
+    char path[400], head[8] = {0};
+    in_dir(path, sizeof path, name);
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    size_t got = fread(head, 1, strlen(magic), f);
+    fclose(f);
+    return got == strlen(magic) && memcmp(head, magic, got) == 0;
+}
+
 static void test_export_format0(void) {
     make_files_dir();
-    write_song("one.mid", 4);
+    write_song("one.mtk", 4);
     App app;
     Fb fb = {0};
     fresh_in_files(&app, &fb, NULL);
 
     /* File > Export Format 0 opens a save dialog with a suggested name; the document is untouched by it */
-    CHECK(strcmp(app.menubar.menus[0].items[4].label, "Save As...") == 0 && strcmp(app.menubar.menus[0].items[5].label, "Export Format 0...") == 0);
+    CHECK(strcmp(app.menubar.menus[0].items[4].label, "Save As...") == 0 && strcmp(app.menubar.menus[0].items[6].label, "Export Format 0...") == 0);
     app_action(&app, A_EXPORT0);
     CHECK(modal_kind(&app) == PANEL_FILE && app.exporting);
     CHECK(strcmp(filedialog_name(wm_find(&app.wm, PANEL_FILE)), "Untitled (format 0).mid") == 0);
@@ -600,7 +611,7 @@ static void test_export_format0(void) {
     answer_alert(&app, 1);                                           /* Replace */
     CHECK(modal_kind(&app) == 0 && !app.exporting && app.path[0] == 0);
 
-    /* cancelling the dialog ends the export: a Save As after it is an ordinary one, in format 1 */
+    /* cancelling the dialog ends the export: a Save As after it is an ordinary one, a song */
     app_action(&app, A_EXPORT0);
     app_key(&app, SDLK_ESCAPE, 0);
     CHECK(modal_kind(&app) == 0 && !app.exporting);
@@ -609,17 +620,17 @@ static void test_export_format0(void) {
     for (int i = 0; i < 30; i++) app_key(&app, SDLK_BACKSPACE, 0);
     type(&app, "plain");
     app_key(&app, SDLK_RETURN, 0);
-    CHECK(file_format("plain.mid") == 1 && strcmp(app.title, "plain.mid") == 0);
+    CHECK(file_starts("plain.mtk", "MTKF") && strcmp(app.title, "plain.mtk") == 0);
 
     /* with a file open, the name follows it; unsaved changes stay unsaved (an export is a copy) */
     app_close(&app);
-    fresh_in_files(&app, &fb, "one.mid");
+    fresh_in_files(&app, &fb, "one.mtk");
     edit_something(&app);
     app_action(&app, A_EXPORT0);
     CHECK(strcmp(filedialog_name(wm_find(&app.wm, PANEL_FILE)), "one (format 0).mid") == 0);
     app_key(&app, SDLK_RETURN, 0);
-    CHECK(file_exists("one (format 0).mid") && app_dirty(&app) && strcmp(app.title, "one.mid") == 0);
-    CHECK(file_format("one.mid") == 1);                                /* the original is not touched */
+    CHECK(file_exists("one (format 0).mid") && app_dirty(&app) && strcmp(app.title, "one.mtk") == 0);
+    CHECK(file_starts("one.mtk", "MTKF"));                             /* the original is not touched */
 
     /* a failed export says so (here: the name is a folder, which cannot be replaced), and leaves nothing behind */
     char blocked[400];
@@ -643,28 +654,175 @@ static void test_export_format0(void) {
     remove_files_dir();
 }
 
+/* A small MIDI file, for the tests of what opening one does. */
+static void write_midi(const char *name) {
+    Song s;
+    song_init(&s, 480);
+    Part *p = track_add_part(song_add_track(&s, "Tune", 0), 0, 1920, "Tune");
+    part_add_note(p, (Note){0, 240, 60, 90, 0});
+    part_add_note(p, (Note){480, 240, 64, 90, 0});
+    char path[400];
+    in_dir(path, sizeof path, name);
+    const char *err;
+    CHECK(smf_save(&s, path, &err));
+    song_free(&s);
+}
+
+/* Save As from the keyboard, typing `name` (the extension is added). */
+static void save_as_named(App *app, const char *name) {
+    app_key(app, SDLK_s, MOD_CMD | MOD_SHIFT);
+    CHECK(modal_kind(app) == PANEL_FILE);
+    for (int i = 0; i < 40; i++) app_key(app, SDLK_BACKSPACE, 0);
+    type(app, name);
+    app_key(app, SDLK_RETURN, 0);
+}
+
+static void test_song_format(void) {
+    make_files_dir();
+    App app;
+    Fb fb = {0};
+
+    /* what a MIDI file cannot hold survives Save and Open: loops, mutes, solo, the locators and cue points */
+    fresh_in_files(&app, &fb, NULL);
+    Part *part = &app.song.tracks[0].parts[0];
+    part->loop_len = 480;
+    part->mute = 1;
+    CHECK(part_is_looped(part));
+    app.song.tracks[1].solo = 1;
+    app.left_loc = 960;
+    app.right_loc = 3840;
+    app.cue[2] = 1920;
+    app.cue[8] = 0;
+    int nnotes = part->nnotes, length = part->length;
+    save_as_named(&app, "round");
+    CHECK(modal_kind(&app) == 0 && file_starts("round.mtk", "MTKF") && !app_dirty(&app));
+    app_close(&app);
+    fresh_in_files(&app, &fb, "round.mtk");
+    part = &app.song.tracks[0].parts[0];
+    CHECK(part->loop_len == 480 && part->mute == 1 && part->length == length && part->nnotes == nnotes);
+    CHECK(app.song.tracks[1].solo == 1 && app.song.tracks[0].solo == 0);
+    CHECK(app.left_loc == 960 && app.right_loc == 3840 && app.cue[2] == 1920 && app.cue[8] == 0 && app.cue[0] == -1);
+    CHECK(strcmp(app.title, "round.mtk") == 0 && !app_dirty(&app));
+
+    /* Revert and the recent list use the same file, so they keep it all too */
+    edit_something(&app);
+    app.left_loc = 0;
+    app_action(&app, A_REVERT);
+    app_draw(&app, &fb);
+    answer_alert(&app, 1);
+    CHECK(modal_kind(&app) == 0 && app.song.tracks[0].parts[0].loop_len == 480 && app.left_loc == 960);
+
+    /* Export MIDI File: a copy, named after the song, with the loop written out; the document is untouched */
+    app_action(&app, A_EXPORT_MIDI);
+    CHECK(modal_kind(&app) == PANEL_FILE && app.exporting == EXPORT_FORMAT1);
+    CHECK(strcmp(filedialog_name(wm_find(&app.wm, PANEL_FILE)), "round.mid") == 0);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == 0 && app.exporting == EXPORT_NONE && file_format("round.mid") == 1);
+    Song midi;
+    const char *err = NULL;
+    char path[400];
+    in_dir(path, sizeof path, "round.mid");
+    CHECK(smf_load(path, &midi, &err) && midi.tracks[0].parts[0].nnotes > nnotes);   /* every repeat is a note now */
+    CHECK(midi.tracks[0].parts[0].loop_len == 0);
+    song_free(&midi);
+    in_dir(path, sizeof path, "round.mtk");
+    CHECK(strcmp(app.path, path) == 0 && !app_dirty(&app) && file_starts("round.mtk", "MTKF"));
+    app_close(&app);
+
+    /* opening a MIDI file makes an unsaved song: Save asks for a name, proposes one, and never writes over the MIDI file */
+    write_midi("tune.mid");
+    fresh_in_files(&app, &fb, "tune.mid");
+    CHECK(app.song.ntracks == 1 && app.path[0] == 0 && !app_dirty(&app));
+    CHECK(strcmp(app.title, "tune.mid") == 0);
+    CHECK(app.left_loc == 0 && app.right_loc == 480 * 16 && app.cue[2] == -1);      /* a MIDI file has no marks */
+    app_action(&app, A_REVERT);
+    CHECK(modal_kind(&app) == 0);                                                   /* nothing saved to go back to */
+    edit_something(&app);
+    app_key(&app, SDLK_s, MOD_CMD);
+    CHECK(modal_kind(&app) == PANEL_FILE);
+    CHECK(strcmp(filedialog_name(wm_find(&app.wm, PANEL_FILE)), "tune.mtk") == 0);
+    CHECK(strcmp(filedialog_dir(wm_find(&app.wm, PANEL_FILE)), g_dir) == 0);        /* beside the MIDI file */
+    app_key(&app, SDLK_RETURN, 0);
+    in_dir(path, sizeof path, "tune.mtk");
+    CHECK(modal_kind(&app) == 0 && strcmp(app.path, path) == 0 && strcmp(app.title, "tune.mtk") == 0 && app.origin[0] == 0);
+    CHECK(file_starts("tune.mtk", "MTKF") && file_starts("tune.mid", "MThd") && !app_dirty(&app));
+    app_close(&app);
+
+    /* Open sees both kinds, however the file is called; the choice is by what the file holds */
+    fresh_in_files(&app, &fb, NULL);
+    app_action(&app, A_OPEN);
+    Panel *dialog = wm_find(&app.wm, PANEL_FILE);
+    int saw_song = 0, saw_midi = 0;
+    for (int i = 0; i < filedialog_count(dialog); i++) {
+        const char *name = filedialog_entry(dialog, i, NULL);
+        saw_song |= strcmp(name, "tune.mtk") == 0;
+        saw_midi |= strcmp(name, "tune.mid") == 0;
+    }
+    CHECK(saw_song && saw_midi);
+    app_key(&app, SDLK_ESCAPE, 0);
+    in_dir(path, sizeof path, "tune.mid");
+    app_open_file(&app, path);
+    CHECK(app.song.ntracks == 1 && app.path[0] == 0 && strcmp(app.title, "tune.mid") == 0);
+    in_dir(path, sizeof path, "tune.mtk");
+    app_open_file(&app, path);
+    CHECK(app.song.ntracks == 1 && strcmp(app.path, path) == 0 && app.origin[0] == 0 && strcmp(app.title, "tune.mtk") == 0);
+
+    /* Merge File takes either */
+    app_action(&app, A_MERGE);
+    type(&app, "tune.m");                                   /* types ahead to the first entry beginning with t */
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == 0 && app.song.ntracks == 2);
+    app_close(&app);
+
+    /* a song with no marks gets the defaults, not whatever the last document had */
+    write_song("bare.mtk", 2);
+    fresh_in_files(&app, &fb, "round.mtk");
+    CHECK(app.left_loc == 960 && app.cue[2] == 1920);
+    in_dir(path, sizeof path, "bare.mtk");
+    app_open_file(&app, path);
+    CHECK(app.left_loc == 0 && app.right_loc == 480 * 16 && app.cue[2] == -1 && app.cue[8] == -1);
+    app_close(&app);
+
+    /* a song from a newer Miditrak is refused with the reason, and the song on screen stays */
+    char bad[400];
+    in_dir(bad, sizeof bad, "future.mtk");
+    FILE *f = fopen(bad, "wb");
+    fwrite("MTKF\x00\x63\x00\x00", 1, 8, f);
+    fclose(f);
+    fresh_in_files(&app, &fb, "round.mtk");
+    app_open_file(&app, bad);
+    CHECK(modal_kind(&app) == PANEL_ALERT && app.song.ntracks == 4 && strcmp(app.title, "round.mtk") == 0);
+    app_draw(&app, &fb);
+    answer_alert(&app, 0);
+    CHECK(modal_kind(&app) == 0);
+    app_close(&app);
+
+    fb_free(&fb);
+    remove_files_dir();
+}
+
 static void test_merge_and_revert(void) {
     make_files_dir();
-    write_song("one.mid", 4);
-    write_song("small.mid", 2);
-    write_song("zjunk.mid", 1);
+    write_song("one.mtk", 4);
+    write_song("small.mtk", 2);
+    write_song("zjunk.mtk", 1);
     char junk[400];
-    in_dir(junk, sizeof junk, "zjunk.mid");
+    in_dir(junk, sizeof junk, "zjunk.mtk");
     FILE *jf = fopen(junk, "wb");
     fputs("not a midi file", jf);
     fclose(jf);
     Song none;
     song_init(&none, 480);
     char nonepath[400];
-    in_dir(nonepath, sizeof nonepath, "empty.mid");
+    in_dir(nonepath, sizeof nonepath, "empty.mtk");
     const char *err;
-    CHECK(smf_save(&none, nonepath, &err));
+    CHECK(mtk_save(&none, NULL, nonepath, &err));
     song_free(&none);
 
     App app;
     Fb fb = {0};
-    fresh_in_files(&app, &fb, "one.mid");
-    CHECK(strcmp(app.menubar.menus[0].items[6].label, "Merge File...") == 0 && strcmp(app.menubar.menus[0].items[7].label, "Revert") == 0);
+    fresh_in_files(&app, &fb, "one.mtk");
+    CHECK(strcmp(app.menubar.menus[0].items[7].label, "Merge File...") == 0 && strcmp(app.menubar.menus[0].items[8].label, "Revert") == 0);
 
     /* Merge File: choose a file, its tracks are added below; the document keeps its name; one undo step */
     int depth = app.history.npast;
@@ -673,7 +831,7 @@ static void test_merge_and_revert(void) {
     type(&app, "s");
     app_key(&app, SDLK_RETURN, 0);
     CHECK(modal_kind(&app) == 0 && !app.merging && app.song.ntracks == 6);
-    CHECK(strcmp(app.title, "one.mid") == 0 && app.history.npast == depth + 1 && app_dirty(&app));
+    CHECK(strcmp(app.title, "one.mtk") == 0 && app.history.npast == depth + 1 && app_dirty(&app));
     CHECK(app.arrange.selected == 4 && strcmp(app.song.tracks[4].name, "T1") == 0);
     app_key(&app, SDLK_z, MOD_CMD);
     CHECK(app.song.ntracks == 4 && app_dirty(&app));                  /* undo counts as a change: the safe way to be wrong */
@@ -721,15 +879,15 @@ static void test_merge_and_revert(void) {
     app_close(&app);
 
     /* Revert: off when there is nothing to go back to; on once the saved document has been changed */
-    fresh_in_files(&app, &fb, "one.mid");
+    fresh_in_files(&app, &fb, "one.mtk");
     app_draw(&app, &fb);
-    CHECK(app.menubar.menus[0].items[7].disabled);
+    CHECK(app.menubar.menus[0].items[8].disabled);
     app_action(&app, A_REVERT);
     CHECK(modal_kind(&app) == 0);
     edit_something(&app);
     app_open_key_edit(&app, 0, 0);
     app_draw(&app, &fb);
-    CHECK(!app.menubar.menus[0].items[7].disabled);
+    CHECK(!app.menubar.menus[0].items[8].disabled);
     app_action(&app, A_REVERT);
     CHECK(modal_kind(&app) == PANEL_ALERT);
     app_key(&app, SDLK_RETURN, 0);                                     /* the default is Cancel */
@@ -738,24 +896,24 @@ static void test_merge_and_revert(void) {
     app_draw(&app, &fb);
     answer_alert(&app, 1);                                             /* Revert */
     CHECK(modal_kind(&app) == 0 && !app.song.tracks[0].mute && !app_dirty(&app) && !history_can_undo(&app.history));
-    CHECK(strcmp(app.title, "one.mid") == 0 && count_kind(&app, PANEL_KEY) == 0 && app.song.ntracks == 4);
+    CHECK(strcmp(app.title, "one.mtk") == 0 && count_kind(&app, PANEL_KEY) == 0 && app.song.ntracks == 4);
     app_draw(&app, &fb);
-    CHECK(app.menubar.menus[0].items[7].disabled);
+    CHECK(app.menubar.menus[0].items[8].disabled);
 
     /* an untitled song has nothing to revert to */
     app_action(&app, A_NEW);
     edit_something(&app);
     app_draw(&app, &fb);
-    CHECK(app.menubar.menus[0].items[7].disabled);
+    CHECK(app.menubar.menus[0].items[8].disabled);
     app_action(&app, A_REVERT);
     CHECK(modal_kind(&app) == 0);
     app_close(&app);
 
     /* the saved file has gone: Revert says so and keeps the open (changed) song */
-    fresh_in_files(&app, &fb, "small.mid");
+    fresh_in_files(&app, &fb, "small.mtk");
     edit_something(&app);
     char gone[400];
-    in_dir(gone, sizeof gone, "small.mid");
+    in_dir(gone, sizeof gone, "small.mtk");
     remove(gone);
     app_action(&app, A_REVERT);
     app_draw(&app, &fb);
@@ -1096,9 +1254,9 @@ static void test_preferences(void) {
     make_files_dir();
     char prefs[400], backup[400], song[400];
     in_dir(prefs, sizeof prefs, "preferences");
-    in_dir(backup, sizeof backup, "Backup.mid");
-    in_dir(song, sizeof song, "recent-song.mid");
-    write_song("recent-song.mid", 2);
+    in_dir(backup, sizeof backup, "Backup.mtk");
+    in_dir(song, sizeof song, "recent-song.mtk");
+    write_song("recent-song.mtk", 2);
 
     App app;
     Fb fb = {0};
@@ -1165,7 +1323,7 @@ static void test_preferences(void) {
     CHECK(app.prefs.nrecent == 1 && strcmp(app.prefs.recent[0], song) == 0);
     app_draw(&app, &fb);
     const MenuItem *recent = menu_item(&app, A_RECENT0);
-    CHECK(recent && strstr(recent->label, "recent-song.mid") != NULL);
+    CHECK(recent && strstr(recent->label, "recent-song.mtk") != NULL);
     app.song.tracks[0].mute = 1;                              /* something to keep the same file */
     app_action(&app, A_RECENT0);
     CHECK(app.wm.n == 0 && app.song.tracks[0].mute == 0);     /* reloaded from the file */
@@ -1179,7 +1337,7 @@ static void test_preferences(void) {
     CHECK(app_dirty(&app));
     Song saved;
     const char *err = NULL;
-    CHECK(smf_load(backup, &saved, &err));
+    CHECK(mtk_load(backup, &saved, NULL, &err));
     CHECK(saved.ntracks == app.song.ntracks && saved.tracks[0].parts[0].notes[0].pitch == 71);
     song_free(&saved);
 
@@ -4654,6 +4812,7 @@ int main(int argc, char **argv) {
     if (WANT("files")) test_files();
     if (WANT("export")) test_export_format0();
     if (WANT("merge")) test_merge_and_revert();
+    if (WANT("format")) test_song_format();
     if (WANT("cue")) test_cue_points();
     if (WANT("solo")) test_live_mute_and_solo();
     if (WANT("kvel")) test_keyedit_velocity();

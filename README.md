@@ -17,7 +17,7 @@ Needs SDL2 (`brew install sdl2`) and the Xcode command-line tools.
                       track flags, and mixed objects fail to link
 
     ./build/miditrak                         run, with a built-in four-bar demo song
-    ./build/miditrak song.mid                open a file
+    ./build/miditrak song.mtk                open a song (or a .mid: it is read, and Save makes a song of it)
     ./build/miditrak --midi NAME             send to the MIDI destination matching NAME
     ./build/miditrak --midi-in NAME          record from the source matching NAME
     ./build/miditrak --list-midi             list destinations and sources
@@ -116,7 +116,8 @@ change the part's length: what a shorter part loses is only hidden, and comes ba
 until the new end, with dotted lines showing where it starts over. Dragging a looped part's end changes how many repeats
 there are; editing the part in Key or Drum Edit shows and edits one pass of the pattern, and every repeat follows.
 The end snaps to the Snap grid, and all selected parts change together. Split and Glue turn a loop into real notes
-first (so does **Unloop Parts**). A saved MIDI file has no loops, so they are written out as the notes they play.
+first (so does **Unloop Parts**). A song (.mtk) keeps loops as they are; an exported MIDI file has none, so they are
+written out there as the notes they play.
 
 **The click (metronome).** Cubase's Metronome box had a Beep and a MIDIclick, and so does this. The **Beep** is a short
 synthesised tone through the computer's speakers, so the metronome (and the count-in) is audible with nothing else set
@@ -135,8 +136,8 @@ the same notes. The beep has its own two pitches, so changing the MIDI click's n
 
 **Cue points:** with no editor open, Shift+1 to Shift+9 store the song position as cue point 1-9 and the plain digit
 jumps there, carrying on playing if the song is (the keypad's 3-8 do the same for cue points 3-8). They show as
-numbered flags at the foot of the ruler. Like the locators they belong to the session, not the file, and a new or
-opened document forgets them.
+numbered flags at the foot of the ruler. Like the locators they are saved with the song (a MIDI file has no place for
+them, so one opened from a MIDI file, and a new document, start without any).
 
 **Recording:** arm with R or the red button (the A box picks the track), press Space,
 play, press Space again. Where the take goes is Options > Record:
@@ -157,20 +158,28 @@ less than a beat before the song starts is kept and lands on the first beat; ear
 in you started. A note held across the loop end lasts to the end of the loop. Overdub, Replace and
 New Part apply when you stop, as usual.
 
-**Files** (File menu): New, Open, Save, Save As. The dialogs are drawn by the app, in the
-same System 7 style as everything else. Click selects, double-click opens a folder or file;
-Return answers the heavy-outlined button, Esc cancels. Cmd+Up goes to the enclosing folder,
-Cmd+Down enters the selected one. Open: type a letter to jump to a file, Backspace goes up a
-folder. Save As: type the name (".mid" is added if you leave it off); choosing an existing
-file asks before replacing. Folders and .mid/.midi files are listed; the wheel scrolls.
-**Format 0:** many MIDI files (and most hardware players) keep everything in a single track. Opening one that uses
-several channels gives a track per channel ("Channel 3"; "Drums" for channel 10) so you can work on them separately.
-File > Export Format 0... does the reverse: it saves a copy with the tempo map and every track merged, in time
-order, into one track. It asks before replacing a file like Save As does, but it is a copy: the document keeps its
-name and its unsaved-changes state. (Format 1 files are read as they are, whatever channels a track mixes; mute and
-track boundaries are not stored in format 0.)
+**Files** (File menu): New, Open, Save, Save As, Export. A song is saved in Miditrak's own format, **.mtk**, which keeps
+everything a MIDI file cannot: parts and their loops, part, track and solo state, the locators and the cue points
+(and whatever is added later; see NOTES.md for the layout). **Open** reads songs and Standard MIDI Files alike, by what
+the file contains, not by its name. A MIDI file opens as an unsaved song: its name is shown in the title, Save asks for
+a name (proposing the same one with `.mtk`, beside the original) and never writes over the MIDI file, and Revert is
+dimmed, since there is nothing saved yet to go back to.
 
-**Merge File...** adds another file's tracks below the current ones, as one undo step: the song's own tempo map
+The dialogs are drawn by the app, in the same System 7 style as everything else. Click selects, double-click opens a
+folder or file; Return answers the heavy-outlined button, Esc cancels. Cmd+Up goes to the enclosing folder, Cmd+Down
+enters the selected one. Open: type a letter to jump to a file, Backspace goes up a folder. Save As: type the name
+(".mtk" is added if you leave it off; only songs are listed); choosing an existing file asks before replacing.
+Open lists songs and MIDI files, and the wheel scrolls.
+
+**Export MIDI File...** saves a copy as a Standard MIDI File (format 1: a tempo track and a track per song track) and
+**Export Format 0...** as format 0 (the tempo map and every track merged, in time order, into one track), which many
+hardware players want. An export asks before replacing a file like Save As does, but it is a copy: the document keeps
+its name and its unsaved-changes state. A MIDI file cannot hold loops, mutes, solo, the locators or the cue points, so
+loops are written as the notes they play and the rest is left out (format 0 also has no track boundaries or names).
+**Format 0 on the way in:** opening one that uses several channels gives a track per channel ("Channel 3"; "Drums" for
+channel 10) so you can work on them separately; format 1 tracks are read as they are, whatever channels a track mixes.
+
+**Merge File...** (a song or a MIDI file) adds its tracks below the current ones, as one undo step: the song's own tempo map
 stays, a file with a different resolution is scaled so its music keeps its timing, and nothing is asked about unsaved
 changes since nothing is thrown away. **Revert** goes back to the last saved version of the open file (after asking),
 and is dimmed for an untitled song or one with no changes.
@@ -184,8 +193,8 @@ as changed (the safe way to be wrong).
 **Auto save** every 2-30 minutes (0 turns it off). They are kept in a plain text file,
 `~/Library/Application Support/Miditrak/preferences`, together with the recent-file list; with no home directory
 none of it is written. **Auto save** writes a backup copy of a song with unsaved changes to the same folder
-(`Backup.mid`), never the document itself and never clearing its changed state, so it can be opened like any other
-file after a crash. The **File** menu lists the last five files opened or saved; choosing one asks about unsaved
+(`Backup.mtk`), never the document itself and never clearing its changed state, so it can be opened like any other
+song after a crash. The **File** menu lists the last five files opened or saved; choosing one asks about unsaved
 changes first, as Open does.
 
 **Snap and Quantize** are two separate settings, as in Cubase, each a note value from 1/1 to 1/64
@@ -246,6 +255,8 @@ plays).
     src/core/        THE ENGINE. No SDL, no UI includes.
       model.c          Song / Track / Part / Note / Event, tempo map
       smf.c            Standard MIDI File read + write (bounds-checked)
+      mtk.c            the song format (.mtk): chunked, versioned, bounds-checked; opens either kind by content
+      fileio.c         read a whole file, replace one atomically
       scheduler.c      schedule building, metronome, the dispatcher thread
       player.c         the transport: play / stop / position, via a SinkFn
       history.c        snapshot undo
@@ -271,7 +282,7 @@ plays).
     src/chrome.c     window frame, title bar, scroll bars, and the Pen (draw relative to a window)
     src/wm.c         floating windows: z-order, drag, close, modal; knows nothing about the app
     src/alert.c      the modal alert: a message and up to three buttons
-    src/filedialog.c the Open / Save As dialog; reports an answer, the app acts on it
+    src/filedialog.c the Open / Save As / Export dialog; reports an answer, the app acts on it
     src/keyedit.c    Key Edit: piano roll
     src/drumedit.c   Drum Edit: step grid
     src/listedit.c   List Edit: every event as a row
@@ -316,8 +327,8 @@ plays).
 - Playing from the middle of a song, a "chase" sends the state the synth should be in first: the latest
   program change, pitch bend, channel pressure and each controller before the start (bank select before its
   program), never notes. It is part of the schedule, so every loop pass and every locator jump gets it.
-- SMF input is untrusted: every read is bounds-checked, and test_smf.c feeds the
-  reader 20,000 corrupted files under AddressSanitizer.
+- SMF and .mtk input is untrusted: every read is bounds-checked, and test_smf.c and test_mtk.c feed the
+  readers 20,000 corrupted files each under AddressSanitizer.
 
 ## Measured (M1 MacBook Air, Retina, 1024x768 canvas = 2048x1536 pixels)
 
@@ -342,7 +353,7 @@ not, that is a real failure.
 
 Working and usable for simple work: Arrange, the transport, recording (three modes) with
 thru and a metronome, Key / Drum / List Edit, file dialogs, snapshot undo. Open a file with
-the dialog or `./build/miditrak file.mid`.
+the dialog or `./build/miditrak song.mtk` (or a .mid).
 
 Known limits:
 - Mute and solo are live, but any other edit made while the song is playing (notes, parts, tracks) is heard from
@@ -352,7 +363,7 @@ Known limits:
 - The wheel does not scroll List Edit, and there is no merge (Cubase's Ctrl+Alt drag) or toolbox yet in Arrange.
 - Recording while cycling does not play back the earlier passes on the next one (Cubase's
   "Mix cycle" does); the take appears when you stop. There is no Punch cycle mode yet.
-- The locators and cycle are fixed to a 4/4 grid and are not saved with the song.
+- The locators and cycle are fixed to a 4/4 grid.
 - The UI edits only the first tempo; the model supports tempo changes over time.
 
 The list of what to build next, taken from the Cubase handbook, is in `TODO.md`.

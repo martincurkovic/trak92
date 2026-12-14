@@ -21,7 +21,7 @@
 
 enum {
     A_NONE = 0,
-    A_NEW, A_OPEN, A_SAVE, A_SAVE_AS, A_EXPORT0, A_MERGE, A_REVERT, A_QUIT,
+    A_NEW, A_OPEN, A_SAVE, A_SAVE_AS, A_EXPORT0, A_EXPORT_MIDI, A_MERGE, A_REVERT, A_QUIT,
     A_UNDO, A_REDO,
     A_KEY_EDIT, A_DRUM_EDIT, A_LIST_EDIT,
     A_MODE_NEW, A_MODE_MERGE, A_MODE_REPLACE,
@@ -54,9 +54,10 @@ enum { A_RECENT0 = 170 };
 enum { MOD_CMD = 1, MOD_SHIFT = 2, MOD_ALT = 4 };
 
 #define CUE_POINTS 9
+enum { EXPORT_NONE = 0, EXPORT_FORMAT1, EXPORT_FORMAT0 };
 
 typedef struct {
-    const char *file;           /* a .mid to open, or NULL for the demo song */
+    const char *file;           /* a song (.mtk) or MIDI file to open, or NULL for the demo song */
     const char *midi_match;     /* send to the first destination matching this, or NULL: virtual port */
     const char *midi_in_match;  /* listen to the first source matching this, or NULL: virtual port */
     int open_midi;              /* 0 for headless runs and tests */
@@ -91,12 +92,13 @@ typedef struct App {
 
     int editing_tempo;          /* typing into the tempo field */
     char tempo_buf[8];
-    char path[1024];            /* where Save writes; empty for the demo song */
+    char path[1024];            /* where Save writes (the .mtk); empty until the song has been saved */
+    char origin[1024];          /* the MIDI file an unsaved song was opened from: only to name it and place the dialogs */
     unsigned saved_edits;       /* history.edits when the file was last opened or saved */
     int ask;                    /* which question the alert on screen is asking (ASK_*) */
     int then;                   /* what to do once that is settled: new, open or quit (THEN_*) */
     int file_mode;              /* FILE_OPEN or FILE_SAVE, for the dialog on screen */
-    int exporting;              /* the Save dialog on screen is for Export Format 0: a copy, not the document */
+    int exporting;              /* the Export dialog on screen is for a MIDI file: EXPORT_FORMAT1 or EXPORT_FORMAT0; a copy, not the document */
     int merging;                /* the Open dialog on screen is for Merge File: add its tracks, do not replace */
     char open_path[1024];       /* the file waiting to be opened */
     char save_path[1024];       /* the file waiting for permission to be replaced */

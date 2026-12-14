@@ -1,0 +1,368 @@
+#include "mtk.h"
+
+#include <limits.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "fileio.h"
+#include "smf.h"
+
+/* Ticks are kept well below INT_MAX so arithmetic on them cannot overflow (the same bound as the SMF reader). */
+#define TICK_LIMIT (INT_MAX / 4)
+#define MAX_PPQN 32767                       /* what an SMF header can say, so Export always works */
+
+#define NOTE_BYTES 11
+#define EVENT_BYTES 8
+#define TEMPO_BYTES 12
+
+/* -- writing --------------------------------------------------------------- */
+
+typedef struct { uint8_t *p; size_t n, cap; int bad; } Buf;
+
+static void put(Buf *b, const void *src, size_t n) {
+    if (b->bad) return;
+    if (b->n + n > b->cap) {
+        size_t cap = b->cap ? b->cap : 1024;
+        while (cap < b->n + n) cap *= 2;
+        uint8_t *p = realloc(b->p, cap);
+        if (!p) { b->bad = 1; return; }
+        b->p = p;
+        b->cap = cap;
+    }
+    memcpy(b->p + b->n, src, n);
+    b->n += n;
+}
+
+static void put8(Buf *b, int v) { uint8_t x = (uint8_t)v; put(b, &x, 1); }
+static void put16(Buf *b, uint32_t v) { put8(b, (int)(v >> 8)); put8(b, (int)(v & 0xFF)); }
+static void put32(Buf *b, uint32_t v) { put16(b, v >> 16); put16(b, v & 0xFFFF); }
+static void put_i32(Buf *b, int v) { put32(b, (uint32_t)v); }
+static void put_f64(Buf *b, double v) {
+    uint64_t bits;
+    memcpy(&bits, &v, sizeof bits);
+    put32(b, (uint32_t)(bits >> 32));
+    put32(b, (uint32_t)(bits & 0xFFFFFFFFu));
+}
+
+static void put_string(Buf *b, const char *s) {
+    size_t n = strnlen(s, NAME_MAX_LEN - 1);
+    put8(b, (int)n);
+    put(b, s, n);
+}
+
+/* A chunk is its tag and a length filled in once the body is written; it returns where that length sits. */
+static size_t begin(Buf *b, const char *tag) {
+    put(b, tag, 4);
+    size_t at = b->n;
+    put32(b, 0);
+    return at;
+}
+
+static void end(Buf *b, size_t at) {
+    if (b->bad) return;
+    uint32_t len = (uint32_t)(b->n - at - 4);
+    b->p[at] = (uint8_t)(len >> 24);
+    b->p[at + 1] = (uint8_t)(len >> 16);
+    b->p[at + 2] = (uint8_t)(len >> 8);
+    b->p[at + 3] = (uint8_t)len;
+}
+
+static void write_part(Buf *b, const Part *p) {
+    size_t part = begin(b, "PART");
+    size_t at = begin(b, "PINF");
+    put_i32(b, p->start);
+    put_i32(b, p->length);
+    put_i32(b, p->loop_len);
+    put8(b, p->mute ? 1 : 0);
+    put_string(b, p->name);
+    end(b, at);
+    if (p->nnotes) {
+        at = begin(b, "NOTE");
+        for (int i = 0; i < p->nnotes; i++) {
+            const Note *n = &p->notes[i];
+            put_i32(b, n->tick);
+            put_i32(b, n->length);
+            put8(b, n->pitch);
+            put8(b, n->velocity);
+            put8(b, n->channel);
+        }
+        end(b, at);
+    }
+    if (p->nevents) {
+        at = begin(b, "EVNT");
+        for (int i = 0; i < p->nevents; i++) {
+            const Event *e = &p->events[i];
+            put_i32(b, e->tick);
+            put8(b, e->len);
+            put(b, e->b, 3);
+        }
+        end(b, at);
+    }
+    end(b, part);
+}
+
+uint8_t *mtk_write(const Song *song, const MtkMarks *marks, size_t *size) {
+    Buf b = {0};
+    put(&b, "MTKF", 4);
+    put16(&b, MTK_VERSION);
+    put16(&b, 0);
+
+    size_t at = begin(&b, "SONG");
+    put32(&b, (uint32_t)song->ppqn);
+    end(&b, at);
+
+    at = begin(&b, "TEMP");
+    for (int i = 0; i < song->ntempos; i++) {
+        put_i32(&b, song->tempos[i].tick);
+        put_f64(&b, song->tempos[i].bpm);
+    }
+    end(&b, at);
+
+    for (int t = 0; t < song->ntracks; t++) {
+        const Track *track = &song->tracks[t];
+        size_t trak = begin(&b, "TRAK");
+        at = begin(&b, "TINF");
+        put8(&b, track->channel);
+        put8(&b, (track->mute ? 1 : 0) | (track->solo ? 2 : 0));
+        put_string(&b, track->name);
+        end(&b, at);
+        for (int p = 0; p < track->nparts; p++) write_part(&b, &track->parts[p]);
+        end(&b, trak);
+    }
+
+    if (marks && marks->present) {
+        at = begin(&b, "MARK");
+        put_i32(&b, marks->left);
+        put_i32(&b, marks->right);
+        for (int i = 0; i < MTK_CUES; i++) put_i32(&b, marks->cue[i]);
+        end(&b, at);
+    }
+    if (b.bad) { free(b.p); return NULL; }
+    *size = b.n;
+    return b.p;
+}
+
+/* -- reading --------------------------------------------------------------- */
+
+typedef struct { const uint8_t *p; size_t n; } Span;
+
+static uint32_t rd32(const uint8_t *p) { return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3]; }
+static int rd_i32(const uint8_t *p) { return (int)rd32(p); }
+
+#define FAIL(msg) do { *err = (msg); return 0; } while (0)
+
+/* The next chunk of `in`: 1 and the span advanced, 0 at the end (*ok stays 1) or on a malformed chunk (*ok = 0). */
+static int next_chunk(Span *in, char tag[4], Span *body, int *ok, const char **err) {
+    if (in->n == 0) return 0;
+    if (in->n < 8) { *ok = 0; *err = "truncated chunk"; return 0; }
+    uint32_t len = rd32(in->p + 4);
+    if (len > in->n - 8) { *ok = 0; *err = "chunk runs past the end of the file"; return 0; }
+    memcpy(tag, in->p, 4);
+    body->p = in->p + 8;
+    body->n = len;
+    in->p += 8 + (size_t)len;
+    in->n -= 8 + (size_t)len;
+    return 1;
+}
+
+static int is(const char *tag, const char *want) { return memcmp(tag, want, 4) == 0; }
+
+/* A length-prefixed name at body[*pos]; the file may hold a longer one than the model does. */
+static int read_name(const Span *body, size_t *pos, char out[NAME_MAX_LEN]) {
+    out[0] = 0;
+    if (*pos >= body->n) return 1;                  /* an older writer left it out: no name */
+    size_t len = body->p[(*pos)++];
+    if (len > body->n - *pos) return 0;
+    size_t keep = len < NAME_MAX_LEN - 1 ? len : NAME_MAX_LEN - 1;
+    memcpy(out, body->p + *pos, keep);
+    out[keep] = 0;
+    *pos += len;
+    return 1;
+}
+
+static int in_ticks(int v) { return v >= 0 && v <= TICK_LIMIT; }
+
+static int read_part(Span in, Track *track, int *parts_left, const char **err) {
+    if (*parts_left <= 0) FAIL("too many parts");
+    (*parts_left)--;
+    Part *part = track_add_part(track, 0, 0, "");
+    if (!part) FAIL("out of memory");
+    char tag[4];
+    Span body;
+    int ok = 1;
+    while (next_chunk(&in, tag, &body, &ok, err)) {
+        if (is(tag, "PINF")) {
+            if (body.n < 12) FAIL("truncated part");
+            part->start = rd_i32(body.p);
+            part->length = rd_i32(body.p + 4);
+            part->loop_len = rd_i32(body.p + 8);
+            if (!in_ticks(part->start) || !in_ticks(part->length) || !in_ticks(part->loop_len)) FAIL("a part is out of range");
+            size_t pos = 12;
+            part->mute = 0;
+            if (pos < body.n) part->mute = body.p[pos++] & 1;
+            if (!read_name(&body, &pos, part->name)) FAIL("truncated part name");
+        } else if (is(tag, "NOTE")) {
+            if (body.n % NOTE_BYTES) FAIL("a note list is the wrong size");
+            for (size_t i = 0; i < body.n; i += NOTE_BYTES) {
+                const uint8_t *r = body.p + i;
+                Note n = {rd_i32(r), rd_i32(r + 4), r[8], r[9], r[10]};
+                if (!in_ticks(n.tick) || n.length < 1 || n.length > TICK_LIMIT) FAIL("a note is out of range");
+                if (n.pitch > 127 || n.velocity > 127 || n.channel > 15) FAIL("a note is out of range");
+                if (!part_add_note(part, n)) FAIL("out of memory");
+            }
+        } else if (is(tag, "EVNT")) {
+            if (body.n % EVENT_BYTES) FAIL("an event list is the wrong size");
+            for (size_t i = 0; i < body.n; i += EVENT_BYTES) {
+                const uint8_t *r = body.p + i;
+                Event e = {rd_i32(r), r[4], {r[5], r[6], r[7]}};
+                if (!in_ticks(e.tick) || (e.len != 2 && e.len != 3)) FAIL("an event is out of range");
+                if (e.b[0] < 0x80 || e.b[0] > 0xEF || e.b[1] > 127 || e.b[2] > 127) FAIL("an event is out of range");
+                if (!part_add_event(part, e)) FAIL("out of memory");
+            }
+        }                                                  /* anything else: from a newer program, skipped */
+    }
+    if (!ok) return 0;
+    return 1;
+}
+
+static int read_track(Span in, Song *song, int *parts_left, const char **err) {
+    if (song->ntracks >= MTK_MAX_TRACKS) FAIL("too many tracks");
+    Track *track = song_add_track(song, "", 0);
+    if (!track) FAIL("out of memory");
+    char tag[4];
+    Span body;
+    int ok = 1;
+    while (next_chunk(&in, tag, &body, &ok, err)) {
+        if (is(tag, "TINF")) {
+            if (body.n < 2) FAIL("truncated track");
+            if (body.p[0] > 15) FAIL("a track's channel is out of range");
+            track->channel = body.p[0];
+            track->mute = body.p[1] & 1;
+            track->solo = (body.p[1] >> 1) & 1;
+            size_t pos = 2;
+            if (!read_name(&body, &pos, track->name)) FAIL("truncated track name");
+        } else if (is(tag, "PART")) {
+            if (!read_part(body, track, parts_left, err)) return 0;
+        }
+    }
+    return ok;
+}
+
+static int read_tempos(Span body, Song *song, const char **err) {
+    if (body.n % TEMPO_BYTES) FAIL("the tempo list is the wrong size");
+    for (size_t i = 0; i < body.n; i += TEMPO_BYTES) {
+        int tick = rd_i32(body.p + i);
+        uint64_t bits = ((uint64_t)rd32(body.p + i + 4) << 32) | rd32(body.p + i + 8);
+        double bpm;
+        memcpy(&bpm, &bits, sizeof bpm);
+        if (!in_ticks(tick) || !isfinite(bpm) || bpm < 1.0 || bpm > 1000.0) FAIL("a tempo is out of range");
+        if (!song_add_tempo(song, tick, bpm)) FAIL("out of memory");
+    }
+    return 1;
+}
+
+static int read_marks(Span body, MtkMarks *marks, const char **err) {
+    if (body.n < 8) FAIL("truncated locators");
+    MtkMarks m = {1, rd_i32(body.p), rd_i32(body.p + 4), {0}};
+    if (!in_ticks(m.left) || !in_ticks(m.right)) FAIL("a locator is out of range");
+    for (int i = 0; i < MTK_CUES; i++) {
+        m.cue[i] = -1;
+        if (body.n >= 8 + 4 * (size_t)(i + 1)) {
+            m.cue[i] = rd_i32(body.p + 8 + 4 * i);
+            if (m.cue[i] != -1 && !in_ticks(m.cue[i])) FAIL("a cue point is out of range");
+        }
+    }
+    if (marks) *marks = m;
+    return 1;
+}
+
+int mtk_read(const uint8_t *data, size_t size, Song *out, MtkMarks *marks, const char **err) {
+    static const char *none;
+    if (!err) err = &none;
+    memset(out, 0, sizeof *out);
+    if (marks) {
+        memset(marks, 0, sizeof *marks);
+        for (int i = 0; i < MTK_CUES; i++) marks->cue[i] = -1;
+    }
+    if (size < 8 || memcmp(data, "MTKF", 4) != 0) FAIL("not a Miditrak song");
+    unsigned version = (unsigned)((data[4] << 8) | data[5]);
+    if (version == 0) FAIL("not a Miditrak song");
+    if (version > MTK_VERSION) FAIL("made by a newer version of Miditrak");
+
+    Span in = {data + 8, size - 8};
+    Song song;
+    memset(&song, 0, sizeof song);
+    int have_song = 0, parts_left = MTK_MAX_PARTS, ok = 1;
+    char tag[4];
+    Span body;
+    while (next_chunk(&in, tag, &body, &ok, err)) {
+        int good = 1;
+        if (is(tag, "SONG")) {
+            if (have_song) { good = 0; *err = "two song headers"; }
+            else if (body.n < 4) { good = 0; *err = "truncated song header"; }
+            else {
+                uint32_t ppqn = rd32(body.p);
+                if (ppqn == 0 || ppqn > MAX_PPQN) { good = 0; *err = "bad ticks per quarter note"; }
+                else if (!song_init(&song, (int)ppqn)) { good = 0; *err = "out of memory"; }
+                else { song.ntempos = 0; have_song = 1; }       /* the file's tempos replace the default */
+            }
+        } else if (!have_song && (is(tag, "TEMP") || is(tag, "TRAK"))) {
+            good = 0;
+            *err = "the song header is missing";
+        } else if (is(tag, "TEMP")) good = read_tempos(body, &song, err);
+        else if (is(tag, "TRAK")) good = read_track(body, &song, &parts_left, err);
+        else if (is(tag, "MARK")) good = read_marks(body, marks, err);
+        if (!good) { ok = 0; break; }
+    }
+    if (ok && !have_song) { ok = 0; *err = "the song header is missing"; }
+    if (!ok) { song_free(&song); return 0; }
+    if (song.ntempos == 0 && !song_add_tempo(&song, 0, DEFAULT_BPM)) { song_free(&song); FAIL("out of memory"); }
+    *out = song;
+    return 1;
+}
+
+/* -- files ----------------------------------------------------------------- */
+
+int mtk_load(const char *path, Song *out, MtkMarks *marks, const char **err) {
+    static const char *none;
+    if (!err) err = &none;
+    memset(out, 0, sizeof *out);
+    size_t size;
+    uint8_t *data = fileio_read(path, &size, err);
+    if (!data) return 0;
+    int ok = mtk_read(data, size, out, marks, err);
+    free(data);
+    return ok;
+}
+
+int mtk_save(const Song *song, const MtkMarks *marks, const char *path, const char **err) {
+    static const char *none;
+    if (!err) err = &none;
+    size_t size = 0;
+    uint8_t *data = mtk_write(song, marks, &size);
+    return fileio_save(data, size, path, err);
+}
+
+int mtk_open_any(const char *path, Song *out, MtkMarks *marks, int *was_midi, const char **err) {
+    static const char *none;
+    if (!err) err = &none;
+    memset(out, 0, sizeof *out);
+    if (was_midi) *was_midi = 0;
+    size_t size;
+    uint8_t *data = fileio_read(path, &size, err);
+    if (!data) return 0;
+    int ok;
+    if (size >= 4 && memcmp(data, "MThd", 4) == 0) {
+        if (marks) {
+            memset(marks, 0, sizeof *marks);
+            for (int i = 0; i < MTK_CUES; i++) marks->cue[i] = -1;
+        }
+        if (was_midi) *was_midi = 1;
+        ok = smf_read(data, size, out, err);
+    } else {
+        ok = mtk_read(data, size, out, marks, err);
+    }
+    free(data);
+    return ok;
+}

@@ -58,13 +58,14 @@ Rect   alert_button_rect(const Panel *p, int index);   /* on the screen, as it i
 
 /* -- File dialog -------------------------------------------------------------- */
 
-enum { FILE_OPEN = 0, FILE_SAVE };
+/* Open lists songs (.mtk) and MIDI files; Save As lists songs and adds .mtk; Export lists MIDI files and adds .mid. */
+enum { FILE_OPEN = 0, FILE_SAVE, FILE_EXPORT };
 
-/* Lists folders and .mid/.midi files in `dir` (falls back to "/" if unreadable).
+/* Lists folders and the files the mode calls for in `dir` (falls back to "/" if unreadable).
  * `name` is the suggested file name when saving. */
 Panel *filedialog_new(int canvas_w, int canvas_h, int mode, const char *dir, const char *name);
 /* 0 while open, 1 once a file was chosen (path filled in), -1 if cancelled. For a
- * save, ".mid" is added to a name that has no MIDI extension. */
+ * save, the mode's extension is added to a name that lacks it. */
 int    filedialog_result(const Panel *p, char *path, size_t size);
 
 /* What the dialog is showing, for tests. */
@@ -74,6 +75,7 @@ const char *filedialog_entry(const Panel *p, int index, int *is_dir);
 int         filedialog_selected(const Panel *p);
 const char *filedialog_name(const Panel *p);          /* the text typed in the Save field */
 int    filedialog_is_midi_name(const char *name);
+int    filedialog_is_song_name(const char *name);       /* ends in .mtk */
 void   filedialog_join(char *out, size_t size, const char *dir, const char *name);
 
 #endif

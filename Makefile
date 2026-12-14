@@ -15,7 +15,7 @@ TEST_SAN := -fsanitize=address
 endif
 
 BUILD := build
-CORE_ALL := src/core/model.c src/core/smf.c src/core/scheduler.c src/core/history.c src/core/player.c \
+CORE_ALL := src/core/model.c src/core/fileio.c src/core/smf.c src/core/mtk.c src/core/scheduler.c src/core/history.c src/core/player.c \
             src/core/recording.c src/core/overdub.c src/core/inbox.c \
             src/core/editing.c src/core/drums.c src/core/eventlist.c src/core/quantize.c src/core/arrangement.c \
             src/core/midiout_macos.c src/core/midiin_macos.c
@@ -38,15 +38,15 @@ $(BUILD):
 	mkdir -p $(BUILD)
 
 # Tests need no SDL: they cover the pure parts and the engine.
-CORE_SRC := src/core/model.c src/core/smf.c src/core/scheduler.c src/core/history.c src/core/player.c \
+CORE_SRC := src/core/model.c src/core/fileio.c src/core/smf.c src/core/mtk.c src/core/scheduler.c src/core/history.c src/core/player.c \
             src/core/recording.c src/core/overdub.c src/core/inbox.c \
             src/core/editing.c src/core/drums.c src/core/eventlist.c src/core/quantize.c src/core/arrangement.c
-TESTS := $(BUILD)/test_geometry $(BUILD)/test_gfx $(BUILD)/test_model $(BUILD)/test_smf \
+TESTS := $(BUILD)/test_geometry $(BUILD)/test_gfx $(BUILD)/test_model $(BUILD)/test_smf $(BUILD)/test_mtk \
          $(BUILD)/test_prefs \
          $(BUILD)/test_scheduler $(BUILD)/test_history $(BUILD)/test_player $(BUILD)/test_midiout \
          $(BUILD)/test_app $(BUILD)/test_recording $(BUILD)/test_overdub $(BUILD)/test_inbox \
          $(BUILD)/test_midiin $(BUILD)/test_editing $(BUILD)/test_wm $(BUILD)/test_dialogs $(BUILD)/test_quantize $(BUILD)/test_arrangement $(BUILD)/test_tips $(BUILD)/test_beepvoice $(BUILD)/test_beep
-$(BUILD)/test_model $(BUILD)/test_smf $(BUILD)/test_scheduler $(BUILD)/test_history $(BUILD)/test_player $(BUILD)/test_recording $(BUILD)/test_overdub $(BUILD)/test_inbox $(BUILD)/test_editing $(BUILD)/test_quantize $(BUILD)/test_arrangement: $(BUILD)/test_%: tests/test_%.c $(CORE_SRC) $(wildcard src/core/*.h tests/check.h) | $(BUILD)
+$(BUILD)/test_model $(BUILD)/test_smf $(BUILD)/test_mtk $(BUILD)/test_scheduler $(BUILD)/test_history $(BUILD)/test_player $(BUILD)/test_recording $(BUILD)/test_overdub $(BUILD)/test_inbox $(BUILD)/test_editing $(BUILD)/test_quantize $(BUILD)/test_arrangement: $(BUILD)/test_%: tests/test_%.c $(CORE_SRC) $(wildcard src/core/*.h tests/check.h) | $(BUILD)
 	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc -o $@ $< $(CORE_SRC)
 $(BUILD)/test_prefs: tests/test_prefs.c src/prefs.c $(wildcard src/prefs.h tests/check.h) | $(BUILD)
 	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc -o $@ tests/test_prefs.c src/prefs.c

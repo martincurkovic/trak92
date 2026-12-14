@@ -10,6 +10,7 @@
 #include "core/recording.h"
 #include <sys/stat.h>
 
+#include "core/mtk.h"
 #include "core/smf.h"
 #include "dialogs.h"
 #include "editors.h"
@@ -22,13 +23,15 @@ enum { PK_NONE, PK_TRACK_NAME, PK_PART_NAME, PK_CHANNEL, PK_REPEAT, PK_QUANTIZE,
 
 #define PROMPT_TEXT 80                   /* what one prompt field can hold: room to spare */
 
+/* The window title: the song's file, else the MIDI file it was made from, else "Untitled". */
 static void set_title(App *app, const char *path) {
+    if ((!path || !path[0]) && app->origin[0]) path = app->origin;
     if (!path || !path[0]) { snprintf(app->title, sizeof app->title, "Untitled"); return; }
     const char *slash = strrchr(path, '/');
     snprintf(app->title, sizeof app->title, "%s", slash ? slash + 1 : path);
 }
 
-#define FILE_FIXED 9         /* the File menu up to and including the rule after Revert; see sync_recent_menu */
+#define FILE_FIXED 10        /* the File menu up to and including the rule after Revert; see sync_recent_menu */
 
 /* The File menu's recent files, from the preferences (newest first), with Quit at the end. Rebuilt rather
  * than fixed slots, so the menu never shows empty rows. */
@@ -53,6 +56,27 @@ void app_save_prefs(App *app) {
     prefs_save(&app->prefs, app->prefs_path);
 }
 
+/* The locators and cue points are the document's, but not the song's: they have no undo, so they are kept
+ * beside the song and written with it. A file without them (a MIDI file, an older song) gets the defaults. */
+static void marks_of(const App *app, MtkMarks *m) {
+    m->present = 1;
+    m->left = app->left_loc;
+    m->right = app->right_loc;
+    for (int i = 0; i < CUE_POINTS; i++) m->cue[i] = app->cue[i];
+}
+
+static void apply_marks(App *app, const MtkMarks *m) {
+    if (m->present) {
+        app->left_loc = m->left;
+        app->right_loc = m->right;
+        for (int i = 0; i < CUE_POINTS; i++) app->cue[i] = m->cue[i];
+        return;
+    }
+    app->left_loc = 0;
+    app->right_loc = app->song.ppqn * 4 * 4;           /* bars 1-5: the first thing most people loop */
+    for (int i = 0; i < CUE_POINTS; i++) app->cue[i] = -1;
+}
+
 int app_init(App *app, const AppOptions *options) {
     memset(app, 0, sizeof *app);
     app->running = 1;
@@ -71,20 +95,20 @@ int app_init(App *app, const AppOptions *options) {
     app->canvas_h = 768;
     history_init(&app->history, 0);
 
+    MtkMarks marks = {0};
     if (options->file) {
         const char *err = NULL;
-        if (!smf_load(options->file, &app->song, &err)) {
+        int was_midi = 0;
+        if (!mtk_open_any(options->file, &app->song, &marks, &was_midi, &err)) {
             fprintf(stderr, "could not open %s: %s\n", options->file, err ? err : "unknown error");
             return 0;
         }
-        snprintf(app->path, sizeof app->path, "%s", options->file);
+        snprintf(was_midi ? app->origin : app->path, sizeof app->path, "%s", options->file);
     } else {
         demo_song(&app->song);
     }
     set_title(app, app->path);
-    app->left_loc = 0;
-    app->right_loc = app->song.ppqn * 4 * 4;           /* bars 1-5: the first thing most people loop */
-    for (int i = 0; i < CUE_POINTS; i++) app->cue[i] = -1;
+    apply_marks(app, &marks);
     app->snap = app->quant = (NoteValue){16, 0, 0};
     app->strength = 50;
     app->new_velocity = 100;
@@ -132,6 +156,7 @@ int app_init(App *app, const AppOptions *options) {
     menu_add_separator(file);
     menu_add(file, "Save", "Cmd S", A_SAVE);
     menu_add(file, "Save As...", "Shift Cmd S", A_SAVE_AS);
+    menu_add(file, "Export MIDI File...", "", A_EXPORT_MIDI);
     menu_add(file, "Export Format 0...", "", A_EXPORT0);
     menu_add(file, "Merge File...", "", A_MERGE);
     menu_add(file, "Revert", "", A_REVERT);
@@ -329,7 +354,9 @@ void app_update(App *app) {
         double now = clock_now();
         if (now - app->last_autosave >= app->prefs.autosave_minutes * 60.0) {
             const char *err = NULL;
-            if (smf_save(&app->song, app->backup_path, &err)) app->last_autosave = now;
+            MtkMarks marks;
+            marks_of(app, &marks);
+            if (mtk_save(&app->song, &marks, app->backup_path, &err)) app->last_autosave = now;
         }
     }
 }
@@ -1127,8 +1154,9 @@ static void notice(App *app, const char *what, const char *path, const char *why
 
 /* Where a dialog starts: the folder of the current file, else the home folder. */
 static void default_dir(const App *app, char *out, size_t size) {
-    if (app->path[0]) {
-        snprintf(out, size, "%s", app->path);
+    const char *where = app->path[0] ? app->path : app->origin;
+    if (where[0]) {
+        snprintf(out, size, "%s", where);
         char *slash = strrchr(out, '/');
         if (slash) { if (slash == out) out[1] = 0; else *slash = 0; }
         return;
@@ -1144,15 +1172,26 @@ static void show_file_dialog(App *app, int mode, const char *dir, const char *na
     wm_add(&app->wm, filedialog_new(app->canvas_w, app->canvas_h, mode, dir, name));
 }
 
-static void show_save_as(App *app) {
-    app->exporting = 0;
-    char dir[1024];
-    default_dir(app, dir, sizeof dir);
-    show_file_dialog(app, FILE_SAVE, dir, app->path[0] ? base_name(app->path) : "Untitled.mid");
+/* The song's name without its extension: the file it is saved in, else the MIDI file it came from, else "Untitled". */
+static void stem_of(const App *app, char *out, size_t size) {
+    const char *from = app->path[0] ? app->path : app->origin[0] ? app->origin : "Untitled";
+    snprintf(out, size, "%s", base_name(from));
+    char *dot = strrchr(out, '.');
+    if (dot && (filedialog_is_song_name(dot) || filedialog_is_midi_name(dot))) *dot = 0;
 }
 
-/* Make `song` (taken over) the document: playback stops, editors close, undo starts over. */
-static void replace_song(App *app, Song *song, const char *path) {
+static void show_save_as(App *app) {
+    app->exporting = EXPORT_NONE;
+    char dir[1024], name[300];
+    default_dir(app, dir, sizeof dir);
+    stem_of(app, name, sizeof name - 5);
+    strcat(name, ".mtk");
+    show_file_dialog(app, FILE_SAVE, dir, name);
+}
+
+/* Make `song` (taken over) the document: playback stops, editors close, undo starts over. `path` is the song's
+ * file, or NULL for one that has none yet; `origin` is the MIDI file it was read from, if it was. */
+static void replace_song(App *app, Song *song, const char *path, const char *origin, const MtkMarks *marks) {
     stop(app, 1);
     wm_free(&app->wm);
     wm_init(&app->wm);
@@ -1167,10 +1206,9 @@ static void replace_song(App *app, Song *song, const char *path) {
     app->editing_tempo = 0;
     app->ncapture = 0;
     snprintf(app->path, sizeof app->path, "%s", path ? path : "");
+    snprintf(app->origin, sizeof app->origin, "%s", origin ? origin : "");
     set_title(app, app->path);
-    app->left_loc = 0;
-    app->right_loc = app->song.ppqn * 4 * 4;
-    for (int i = 0; i < CUE_POINTS; i++) app->cue[i] = -1;
+    apply_marks(app, marks);
 }
 
 static void perform(App *app, int then, const char *path) {
@@ -1182,14 +1220,17 @@ static void perform(App *app, int then, const char *path) {
         Song song;
         if (!song_init(&song, 480)) break;
         if (!song_add_track(&song, "Track 1", 0)) { song_free(&song); break; }
-        replace_song(app, &song, NULL);
+        replace_song(app, &song, NULL, NULL, &(MtkMarks){0});
         break;
     }
     case THEN_OPEN: {
         Song song;
+        MtkMarks marks;
         const char *err = NULL;
-        if (!smf_load(path, &song, &err)) { notice(app, "open", path, err); break; }
-        replace_song(app, &song, path);
+        int was_midi = 0;
+        if (!mtk_open_any(path, &song, &marks, &was_midi, &err)) { notice(app, "open", path, err); break; }
+        /* A MIDI file is read, not edited in place: Save will ask for a name for the song. */
+        replace_song(app, &song, was_midi ? NULL : path, was_midi ? path : NULL, &marks);
         prefs_add_recent(&app->prefs, path);
         app_save_prefs(app);
         break;
@@ -1210,24 +1251,24 @@ static void request(App *app, int then, const char *path) {
     ask(app, ASK_UNSAVED, message, 3, labels, 2, 1);
 }
 
-/* A copy as a format 0 file. The document, its name and whether it is "changed" are untouched. */
+/* A copy as a MIDI file (format 1, or format 0 in one track). Loops are written as the notes they play and a part's
+ * mute is dropped, which a MIDI file cannot hold. The document, its name and whether it is "changed" are untouched. */
 static int export_to(App *app, const char *path) {
     const char *err = NULL;
-    app->exporting = 0;
-    if (!smf_save_format0(&app->song, path, &err)) { notice(app, "export", path, err); return 0; }
+    int format0 = app->exporting == EXPORT_FORMAT0;
+    app->exporting = EXPORT_NONE;
+    int ok = format0 ? smf_save_format0(&app->song, path, &err) : smf_save(&app->song, path, &err);
+    if (!ok) { notice(app, "export", path, err); return 0; }
     return 1;
 }
 
-static void show_export(App *app) {
+static void show_export(App *app, int kind) {
     char dir[1024], name[300];
     default_dir(app, dir, sizeof dir);
-    snprintf(name, sizeof name, "%s", app->path[0] ? base_name(app->path) : "Untitled.mid");
-    char *dot = strrchr(name, '.');
-    if (dot && filedialog_is_midi_name(dot) ) *dot = 0;
-    size_t len = strlen(name);
-    snprintf(name + len, sizeof name - len, " (format 0).mid");
-    show_file_dialog(app, FILE_SAVE, dir, name);
-    app->exporting = 1;                                       /* after show_file_dialog: it does not reset it */
+    stem_of(app, name, sizeof name - 16);
+    strcat(name, kind == EXPORT_FORMAT0 ? " (format 0).mid" : ".mid");
+    show_file_dialog(app, FILE_EXPORT, dir, name);
+    app->exporting = kind;                                    /* after show_file_dialog: it does not reset it */
 }
 
 /* Add another file's tracks to this song, as one undo step. The song's tempo map stays. */
@@ -1236,7 +1277,7 @@ static void merge_file(App *app, const char *path) {
     if (app->recording) return;
     Song src;
     const char *err = NULL;
-    if (!smf_load(path, &src, &err)) { notice(app, "merge", path, err); return; }
+    if (!mtk_open_any(path, &src, NULL, NULL, &err)) { notice(app, "merge", path, err); return; }
     if (src.ntracks == 0) { song_free(&src); notice(app, "merge", path, "the file has no tracks"); return; }
     if (!app_push_undo(app)) { song_free(&src); return; }
     int first = app->song.ntracks, added = arr_merge_song(&app->song, &src);
@@ -1262,8 +1303,11 @@ static void revert(App *app) {
 
 static int save_to(App *app, const char *path) {
     const char *err = NULL;
-    if (!smf_save(&app->song, path, &err)) { notice(app, "save", path, err); return 0; }
+    MtkMarks marks;
+    marks_of(app, &marks);
+    if (!mtk_save(&app->song, &marks, path, &err)) { notice(app, "save", path, err); return 0; }
     if (path != app->path) snprintf(app->path, sizeof app->path, "%s", path);
+    app->origin[0] = 0;                                    /* it has a file of its own now */
     set_title(app, app->path);
     app->saved_edits = app->history.edits;
     prefs_add_recent(&app->prefs, app->path);
@@ -1309,7 +1353,7 @@ static void answered(App *app, int kind, int button) {
             snprintf(dir, sizeof dir, "%s", app->save_path);
             char *slash = strrchr(dir, '/');
             if (slash) { if (slash == dir) dir[1] = 0; else *slash = 0; }
-            show_file_dialog(app, FILE_SAVE, dir, base_name(app->save_path));
+            show_file_dialog(app, app->exporting ? FILE_EXPORT : FILE_SAVE, dir, base_name(app->save_path));
         }
         break;
     default: break;
@@ -1375,7 +1419,7 @@ static void pump(App *app) {
     int result = dialog ? filedialog_result(dialog, path, sizeof path) : 0;
     if (result) {
         wm_remove(&app->wm, dialog);
-        if (result < 0) { app->then = THEN_NONE; app->exporting = 0; app->merging = 0; }   /* cancelling Save As abandons the open/quit it was part of */
+        if (result < 0) { app->then = THEN_NONE; app->exporting = EXPORT_NONE; app->merging = 0; }   /* cancelling Save As abandons the open/quit it was part of */
         else chosen(app, app->file_mode, path);
     }
 }
@@ -1400,7 +1444,8 @@ void app_action(App *app, int action) {
     case A_REVERT: revert(app); break;
     case A_SAVE: save(app); break;
     case A_SAVE_AS: show_save_as(app); break;
-    case A_EXPORT0: show_export(app); break;
+    case A_EXPORT0: show_export(app, EXPORT_FORMAT0); break;
+    case A_EXPORT_MIDI: show_export(app, EXPORT_FORMAT1); break;
     case A_KEY_EDIT: { int t, p; selected_part(app, &t, &p); app_open_key_edit(app, t, p); break; }
     case A_DRUM_EDIT: { int t, p; selected_part(app, &t, &p); app_open_drum_edit(app, t, p); break; }
     case A_LIST_EDIT: app_open_list_edit(app); break;

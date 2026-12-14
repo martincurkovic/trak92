@@ -1,0 +1,57 @@
+/* Miditrak's own song format (.mtk): everything the program knows about a song, which a Standard MIDI File cannot
+ * hold (part boundaries, loops, mutes, locators, cue points and whatever comes next). SMF stays as import and export.
+ *
+ * Layout, all numbers big-endian like SMF:
+ *
+ *   file    "MTKF"  u16 version  u16 reserved(0)  chunk...
+ *   chunk   4-character tag  u32 length  body            (a chunk may hold chunks)
+ *
+ *   SONG    u32 ppqn
+ *   TEMP    (u32 tick, f64 bpm as its 8 IEEE bytes) ...   the tempo map
+ *   TRAK    one per track, in order:
+ *     TINF    u8 channel, u8 flags (1 mute, 2 solo), u8 name length, name
+ *     PART    one per part, in order:
+ *       PINF    i32 start, i32 length, i32 loop_len, u8 flags (1 mute), u8 name length, name
+ *       NOTE    (i32 tick, i32 length, u8 pitch, u8 velocity, u8 channel) ...
+ *       EVNT    (i32 tick, u8 length 2 or 3, u8 b[3]) ...
+ *   MARK    i32 left locator, i32 right locator, i32 cue point 1..9 (-1 where unset)
+ *
+ * Growing it: a chunk's fields are only ever appended, and a reader uses the fields it finds and takes the
+ * defaults for the rest; a reader skips a chunk it does not know. So a newer file opens in an older program, losing
+ * only what that program has no place for. The version number changes only for something that cannot be skipped.
+ *
+ * Input is untrusted, exactly as for SMF: every read is bounds-checked, numbers are range-checked, the number of
+ * tracks and parts is capped, and a bad file gives an error string, never a crash. */
+#ifndef CORE_MTK_H
+#define CORE_MTK_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "model.h"
+
+#define MTK_VERSION 1
+#define MTK_CUES 9
+#define MTK_MAX_TRACKS 4096
+#define MTK_MAX_PARTS 100000        /* in the whole song */
+
+/* What belongs to the document but not to the song, so it has no undo of its own. */
+typedef struct {
+    int present;                    /* read: the file had them. write: save them (0 leaves the chunk out) */
+    int left, right;                /* locators, ticks */
+    int cue[MTK_CUES];              /* ticks, or -1 */
+} MtkMarks;
+
+/* `marks` may be NULL when the caller has none. On success `out` is an initialised Song the caller must song_free. */
+int mtk_read(const uint8_t *data, size_t size, Song *out, MtkMarks *marks, const char **err);
+/* A malloc'd buffer the caller frees, or NULL on out-of-memory. */
+uint8_t *mtk_write(const Song *song, const MtkMarks *marks, size_t *size);
+
+int mtk_load(const char *path, Song *out, MtkMarks *marks, const char **err);
+int mtk_save(const Song *song, const MtkMarks *marks, const char *path, const char **err);
+
+/* Opens a song in either format, by what the file starts with rather than by its name. *was_midi (if given) says
+ * it was a Standard MIDI File: such a song has no marks, and is not the document of the file it came from. */
+int mtk_open_any(const char *path, Song *out, MtkMarks *marks, int *was_midi, const char **err);
+
+#endif

@@ -1,7 +1,7 @@
 /* The Open / Save As dialog: a folder listing in the System 7 manner, drawn with
  * the same chrome as everything else, so it needs no toolkit.
  *
- * Shows folders and MIDI files. Click selects, double-click (or Return) opens;
+ * Shows folders and song files (.mtk, and MIDI files to open or export). Click selects, double-click (or Return) opens;
  * Cmd+Up goes to the enclosing folder, Cmd+Down enters the selected one. In Open
  * mode typing a letter jumps to the next entry starting with it; in Save mode
  * typing edits the name. It only reports an answer: the app reads it with
@@ -61,6 +61,19 @@ int filedialog_is_midi_name(const char *name) {
     return dot && (strcasecmp(dot, ".mid") == 0 || strcasecmp(dot, ".midi") == 0);
 }
 
+int filedialog_is_song_name(const char *name) {
+    const char *dot = strrchr(name, '.');
+    return dot && strcasecmp(dot, ".mtk") == 0;
+}
+
+/* What each kind of dialog lists, and what it adds to a typed name that lacks the extension. */
+static int is_save(const FileDialog *f) { return f->mode != FILE_OPEN; }
+static int listed(const FileDialog *f, const char *name) {
+    if (f->mode == FILE_SAVE) return filedialog_is_song_name(name);
+    if (f->mode == FILE_EXPORT) return filedialog_is_midi_name(name);
+    return filedialog_is_song_name(name) || filedialog_is_midi_name(name);
+}
+
 void filedialog_join(char *out, size_t size, const char *dir, const char *name) {
     size_t n = strlen(dir);
     snprintf(out, size, "%s%s%s", dir, (n && dir[n - 1] == '/') ? "" : "/", name);
@@ -116,7 +129,7 @@ static int list_dir(FileDialog *f, const char *dir) {
             is_dir = S_ISDIR(st.st_mode);
             if (!is_dir && !S_ISREG(st.st_mode)) continue;
         } else if (!is_dir && de->d_type != DT_REG) continue;
-        if (!is_dir && !filedialog_is_midi_name(de->d_name)) continue;
+        if (!is_dir && !listed(f, de->d_name)) continue;
         if (!add_entry(f, de->d_name, is_dir)) break;
     }
     closedir(d);
@@ -158,7 +171,7 @@ static Layout layout(const FileDialog *f, int w, int h) {
     l.ok = rect_make(w - 12 - BUTTON_W, h - 12 - BUTTON_H, BUTTON_W, BUTTON_H);
     l.cancel = rect_make(l.ok.x - 20 - BUTTON_W, l.ok.y, BUTTON_W, BUTTON_H);
     l.name = rect_make(60, l.ok.y - 10 - 18, w - 8 - 60, 18);
-    int bottom = (f->mode == FILE_SAVE ? l.name.y : l.ok.y) - 12;
+    int bottom = (is_save(f) ? l.name.y : l.ok.y) - 12;
     l.list = rect_make(8, 34, w - 16, bottom - 34);
     l.bar = rect_make(rect_right(l.list) - BAR_W, l.list.y, BAR_W, l.list.h);
     l.rows = imax(1, (l.list.h - 2) / ROW_H);
@@ -166,7 +179,7 @@ static Layout layout(const FileDialog *f, int w, int h) {
 }
 
 static int ok_enabled(const FileDialog *f) {
-    return f->mode == FILE_SAVE ? f->name[0] != 0 : f->selected >= 0;
+    return is_save(f) ? f->name[0] != 0 : f->selected >= 0;
 }
 
 /* -- answers ---------------------------------------------------------------- */
@@ -174,7 +187,8 @@ static int ok_enabled(const FileDialog *f) {
 static void finish_save(FileDialog *f) {
     char name[NAME_MAX_CHARS + 8];
     snprintf(name, sizeof name, "%s", f->name);
-    if (!filedialog_is_midi_name(name)) strcat(name, ".mid");
+    if (f->mode == FILE_EXPORT ? !filedialog_is_midi_name(name) : !filedialog_is_song_name(name))
+        strcat(name, f->mode == FILE_EXPORT ? ".mid" : ".mtk");
     filedialog_join(f->path, sizeof f->path, f->dir, name);
     f->result = 1;
 }
@@ -197,7 +211,7 @@ static void open_entry(FileDialog *f, int index, int rows) {
         change_dir(f, dir, from[0] ? from : NULL, rows);
         return;
     }
-    if (f->mode == FILE_SAVE) {
+    if (is_save(f)) {
         snprintf(f->name, sizeof f->name, "%s", e->name);
         finish_save(f);
     } else {
@@ -209,7 +223,7 @@ static void open_entry(FileDialog *f, int index, int rows) {
 /* Return, or the OK button. */
 static void accept(FileDialog *f, int rows) {
     if (!ok_enabled(f)) return;
-    if (f->mode == FILE_SAVE) finish_save(f);
+    if (is_save(f)) finish_save(f);
     else open_entry(f, f->selected, rows);
 }
 
@@ -218,7 +232,7 @@ static void select_entry(FileDialog *f, int index, int rows) {
     f->selected = imax(0, imin(f->n - 1, index));
     ensure_visible(f, rows);
     const Entry *e = &f->entries[f->selected];
-    if (f->mode == FILE_SAVE && !e->is_dir) snprintf(f->name, sizeof f->name, "%s", e->name);
+    if (is_save(f) && !e->is_dir) snprintf(f->name, sizeof f->name, "%s", e->name);
 }
 
 /* -- drawing --------------------------------------------------------------- */
@@ -269,12 +283,12 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
     }
     if (f->n == 0 || (f->n == 1 && strcmp(f->entries[0].name, "..") == 0))
         pen_text(pen, l.list.x + 24, l.list.y + 20 + ROW_H, f->unreadable ? "(cannot read this folder)"
-                                                                         : "(no MIDI files here)", BLACK, 1);
+                                                                         : f->mode == FILE_EXPORT ? "(no MIDI files here)" : f->mode == FILE_SAVE ? "(no songs here)" : "(no songs or MIDI files here)", BLACK, 1);
     chrome_vscrollbar(pen->fb, rect_make(pen->ox + l.bar.x, pen->oy + l.bar.y, l.bar.w, l.bar.h),
                       chrome_scroll_fraction(f->first, f->n, l.rows), f->n ? (double)l.rows / f->n : 1.0);
 
-    if (f->mode == FILE_SAVE) {
-        pen_text(pen, 8, l.name.y + 6, "Save as:", BLACK, 1);
+    if (is_save(f)) {
+        pen_text(pen, 8, l.name.y + 6, f->mode == FILE_EXPORT ? "Export as:" : "Save as:", BLACK, 1);
         pen_fillr(pen, l.name, WHITE);
         pen_frame(pen, l.name, BLACK);
         char typed[NAME_MAX_CHARS + 2];
@@ -287,7 +301,7 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
     ok.x += pen->ox; ok.y += pen->oy;
     chrome_button(pen->fb, cancel, "Cancel", 0, f->pressed == BTN_CANCEL && f->inside, 0);
     int enabled = ok_enabled(f);
-    chrome_button(pen->fb, ok, f->mode == FILE_SAVE ? "Save" : "Open", 1,
+    chrome_button(pen->fb, ok, f->mode == FILE_EXPORT ? "Export" : f->mode == FILE_SAVE ? "Save" : "Open", 1,
                   f->pressed == BTN_OK && f->inside && enabled, !enabled);
 }
 
@@ -430,7 +444,7 @@ static int key_down(Panel *p, void *app, int key, int mods) {
     default: break;
     }
 
-    if (f->mode == FILE_SAVE) {
+    if (is_save(f)) {
         size_t len = strlen(f->name);
         if (key == SDLK_BACKSPACE || key == SDLK_DELETE) { if (len) f->name[len - 1] = 0; }
         else {
@@ -469,7 +483,7 @@ Panel *filedialog_new(int canvas_w, int canvas_h, int mode, const char *dir, con
 
     int w = imin(WIDTH, canvas_w - 8), h = imin(HEIGHT + TITLE_H + 3, canvas_h - MENU_BAR_H - 8);
     Rect rect = rect_make((canvas_w - w) / 2, imax(MENU_BAR_H + 4, (canvas_h - h) / 4), w, h);
-    Panel *p = panel_new(PANEL_FILE, mode == FILE_SAVE ? "Save As" : "Open", rect, 0);
+    Panel *p = panel_new(PANEL_FILE, mode == FILE_EXPORT ? "Export" : mode == FILE_SAVE ? "Save As" : "Open", rect, 0);
     if (!p) { free(f); return NULL; }
     p->data = f;
     p->modal = 1;

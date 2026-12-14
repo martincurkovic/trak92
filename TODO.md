@@ -10,7 +10,9 @@ reference only: describe what Cubase does, write our own code.
 
 ## Next up (suggested, in this order)
 
-1. **Drum Map** and Drum Edit's info line / per-hit velocity. **M**
+1. **Drum Map** and Drum Edit's info line / per-hit velocity. **M**. Decided: the map is stored in the `.mtk` file (a
+   new chunk, see NOTES.md), notes keep the pitches they were recorded with and the map is applied at playback, and a
+   track has a **Drum** flag (stored in its `TINF`) that says it goes through the map.
 2. Then the bigger ones: tempo and time-signature changes over time, punch in / out, Inspector play parameters.
 
 ## Suggested order (history)
@@ -26,7 +28,7 @@ reference only: describe what Cubase does, write our own code.
 - [x] Arrange page, transport bar, tempo typing, Click (metronome)
 - [x] Recording with thru; New Part / Overdub / Replace (the book's Overdub and Replace)
 - [x] Key Edit, Drum Edit, List Edit as floating windows
-- [x] Standard MIDI File load/save; New / Open / Save / Save As; unsaved-change prompts
+- [x] Standard MIDI File import / export; New / Open / Save / Save As; unsaved-change prompts
 - [x] Snapshot undo; window drag/raise/modal; zoom 1-3x
 - [x] Snap value and Quantize value (1/1-1/64, triplet, dotted); Over, Note-On and Iterative
   Quantize; Delete Doubles
@@ -47,6 +49,9 @@ reference only: describe what Cubase does, write our own code.
 - [x] The book's transport keys on the numeric keypad, and the last stop position on its 9
 - [x] A Preferences dialog (hover help, remembered Arrange zoom, auto save), a preferences file, a backup copy on
   auto save, and the File menu's recent files
+- [x] **Our own song format, `.mtk`** (chunked, versioned, forward-compatible, tested against corrupted files): Save and
+  Auto save write it, Open reads it or a MIDI file by content, and Export MIDI File / Export Format 0 write SMF. It
+  holds loops, part / track mute and solo, and the locators and cue points
 
 ## Transport and recording
 
@@ -70,7 +75,7 @@ reference only: describe what Cubase does, write our own code.
   pitch bend and channel pressure are sent first. Still to do: a choice of which kinds to chase, and resetting
   controllers on stop. **S**
 - [x] **Cue points** ["Cue points"]: nine, stored with Shift+digit and jumped to with the digit, plus the
-  keypad's 9 for the last stop position. Still to do: saving them with the song. **S**
+  keypad's 9 for the last stop position, and saved with the song (.mtk).
 - [x] Click the ruler to move the song position.
 - [x] **Follow Song** while playing.
 - [x] Transport keys on the numeric keypad, from the book's table: `*` record, Enter play, 0 stop then left
@@ -158,7 +163,7 @@ reference only: describe what Cubase does, write our own code.
 
 - [x] **SMF format 0 import** (split by channel) and **export as format 0** ["Standard MIDI Files"]. Still to do:
   choosing whether to split on loading, and keeping track names (format 0 has none).
-- [x] **Merge file into song** (File > Merge File...): tracks added below, scaled to this song's resolution.
+- [x] **Merge file into song** (File > Merge File...): a song or MIDI file's tracks added below, scaled to this song's resolution.
 - [x] **Revert** to the last saved version.
 - [x] **Auto save** (a backup copy every 2-30 minutes, never the document) and a recent-files list in the File menu.
 - [x] **Preferences** ["Useful: the Preferences"]: a dialog for hover help, remembering the Arrange zoom and auto

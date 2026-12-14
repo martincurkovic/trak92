@@ -27,6 +27,9 @@ launches. Add tests with the change, and update README / TODO / NOTES where they
   pointer, because undo replaces the whole song.
 - A part plays only between its start and end, and `Part.loop_len` repeats it. Everything that plays or saves goes
   through `part_messages`; operations that move notes between parts call `part_flatten` first.
+- Songs are saved as `.mtk` (`src/core/mtk.c`; layout in `mtk.h`, reasons in NOTES.md); SMF is import and export only.
+  A new feature that is song data gets a chunk or appended fields there, with a round-trip test, never a MIDI
+  workaround. Only ever append fields to a chunk; keep the reader bounds-checked (`test_mtk` fuzzes it).
 - Modal dialogs only record an answer; `pump()` in `app.c` reads it and acts.
 - All hover-help text lives in `src/tips.def` (an X-macro list), nowhere else, so it can be reviewed in one place.
 - Disabled menu text is a solid blended grey, enabled labels are bold. Do not go back to a dither.

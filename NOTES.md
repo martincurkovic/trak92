@@ -106,7 +106,7 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
 - **Where a take goes is a user setting.** `overdub.c` owns what each mode means
   (new / merge / replace) and the app owns the choice. Replace erases by range, so an
   empty take is meaningful.
-- **SMF input is untrusted.** Every read is bounds-checked and `test_smf` feeds the
+- **SMF input is untrusted** (and so is `.mtk`, see below). Every read is bounds-checked and `test_smf` feeds the
   reader ~20,000 mutated files under AddressSanitizer.
 - **macOS quirks that cost time:** (1) the OS freezes the main loop during a window
   edge drag, so an SDL event watch repaints from inside it (`screen.c`); (2) do not
@@ -146,7 +146,7 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
   like the cue points) and `/` is Cycle. `(` and `)` are not distinct keys on a Mac keyboard (Shift+9 and Shift+0, which
   already store cue 9 and cue 0), so rewind and fast forward stay on the transport buttons.
 - **Preferences are a small plain-text file under `~/Library/Application Support/Miditrak`.** The app has no path of
-  its own: `main.c` makes the folder and passes `preferences` and `Backup.mid` with the options, so tests (which pass
+  its own: `main.c` makes the folder and passes `preferences` and `Backup.mtk` with the options, so tests (which pass
   none) never touch a real one. The format is one `key value` line each, so it can be read and edited by hand and a
   missing file means the defaults. Auto save writes that backup copy, never the document, so the unsaved-changes state
   and undo are untouched; the recent files are rebuilt into the File menu from the list rather than kept as five fixed,
@@ -154,3 +154,19 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
 - **Resizable windows.** A panel sets `resizable` and a minimum size; the window manager draws the grow box over the
   panel's lower right corner and does the drag. Editors lay out from their content size every draw, so they need
   nothing else. The manager remembers the size per panel kind (the first 16 kinds), not per part.
+- **Songs are saved in our own format, `.mtk`; SMF is import and export.** A Standard MIDI File has no place for parts,
+  loops, mutes, solo, locators or cue points, and each later feature (drum map, Inspector play parameters, ghost
+  parts, mixer snapshots) would have needed another workaround; looped parts were being flattened and part mute lost on
+  every save. The layout is documented at the top of `core/mtk.h`: `MTKF`, a version, then tagged length-prefixed chunks
+  (`SONG`, `TEMP`, a `TRAK` holding `TINF` and `PART`s, each `PART` holding `PINF`, `NOTE`, `EVNT`; `MARK` for the locators
+  and cue points), big-endian like SMF. **Growing it:** fields are only appended to a chunk and a reader takes defaults
+  for what it does not find; a chunk it does not know is skipped, so a newer file opens in an older build and loses only
+  what that build has no place for. The version number moves only for a change that cannot be skipped (a newer one is
+  refused with a message). It is read as untrusted input: ranges, counts (4096 tracks, 100000 parts) and sizes are
+  checked, and `test_mtk` mutates a file 20,000 ways under AddressSanitizer, also checking that whatever still reads
+  obeys the model's invariants and writes back unchanged. The locators and cue points are the document's but not the
+  song's (moving one takes no undo step, and an undo snapshot must not rewind them), so they travel beside the song in
+  `MtkMarks` and the `MARK` chunk. Save and Save As write `.mtk`; Open sniffs the first bytes (`MThd` or `MTKF`), not the
+  extension. A song opened from a MIDI file has no path of its own (`App.origin` remembers the file, only to title the
+  window and to propose a name and folder), so Save cannot overwrite the MIDI file with a lossy copy. Auto save writes
+  `Backup.mtk`. Export MIDI File / Export Format 0 are copies, as before.

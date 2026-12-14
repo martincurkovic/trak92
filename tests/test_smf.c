@@ -362,6 +362,28 @@ static void test_files(void) {
     song_free(&s);
 }
 
+/* A looped part plays many times what it holds. The writer once sized its list from what a part holds, so a loop
+ * overflowed it (found under AddressSanitizer); both formats must write every repeat. */
+static void test_write_looped_part(void) {
+    Song s;
+    song_init(&s, 480);
+    Part *p = track_add_part(song_add_track(&s, "Loop", 0), 0, 1920 * 8, "p");
+    p->loop_len = 1920;
+    for (int i = 0; i < 4; i++) part_add_note(p, (Note){i * 480, 240, (uint8_t)(60 + i), 100, 0});
+    part_add_event(p, (Event){0, 3, {0xB0, 7, 100}});
+    for (int format0 = 0; format0 < 2; format0++) {
+        size_t size;
+        uint8_t *data = format0 ? smf_write_format0(&s, &size) : smf_write(&s, &size);
+        Song back;
+        const char *err = NULL;
+        CHECK(data && smf_read(data, size, &back, &err));
+        CHECK(back.ntracks == 1 && back.tracks[0].parts[0].nnotes == 32 && back.tracks[0].parts[0].nevents == 8);
+        song_free(&back);
+        free(data);
+    }
+    song_free(&s);
+}
+
 int main(void) {
     test_vlq();
     test_roundtrip();
@@ -371,6 +393,7 @@ int main(void) {
     test_format0_read();
     test_format0_write();
     test_fuzz();
+    test_write_looped_part();
     test_files();
     return finish();
 }

@@ -33,7 +33,7 @@ static void build_tree(void) {
     char clean[256];
     if (realpath(g_root, clean)) snprintf(g_root, sizeof g_root, "%s", clean);   /* no "//" from a TMPDIR with a trailing slash */
     touch("a.mid"); touch("B.MID"); touch("c.midi"); touch("notes.txt"); touch(".hidden.mid");
-    touch("noext"); touch("song.mid.bak");
+    touch("noext"); touch("song.mid.bak"); touch("song.mtk"); touch("Zed.MTK"); touch("old.mtk.bak");
     make_dir("sub"); make_dir("zdir"); make_dir(".hiddendir");
     touch("sub/x.mid");
     char target[512], link[512];
@@ -91,8 +91,8 @@ static void test_listing(void) {
     CHECK(p && p->modal && !p->closable);
     CHECK(strcmp(filedialog_dir(p), g_root) == 0);
 
-    /* ".." first, then folders, then MIDI files, each alphabetical ignoring case */
-    const char *want[] = {"..", "link", "many", "sub", "zdir", "a.mid", "B.MID", "c.midi"};
+    /* ".." first, then folders, then songs and MIDI files, each alphabetical ignoring case */
+    const char *want[] = {"..", "link", "many", "sub", "zdir", "a.mid", "B.MID", "c.midi", "song.mtk", "Zed.MTK"};
     int n = (int)(sizeof want / sizeof *want);
     CHECK(filedialog_count(p) == n);
     for (int i = 0; i < n && i < filedialog_count(p); i++) CHECK(strcmp(filedialog_entry(p, i, NULL), want[i]) == 0);
@@ -120,6 +120,8 @@ static void test_listing(void) {
     CHECK(p && filedialog_dir(p)[0] == '/');
     wm_free(&wm);
 
+    CHECK(filedialog_is_song_name("a.mtk") && filedialog_is_song_name("A.MTK") && filedialog_is_song_name("x.y.Mtk"));
+    CHECK(!filedialog_is_song_name("a.mid") && !filedialog_is_song_name("mtk") && !filedialog_is_song_name("a.mtk.bak"));
     CHECK(filedialog_is_midi_name("a.mid") && filedialog_is_midi_name("a.MIDI") && filedialog_is_midi_name("x.y.Mid"));
     CHECK(!filedialog_is_midi_name("a.mid.txt") && !filedialog_is_midi_name("mid") && !filedialog_is_midi_name(".midx"));
     char joined[64];
@@ -148,9 +150,11 @@ static void test_open_by_keyboard(void) {
     press(&wm, SDLK_DOWN, 0);
     CHECK(filedialog_selected(p) == filedialog_count(p) - 1);
 
-    /* type-to-select, cycling: 'b' finds B.MID; 's' finds the folder sub */
+    /* type-to-select, cycling: 'b' finds B.MID; 's' finds the song after it, and again wraps to the folder sub */
     press(&wm, SDLK_b, 0);
     CHECK(strcmp(filedialog_entry(p, filedialog_selected(p), NULL), "B.MID") == 0);
+    press(&wm, SDLK_s, 0);
+    CHECK(strcmp(filedialog_entry(p, filedialog_selected(p), NULL), "song.mtk") == 0);
     press(&wm, SDLK_s, 0);
     CHECK(strcmp(filedialog_entry(p, filedialog_selected(p), NULL), "sub") == 0);
 
@@ -272,10 +276,10 @@ static void test_open_by_mouse(void) {
     wm_free(&wm);
 }
 
-static void test_save(void) {
+static void test_export(void) {
     Wm wm;
     char path[1100], want[400];
-    Panel *p = open_dialog(&wm, FILE_SAVE, g_root, "Untitled.mid");
+    Panel *p = open_dialog(&wm, FILE_EXPORT, g_root, "Untitled.mid");
     CHECK(strcmp(filedialog_name(p), "Untitled.mid") == 0);
 
     /* typing edits the name; '/' and other unsafe characters are ignored */
@@ -304,31 +308,31 @@ static void test_save(void) {
     wm_free(&wm);
 
     /* a name that already has a MIDI extension is kept as typed */
-    p = open_dialog(&wm, FILE_SAVE, g_root, "Take.MIDI");
+    p = open_dialog(&wm, FILE_EXPORT, g_root, "Take.MIDI");
     press(&wm, SDLK_RETURN, 0);
     snprintf(want, sizeof want, "%s/Take.MIDI", g_root);
     CHECK(filedialog_result(p, path, sizeof path) == 1 && strcmp(path, want) == 0);
     wm_free(&wm);
 
     /* the name has a limit, and does not run past its buffer */
-    p = open_dialog(&wm, FILE_SAVE, g_root, "");
+    p = open_dialog(&wm, FILE_EXPORT, g_root, "");
     for (int i = 0; i < 100; i++) press(&wm, SDLK_x, 0);
     CHECK(strlen(filedialog_name(p)) == 63);
     wm_free(&wm);
 
     /* selecting a file copies its name into the field; selecting a folder does not */
-    p = open_dialog(&wm, FILE_SAVE, g_root, "Mine.mid");
+    p = open_dialog(&wm, FILE_EXPORT, g_root, "Mine.mid");
     click(&wm, p, 100, row_y(index_of(p, "sub")));
     CHECK(strcmp(filedialog_name(p), "Mine.mid") == 0);
     click(&wm, p, 100, row_y(index_of(p, "c.midi")));
     CHECK(strcmp(filedialog_name(p), "c.midi") == 0);
-    click(&wm, p, ok_x(p), ok_y(p));                         /* the Save button */
+    click(&wm, p, ok_x(p), ok_y(p));                         /* the Export button */
     snprintf(want, sizeof want, "%s/c.midi", g_root);
     CHECK(filedialog_result(p, path, sizeof path) == 1 && strcmp(path, want) == 0);
     wm_free(&wm);
 
     /* double-clicking a file in Save mode picks it; double-clicking a folder enters it */
-    p = open_dialog(&wm, FILE_SAVE, g_root, "Mine.mid");
+    p = open_dialog(&wm, FILE_EXPORT, g_root, "Mine.mid");
     click(&wm, p, 100, row_y(index_of(p, "zdir")));
     click(&wm, p, 100, row_y(index_of(p, "zdir")));
     char inside[300];
@@ -340,9 +344,47 @@ static void test_save(void) {
     wm_free(&wm);
 
     /* in the root there is no doubled slash */
-    p = open_dialog(&wm, FILE_SAVE, "/", "r.mid");
+    p = open_dialog(&wm, FILE_EXPORT, "/", "r.mid");
     press(&wm, SDLK_RETURN, 0);
     CHECK(filedialog_result(p, path, sizeof path) == 1 && strcmp(path, "/r.mid") == 0);
+    wm_free(&wm);
+}
+
+/* Save As is for songs: only .mtk is listed, and ".mtk" is what a typed name gets. */
+static void test_save_song(void) {
+    Wm wm;
+    char path[1100], want[400];
+    Panel *p = open_dialog(&wm, FILE_SAVE, g_root, "Untitled.mtk");
+    CHECK(strcmp(filedialog_name(p), "Untitled.mtk") == 0);
+    const char *list[] = {"..", "link", "many", "sub", "zdir", "song.mtk", "Zed.MTK"};   /* no MIDI files */
+    int n = (int)(sizeof list / sizeof *list);
+    CHECK(filedialog_count(p) == n);
+    for (int i = 0; i < n && i < filedialog_count(p); i++) CHECK(strcmp(filedialog_entry(p, i, NULL), list[i]) == 0);
+    press(&wm, SDLK_RETURN, 0);
+    snprintf(want, sizeof want, "%s/Untitled.mtk", g_root);        /* kept as typed */
+    CHECK(filedialog_result(p, path, sizeof path) == 1 && strcmp(path, want) == 0);
+    wm_free(&wm);
+
+    p = open_dialog(&wm, FILE_SAVE, g_root, "Tune");
+    press(&wm, SDLK_RETURN, 0);
+    snprintf(want, sizeof want, "%s/Tune.mtk", g_root);            /* added */
+    CHECK(filedialog_result(p, path, sizeof path) == 1 && strcmp(path, want) == 0);
+    wm_free(&wm);
+
+    p = open_dialog(&wm, FILE_SAVE, g_root, "take.mid");           /* a MIDI name is not turned into a song's name */
+    press(&wm, SDLK_RETURN, 0);
+    snprintf(want, sizeof want, "%s/take.mid.mtk", g_root);
+    CHECK(filedialog_result(p, path, sizeof path) == 1 && strcmp(path, want) == 0);
+    wm_free(&wm);
+
+    p = open_dialog(&wm, FILE_SAVE, g_root, "x.mtk");              /* picking an existing song copies its name */
+    click(&wm, p, 100, row_y(index_of(p, "Zed.MTK")));
+    CHECK(strcmp(filedialog_name(p), "Zed.MTK") == 0);
+    wm_free(&wm);
+
+    /* Export lists MIDI files only */
+    p = open_dialog(&wm, FILE_EXPORT, g_root, "x.mid");
+    CHECK(index_of(p, "a.mid") >= 0 && index_of(p, "song.mtk") < 0 && index_of(p, "Zed.MTK") < 0);
     wm_free(&wm);
 }
 
@@ -717,7 +759,8 @@ int main(void) {
     test_listing();
     test_open_by_keyboard();
     test_open_by_mouse();
-    test_save();
+    test_export();
+    test_save_song();
     test_scrolling_and_drawing();
     test_alert();
     test_prompt();

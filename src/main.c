@@ -1,6 +1,6 @@
 /* Miditrak, C edition.
  *
- *   miditrak [file.mid]                    open the window (the demo song if no file)
+ *   miditrak [song.mtk|file.mid]                  open the window (the demo song if no file)
  *   miditrak --midi NAME                   send to the destination matching NAME
  *   miditrak --midi-in NAME                record from the source matching NAME
  *   miditrak --list-midi                   list MIDI destinations and sources, then exit
@@ -195,7 +195,7 @@ int main(int argc, char **argv) {
         snprintf(dir, sizeof dir, "%s/Library/Application Support/Miditrak", home);
         ensure_dir(dir);
         snprintf(prefs_path, sizeof prefs_path, "%s/preferences", dir);
-        snprintf(backup_path, sizeof backup_path, "%s/Backup.mid", dir);
+        snprintf(backup_path, sizeof backup_path, "%s/Backup.mtk", dir);
     }
     opt.prefs_path = prefs_path[0] ? prefs_path : NULL;
     opt.backup_path = backup_path[0] ? backup_path : NULL;
