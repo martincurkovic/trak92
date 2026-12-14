@@ -1,6 +1,7 @@
 #include "arrange.h"
 
 #include "chrome.h"
+#include "core/bars.h"
 #include "core/scheduler.h"      /* clock_now, for double-click timing */
 #include "tip_text.h"
 
@@ -160,7 +161,6 @@ _Static_assert(TIP_BTN_CYCLE - TIP_BTN_ZERO == BTN_CYCLE - BTN_ZERO, "tips.def l
 static const char *button_tip(int button) { return tip_text((TipId)(TIP_BTN_ZERO + button)); }
 
 static void draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t) {
-    const int bar_ticks = v->song->ppqn * 4;
     p_fillr(p, t, FACE);
     p_hline(p, t.x, t.y, t.w, BLACK);
 
@@ -201,8 +201,11 @@ static void draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t) {
     if (v->tempo_edit) snprintf(tempo, sizeof tempo, "%s_", v->tempo_edit);   /* typing: show the cursor */
     else snprintf(tempo, sizeof tempo, "%5.1f", bpm);
     int ticks = (int)(v->playhead < 0 ? 0 : v->playhead);
-    snprintf(position, sizeof position, "%03d.%02d.%03d", ticks / bar_ticks + 1,
-             (ticks % bar_ticks) / song->ppqn + 1, ticks % song->ppqn);
+    BarPos here;
+    song_bar_at(song, ticks, &here);
+    snprintf(position, sizeof position, "%03d.%02d.%03d", here.bar + 1, here.beat + 1, here.tick);
+    char signature[12];
+    snprintf(signature, sizeof signature, "%d/%d", here.num, here.den);                  /* the signature of the bar the song is in */
 
     Rect box = labelled_field(p, x, y, "Tempo", tempo, 5);
     a->tempo_field = rect_make(p->ox + box.x, p->oy + box.y, box.w, box.h);
@@ -211,15 +214,17 @@ static void draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t) {
     box = labelled_field(p, x, y, "Song Position", position, 10);
     pen_tip(p, rect_make(box.x, box.y, box.w, box.h + 14), tip_text(TIP_POSITION));
     x = rect_right(box) + 15;
-    box = labelled_field(p, x, y, "Signature", "4/4", 3);
+    box = labelled_field(p, x, y, "Signature", signature, 5);
+    a->sig_field = rect_make(p->ox + box.x, p->oy + box.y, box.w, box.h);
     pen_tip(p, rect_make(box.x, box.y, box.w, box.h + 14), tip_text(TIP_SIGNATURE));
 
     /* The locators, when there is room for them. */
     for (int i = 0; i < 2; i++) {
         int tick = i == 0 ? v->left : v->right;
         char text[24];
-        snprintf(text, sizeof text, "%03d.%02d.%03d", tick / bar_ticks + 1, (tick % bar_ticks) / song->ppqn + 1,
-                 tick % song->ppqn);
+        BarPos at;
+        song_bar_at(song, tick, &at);
+        snprintf(text, sizeof text, "%03d.%02d.%03d", at.bar + 1, at.beat + 1, at.tick);
         int fx = rect_right(box) + 15;
         if (fx + field_width(i == 0 ? "Left" : "Right", 10) > t.w - 6) break;
         box = labelled_field(p, fx, y, i == 0 ? "Left" : "Right", text, 10);
@@ -346,7 +351,7 @@ void arrange_step_part(Arrange *a, const Song *song, int delta) {
     a->selected_part = order[next];
     int start = t->parts[order[next]].start;
     if (start < a->scroll_tick || start >= a->scroll_tick + a->view_ticks)
-        a->scroll_tick = start / (song->ppqn * 4) * (song->ppqn * 4);
+        a->scroll_tick = song_bar_floor(song, start);
     clamp_scroll(a, song);
 }
 
@@ -423,7 +428,6 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
     fb_set_clip(fb, c);
     Pen pen = {fb, c.x, c.y, v->tips}, *p = &pen;
     Layout l = layout(c.w, c.h);
-    int bar_ticks = song->ppqn * 4, beat = song->ppqn;
     int view_w = l.rows.w;
 
     a->visible_rows = imax(1, l.rows.h / row_h(a));
@@ -432,7 +436,7 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
     if (a->selected >= song->ntracks) a->selected = song->ntracks ? song->ntracks - 1 : 0;
     /* Follow the song: while it plays, keep the playhead in view. */
     if (v->playing && a->drag != DRAG_HTHUMB && (v->playhead < a->scroll_tick || v->playhead >= a->scroll_tick + a->view_ticks))
-        a->scroll_tick = (int)v->playhead / bar_ticks * bar_ticks;
+        a->scroll_tick = song_bar_floor(song, (int)v->playhead);
     clamp_scroll(a, song);
     for (int i = 0; i < a->nsel; i++)                                 /* forget selected parts that no longer exist */
         if (a->sel[i].track >= song->ntracks || a->sel[i].part >= song->tracks[a->sel[i].track].nparts) a->sel[i--] = a->sel[--a->nsel];
@@ -447,7 +451,9 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
     int lx = mouse_x - c.x;
     if (lx >= NAME_W) {
         int tick = tick_of(a, lx);
-        snprintf(buf, sizeof buf, "%d.%d", tick / bar_ticks + 1, (tick % bar_ticks) / beat + 1);
+        BarPos at;
+        song_bar_at(song, tick, &at);
+        snprintf(buf, sizeof buf, "%d.%d", at.bar + 1, at.beat + 1);
     }
     p_text(p, 4, 4, "Mouse", BLACK, 1);
     p_text(p, 4 + text_width("Mouse", 1) + 8, 4, buf, BLACK, 1);
@@ -467,10 +473,12 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         {"A", 4}, {"M", COL_M + 3}, {"C", COL_C + 4}, {"Track", COL_NAME}, {"Chn", COL_CHN + 3}};
     for (int i = 0; i < 5; i++) p_text(p, heads[i].x, l.header.y + 4, heads[i].label, BLACK, 1);
 
+    BarPos first;
+    song_bar_at(song, a->scroll_tick, &first);
     int bar_step = 1;                                                      /* zoomed out: label every 2nd, 4th, 8th... bar */
-    while (bar_ticks * PX_PER_TICK * bar_step < 30 && bar_step < (1 << 20)) bar_step *= 2;
-    for (int bar = a->scroll_tick / bar_ticks / bar_step * bar_step; ; bar += bar_step) {
-        int x = x_of(a, bar * bar_ticks);
+    while (first.bar_ticks * PX_PER_TICK * bar_step < 30 && bar_step < (1 << 20)) bar_step *= 2;
+    for (int bar = first.bar / bar_step * bar_step; ; bar += bar_step) {
+        int x = x_of(a, song_bar_start(song, bar));
         if (x >= view_w) break;
         if (x < NAME_W) continue;
         p_vline(p, x, l.header.y + 1, HEADER_H - 1, BLACK);
@@ -478,10 +486,17 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         snprintf(n, sizeof n, "%d", bar + 1);
         pen_text_small(p, x + 3, l.header.y + 4, n, BLACK);                 /* bar numbers: the small face */
     }
-    for (int b = a->scroll_tick / beat; ; b++) {
-        int x = x_of(a, b * beat);
-        if (x >= view_w) break;
-        if (x >= NAME_W && b % 4 && beat * PX_PER_TICK >= 5) p_vline(p, x, rect_bottom(l.header) - 4, 3, BLACK);
+    for (int bar = first.bar; ; bar++) {                                   /* the beats inside each bar: a short tick */
+        int start = song_bar_start(song, bar);
+        if (x_of(a, start) >= view_w) break;
+        BarPos bp;
+        song_bar_at(song, start, &bp);
+        if (bp.beat_ticks * PX_PER_TICK < 5) continue;
+        for (int b = 1; b < bp.num; b++) {
+            int x = x_of(a, start + b * bp.beat_ticks);
+            if (x >= view_w) break;
+            if (x >= NAME_W) p_vline(p, x, rect_bottom(l.header) - 4, 3, BLACK);
+        }
     }
 
     /* The locators: flags on the ruler, a bar between them, and while cycling the loop is
@@ -549,15 +564,22 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         int y = l.rows.y + (row + 1) * row_h(a) - 1;
         for (int x = NAME_W + 1; x < view_w; x += 2) pen_pixel(p, x, y, BLACK);
     }
-    if (bar_step == 1 && beat * PX_PER_TICK >= 6)
-        for (int b = a->scroll_tick / beat; ; b++) {
-            int x = x_of(a, b * beat);
-            if (x >= view_w) break;
-            if (x <= NAME_W || b % 4 == 0) continue;
-            for (int y = l.rows.y + 1; y < rect_bottom(l.rows); y += 4) pen_pixel(p, x, y, BLACK);
+    if (bar_step == 1)
+        for (int bar = first.bar; ; bar++) {
+            int start = song_bar_start(song, bar);
+            if (x_of(a, start) >= view_w) break;
+            BarPos bp;
+            song_bar_at(song, start, &bp);
+            if (bp.beat_ticks * PX_PER_TICK < 6) continue;
+            for (int b = 1; b < bp.num; b++) {
+                int x = x_of(a, start + b * bp.beat_ticks);
+                if (x >= view_w) break;
+                if (x <= NAME_W) continue;
+                for (int y = l.rows.y + 1; y < rect_bottom(l.rows); y += 4) pen_pixel(p, x, y, BLACK);
+            }
         }
-    for (int bar = a->scroll_tick / bar_ticks / bar_step * bar_step; ; bar += bar_step) {
-        int x = x_of(a, bar * bar_ticks);
+    for (int bar = first.bar / bar_step * bar_step; ; bar += bar_step) {
+        int x = x_of(a, song_bar_start(song, bar));
         if (x >= view_w) break;
         if (x <= NAME_W) continue;
         pen_vline(p, x, l.rows.y, l.rows.h, BLACK);
@@ -842,6 +864,7 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
             return (ArrangeEvent){AR_BUTTON, i, 0, 0, 0};
         }
     if (rect_contains(a->tempo_field, x, y)) return (ArrangeEvent){AR_EDIT_TEMPO, 0, 0, 0, 0};
+    if (rect_contains(a->sig_field, x, y)) return (ArrangeEvent){AR_EDIT_SIGNATURE, 0, 0, 0, 0};
 
     Layout l = layout(c.w, c.h);
     int lx = x - c.x, ly = y - c.y;

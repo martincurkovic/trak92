@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "core/bars.h"
 #include "core/smf.h"
 
 static Song make_song(void) {
@@ -146,6 +147,94 @@ static void test_rejects_bad_files(void) {
     }
 }
 
+static int has_bytes(const uint8_t *data, size_t size, const uint8_t *want, size_t n) {
+    for (size_t i = 0; i + n <= size; i++) if (memcmp(data + i, want, n) == 0) return 1;
+    return 0;
+}
+
+/* A track chunk around raw bytes. */
+static size_t add_track(uint8_t *f, const uint8_t *body, size_t len) {
+    memcpy(f, "MTrk", 4);
+    be(f + 4, (uint32_t)len, 4);
+    memcpy(f + 8, body, len);
+    return 8 + len;
+}
+
+static void test_time_signatures(void) {
+    Song s = make_song();
+    song_set_signature(&s, 2, 3, 4);
+    song_set_signature(&s, 6, 6, 8);
+    song_add_tempo(&s, 1920, 100.0);
+    for (int format0 = 0; format0 < 2; format0++) {
+        size_t size;
+        uint8_t *data = format0 ? smf_write_format0(&s, &size) : smf_write(&s, &size);
+        static const uint8_t three_four[] = {0xFF, 0x58, 0x04, 3, 2, 24, 8}, six_eight[] = {0xFF, 0x58, 0x04, 6, 3, 24, 8};
+        CHECK(data && has_bytes(data, size, three_four, sizeof three_four) && has_bytes(data, size, six_eight, sizeof six_eight));
+        Song back;
+        const char *err = NULL;
+        CHECK(smf_read(data, size, &back, &err));
+        CHECK(back.nsigs == 3 && back.sigs[0].bar == 0 && back.sigs[0].num == 4 && back.sigs[0].den == 4);   /* the opening 4/4 is written too */
+        CHECK(back.sigs[1].bar == 2 && back.sigs[1].num == 3 && back.sigs[1].den == 4);
+        CHECK(back.sigs[2].bar == 6 && back.sigs[2].num == 6 && back.sigs[2].den == 8);
+        CHECK(song_bar_start(&back, 6) == song_bar_start(&s, 6) && back.ntempos == 2 && back.tempos[1].tick == 1920);
+        song_free(&back);
+        free(data);
+    }
+    song_free(&s);
+
+    /* a song with none is written with none: a MIDI file's default is 4/4 anyway */
+    Song plain = make_song();
+    size_t size;
+    uint8_t *data = smf_write(&plain, &size);
+    static const uint8_t any[] = {0xFF, 0x58};
+    CHECK(!has_bytes(data, size, any, sizeof any));
+    Song back;
+    const char *err = NULL;
+    CHECK(smf_read(data, size, &back, &err) && back.nsigs == 0);
+    song_free(&back);
+    free(data);
+    song_free(&plain);
+
+    /* reading: an event part-way through a bar starts at that bar; unusable ones are skipped */
+    uint8_t body[128];
+    size_t n = 0;
+    static const uint8_t first[] = {0x00, 0xFF, 0x58, 0x04, 3, 2, 24, 8};            /* tick 0: 3/4 (bars of 1440) */
+    memcpy(body + n, first, sizeof first); n += sizeof first;
+    static const uint8_t mid[] = {0x93, 0x40, 0xFF, 0x58, 0x04, 6, 3, 24, 8};        /* delta 2000 -> tick 2000, inside bar 1 */
+    memcpy(body + n, mid, sizeof mid); n += sizeof mid;
+    static const uint8_t bad_power[] = {0x00, 0xFF, 0x58, 0x04, 4, 6, 24, 8};        /* 1/64: not allowed */
+    memcpy(body + n, bad_power, sizeof bad_power); n += sizeof bad_power;
+    static const uint8_t bad_num[] = {0x00, 0xFF, 0x58, 0x04, 0, 2, 24, 8};
+    memcpy(body + n, bad_num, sizeof bad_num); n += sizeof bad_num;
+    static const uint8_t short_meta[] = {0x00, 0xFF, 0x58, 0x01, 5};                 /* too short to say anything */
+    memcpy(body + n, short_meta, sizeof short_meta); n += sizeof short_meta;
+    static const uint8_t eot[] = {0x00, 0xFF, 0x2F, 0x00};
+    memcpy(body + n, eot, sizeof eot); n += sizeof eot;
+    size_t fsize;
+    uint8_t *f = file_with(body, n, &fsize);
+    CHECK(smf_read(f, fsize, &back, &err));
+    CHECK(back.nsigs == 2 && back.sigs[0].bar == 0 && back.sigs[0].num == 3 && back.sigs[1].bar == 1 && back.sigs[1].num == 6 && back.sigs[1].den == 8);
+    song_free(&back);
+    free(f);
+
+    /* events in different tracks and not in time order still end up in order */
+    uint8_t late[] = {0x00, 0xFF, 0x58, 0x04, 5, 2, 24, 8, 0x00, 0xFF, 0x2F, 0x00};   /* tick 0 of track 2: 5/4 */
+    uint8_t early_body[32];
+    size_t en = 0;
+    static const uint8_t wait[] = {0x9E, 0x00, 0xFF, 0x58, 0x04, 7, 3, 24, 8};       /* delta 3840 */
+    memcpy(early_body + en, wait, sizeof wait); en += sizeof wait;
+    memcpy(early_body + en, eot, sizeof eot); en += sizeof eot;
+    uint8_t two[160];
+    memcpy(two, "MThd", 4); be(two + 4, 6, 4); be(two + 8, 1, 2); be(two + 10, 2, 2); be(two + 12, 480, 2);
+    size_t at = 14;
+    at += add_track(two + at, early_body, en);                                       /* the later event comes first in the file */
+    at += add_track(two + at, late, sizeof late);
+    CHECK(smf_read(two, at, &back, &err));
+    CHECK(back.nsigs == 2 && back.sigs[0].bar == 0 && back.sigs[0].num == 5 && back.sigs[0].den == 4);
+    CHECK(back.sigs[1].bar == 1 && back.sigs[1].num == 7 && back.sigs[1].den == 8);        /* tick 3840 in 5/4 (bars of 2400) is inside bar 1 */
+    song_free(&back);
+}
+
 /* Corrupt a valid file in thousands of ways. Whatever happens, no crash, and
  * under AddressSanitizer no out-of-bounds read: only a clean error or a song. */
 static void test_fuzz(void) {
@@ -154,6 +243,8 @@ static void test_fuzz(void) {
     Part *p = track_add_part(t, 0, 960, "Bass");
     for (int i = 0; i < 20; i++) part_add_note(p, (Note){i * 40, 30, (uint8_t)(36 + i), 100, 1});
     song_add_tempo(&base, 960, 140.0);
+    song_set_signature(&base, 1, 3, 4);                       /* so the signature parser is fuzzed too */
+    song_set_signature(&base, 3, 6, 8);
     size_t size0;
     size_t size1;
     uint8_t *good1 = smf_write(&base, &size1);
@@ -394,6 +485,7 @@ int main(void) {
     test_format0_write();
     test_fuzz();
     test_write_looped_part();
+    test_time_signatures();
     test_files();
     return finish();
 }

@@ -1,5 +1,6 @@
 #include "smf.h"
 
+#include "bars.h"
 #include "drummap.h"
 #include "fileio.h"
 
@@ -95,7 +96,30 @@ static int close_note(TrackData *t, Held *h, int channel, int pitch, int when) {
 
 #define FAIL(msg) do { *err = (msg); return 0; } while (0)
 
-static int read_track(const uint8_t *body, size_t size, Song *song, TrackData *t, const char **err) {
+/* Time signature events as they are met, in whatever track and order: they are applied once the whole file is read. */
+typedef struct { int tick, seq, num, den; } SigEvent;
+typedef struct { SigEvent *v; int n, cap; } SigList;
+
+static int push_sig(SigList *l, int tick, int num, int den) {
+    if (l->n == l->cap) {
+        int cap = l->cap ? l->cap * 2 : 8;
+        SigEvent *p = realloc(l->v, (size_t)cap * sizeof *p);
+        if (!p) return 0;
+        l->v = p;
+        l->cap = cap;
+    }
+    l->v[l->n] = (SigEvent){tick, l->n, num, den};
+    l->n++;
+    return 1;
+}
+
+static int cmp_sig(const void *a, const void *b) {
+    const SigEvent *x = a, *y = b;
+    if (x->tick != y->tick) return x->tick < y->tick ? -1 : 1;
+    return (x->seq > y->seq) - (x->seq < y->seq);
+}
+
+static int read_track(const uint8_t *body, size_t size, Song *song, TrackData *t, SigList *sigs, const char **err) {
     size_t pos = 0;
     int64_t tick = 0;
     int running = -1;
@@ -131,6 +155,9 @@ static int read_track(const uint8_t *body, size_t size, Song *song, TrackData *t
             if (meta == 0x51 && length >= 3) {
                 uint32_t us = ((uint32_t)payload[0] << 16) | (payload[1] << 8) | payload[2];
                 if (us && !song_add_tempo(song, (int)tick, 60000000.0 / us)) FAIL("out of memory");
+            } else if (meta == 0x58 && length >= 2) {
+                int num = payload[0], power = payload[1];
+                if (power <= 5 && sig_valid(num, 1 << power) && !push_sig(sigs, (int)tick, num, 1 << power)) FAIL("out of memory");
             } else if (meta == 0x03) {
                 size_t n = length < NAME_MAX_LEN - 1 ? length : NAME_MAX_LEN - 1;
                 memcpy(t->name, payload, n);
@@ -222,8 +249,10 @@ int smf_read(const uint8_t *data, size_t size, Song *out, const char **err) {
     song.ntempos = 0;                    /* start empty: file tempos replace the default */
 
     size_t pos = 8 + (size_t)header_len;
+    SigList sigs = {0};
     for (uint32_t i = 0; i < track_count; i++) {
         if (size - pos < 8 || memcmp(data + pos, "MTrk", 4) != 0) {
+            free(sigs.v);
             song_free(&song);
             FAIL("expected an MTrk chunk");
         }
@@ -234,8 +263,9 @@ int smf_read(const uint8_t *data, size_t size, Song *out, const char **err) {
 
         TrackData td;
         memset(&td, 0, sizeof td);
-        if (!read_track(body, length, &song, &td, err)) {
+        if (!read_track(body, length, &song, &td, &sigs, err)) {
             track_data_free(&td);
+            free(sigs.v);
             song_free(&song);
             return 0;
         }
@@ -249,17 +279,26 @@ int smf_read(const uint8_t *data, size_t size, Song *out, const char **err) {
 
         if (format == 0) {
             int split = split_by_channel(&song, &td, end);
-            if (split < 0) { track_data_free(&td); song_free(&song); FAIL("out of memory"); }
+            if (split < 0) { track_data_free(&td); free(sigs.v); song_free(&song); FAIL("out of memory"); }
             if (split > 0) continue;
         }
         Track *track = song_add_track(&song, td.name, 0);
         Part *part = track ? track_add_part(track, 0, end, td.name) : NULL;
-        if (!part) { track_data_free(&td); song_free(&song); FAIL("out of memory"); }
+        if (!part) { track_data_free(&td); free(sigs.v); song_free(&song); FAIL("out of memory"); }
         /* The part takes over the buffers. */
         part->notes = td.notes; part->nnotes = td.nnotes; part->cnotes = td.cnotes;
         part->events = td.events; part->nevents = td.nevents; part->cevents = td.cevents;
     }
 
+    /* The time signatures, in time order. A bar line is where one can start, so one met part-way through a bar takes
+     * effect from that bar's first beat. */
+    qsort(sigs.v, (size_t)sigs.n, sizeof *sigs.v, cmp_sig);
+    for (int i = 0; i < sigs.n; i++) {
+        BarPos at;
+        song_bar_at(&song, sigs.v[i].tick, &at);
+        song_set_signature(&song, at.bar, sigs.v[i].num, sigs.v[i].den);       /* a full list just stops taking more */
+    }
+    free(sigs.v);
     if (song.ntempos == 0 && !song_add_tempo(&song, 0, DEFAULT_BPM)) { song_free(&song); FAIL("out of memory"); }
     if (song.tempos[0].tick != 0 && !song_add_tempo(&song, 0, DEFAULT_BPM)) { song_free(&song); FAIL("out of memory"); }
     *out = song;
@@ -295,8 +334,9 @@ static void put_chunk(Buf *out, const Buf *body) {
     put(out, body->p, body->n);
 }
 
-/* One message on its way out: a channel message, or (tempo > 0) the tempo change song->tempos[tempo - 1]. */
-typedef struct { Event e; int seq; int tempo; } Ordered;
+/* One message on its way out: a channel message, or (tempo > 0) the tempo change song->tempos[tempo - 1], or
+ * (sig > 0) the time signature song->sigs[sig - 1]. */
+typedef struct { Event e; int seq; int tempo; int sig; } Ordered;
 
 static int cmp_ordered(const void *a, const void *b) {
     const Ordered *x = a, *y = b;
@@ -343,10 +383,34 @@ static int collect_track(OList *l, const Song *song, const Track *track) {
             if (track->drum) drum_map_apply(&song->drum_map, &l->v[l->n].e);
             l->v[l->n].seq = l->n;
             l->v[l->n].tempo = 0;
+            l->v[l->n].sig = 0;
         }
         free(msgs);
     }
     return 1;
+}
+
+/* The tempo changes and time signatures, which belong to no track: tempos first, so they precede signatures and notes
+ * at the same tick. 0 on out-of-memory. */
+static int add_conductor(OList *l, const Song *song) {
+    if (!olist_reserve(l, song->ntempos + song->nsigs)) return 0;
+    for (int i = 0; i < song->ntempos; i++, l->n++) {
+        l->v[l->n] = (Ordered){{song->tempos[i].tick, 0, {0, 0, 0}}, l->n, i + 1, 0};
+    }
+    for (int i = 0; i < song->nsigs; i++, l->n++) {
+        l->v[l->n] = (Ordered){{song_bar_start(song, song->sigs[i].bar), 0, {0, 0, 0}}, l->n, 0, i + 1};
+    }
+    return 1;
+}
+
+static void put_signature(Buf *body, const Signature *g) {
+    int power = 0;
+    while ((1 << power) < g->den) power++;                 /* the denominator is stored as a power of two */
+    put(body, "\xff\x58\x04", 3);
+    put8(body, g->num);
+    put8(body, power);
+    put8(body, 24);                                        /* MIDI clocks per metronome click */
+    put8(body, 8);                                         /* 32nd notes in a quarter */
 }
 
 /* Sort and write a list as one track body's events (delta times and messages). */
@@ -358,6 +422,7 @@ static void put_ordered(Buf *body, Ordered *list, int k, const Song *song) {
         put_vlq(body, (uint32_t)(tick - last));
         last = tick;
         if (list[i].tempo) put_tempo(body, song->tempos[list[i].tempo - 1].bpm);
+        else if (list[i].sig) put_signature(body, &song->sigs[list[i].sig - 1]);
         else put(body, list[i].e.b, list[i].e.len);
     }
 }
@@ -373,12 +438,7 @@ static uint8_t *write_song(const Song *song, size_t *size, int format0) {
 
     if (format0) {
         OList all = {0};
-        if (!olist_reserve(&all, song->ntempos)) { free(out.p); return NULL; }
-        for (int i = 0; i < song->ntempos; i++, all.n++) {      /* tempos first, so they precede notes at the same tick */
-            all.v[all.n].e = (Event){song->tempos[i].tick, 0, {0, 0, 0}};
-            all.v[all.n].seq = all.n;
-            all.v[all.n].tempo = i + 1;
-        }
+        if (!add_conductor(&all, song)) { free(all.v); free(out.p); return NULL; }
         for (int t = 0; t < song->ntracks; t++)
             if (!collect_track(&all, song, &song->tracks[t])) { free(all.v); free(out.p); return NULL; }
         put_ordered(&body, all.v, all.n, song);
@@ -391,14 +451,11 @@ static uint8_t *write_song(const Song *song, size_t *size, int format0) {
         return out.p;
     }
 
-    /* Conductor track: tempo. (song->tempos is already sorted.) */
-    int last = 0;
-    for (int i = 0; i < song->ntempos; i++) {
-        int tick = song->tempos[i].tick;
-        put_vlq(&body, (uint32_t)(tick > last ? tick - last : 0));
-        last = tick > last ? tick : last;
-        put_tempo(&body, song->tempos[i].bpm);
-    }
+    /* Conductor track: the tempos and time signatures. */
+    OList cond = {0};
+    if (!add_conductor(&cond, song)) { free(cond.v); free(out.p); return NULL; }
+    put_ordered(&body, cond.v, cond.n, song);
+    free(cond.v);
     put(&body, "\x00\xff\x2f\x00", 4);
     put_chunk(&out, &body);
 

@@ -18,6 +18,7 @@
 #include "core/eventlist.h"
 #include "core/midiout.h"
 #include "editors.h"
+#include "core/bars.h"
 #include "core/drummap.h"
 #include "core/drums.h"
 #include "core/mtk.h"
@@ -4179,8 +4180,8 @@ static void test_tempo_changes(void) {
     fresh_app(&app, &fb);
     app.tips.delay = 0.0;
     app_draw(&app, &fb);
-    CHECK(menu_item(&app, A_MASTER) && menu_item(&app, A_TEMPO_ADD) && menu_item(&app, A_TEMPO_EDIT) && menu_item(&app, A_TEMPO_DELETE));
-    CHECK(!menu_item(&app, A_TEMPO_ADD)->disabled && menu_item(&app, A_TEMPO_EDIT)->disabled && menu_item(&app, A_TEMPO_DELETE)->disabled);
+    CHECK(menu_item(&app, A_MASTER) && menu_item(&app, A_TEMPO_ADD) && menu_item(&app, A_MASTER_EDIT) && menu_item(&app, A_MASTER_DELETE));
+    CHECK(!menu_item(&app, A_TEMPO_ADD)->disabled && menu_item(&app, A_MASTER_EDIT)->disabled && menu_item(&app, A_MASTER_DELETE)->disabled);
     CHECK(app.song.ntempos == 1);
 
     /* the Master Track window: one only, from the menu or Cmd+M */
@@ -4190,8 +4191,8 @@ static void test_tempo_changes(void) {
     app_key(&app, SDLK_m, MOD_CMD);
     CHECK(count_kind(&app, PANEL_MASTER) == 1);
     app_draw(&app, &fb);
-    CHECK(masteredit_selected(p, &app) == 0);
-    CHECK(!menu_item(&app, A_TEMPO_EDIT)->disabled && menu_item(&app, A_TEMPO_DELETE)->disabled);      /* the first cannot be removed */
+    CHECK(masteredit_selected(p, &app, NULL) == 0);
+    CHECK(!menu_item(&app, A_MASTER_EDIT)->disabled && menu_item(&app, A_MASTER_DELETE)->disabled);      /* the first cannot be removed */
     CHECK(has(tip_at(&app, &fb, chrome_content(p->rect).x + 40, chrome_content(p->rect).y + MASTER_HEADER_H + 40), "Delete"));
 
     /* add a change at the song position: bar 5, beat 2, 90.5 */
@@ -4233,9 +4234,9 @@ static void test_tempo_changes(void) {
     /* the window lists them; Down chooses one, Return edits it: here it moves to bar 7 and slows */
     app_draw(&app, &fb);
     app_key(&app, SDLK_DOWN, 0);
-    CHECK(masteredit_selected(p, &app) == 1);
+    CHECK(masteredit_selected(p, &app, NULL) == 1);
     app_draw(&app, &fb);
-    CHECK(!menu_item(&app, A_TEMPO_DELETE)->disabled);
+    CHECK(!menu_item(&app, A_MASTER_DELETE)->disabled);
     depth = app.history.npast;
     app_key(&app, SDLK_RETURN, 0);
     CHECK(modal_kind(&app) == PANEL_PROMPT);
@@ -4288,7 +4289,7 @@ static void test_tempo_changes(void) {
     /* double-clicking a row edits it; Delete removes it; the first can't be removed; undo brings it back */
     app_draw(&app, &fb);
     click_panel(&app, p, 40, MASTER_HEADER_H + 2 * MASTER_ROW_H + 4);
-    CHECK(masteredit_selected(p, &app) == 2 && modal_kind(&app) == 0);
+    CHECK(masteredit_selected(p, &app, NULL) == 2 && modal_kind(&app) == 0);
     click_panel(&app, p, 40, MASTER_HEADER_H + 2 * MASTER_ROW_H + 4);
     CHECK(modal_kind(&app) == PANEL_PROMPT);
     app_key(&app, SDLK_ESCAPE, 0);
@@ -4296,11 +4297,11 @@ static void test_tempo_changes(void) {
     app_key(&app, SDLK_DELETE, 0);
     CHECK(app.song.ntempos == 2 && app.history.npast == depth + 1);
     app_draw(&app, &fb);
-    CHECK(masteredit_selected(p, &app) == 1);                    /* the selection stays on a row that exists */
+    CHECK(masteredit_selected(p, &app, NULL) == 1);                    /* the selection stays on a row that exists */
     app_key(&app, SDLK_HOME, 0);
     app_key(&app, SDLK_DELETE, 0);
     CHECK(app.song.ntempos == 2 && app.history.npast == depth + 1);
-    app_action(&app, A_TEMPO_DELETE);
+    app_action(&app, A_MASTER_DELETE);
     CHECK(app.song.ntempos == 2);
     app_key(&app, SDLK_z, MOD_CMD);
     CHECK(app.song.ntempos == 3);
@@ -4310,7 +4311,7 @@ static void test_tempo_changes(void) {
     app_key(&app, SDLK_z, MOD_CMD);
     app_key(&app, SDLK_z, MOD_CMD);
     app_draw(&app, &fb);
-    CHECK(masteredit_selected(p, &app) >= 0 && masteredit_selected(p, &app) < app.song.ntempos);
+    CHECK(masteredit_selected(p, &app, NULL) >= 0 && masteredit_selected(p, &app, NULL) < app.song.ntempos);
 
     /* the Tempo field is the tempo where the song is, and what is typed changes that one */
     for (int i = 0; i < 10; i++) app_key(&app, SDLK_z, MOD_CMD | MOD_SHIFT);
@@ -4370,6 +4371,254 @@ static void test_tempo_changes(void) {
     free(data);
     wm_remove(&app.wm, p);
     CHECK(count_kind(&app, PANEL_MASTER) == 0);
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* -- time signatures ------------------------------------------------------------------------------------- */
+
+static int black_run(const Fb *fb, int x, int y, int dx, int dy, int n);
+
+static void click_rect_centre(App *app, Rect r) {
+    app_mouse_down(app, r.x + r.w / 2, r.y + r.h / 2);
+    app_mouse_up(app, r.x + r.w / 2, r.y + r.h / 2);
+}
+
+static unsigned field_hash(const Fb *fb, Rect r) {
+    unsigned h = 0;
+    for (int y = r.y; y < r.y + r.h; y++) for (int x = r.x; x < r.x + r.w; x++) h = h * 31u + (unsigned)fb->px[y * fb->w + x];
+    return h;
+}
+
+static void test_time_signatures(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    CHECK(menu_item(&app, A_SIG_ADD) && !menu_item(&app, A_SIG_ADD)->disabled && app.song.nsigs == 0);
+    CHECK(app.arrange.sig_field.w > 0);
+
+    /* the Signature field opens a prompt for a change at the bar the song is in: bar 3 becomes 3/4 */
+    int depth = app.history.npast;
+    app.player.playhead = 2 * 1920 + 100;
+    click_rect_centre(&app, app.arrange.sig_field);
+    CHECK(modal_kind(&app) == PANEL_PROMPT);
+    type(&app, "3"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "3"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "4");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == 0 && app.song.nsigs == 2 && app.history.npast == depth + 1);
+    CHECK(app.song.sigs[0].bar == 0 && app.song.sigs[0].num == 4 && app.song.sigs[1].bar == 2 && app.song.sigs[1].num == 3);
+    CHECK(song_bar_start(&app.song, 3) == 2 * 1920 + 1440);
+
+    /* what it shows follows the song position */
+    app_draw(&app, &fb);
+    unsigned in_44 = 0, in_34 = 0;
+    app.player.playhead = 100;
+    app_draw(&app, &fb);
+    in_44 = field_hash(&fb, app.arrange.sig_field);
+    app.player.playhead = 2 * 1920 + 100;
+    app_draw(&app, &fb);
+    in_34 = field_hash(&fb, app.arrange.sig_field);
+    CHECK(in_44 != in_34);
+
+    /* the grid follows it: a 3/4 bar has its bar line three beats on, where 4/4 would only have a beat */
+    app.player.playhead = 0;
+    app_draw(&app, &fb);
+    Rect c = app.arrange.content;
+    const int x0 = c.x + 170, empty_y = c.y + 31 + 4 * 16 + 3;
+    int bar3_x = x0 + (int)((2 * 1920 + 1440) * 0.04), beat_x = x0 + (int)((2 * 1920 + 480) * 0.04);
+    CHECK(black_run(&fb, bar3_x, empty_y, 0, 1, 24) == 24);               /* solid: a bar line */
+    int dots = black_run(&fb, beat_x, empty_y, 0, 1, 24);
+    CHECK(dots >= 4 && dots <= 8);                                        /* dotted: a beat */
+    int bar2_x = x0 + (int)(2 * 1920 * 0.04);
+    CHECK(black_run(&fb, bar2_x, empty_y, 0, 1, 24) == 24);               /* the 3/4 starts on a bar line */
+
+    /* a second way in, from the Transport menu; the refused ones change nothing and cost no undo step */
+    depth = app.history.npast;
+    app_action(&app, A_SIG_ADD);
+    CHECK(modal_kind(&app) == PANEL_PROMPT);
+    type(&app, "5"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "0"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "4");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == PANEL_ALERT && app.song.nsigs == 2 && app.history.npast == depth);
+    app_draw(&app, &fb);
+    answer_alert(&app, 0);
+    app_action(&app, A_SIG_ADD);
+    type(&app, "5"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "4"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "3");                                                      /* a third of a whole note is not a beat */
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == PANEL_ALERT && app.song.nsigs == 2 && app.history.npast == depth);
+    app_draw(&app, &fb);
+    answer_alert(&app, 0);
+    app_action(&app, A_SIG_ADD);                                          /* 7/8 from bar 6 */
+    type(&app, "6"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "7"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "8");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.nsigs == 3 && app.song.sigs[2].bar == 5 && app.song.sigs[2].num == 7 && app.song.sigs[2].den == 8);
+    CHECK(app.history.npast == depth + 1);
+
+    /* the Master Track window lists them with the tempos, in time order */
+    song_set_tempo(&app.song, song_bar_start(&app.song, 3), 90.0);        /* a tempo at bar 4, between the signatures */
+    app_action(&app, A_MASTER);
+    Panel *p = wm_find(&app.wm, PANEL_MASTER);
+    CHECK(p != NULL);
+    app_draw(&app, &fb);
+    int kind = -1;
+    CHECK(masteredit_selected(p, &app, &kind) == 0 && kind == MASTER_SIGNATURE);   /* the first row: the opening signature, before the tempo */
+    app_key(&app, SDLK_DOWN, 0);                                           /* rows: Sig 4/4, Tempo 120, Sig 3/4, Tempo 90, Sig 7/8 */
+    CHECK(masteredit_selected(p, &app, &kind) == 0 && kind == MASTER_TEMPO);
+    app_key(&app, SDLK_DOWN, 0);
+    CHECK(masteredit_selected(p, &app, &kind) == 1 && kind == MASTER_SIGNATURE);   /* the 3/4 at bar 3 (tick 3840), before the tempo at bar 4 */
+    app_key(&app, SDLK_DOWN, 0);
+    CHECK(masteredit_selected(p, &app, &kind) == 1 && kind == MASTER_TEMPO);
+    app_key(&app, SDLK_DOWN, 0);
+    CHECK(masteredit_selected(p, &app, &kind) == 2 && kind == MASTER_SIGNATURE);
+    app_key(&app, SDLK_END, 0);
+    app_key(&app, SDLK_HOME, 0);
+    CHECK(masteredit_selected(p, &app, &kind) == 0 && kind == MASTER_SIGNATURE);
+
+    /* edit the 3/4: Return opens its three fields; move it to bar 4 and make it 5/4 */
+    app_key(&app, SDLK_DOWN, 0); app_key(&app, SDLK_DOWN, 0);
+    CHECK(masteredit_selected(p, &app, &kind) == 1 && kind == MASTER_SIGNATURE);
+    depth = app.history.npast;
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == PANEL_PROMPT);
+    type(&app, "4"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "5"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "4");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.nsigs == 3 && app.song.sigs[1].bar == 3 && app.song.sigs[1].num == 5 && app.history.npast == depth + 1);
+    app_draw(&app, &fb);
+    CHECK(masteredit_selected(p, &app, &kind) >= 0);                      /* the selection is still on a signature that exists */
+
+    /* the first signature has just its two numbers: the song opens in 6/8 */
+    app_key(&app, SDLK_HOME, 0);
+    CHECK(masteredit_selected(p, &app, &kind) == 0 && kind == MASTER_SIGNATURE);
+    app_key(&app, SDLK_RETURN, 0);
+    type(&app, "6"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "8");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.sigs[0].bar == 0 && app.song.sigs[0].num == 6 && app.song.sigs[0].den == 8);
+    CHECK(song_bar_start(&app.song, 1) == 1440);
+
+    /* a move onto the start is refused; the same numbers change nothing; Delete removes one, but not the first */
+    app_key(&app, SDLK_DOWN, 0); app_key(&app, SDLK_DOWN, 0);
+    CHECK(masteredit_selected(p, &app, &kind) == 1 && kind == MASTER_SIGNATURE);
+    depth = app.history.npast;
+    app_key(&app, SDLK_RETURN, 0);
+    type(&app, "1"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "3"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "4");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == PANEL_ALERT && app.history.npast == depth && app.song.sigs[1].bar == 3);
+    app_draw(&app, &fb);
+    answer_alert(&app, 0);
+    app_key(&app, SDLK_RETURN, 0);                                         /* its own numbers back again */
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == 0 && app.history.npast == depth);
+    app_key(&app, SDLK_DELETE, 0);
+    CHECK(app.song.nsigs == 2 && app.history.npast == depth + 1);
+    app_draw(&app, &fb);
+    app_key(&app, SDLK_HOME, 0);
+    CHECK(masteredit_selected(p, &app, &kind) == 0 && kind == MASTER_SIGNATURE);
+    app_draw(&app, &fb);
+    CHECK(menu_item(&app, A_MASTER_DELETE)->disabled && !menu_item(&app, A_MASTER_EDIT)->disabled);
+    app_key(&app, SDLK_DELETE, 0);
+    CHECK(app.song.nsigs == 2 && app.history.npast == depth + 1);          /* the first stays */
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.song.nsigs == 3);
+    app_key(&app, SDLK_z, MOD_CMD | MOD_SHIFT);
+    CHECK(app.song.nsigs == 2);
+    wm_remove(&app.wm, p);
+
+    /* Key Edit's ruler and Drum Edit's grid use the song's bars: this song is 6/8 from the start, 7/8 from bar 6 */
+    app.song.nsigs = 0;
+    song_set_signature(&app.song, 0, 6, 8);
+    song_set_signature(&app.song, 2, 3, 4);
+    Panel *key = open_key(&app, 0, 0);
+    app_draw(&app, &fb);
+    Rect kc = chrome_content(key->rect);
+    KeyEdit *k = key->data;
+    int bar2_tick = song_bar_start(&app.song, 2) - app.song.tracks[0].parts[0].start;
+    int kx = KEY_W + (int)floor((bar2_tick - k->first_tick) * k->px_per_tick);
+    CHECK(bar2_tick == 2880 && kx < kc.w - KEY_SCROLL);
+    CHECK(black_run(&fb, kc.x + kx, kc.y + KEY_INFO_H + 2, 0, 1, KEY_RULER_H - 4) == KEY_RULER_H - 4);   /* a bar line in the ruler */
+    int kbeat = KEY_W + (int)floor((240 - k->first_tick) * k->px_per_tick);                              /* an eighth in: a beat of 6/8 */
+    CHECK(black_run(&fb, kc.x + kbeat, kc.y + KEY_TOP + 1, 0, 1, 40) >= 36);                             /* a full grid line */
+    CHECK(black_run(&fb, kc.x + KEY_W + (int)floor(120 * k->px_per_tick), kc.y + KEY_TOP + 1, 0, 1, 40) < 36);   /* but not a sixteenth in */
+    wm_remove(&app.wm, key);
+
+    app_open_drum_edit(&app, 3, 0);
+    Panel *drum = wm_find(&app.wm, PANEL_DRUM);
+    app_draw(&app, &fb);
+    DrumEdit *d = drum->data;
+    Rect dc = chrome_content(drum->rect);
+    CHECK(d->step_ticks == 120);
+    int sw = (int)(drumedit_cell(d, &app.song.tracks[3].parts[0], dc.w, 0, 1).x - drumedit_cell(d, &app.song.tracks[3].parts[0], dc.w, 0, 0).x);
+    CHECK(sw > 0);
+    /* a step is a sixteenth: in 6/8 the beat is two steps, so steps 0, 2, 4... are heavy (they reach the top of the grid) */
+    for (int step = 0; step < 8; step++) {
+        int x = dc.x + DRUM_LABEL_W + step * sw;
+        int heavy = fb.px[(dc.y + DRUM_HEADER_H) * fb.w + x] == BLACK;
+        CHECK(heavy == (step % 2 == 0));
+    }
+    wm_remove(&app.wm, drum);
+
+    /* back and forward go by the bar the song is in: 6/8 bars are 1440 ticks, the 3/4 ones after bar 2 are too, 4/4 ones 1920 */
+    app.song.nsigs = 0;
+    song_set_signature(&app.song, 2, 3, 4);
+    app.player.playhead = 2 * 1920;
+    click_rect_centre(&app, app.arrange.button[BTN_FORWARD]);
+    CHECK(fabs(app.player.playhead - (2 * 1920 + 1440)) < 1);
+    click_rect_centre(&app, app.arrange.button[BTN_REWIND]);
+    CHECK(fabs(app.player.playhead - 2 * 1920) < 1);
+    click_rect_centre(&app, app.arrange.button[BTN_REWIND]);
+    CHECK(fabs(app.player.playhead - 1920) < 1);                           /* the bar before is 4/4 */
+
+    /* a tempo change is typed in the song's bars and beats: bar 3 is 3/4, so beat 5 is its last, the third */
+    app.player.playhead = 0;
+    int ntempos = app.song.ntempos;
+    app_action(&app, A_TEMPO_ADD);
+    type(&app, "3"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "5"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "99");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.ntempos == ntempos + 1 && app.song.tempos[1].tick == 2 * 1920 + 2 * 480);
+
+    /* a change made while playing carries on; recording blocks them */
+    app.player.playhead = 480;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.player.playing);
+    app_action(&app, A_SIG_ADD);
+    type(&app, "9"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "2"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "2");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.player.playing && app.song.nsigs == 3 && app.song.sigs[2].bar == 8 && app.song.sigs[2].den == 2);
+    app_key(&app, SDLK_SPACE, 0);
+    app.recording = 1;
+    app_draw(&app, &fb);
+    CHECK(menu_item(&app, A_SIG_ADD)->disabled);
+    int count = app.song.nsigs;
+    app_action(&app, A_SIG_ADD);
+    CHECK(modal_kind(&app) == 0);
+    app_delete_signature(&app, 1);
+    CHECK(app.song.nsigs == count);
+    app.recording = 0;
+
+    /* saved with the song */
+    size_t size;
+    uint8_t *data = mtk_write(&app.song, NULL, &size);
+    Song back;
+    const char *err = NULL;
+    CHECK(data && mtk_read(data, size, &back, NULL, &err) && back.nsigs == app.song.nsigs);
+    for (int i = 0; i < back.nsigs; i++) CHECK(back.sigs[i].bar == app.song.sigs[i].bar && back.sigs[i].num == app.song.sigs[i].num && back.sigs[i].den == app.song.sigs[i].den);
+    song_free(&back);
+    free(data);
     fb_free(&fb);
     app_close(&app);
 }
@@ -5456,6 +5705,7 @@ int main(int argc, char **argv) {
     if (WANT("metronome")) test_metronome_dialog();
     if (WANT("drummap")) test_drum_map();
     if (WANT("master")) test_tempo_changes();
+    if (WANT("sigs")) test_time_signatures();
     if (WANT("ruler")) test_keyedit_ruler();
     if (WANT("ends")) test_part_ends();
     if (WANT("resize")) test_editor_resize();

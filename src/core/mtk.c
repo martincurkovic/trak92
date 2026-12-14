@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "bars.h"
 #include "drummap.h"
 #include "fileio.h"
 #include "smf.h"
@@ -119,6 +120,16 @@ uint8_t *mtk_write(const Song *song, const MtkMarks *marks, size_t *size) {
         put_f64(&b, song->tempos[i].bpm);
     }
     end(&b, at);
+
+    if (song->nsigs > 0) {
+        at = begin(&b, "SIGN");
+        for (int i = 0; i < song->nsigs; i++) {
+            put_i32(&b, song->sigs[i].bar);
+            put8(&b, song->sigs[i].num);
+            put8(&b, song->sigs[i].den);
+        }
+        end(&b, at);
+    }
 
     if (song->drum_map.n > 0) {
         at = begin(&b, "DRUM");
@@ -276,6 +287,19 @@ static int read_tempos(Span body, Song *song, const char **err) {
     return 1;
 }
 
+#define SIG_BYTES 6
+#define MAX_BAR 100000                          /* far more bars than a song has; keeps the arithmetic small */
+
+static int read_signatures(Span body, Song *song, const char **err) {
+    if (body.n % SIG_BYTES) FAIL("the signature list is the wrong size");
+    for (size_t i = 0; i < body.n; i += SIG_BYTES) {
+        int bar = rd_i32(body.p + i), num = body.p[i + 4], den = body.p[i + 5];
+        if (bar < 0 || bar > MAX_BAR || !sig_valid(num, den)) FAIL("a time signature is out of range");
+        if (!song_set_signature(song, bar, num, den)) FAIL("too many time signatures");
+    }
+    return 1;
+}
+
 static int read_drum_map(Span body, Song *song, const char **err) {
     size_t pos = 0;
     while (pos < body.n) {
@@ -342,10 +366,11 @@ int mtk_read(const uint8_t *data, size_t size, Song *out, MtkMarks *marks, const
                 else if (!song_init(&song, (int)ppqn)) { good = 0; *err = "out of memory"; }
                 else { song.ntempos = 0; have_song = 1; }       /* the file's tempos replace the default */
             }
-        } else if (!have_song && (is(tag, "TEMP") || is(tag, "TRAK") || is(tag, "DRUM"))) {
+        } else if (!have_song && (is(tag, "TEMP") || is(tag, "TRAK") || is(tag, "DRUM") || is(tag, "SIGN"))) {
             good = 0;
             *err = "the song header is missing";
         } else if (is(tag, "TEMP")) good = read_tempos(body, &song, err);
+        else if (is(tag, "SIGN")) good = read_signatures(body, &song, err);
         else if (is(tag, "DRUM")) good = read_drum_map(body, &song, err);
         else if (is(tag, "TRAK")) good = read_track(body, &song, &parts_left, err);
         else if (is(tag, "MARK")) good = read_marks(body, marks, err);

@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "app.h"
+#include "core/bars.h"
 #include "core/drummap.h"
 #include "core/drums.h"
 #include "core/scheduler.h"          /* clock_now, for double-click timing */
@@ -96,10 +97,10 @@ static void draw_info(App *app, DrumEdit *d, const Part *part, Pen *pen, int w, 
     d->vel_field = rect_make(0, 0, 0, 0);
     if (d->sel_row < 0 || d->sel_row >= nrows) return;
     int pitch = rows[d->sel_row], tick = d->sel_step * d->step_ticks;
-    int hit = find_hit(part, pitch, tick), at = part->start + tick, bar = app->song.ppqn * 4;
-    char buf[16], line[96];
-    snprintf(line, sizeof line, "%d  %s    Pos %d.%d.%d", pitch, drumedit_sound_name(&app->song, d->track, pitch, buf, sizeof buf),
-             at / bar + 1, at % bar / app->song.ppqn + 1, at % app->song.ppqn);
+    int hit = find_hit(part, pitch, tick), at = part->start + tick;
+    char buf[16], line[96], pos[24];
+    song_pos_text(&app->song, at, pos, sizeof pos);
+    snprintf(line, sizeof line, "%d  %s    Pos %s", pitch, drumedit_sound_name(&app->song, d->track, pitch, buf, sizeof buf), pos);
     pen_text(pen, 6, 4, line, BLACK, 1);
     char value[24];
     snprintf(value, sizeof value, "%s %d", hit >= 0 ? "Vel" : "New Vel", hit >= 0 ? part->notes[hit].velocity : app->new_velocity);
@@ -134,9 +135,13 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
     pen_fill(pen, 0, DRUM_INFO_H, w, DRUM_HEADER_H - DRUM_INFO_H, FACE);
     pen_text(pen, 6, DRUM_INFO_H + 4, "SOUND", BLACK, 1);
     pen_hline(pen, 0, DRUM_HEADER_H - 1, w, BLACK);
-    for (int step = 0; step < steps; step += 16) {               /* bar numbers, one per sixteen steps */
+    for (int step = 0; step < steps; step++) {                   /* a bar number where a bar of the song starts (and at the start) */
+        int lo = part->start + step * d->step_ticks, bar_start = song_bar_floor(&app->song, lo + d->step_ticks - 1);
+        if (step > 0 && bar_start < lo) continue;
+        BarPos bp;
+        song_bar_at(&app->song, step == 0 ? lo : bar_start, &bp);
         char n[8];
-        snprintf(n, sizeof n, "%d", step / 16 + 1);
+        snprintf(n, sizeof n, "%d", bp.bar + 1);
         pen_text_small(pen, DRUM_LABEL_W + step * sw + 2, DRUM_INFO_H + 5, n, BLACK);
     }
     draw_info(app, d, part, pen, w, rows, nrows);
@@ -162,10 +167,14 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
         }
     }
 
-    for (int step = 0; step <= steps; step++) {                 /* every step, heavier every beat */
+    for (int step = 0; step <= steps; step++) {                 /* every step, heavier where a beat of the song starts in it */
         int x = DRUM_LABEL_W + step * sw;
         if (x >= w) break;
-        if (step % 4 == 0) pen_vline(pen, x, DRUM_HEADER_H, h - DRUM_HEADER_H, BLACK);
+        int lo = part->start + step * d->step_ticks;
+        BarPos bp;
+        song_bar_at(&app->song, lo + d->step_ticks - 1, &bp);
+        int beat_start = bp.bar_start + bp.beat * bp.beat_ticks;
+        if (step == 0 || beat_start >= lo) pen_vline(pen, x, DRUM_HEADER_H, h - DRUM_HEADER_H, BLACK);
         else pen_vline(pen, x, DRUM_HEADER_H + 2, h - DRUM_HEADER_H - 4, BLACK);
     }
 

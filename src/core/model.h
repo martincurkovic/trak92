@@ -59,6 +59,12 @@ typedef struct { DrumSound sound[DRUM_MAP_MAX]; int n; } DrumMap;
 
 typedef struct { int tick; double bpm; } Tempo;
 
+/* A time signature from bar `bar` (0-based) on: `num` beats a bar, a beat being 1/`den` of a whole note. They are
+ * kept by bar, not by tick, so a change always starts at a bar line. Invariant: sorted by bar, and either none (the
+ * song is 4/4 throughout) or the first is at bar 0. See bars.h. */
+#define SIG_MAX 256
+typedef struct { int bar; int num, den; } Signature;
+
 /* Invariant: tempos is sorted by tick, non-empty, and tempos[0].tick == 0.
  * song_init and smf_read establish it; code that edits tempos keeps it. */
 typedef struct {
@@ -66,6 +72,7 @@ typedef struct {
     Track *tracks; int ntracks, ctracks;
     Tempo *tempos; int ntempos, ctempos;
     DrumMap drum_map;            /* one for the song; empty (n == 0) until one is made */
+    Signature sigs[SIG_MAX]; int nsigs;      /* the time signatures; none means 4/4 */
 } Song;
 
 int  song_init(Song *s, int ppqn);          /* 1 on success */

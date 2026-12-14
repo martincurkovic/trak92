@@ -5,6 +5,7 @@
 #include <time.h>
 
 #include "check.h"
+#include "core/bars.h"
 #include "core/scheduler.h"
 
 static int near(double a, double b) { return fabs(a - b) < 1e-9; }
@@ -59,6 +60,53 @@ static void test_schedule(void) {
     CHECK(clicks.items[0].msg.tick == 960);
     schedule_free(&clicks);
     song_free(&m);
+
+    /* the metronome follows the time signature: three beats to a 3/4 bar, six eighth-note beats to a 6/8 bar, and the
+     * accent is the first of each, wherever the signature changes */
+    Song sg;
+    song_init(&sg, 480);
+    song_set_signature(&sg, 1, 3, 4);                              /* bar 0: 4/4 (4 clicks), bars 1-2: 3/4, bar 3 on: 6/8 */
+    song_set_signature(&sg, 3, 6, 8);
+    int bar3 = song_bar_start(&sg, 3), bar4 = song_bar_start(&sg, 4);
+    CHECK(bar3 == 1920 + 2 * 1440 && bar4 == bar3 + 1440);
+    CHECK(schedule_add_clicks(&clicks, &sg, 0, bar4 + 1, NULL));
+    CHECK(clicks.n == 4 + 3 + 3 + 6 + 1);
+    int accents = 0, expect_tick[32], k = 0;
+    for (int bar = 0; bar < 4; bar++) {
+        BarPos bp;
+        song_bar_at(&sg, song_bar_start(&sg, bar), &bp);
+        for (int beat = 0; beat < bp.num; beat++) expect_tick[k++] = bp.bar_start + beat * bp.beat_ticks;
+    }
+    expect_tick[k++] = bar4;
+    CHECK(k == clicks.n);
+    for (int i = 0; i < clicks.n && i < k; i++) {
+        CHECK(clicks.items[i].msg.tick == expect_tick[i]);
+        BarPos bp;
+        song_bar_at(&sg, clicks.items[i].msg.tick, &bp);
+        CHECK(clicks.items[i].accent == (bp.beat == 0) && clicks.items[i].msg.b[1] == (bp.beat == 0 ? 76 : 77));
+        accents += clicks.items[i].accent;
+    }
+    CHECK(accents == 5);                                          /* the first beat of bars 0, 1, 2, 3 and 4 */
+    CHECK(clicks.items[10].msg.tick == bar3 && clicks.items[11].msg.tick == bar3 + 240);   /* 6/8: eighths */
+    schedule_free(&clicks);
+    CHECK(schedule_add_clicks(&clicks, &sg, 1920 + 100, 1920 + 1440, NULL));      /* from mid-beat in a 3/4 bar: the next beat on */
+    CHECK(clicks.items[0].msg.tick == 1920 + 480 && clicks.n == 2);
+    schedule_free(&clicks);
+    CHECK(schedule_add_clicks(&clicks, &sg, bar3 + 100, bar3 + 1440, NULL));      /* and in a 6/8 bar */
+    CHECK(clicks.items[0].msg.tick == bar3 + 240 && clicks.n == 5);
+    schedule_free(&clicks);
+
+    /* the count-in is whole bars of the signature where the take starts, a beat being that signature's beat */
+    Schedule pre3 = {0};
+    double roll3 = 0;
+    CHECK(schedule_add_precount(&pre3, &sg, 1920, 2, NULL, &roll3));      /* two bars of 3/4 at 120 bpm: six beats of 0.5 s */
+    CHECK(pre3.n == 6 && near(roll3, 3.0));
+    CHECK(pre3.items[0].msg.b[1] == 76 && pre3.items[1].msg.b[1] == 77 && pre3.items[2].msg.b[1] == 77 && pre3.items[3].msg.b[1] == 76);
+    schedule_free(&pre3);
+    CHECK(schedule_add_precount(&pre3, &sg, bar3, 1, NULL, &roll3));      /* one bar of 6/8: six eighths of 0.25 s */
+    CHECK(pre3.n == 6 && near(roll3, 1.5) && pre3.items[0].msg.b[1] == 76 && pre3.items[3].msg.b[1] == 77);
+    schedule_free(&pre3);
+    song_free(&sg);
 
     /* merging clicks into a schedule keeps it time-ordered */
     Song both = make_song(120.0);

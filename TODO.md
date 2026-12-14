@@ -10,7 +10,7 @@ reference only: describe what Cubase does, write our own code.
 
 ## Next up (suggested, in this order)
 
-1. Time-signature changes (the Master Track window is ready for the rows), then punch in / out, Inspector play parameters (non-destructive
+1. Punch in / out, Inspector play parameters (non-destructive
    play parameters would now be a new chunk in the .mtk, like the drum map). Drum step input fits with Key Edit's.
 
 ## Suggested order (history)
@@ -88,9 +88,10 @@ reference only: describe what Cubase does, write our own code.
 - [x] **Tempo changes over time** ["The Master Track"]: the Master Track window lists them (add at the song position,
   edit, move, delete), the Tempo field follows the song position, all undoable and saved in the .mtk. Still to do: a
   graphical tempo curve, tempo markers on the Arrange ruler, the book's Master on/off switch. **S** / **M**
-- [ ] Time-signature changes and a Signature field that is not static: one bar/beat helper in place of the ~25
-  hard-coded 4/4 sites (Arrange ruler and grid, Key and Drum Edit, metronome accents, count-in, locators), a `SIGN`
-  chunk in the .mtk, SMF time-signature events, and rows for them in the Master Track window. **M** / **L**
+- [x] **Time-signature changes** and a live Signature field: `core/bars.c` is the one place that knows bars and beats
+  (Arrange, Key / Drum / List Edit, the transport, metronome and count-in all use it), signatures are stored by bar in
+  the song, saved in a `SIGN` chunk of the .mtk and as MIDI time-signature events, and edited in the Master Track window
+  and from the Signature field. Still to do: markers for the changes on the Arrange ruler. **S**
 
 ## Arrange: tracks and parts [chapters 2-4]
 

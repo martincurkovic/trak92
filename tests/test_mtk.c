@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "core/bars.h"
 #include "core/drummap.h"
 #include "core/mtk.h"
 #include "core/smf.h"
@@ -33,12 +34,16 @@ static Song make_song(void) {
     drum_map_add(&s.drum_map, 36, 60, 9, "Kick");
     drum_map_add(&s.drum_map, 38, 62, -1, "Snare");
     drum_map_add(&s.drum_map, 127, 0, 15, "");
+    song_set_signature(&s, 4, 3, 4);                             /* the time signatures: 4/4, then 3/4, then 6/8 */
+    song_set_signature(&s, 8, 6, 8);
     return s;
 }
 
 static int same_song(const Song *a, const Song *b) {
     if (a->ppqn != b->ppqn || a->ntempos != b->ntempos || a->ntracks != b->ntracks) return 0;
-    if (a->drum_map.n != b->drum_map.n) return 0;
+    if (a->drum_map.n != b->drum_map.n || a->nsigs != b->nsigs) return 0;
+    for (int i = 0; i < a->nsigs; i++)
+        if (a->sigs[i].bar != b->sigs[i].bar || a->sigs[i].num != b->sigs[i].num || a->sigs[i].den != b->sigs[i].den) return 0;
     for (int i = 0; i < a->drum_map.n; i++) {
         const DrumSound *x = &a->drum_map.sound[i], *y = &b->drum_map.sound[i];
         if (x->in != y->in || x->out != y->out || x->channel != y->channel || strcmp(x->name, y->name)) return 0;
@@ -104,6 +109,7 @@ static void test_roundtrip(void) {
     CHECK(same_song(&s, &back));
     CHECK(back.tracks[0].parts[0].loop_len == 1920 && back.tracks[0].parts[0].mute == 1);   /* what SMF loses */
     CHECK(back.tracks[0].solo == 1 && back.tracks[1].mute == 1);
+    CHECK(back.nsigs == 3 && back.sigs[0].bar == 0 && back.sigs[1].bar == 4 && back.sigs[1].num == 3 && back.sigs[2].den == 8);
     CHECK(back.tracks[1].drum == 1 && back.tracks[0].drum == 0);               /* the Drum Track flag and the map */
     CHECK(back.drum_map.n == 3 && back.drum_map.sound[0].in == 36 && back.drum_map.sound[0].out == 60 && back.drum_map.sound[0].channel == 9);
     CHECK(strcmp(back.drum_map.sound[1].name, "Snare") == 0 && back.drum_map.sound[1].channel == -1 && back.drum_map.sound[2].channel == 15);
@@ -327,6 +333,62 @@ static void test_rejects_bad_values(void) {
     r.n = 0; raw_song(&r, 480); raw_chunk(&r, "TEMP", temp, 7);
     CHECK(!raw_reads(&r, &back, &err));
 
+    /* time signatures: a good list, then one at a time what is wrong with it */
+    uint8_t sig[6] = {0};
+    {
+        uint8_t good[12] = {0, 0, 0, 0, 4, 4, 0, 0, 0, 5, 7, 8};        /* bar 0: 4/4, bar 5: 7/8 */
+        size_t gsize;
+        r.n = 0; raw_song(&r, 480); raw_chunk(&r, "SIGN", good, 12);
+        uint8_t *gf = file_of((const char *)r.b, r.n, &gsize, 1);
+        CHECK(mtk_read(gf, gsize, &back, NULL, &err) && back.nsigs == 2 && back.sigs[1].bar == 5 && back.sigs[1].num == 7);
+        song_free(&back);
+        free(gf);
+        uint8_t reversed[12] = {0, 0, 0, 5, 7, 8, 0, 0, 0, 0, 4, 4};    /* out of order is fine: they are put in order */
+        r.n = 0; raw_song(&r, 480); raw_chunk(&r, "SIGN", reversed, 12);
+        gf = file_of((const char *)r.b, r.n, &gsize, 1);
+        CHECK(mtk_read(gf, gsize, &back, NULL, &err) && back.nsigs == 2 && back.sigs[0].bar == 0 && back.sigs[1].bar == 5);
+        song_free(&back);
+        free(gf);
+        uint8_t only_late[6] = {0, 0, 0, 3, 3, 4};                      /* none at bar 0: the song's opening 4/4 is implied */
+        r.n = 0; raw_song(&r, 480); raw_chunk(&r, "SIGN", only_late, 6);
+        gf = file_of((const char *)r.b, r.n, &gsize, 1);
+        CHECK(mtk_read(gf, gsize, &back, NULL, &err) && back.nsigs == 2 && back.sigs[0].bar == 0 && back.sigs[0].num == 4);
+        song_free(&back);
+        free(gf);
+    }
+    uint8_t bad_sigs[6][6] = {{0, 0, 0, 0, 0, 4}, {0, 0, 0, 0, 33, 4}, {0, 0, 0, 0, 4, 3}, {0, 0, 0, 0, 4, 0}, {0xFF, 0xFF, 0xFF, 0xFF, 4, 4}, {0x7F, 0, 0, 0, 4, 4}};
+    for (int i = 0; i < 6; i++) {
+        r.n = 0; raw_song(&r, 480); raw_chunk(&r, "SIGN", bad_sigs[i], 6);
+        CHECK(!raw_reads(&r, &back, &err));
+    }
+    sig[0] = 0;
+    r.n = 0; raw_song(&r, 480); raw_chunk(&r, "SIGN", sig, 5);
+    CHECK(!raw_reads(&r, &back, &err) && strstr(err, "wrong size"));      /* not whole records */
+    uint8_t manysigs[6 * (SIG_MAX + 1)];
+    for (int i = 0; i <= SIG_MAX; i++) {
+        manysigs[6 * i] = 0; manysigs[6 * i + 1] = 0; manysigs[6 * i + 2] = (uint8_t)(i >> 8); manysigs[6 * i + 3] = (uint8_t)i;
+        manysigs[6 * i + 4] = 4; manysigs[6 * i + 5] = 4;
+    }
+    r.n = 0; raw_song(&r, 480);
+    {
+        uint8_t big[6 * (SIG_MAX + 1)];
+        memcpy(big, manysigs, sizeof big);
+        size_t total = 8 + r.n + 8 + sizeof big;
+        uint8_t *bf = malloc(total);
+        memcpy(bf, "MTKF\0\1\0\0", 8);
+        memcpy(bf + 8, r.b, r.n);
+        size_t at = 8 + r.n;
+        at += chunk(bf + at, "SIGN", big, 6 * (SIG_MAX + 1));
+        CHECK(!mtk_read(bf, at, &back, NULL, &err) && strstr(err, "too many"));          /* one more than fits */
+        at = 8 + r.n;
+        at += chunk(bf + at, "SIGN", big, 6 * SIG_MAX);
+        CHECK(mtk_read(bf, at, &back, NULL, &err) && back.nsigs == SIG_MAX);               /* exactly the cap */
+        song_free(&back);
+        free(bf);
+    }
+    r.n = 0; raw_chunk(&r, "SIGN", sig, 6); raw_song(&r, 480);
+    CHECK(!raw_reads(&r, &back, &err));                                                      /* before the song header */
+
     /* the drum map: a sound out of range, a repeated input note, a cut-off record, too many sounds */
     uint8_t drum[40];
     int dn = 0;
@@ -420,6 +482,11 @@ static void check_invariants(const Song *s) {
     CHECK(s->ppqn > 0 && s->ntempos >= 1 && s->tempos[0].tick == 0);
     for (int i = 1; i < s->ntempos; i++) CHECK(s->tempos[i].tick >= s->tempos[i - 1].tick);
     for (int i = 0; i < s->ntempos; i++) CHECK(isfinite(s->tempos[i].bpm) && s->tempos[i].bpm > 0);
+    CHECK(s->nsigs >= 0 && s->nsigs <= SIG_MAX && (s->nsigs == 0 || s->sigs[0].bar == 0));
+    for (int i = 0; i < s->nsigs; i++) {
+        CHECK(sig_valid(s->sigs[i].num, s->sigs[i].den) && s->sigs[i].bar >= 0);
+        CHECK(i == 0 || s->sigs[i].bar > s->sigs[i - 1].bar);                      /* in order, one to a bar */
+    }
     CHECK(s->drum_map.n >= 0 && s->drum_map.n <= DRUM_MAP_MAX);
     for (int i = 0; i < s->drum_map.n; i++) {
         const DrumSound *d = &s->drum_map.sound[i];

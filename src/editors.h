@@ -17,8 +17,10 @@ Panel *keyedit_new(Rect rect, int track, int part);
 Panel *drumedit_new(Rect rect, int track, int part);
 Panel *listedit_new(Rect rect);
 Panel *masteredit_new(Rect rect);
-/* The tempo change the Master Track window has selected (an index into the song's tempos), or -1 if `p` is not one. */
-int    masteredit_selected(const Panel *p, const struct App *app);
+/* What the Master Track window has selected: an index into the song's tempos (kind MASTER_TEMPO) or its signatures
+ * (MASTER_SIGNATURE), or -1 if `p` is not that window or nothing is there. `kind` may be NULL. */
+enum { MASTER_TEMPO = 0, MASTER_SIGNATURE };
+int    masteredit_selected(const Panel *p, const struct App *app, int *kind);
 
 /* Panel subject, for finding an editor again: 1 if this panel edits that part. */
 int editor_edits(const Panel *p, int track, int part);
@@ -110,7 +112,8 @@ Rect drumedit_cell(const DrumEdit *d, const Part *p, int content_w, int row, int
 #define MASTER_ROW_H 16
 
 typedef struct {
-    int selected, first;         /* the tempo change chosen, and the first row shown */
+    int sel_kind, sel_index;     /* the change chosen: it is remembered as what it is, not as a row, so edits do not move it */
+    int first;                   /* the first row shown */
     int last_row;                /* for the double-click that edits one (row + 1; 0: none) */
     double last_click;
 } MasterEdit;

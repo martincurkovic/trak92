@@ -1,5 +1,7 @@
 #include "scheduler.h"
 
+#include "bars.h"
+
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -136,10 +138,12 @@ int schedule_add_precount(Schedule *s, const Song *song, int start_tick, int bar
     if (bars <= 0) return 1;
     ClickSettings c;
     if (click) c = *click; else click_settings_init(&c);
-    int beats = bars * 4;
-    double beat = song_seconds_per_tick(song, song_bpm_at(song, start_tick)) * song->ppqn;
+    BarPos at;                                              /* the count-in is bars of the signature where the take starts */
+    song_bar_at(song, start_tick, &at);
+    int beats = bars * at.num;
+    double beat = song_seconds_per_tick(song, song_bpm_at(song, start_tick)) * at.beat_ticks;
     for (int i = 0; i < beats; i++) {
-        int accent = i % 4 == 0;
+        int accent = i % at.num == 0;
         Event e = {start_tick, 3, {(uint8_t)(0x90 | c.channel), (uint8_t)(accent ? c.accent_note : c.note),
                                    (uint8_t)(accent ? c.accent_velocity : c.velocity)}};
         if (!push(s, -(beats - i) * beat, e, -1)) return 0;
@@ -156,11 +160,14 @@ void schedule_shift(Schedule *s, double seconds) {
 int schedule_add_clicks(Schedule *s, const Song *song, int start_tick, int end_tick, const ClickSettings *click) {
     ClickSettings c;
     if (click) c = *click; else click_settings_init(&c);
-    int ppqn = song->ppqn;
     double origin = song_seconds_at(song, start_tick);
-    for (int tick = (start_tick / ppqn) * ppqn; tick < end_tick; tick += ppqn) {
+    BarPos at;
+    song_bar_at(song, start_tick, &at);
+    int tick = at.bar_start + at.beat * at.beat_ticks;      /* the beat start_tick is in, to step from; the click is the next one on */
+    for (; tick < end_tick; tick += at.beat_ticks) {
+        song_bar_at(song, tick, &at);                       /* the bar this beat is in: its signature sets the next step */
         if (tick < start_tick) continue;
-        int accent = tick % (ppqn * 4) == 0;
+        int accent = at.beat == 0;
         Event e = {tick, 3, {(uint8_t)(0x90 | c.channel), (uint8_t)(accent ? c.accent_note : c.note),
                              (uint8_t)(accent ? c.accent_velocity : c.velocity)}};
         if (!push(s, song_seconds_at(song, tick) - origin, e, -1)) return 0;

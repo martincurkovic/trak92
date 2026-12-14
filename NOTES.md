@@ -209,8 +209,7 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
   while playing it stops and restarts from the current position because the running schedule belongs to the old map
   (the same reason typing a tempo always did). The window is `masteredit.c`, a panel that only reports (Return, a
   double-click and Delete call `app_tempo_prompt` / `app_delete_tempo`), and an edit of the map is not a structure change,
-  so open editors stay open. Positions are typed as bar and beat (the signature is still 4/4 here; the signature work
-  will replace that with the bar/beat helper). The Tempo field shows `song_bpm_at(playhead)`, and typing changes the change
+  so open editors stay open. Positions are typed as bar and beat, in the song's own bars (see the signatures below). The Tempo field shows `song_bpm_at(playhead)`, and typing changes the change
   in force at the song position, which with one tempo is what it always did. A refused edit (a move onto the start, a
   non-number, nothing changed) leaves no undo step.
 - **Key Edit's ruler is the song's time, the region's ends are flags.** The grid starts at `KEY_TOP` (info strip plus the
@@ -218,3 +217,18 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
   the ruler grey, because the editor shows one pass of a looped pattern (`part_pattern_len`), so for a loop the white ends
   at the loop point, drawn as a repeat sign. The start and end are flags like Arrange's locators. The ruler is display
   only.
+- **Bars come from one place: `core/bars.c`.** A song has `sigs[]` (at most 256, embedded in `Song` like the drum map so
+  undo copies it for free), each saying "from bar N on, `num` beats of 1/`den`"; none means 4/4. They are stored by
+  *bar*, not by tick, so a signature always starts at a bar line and editing one moves the later bar lines, never a note
+  (notes, parts, tempo changes and locators are all ticks). `song_bar_at` (tick to bar / beat / tick-in-beat, plus the bar's
+  start and lengths), `song_bar_start`, `song_bar_floor`, `song_pos_text` and the setters walk the list, which is short.
+  A beat is `ppqn * 4 / den` ticks, so the click in 6/8 is every eighth and the accent is the first beat. No view may
+  compute a bar as `ppqn * 4` any more: Arrange's ruler and grid, Key Edit's ruler and beat lines, Drum Edit's bar numbers
+  and heavy lines (a beat starts within the step), List Edit and the Master window's positions, the transport's rewind
+  and forward (by the length of the bar the song is in) and the scheduler's clicks and count-in all go through it; what
+  is left (the "four beats" limit of Don't Quantize, the minimum take length) is deliberate. The Master Track window
+  lists tempo and signature changes together in time order (the signature first at one position); its selection is
+  remembered as (kind, index), not as a row, so an edit does not move it, and an undo that removes it moves it to the
+  nearest change of that kind. SMF: written as `FF 58` events in the conductor track (format 0: merged in), read from any
+  track, put in time order, and a signature that is not on a bar line takes effect from its bar's first beat; the `.mtk`
+  has a `SIGN` chunk.

@@ -10,6 +10,7 @@
 #include "core/recording.h"
 #include <sys/stat.h>
 
+#include "core/bars.h"
 #include "core/drummap.h"
 #include "core/drums.h"
 #include "core/mtk.h"
@@ -22,7 +23,7 @@ _Static_assert(REC_NEW == OD_NEW && REC_MERGE == OD_MERGE && REC_REPLACE == OD_R
                "the UI's record modes and the engine's must agree");
 
 enum { PK_NONE, PK_TRACK_NAME, PK_PART_NAME, PK_CHANNEL, PK_REPEAT, PK_QUANTIZE, PK_BEEP, PK_METRONOME,
-       PK_DRUM_SOUND, PK_DRUM_NAME, PK_DRUM_VELOCITY, PK_TEMPO_CHANGE };      /* what a prompt is asking */
+       PK_DRUM_SOUND, PK_DRUM_NAME, PK_DRUM_VELOCITY, PK_TEMPO_CHANGE, PK_SIG_CHANGE };      /* what a prompt is asking */
 
 #define PROMPT_TEXT 80                   /* what one prompt field can hold: room to spare */
 
@@ -76,7 +77,7 @@ static void apply_marks(App *app, const MtkMarks *m) {
         return;
     }
     app->left_loc = 0;
-    app->right_loc = app->song.ppqn * 4 * 4;           /* bars 1-5: the first thing most people loop */
+    app->right_loc = song_bar_start(&app->song, 4);    /* bars 1-4: the first thing most people loop */
     for (int i = 0; i < CUE_POINTS; i++) app->cue[i] = -1;
 }
 
@@ -219,8 +220,9 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(tr, "Count-in: 4 Bars", "", A_COUNT_4);
     menu_add_separator(tr);
     menu_add(tr, "Add Tempo Change...", "", A_TEMPO_ADD);
-    menu_add(tr, "Edit Tempo Change...", "", A_TEMPO_EDIT);
-    menu_add(tr, "Delete Tempo Change", "", A_TEMPO_DELETE);
+    menu_add(tr, "Add Signature Change...", "", A_SIG_ADD);
+    menu_add(tr, "Edit Change...", "", A_MASTER_EDIT);
+    menu_add(tr, "Delete Change", "", A_MASTER_DELETE);
 
     static const char *const snap_names[NOTE_VALUE_COUNT] = {"1/1", "1/2", "1/4", "1/8", "1/16", "1/32", "1/64"};
     static const char *const quant_names[NOTE_VALUE_COUNT] = {"Value: 1/1", "Value: 1/2", "Value: 1/4", "Value: 1/8",
@@ -461,10 +463,11 @@ static void sync_menus(App *app) {
     menubar_set_disabled(mb, A_DRUM_SOUND, !sound_ok);
     menubar_set_disabled(mb, A_DRUM_NAME, !sound_ok);
     menubar_set_disabled(mb, A_DRUM_STANDARD, tracks == 0);
-    int tempo_sel = front && front->kind == PANEL_MASTER ? masteredit_selected(front, app) : -1;
+    int change_sel = front && front->kind == PANEL_MASTER ? masteredit_selected(front, app, NULL) : -1;
     menubar_set_disabled(mb, A_TEMPO_ADD, app->recording);
-    menubar_set_disabled(mb, A_TEMPO_EDIT, tempo_sel < 0 || app->recording);
-    menubar_set_disabled(mb, A_TEMPO_DELETE, tempo_sel < 1 || app->recording);          /* the first one is the song's starting tempo */
+    menubar_set_disabled(mb, A_SIG_ADD, app->recording);
+    menubar_set_disabled(mb, A_MASTER_EDIT, change_sel < 0 || app->recording);
+    menubar_set_disabled(mb, A_MASTER_DELETE, change_sel < 1 || app->recording);        /* the first of each kind is the song's own start */
     menubar_set_disabled(mb, A_UNDO, !history_can_undo(&app->history));
     menubar_set_disabled(mb, A_REDO, !history_can_redo(&app->history));
 }
@@ -963,6 +966,7 @@ static void preferences_dialog(App *app) {
 
 static void apply_drum_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]);
 static void apply_tempo_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]);
+static void apply_signature_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]);
 static void tell(App *app, const char *message);
 
 static void apply_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) {
@@ -1025,6 +1029,7 @@ static void apply_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEX
         break;
     }
     case PK_TEMPO_CHANGE: apply_tempo_prompt(app, text); break;
+    case PK_SIG_CHANGE: apply_signature_prompt(app, text); break;
     default: apply_drum_prompt(app, text); break;
     }
 }
@@ -1126,18 +1131,23 @@ static int do_tempo_edit(Song *s, const TempoEdit *e) {
     }
 }
 
-/* One undo step. The running schedule and position maths belong to the old tempo map, so a change while playing
- * restarts from where the song is. */
-static int edit_tempo_map(App *app, const TempoEdit *e) {
+/* One undo step. The running schedule and position maths belong to the old tempo map and bar lines (the click is
+ * made from them), so a change while playing restarts from where the song is. */
+typedef int (*MapEdit)(Song *song, const void *arg);
+
+static int edit_map(App *app, MapEdit fn, const void *arg) {
     if (app->recording) return 0;
     int was_playing = app->player.playing;
     double at = was_playing ? player_position(&app->player, &app->song) : 0;
     if (was_playing) stop(app, 0);
     int ok = app_push_undo(app);
-    if (ok && !do_tempo_edit(&app->song, e)) { app_drop_undo(app); ok = 0; }
+    if (ok && !fn(&app->song, arg)) { app_drop_undo(app); ok = 0; }
     if (was_playing) { app->player.playhead = at; play(app); }
     return ok;
 }
+
+static int tempo_edit_fn(Song *s, const void *arg) { return do_tempo_edit(s, arg); }
+static int edit_tempo_map(App *app, const TempoEdit *e) { return edit_map(app, tempo_edit_fn, e); }
 
 int app_commit_tempo(App *app, const char *text) {
     if (app->recording || !text || !text[0] || app->song.ntempos == 0) return 0;
@@ -1151,10 +1161,12 @@ int app_commit_tempo(App *app, const char *text) {
 void app_tempo_prompt(App *app, int index) {
     const Song *s = &app->song;
     if (app->recording || index >= s->ntempos) return;
-    int tick = index >= 0 ? s->tempos[index].tick : song_position(app), bar = s->ppqn * 4;
+    int tick = index >= 0 ? s->tempos[index].tick : song_position(app);
+    BarPos at;
+    song_bar_at(s, tick, &at);
     char bar_text[12], beat_text[4], tempo_text[16];
-    snprintf(bar_text, sizeof bar_text, "%d", tick / bar + 1);
-    snprintf(beat_text, sizeof beat_text, "%d", tick % bar / s->ppqn + 1);
+    snprintf(bar_text, sizeof bar_text, "%d", at.bar + 1);
+    snprintf(beat_text, sizeof beat_text, "%d", at.beat + 1);
     snprintf(tempo_text, sizeof tempo_text, "%.1f", index >= 0 ? s->tempos[index].bpm : song_bpm_at(s, tick));
     app->editing_tempo = 0;
     app->menubar.open = -1;
@@ -1163,7 +1175,7 @@ void app_tempo_prompt(App *app, int index) {
     int n = 0;
     if (index != 0) {                                        /* the first change is always at the very start */
         fields[n++] = (PromptField){"Bar:", bar_text, 5};
-        fields[n++] = (PromptField){"Beat (1-4):", beat_text, 1};
+        fields[n++] = (PromptField){"Beat:", beat_text, 2};
     }
     fields[n++] = (PromptField){index == 0 ? "Tempo at the start (20-300):" : "Tempo (20-300):", tempo_text, 6};
     if (wm_add(&app->wm, prompt_fields_new(app->canvas_w, app->canvas_h, index < 0 ? "Add Tempo Change" : "Tempo Change",
@@ -1180,9 +1192,12 @@ static void apply_tempo_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROM
     if (index == 0) { edit_tempo_map(app, &(TempoEdit){TE_EDIT, 0, 0, bpm}); return; }
     int bar = atoi(text[0]), beat = atoi(text[1]);
     if (bar < 1) bar = 1;
+    if (bar > 99999) bar = 99999;
+    BarPos in_bar;
+    song_bar_at(&app->song, song_bar_start(&app->song, bar - 1), &in_bar);
     if (beat < 1) beat = 1;
-    if (beat > 4) beat = 4;
-    int tick = (bar - 1) * app->song.ppqn * 4 + (beat - 1) * app->song.ppqn;
+    if (beat > in_bar.num) beat = in_bar.num;                    /* the last beat of that bar */
+    int tick = in_bar.bar_start + (beat - 1) * in_bar.beat_ticks;
     if (index > 0 && tick == 0) { tell(app, "The first tempo is the one at the very start: edit that one instead."); return; }
     edit_tempo_map(app, &(TempoEdit){index < 0 ? TE_ADD : TE_EDIT, index, tick, bpm});
 }
@@ -1190,6 +1205,69 @@ static void apply_tempo_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROM
 void app_delete_tempo(App *app, int index) {
     if (index < 1) return;                                   /* the song always starts with a tempo */
     edit_tempo_map(app, &(TempoEdit){TE_DELETE, index, 0, 0});
+}
+
+/* -- time signature changes ------------------------------------------------------- */
+
+typedef struct { int op, index, bar, num, den; } SigEdit;
+enum { SE_SET, SE_DELETE };
+
+static int do_sig_edit(Song *s, const void *arg) {
+    const SigEdit *e = arg;
+    if (e->op == SE_DELETE) return song_remove_signature(s, e->index);
+    int have = song_sig_index_at(s, e->bar);
+    int exact = have >= 0 && s->sigs[have].bar == e->bar;                    /* one already starts at this bar */
+    if (e->index <= 0 && e->bar == 0) {                                       /* the song's opening signature */
+        if (s->nsigs == 0 ? (e->num == 4 && e->den == 4) : (s->sigs[0].num == e->num && s->sigs[0].den == e->den)) return 0;
+        return song_set_signature(s, 0, e->num, e->den);
+    }
+    if (e->index > 0) {                                                      /* an existing one, perhaps moved */
+        if (e->index >= s->nsigs) return 0;
+        if (s->sigs[e->index].bar == e->bar && s->sigs[e->index].num == e->num && s->sigs[e->index].den == e->den) return 0;
+        return song_remove_signature(s, e->index) && song_set_signature(s, e->bar, e->num, e->den);
+    }
+    if (exact && s->sigs[have].num == e->num && s->sigs[have].den == e->den) return 0;      /* nothing new */
+    return song_set_signature(s, e->bar, e->num, e->den);
+}
+
+void app_signature_prompt(App *app, int index) {
+    const Song *s = &app->song;
+    if (app->recording || index >= s->nsigs) return;
+    BarPos at;
+    song_bar_at(s, song_position(app), &at);
+    int bar = index >= 0 ? s->sigs[index].bar : at.bar;
+    int num = index >= 0 ? s->sigs[index].num : at.num, den = index >= 0 ? s->sigs[index].den : at.den;
+    char bar_text[12], num_text[4], den_text[4];
+    snprintf(bar_text, sizeof bar_text, "%d", bar + 1);
+    snprintf(num_text, sizeof num_text, "%d", num);
+    snprintf(den_text, sizeof den_text, "%d", den);
+    app->editing_tempo = 0;
+    app->menubar.open = -1;
+    app->prompt_track = index;
+    PromptField fields[3];
+    int n = 0;
+    if (index != 0) fields[n++] = (PromptField){"Bar:", bar_text, 5};          /* the first one is always at the very start */
+    fields[n++] = (PromptField){"Beats in a bar (1-32):", num_text, 2};
+    fields[n++] = (PromptField){"Beat note (1, 2, 4, 8, 16 or 32):", den_text, 2};
+    if (wm_add(&app->wm, prompt_fields_new(app->canvas_w, app->canvas_h, index < 0 ? "Add Signature Change" : "Time Signature",
+                                           fields, n, 1)))
+        app->prompt_kind = PK_SIG_CHANGE;
+}
+
+static void apply_signature_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) {
+    int index = app->prompt_track, at = index == 0 ? 0 : 1;
+    int num = atoi(text[at]), den = atoi(text[at + 1]);
+    if (!sig_valid(num, den)) { tell(app, "A time signature has 1 to 32 beats in a bar, and each beat is a 1, 2, 4, 8, 16 or 32nd note."); return; }
+    int bar = index == 0 ? 0 : atoi(text[0]) - 1;
+    if (bar < 0) bar = 0;
+    if (bar > 99999) bar = 99999;
+    if (index > 0 && bar == 0) { tell(app, "The first signature is the one at the very start: edit that one instead."); return; }
+    edit_map(app, do_sig_edit, &(SigEdit){SE_SET, index, bar, num, den});
+}
+
+void app_delete_signature(App *app, int index) {
+    if (index < 1) return;                                   /* the song always starts in some signature */
+    edit_map(app, do_sig_edit, &(SigEdit){SE_DELETE, index, 0, 0, 0});
 }
 
 static void tempo_key(App *app, int key) {
@@ -1222,11 +1300,13 @@ static void toggle_solo(App *app, int track) {
 }
 
 static void button(App *app, int which) {
-    int bar = app->song.ppqn * 4;
+    BarPos here, before;                                       /* a bar is as long as the signature there says */
+    song_bar_at(&app->song, (int)app->player.playhead, &here);
+    song_bar_at(&app->song, (int)app->player.playhead - 1, &before);
     switch (which) {
     case BTN_ZERO: stop(app, 1); break;
-    case BTN_REWIND: seek(app, app->player.playhead - bar); break;
-    case BTN_FORWARD: seek(app, app->player.playhead + bar); break;
+    case BTN_REWIND: seek(app, app->player.playhead - before.bar_ticks); break;
+    case BTN_FORWARD: seek(app, app->player.playhead + here.bar_ticks); break;
     case BTN_STOP: stop(app, 0); break;
     case BTN_PLAY: if (app->player.playing) stop(app, 0); else play(app); break;
     case BTN_RECORD: app->armed = !app->armed; break;
@@ -1705,12 +1785,20 @@ void app_action(App *app, int action) {
     case A_LIST_EDIT: app_open_list_edit(app); break;
     case A_MASTER: app_open_master(app); break;
     case A_TEMPO_ADD: app_tempo_prompt(app, -1); break;
-    case A_TEMPO_EDIT: {
-        int i = masteredit_selected(wm_top(&app->wm), app);
-        if (i >= 0) app_tempo_prompt(app, i);
+    case A_SIG_ADD: app_signature_prompt(app, -1); break;
+    case A_MASTER_EDIT: {
+        int kind, i = masteredit_selected(wm_top(&app->wm), app, &kind);
+        if (i < 0) break;
+        if (kind == MASTER_TEMPO) app_tempo_prompt(app, i);
+        else app_signature_prompt(app, i);
         break;
     }
-    case A_TEMPO_DELETE: app_delete_tempo(app, masteredit_selected(wm_top(&app->wm), app)); break;
+    case A_MASTER_DELETE: {
+        int kind, i = masteredit_selected(wm_top(&app->wm), app, &kind);
+        if (kind == MASTER_TEMPO) app_delete_tempo(app, i);
+        else app_delete_signature(app, i);
+        break;
+    }
     case A_UNDO: undo_redo(app, 0); break;
     case A_REDO: undo_redo(app, 1); break;
     case A_MODE_NEW: app->rec_mode = REC_NEW; break;
@@ -1722,7 +1810,9 @@ void app_action(App *app, int action) {
     case A_SET_LEFT: set_locators(app, song_position(app), app->right_loc); restart_if_playing(app); break;
     case A_SET_RIGHT: {
         int at = song_position(app);
-        set_locators(app, app->left_loc < at ? app->left_loc : at - app->song.ppqn * 4, at);
+        BarPos bp;
+        song_bar_at(&app->song, at, &bp);
+        set_locators(app, app->left_loc < at ? app->left_loc : at - bp.bar_ticks, at);
         restart_if_playing(app);
         break;
     }
@@ -1854,6 +1944,7 @@ static void handle_mouse_down(App *app, int x, int y) {
     case AR_EDIT_TEMPO:
         if (!app->recording) { app->editing_tempo = 1; app->tempo_buf[0] = 0; }
         break;
+    case AR_EDIT_SIGNATURE: app_signature_prompt(app, -1); break;
     default: break;
     }
 }

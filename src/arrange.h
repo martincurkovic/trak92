@@ -47,7 +47,7 @@ typedef struct {
 } ArrangeView;
 
 typedef enum {
-    AR_NONE, AR_TOGGLE_MUTE, AR_BUTTON, AR_EDIT_TEMPO, AR_OPEN_PART,
+    AR_NONE, AR_TOGGLE_MUTE, AR_BUTTON, AR_EDIT_TEMPO, AR_EDIT_SIGNATURE, AR_OPEN_PART,
     AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS,
 } ArrangeEventKind;
 /* index: the track, or the button; part: for AR_OPEN_PART, a double-click on a part.
@@ -70,6 +70,7 @@ typedef struct {
 
     Rect button[TRANSPORT_BUTTONS];   /* canvas coordinates, from the last draw */
     Rect tempo_field;
+    Rect sig_field;               /* the Signature field, which a click edits (absolute, as drawn last) */
     double last_click_time;           /* for double-click: when, and on which part */
     int last_click_track, last_click_part;
     double last_name_time;            /* ... and on a track's name or channel */

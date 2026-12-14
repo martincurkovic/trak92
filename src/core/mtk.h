@@ -8,6 +8,8 @@
  *
  *   SONG    u32 ppqn
  *   TEMP    (u32 tick, f64 bpm as its 8 IEEE bytes) ...   the tempo map
+ *   SIGN    (u32 bar, u8 numerator, u8 denominator) ...   the time signatures: from bar `bar` (0-based) a bar has
+ *           `numerator` beats of 1/`denominator` of a whole note. Left out when the song is 4/4 throughout.
  *   DRUM    (u8 input note, u8 output note, i8 channel or -1, u8 name length, name) ...   the drum map, in order;
  *           left out when the map is empty. Input notes are unique.
  *   TRAK    one per track, in order:

@@ -13,6 +13,7 @@
 
 #include "app.h"
 #include "chrome.h"
+#include "core/bars.h"
 #include "core/editing.h"
 #include "editors.h"
 #include "tip_text.h"
@@ -404,10 +405,10 @@ static void draw_info(App *app, KeyEdit *k, const Part *part, Pen *pen, int w) {
     char value[24];
     if (chosen >= 1) {
         const Note *n = &part->notes[first];
-        int bar = app->song.ppqn * 4, at = part->start + n->tick;
-        char line[48], name[8];
+        char line[48], name[8], pos[24];
         pitch_name(n->pitch, name, sizeof name);
-        if (chosen == 1) snprintf(line, sizeof line, "Pos %d.%d.%d", at / bar + 1, at % bar / app->song.ppqn + 1, at % app->song.ppqn);
+        song_pos_text(&app->song, part->start + n->tick, pos, sizeof pos);
+        if (chosen == 1) snprintf(line, sizeof line, "Pos %s", pos);
         else snprintf(line, sizeof line, "%d notes", chosen);
         pen_text(pen, x, 4, line, BLACK, 1);
         x += text_width(line, 1) + 14;
@@ -461,7 +462,6 @@ static int tick_x(const KeyEdit *k, int tick) { return KEY_W + (int)floor((tick 
 
 static void draw_ruler(const App *app, const KeyEdit *k, const Part *part, Pen *pen, int w) {
     const int top = KEY_INFO_H, base = KEY_TOP - 1, grid_w = w - KEY_SCROLL;
-    const int ppqn = app->song.ppqn, bar_ticks = ppqn * 4;
     pen_fill(pen, 0, top, w, KEY_RULER_H, FACE);
     int x0 = tick_x(k, 0), x1 = tick_x(k, part_pattern_len(part));
     if (x0 < KEY_W) x0 = KEY_W;
@@ -470,29 +470,33 @@ static void draw_ruler(const App *app, const KeyEdit *k, const Part *part, Pen *
     pen_hline(pen, 0, base, w, BLACK);
     pen_vline(pen, KEY_W, top, KEY_RULER_H, BLACK);
 
-    int first_bar = (part->start + k->first_tick) / bar_ticks;
-    for (int bar = first_bar; ; bar++) {
-        int x = tick_x(k, bar * bar_ticks - part->start);
+    BarPos first;
+    song_bar_at(&app->song, part->start + k->first_tick, &first);
+    for (int bar = first.bar; ; bar++) {
+        int abs = song_bar_start(&app->song, bar), x = tick_x(k, abs - part->start);
         if (x >= grid_w) break;
-        if (x < KEY_W) continue;
-        if (x > KEY_W) pen_vline(pen, x, top + 1, KEY_RULER_H - 2, BLACK);       /* at the left edge the keyboard's rule is the line */
-        char n[12];
-        snprintf(n, sizeof n, "%d", bar + 1);
-        pen_text_small(pen, x + (x == tick_x(k, 0) ? 10 : 3), top + 4, n, BLACK);     /* clear of the start flag */
-    }
-    double beat_px = ppqn * ppt(k);
-    if (beat_px >= 5)
-        for (int beat = (part->start + k->first_tick) / ppqn; ; beat++) {
-            int x = tick_x(k, beat * ppqn - part->start);
-            if (x >= grid_w) break;
-            if (x <= KEY_W || beat % 4 == 0) continue;
-            pen_vline(pen, x, base - 3, 3, BLACK);
+        BarPos bp;
+        song_bar_at(&app->song, abs, &bp);
+        if (x >= KEY_W) {
+            if (x > KEY_W) pen_vline(pen, x, top + 1, KEY_RULER_H - 2, BLACK);       /* at the left edge the keyboard's rule is the line */
+            char n[12];
+            snprintf(n, sizeof n, "%d", bar + 1);
+            pen_text_small(pen, x + (x == tick_x(k, 0) ? 10 : 3), top + 4, n, BLACK);     /* clear of the start flag */
+        }
+        double beat_px = bp.beat_ticks * ppt(k);
+        if (beat_px < 5) continue;
+        for (int b = 1; b < bp.num; b++) {
+            int bx = tick_x(k, abs + b * bp.beat_ticks - part->start);
+            if (bx >= grid_w) break;
+            if (bx <= KEY_W) continue;
+            pen_vline(pen, bx, base - 3, 3, BLACK);
             if (beat_px >= 26) {                                  /* room for "bar.beat" */
                 char n[16];
-                snprintf(n, sizeof n, "%d.%d", beat / 4 + 1, beat % 4 + 1);
-                pen_text_small(pen, x + 3, top + 4, n, BLACK);
+                snprintf(n, sizeof n, "%d.%d", bar + 1, b + 1);
+                pen_text_small(pen, bx + 3, top + 4, n, BLACK);
             }
         }
+    }
 
     Pen *pp = pen;
     int start_x = tick_x(k, 0);                                    /* the region's start: a flag pointing in */
@@ -540,7 +544,7 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
     }
     if (app->player.playing && k->drag == KD_NONE) {         /* follow the song */
         int at = (int)app->player.playhead - part->start;
-        if (at >= 0 && (at < k->first_tick || at >= k->first_tick + view)) k->first_tick = at / (app->song.ppqn * 4) * (app->song.ppqn * 4);
+        if (at >= 0 && (at < k->first_tick || at >= k->first_tick + view)) k->first_tick = imax(0, song_bar_floor(&app->song, part->start + at) - part->start);
     }
     clamp_view(k, part, app->song.ppqn, w, h);
 
@@ -568,10 +572,18 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
             if (x >= grid_w) break;
             if (x > KEY_W) for (int y = KEY_TOP; y < grid_h; y += 4) pen_pixel(pen, x, y, BLACK);
         }
-    for (int tick = k->first_tick / app->song.ppqn * app->song.ppqn;; tick += app->song.ppqn) {      /* beat lines */
-        int x = KEY_W + (int)floor((tick - k->first_tick) * ppt(k));
-        if (x >= grid_w) break;
-        if (x > KEY_W) pen_vline(pen, x, KEY_TOP, grid_h - KEY_TOP, BLACK);
+    BarPos first_bar;                                        /* beat lines, the beats of each bar of the song */
+    song_bar_at(&app->song, part->start + k->first_tick, &first_bar);
+    for (int bar = first_bar.bar;; bar++) {
+        int abs = song_bar_start(&app->song, bar);
+        if (KEY_W + (int)floor((abs - part->start - k->first_tick) * ppt(k)) >= grid_w) break;
+        BarPos bp;
+        song_bar_at(&app->song, abs, &bp);
+        for (int b = 0; b < bp.num; b++) {
+            int x = KEY_W + (int)floor((abs + b * bp.beat_ticks - part->start - k->first_tick) * ppt(k));
+            if (x >= grid_w) break;
+            if (x > KEY_W) pen_vline(pen, x, KEY_TOP, grid_h - KEY_TOP, BLACK);
+        }
     }
 
     for (int i = 0; i < part->nnotes; i++) {

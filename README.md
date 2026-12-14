@@ -138,13 +138,21 @@ moves between the fields; values outside the ranges are brought inside them. It 
 not mark the song as changed and an undo does not touch it, and a change is heard from the next play. The count-in uses
 the same notes. The beep has its own two pitches, so changing the MIDI click's notes leaves it alone.
 
-**Tempo changes.** A song can change tempo as it goes. **View > Master Track** (Cmd+M) lists the changes, one row each,
-with its position (bar.beat.tick) and tempo; the first row is the song's starting tempo. Choose a row with the arrows,
-Return (or a double-click) edits it (bar, beat and tempo; the first has only a tempo), Delete removes it (not the first).
-**Transport > Add Tempo Change...** adds one at the song position, in a bar and beat (changes sit on beats; one more at
-the same place replaces it). Tempos are kept between 20 and 300. Every change is one undo step; made while playing, it
-carries on from where the song is. Saved in the .mtk and in a MIDI file (and read from one). Not yet: a graphical tempo
-curve, and showing the changes on the Arrange ruler.
+**Tempo and time signature changes.** A song can change tempo and time signature as it goes. **View > Master Track**
+(Cmd+M) lists the changes in time order, one row each: its position (bar.beat.tick), what it is (Tempo or Signature) and
+its value. The first of each kind is the song's own start and can be edited but not removed. Choose a row with the
+arrows, Return (or a double-click) edits it, Delete removes it. **Transport > Add Tempo Change...** and **Add Signature
+Change...** add one at the song position; clicking the **Signature** field in the transport bar adds a signature change
+at the bar the song is in. A tempo is typed as a bar, a beat of that bar and the tempo (20-300); changes sit on beats, and
+one more at the same place replaces it. A signature is typed as a bar, the beats in a bar (1-32) and the note a beat is
+(1, 2, 4, 8, 16 or 32: 3/4 is 3 and 4, 6/8 is 6 and 8). A signature starts at a bar line, so changing one moves the bar
+lines after it and never a note. The Tempo and Signature fields show what is in force where the song is, and typing a tempo
+changes the one in force there. Everything follows the signatures: the ruler and grid in Arrange, the ruler and beat lines
+in Key Edit, the bar numbers and beat lines in Drum Edit, the positions in List Edit, the transport's bar buttons, and the
+metronome and count-in (a click on every beat of the bar's signature, accented on the first: three in 3/4, eighth-notes
+in 6/8). Every change is one undo step; made while playing, it carries on from where the song is. Saved in the .mtk, and
+in a MIDI file as standard tempo and time-signature events (a signature read part-way through a bar takes effect from
+that bar's first beat). Not yet: a graphical tempo curve, and markers on the Arrange ruler for the changes.
 
 **Cue points:** with no editor open, Shift+1 to Shift+9 store the song position as cue point 1-9 and the plain digit
 jumps there, carrying on playing if the song is (the keypad's 3-8 do the same for cue points 3-8). They show as
@@ -284,6 +292,7 @@ keyboard, per-sound quantize, the book's four fixed levels per sound, reordering
 
     src/core/        THE ENGINE. No SDL, no UI includes.
       model.c          Song / Track / Part / Note / Event, tempo map (set, remove, look up)
+      bars.c           bars and beats through the time signatures (every view asks here, never ppqn * 4)
       drummap.c        the drum map: input / output notes, channel, name; applied at play and export
       smf.c            Standard MIDI File read + write (bounds-checked)
       mtk.c            the song format (.mtk): chunked, versioned, bounds-checked; opens either kind by content
@@ -396,9 +405,9 @@ Known limits:
 - The wheel does not scroll List Edit, and there is no merge (Cubase's Ctrl+Alt drag) or toolbox yet in Arrange.
 - Recording while cycling does not play back the earlier passes on the next one (Cubase's
   "Mix cycle" does); the take appears when you stop. There is no Punch cycle mode yet.
-- The locators and cycle are fixed to a 4/4 grid.
-- Tempo changes have a list (Master Track) but no graphical curve and no markers on the Arrange ruler yet; time
-  signatures cannot change (the song is 4/4 throughout).
+- Tempo and time signature changes have a list (Master Track) but no graphical curve and no markers on the Arrange ruler
+  yet. The count-in length and a take's minimum length are still counted in 4/4 bars in a couple of places (the
+  quantize "Don't Quantize" limit is four beats).
 
 The list of what to build next, taken from the Cubase handbook, is in `TODO.md`.
 

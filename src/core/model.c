@@ -75,6 +75,8 @@ int song_clone(Song *dst, const Song *src) {
     memset(dst, 0, sizeof *dst);
     dst->ppqn = src->ppqn;
     dst->drum_map = src->drum_map;
+    memcpy(dst->sigs, src->sigs, sizeof dst->sigs);
+    dst->nsigs = src->nsigs;
     if (src->ntempos) {
         dst->tempos = malloc((size_t)src->ntempos * sizeof *dst->tempos);
         if (!dst->tempos) return 0;

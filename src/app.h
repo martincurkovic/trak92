@@ -55,7 +55,7 @@ enum { A_RECENT0 = 170 };
 enum { A_DRUM_TRACK = 180, A_DRUM_SOUND, A_DRUM_NAME, A_DRUM_STANDARD };
 
 /* The Master Track window and the tempo changes in it. */
-enum { A_MASTER = 190, A_TEMPO_ADD, A_TEMPO_EDIT, A_TEMPO_DELETE };
+enum { A_MASTER = 190, A_TEMPO_ADD, A_SIG_ADD, A_MASTER_EDIT, A_MASTER_DELETE };
 
 enum { MOD_CMD = 1, MOD_SHIFT = 2, MOD_ALT = 4 };
 
@@ -195,6 +195,9 @@ void app_open_master(App *app);
  * the app as one undo step. app_delete_tempo removes change `index` (not the first, which is the song's starting tempo). */
 void app_tempo_prompt(App *app, int index);
 void app_delete_tempo(App *app, int index);
+/* The same for time signatures: `index` is the signature to edit, or -1 for a new one at the bar the song is in. */
+void app_signature_prompt(App *app, int index);
+void app_delete_signature(App *app, int index);
 
 /* Type-in tempo: the text is parsed, clamped to 20..300 and applied (undoable).
  * Ignored while recording. Returns 1 if the tempo changed. */

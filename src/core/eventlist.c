@@ -1,5 +1,7 @@
 #include "eventlist.h"
 
+#include "bars.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -68,9 +70,7 @@ void eventlist_note_name(int pitch, char *out, int size) {
 }
 
 void eventlist_position_text(const Song *song, int tick, char *out, int size) {
-    if (tick < 0) tick = 0;
-    int bar = song->ppqn * 4;
-    snprintf(out, (size_t)size, "%d.%d.%d", tick / bar + 1, (tick % bar) / song->ppqn + 1, tick % song->ppqn);
+    song_pos_text(song, tick, out, size);
 }
 
 static void kind_text(const Event *e, char *out, int size) {
