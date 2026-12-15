@@ -33,7 +33,7 @@ _Static_assert(REC_NEW == OD_NEW && REC_MERGE == OD_MERGE && REC_REPLACE == OD_R
                "the UI's record modes and the engine's must agree");
 
 enum { PK_NONE, PK_TRACK_NAME, PK_PART_NAME, PK_CHANNEL, PK_REPEAT, PK_QUANTIZE, PK_BEEP, PK_METRONOME,
-       PK_DRUM_SOUND, PK_DRUM_NAME, PK_DRUM_VELOCITY, PK_TEMPO_CHANGE, PK_PART_POSITION, PK_MARKER, PK_TRACK_SWING, PK_TRACK_DELAY, PK_LANE_CC };      /* what a prompt is asking */
+       PK_DRUM_SOUND, PK_DRUM_NAME, PK_DRUM_VELOCITY, PK_TEMPO_CHANGE, PK_PART_POSITION, PK_MARKER, PK_TRACK_SWING, PK_TRACK_DELAY, PK_LANE_CC, PK_CLIP_GAIN };      /* what a prompt is asking */
 
 #define PROMPT_TEXT 80                   /* what one prompt field can hold: room to spare */
 
@@ -687,6 +687,7 @@ static void typing_release_all(App *app);
 static void audio_drop(App *app);
 static void audio_refresh(App *app);
 static void audio_sync(App *app);
+static void set_clip_gain(App *app, int tenths);
 static int song_has_audio_regions(const Song *s);
 static void audio_record_finish(App *app);
 static void end_edit(App *app, int changed);
@@ -2785,6 +2786,20 @@ static void apply_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEX
         if (top) keyedit_set_lane(top, (Lane){LANE_CONTROLLER, v < 0 ? 0 : v > 127 ? 127 : v});
         break;
     }
+    case PK_CLIP_GAIN: {                                                       /* "-3.5", "+2", "6" or "-inf", in dB: every selected audio clip gets it, one undo step */
+        int tenths;
+        if (strncasecmp(text[0], "-inf", 4) == 0) tenths = CLIP_GAIN_MIN;
+        else {
+            char *end = NULL;
+            double db = strtod(text[0], &end);
+            if (end == text[0]) { tell(app, "Type the gain as a number of decibels, like -3.5 or +2."); break; }
+            tenths = (int)lround(db * 10.0);
+            if (tenths < CLIP_GAIN_MIN) tenths = CLIP_GAIN_MIN;
+            if (tenths > CLIP_GAIN_MAX) tenths = CLIP_GAIN_MAX;
+        }
+        set_clip_gain(app, tenths);
+        break;
+    }
     case PK_TRACK_DELAY: {
         int v = atoi(text[0]);
         edit_map(app, track_delay_fn, &(SwingEdit){track, v < 0 ? 0 : v > 500 ? 500 : v});   /* the same shape: a track and a number */
@@ -3305,6 +3320,19 @@ static void set_track_gain(App *app, int track, int which, int value, int first)
     if (first && !history_push(&app->history, &app->song)) return;
     *field = value;
     audio_refresh(app);                                       /* (only the audio plan: the MIDI is left alone) */
+}
+
+/* Every selected audio clip gets this gain (tenths of a dB); one undo step, and it is heard at once. */
+static void set_clip_gain(App *app, int tenths) {
+    PartRef refs[ARR_MAX_SEL + 1];
+    int n = selected_parts(app, refs, ARR_MAX_SEL + 1), changed = 0;
+    if (n == 0 || app->recording || !begin_edit(app)) return;
+    for (int i = 0; i < n; i++) {
+        Part *q = &app->song.tracks[refs[i].track].parts[refs[i].part];
+        if (q->file[0] && q->gain != tenths) { q->gain = tenths; changed++; }
+    }
+    end_edit(app, changed > 0);
+    audio_refresh(app);
 }
 
 static void toggle_mute(App *app, int track) {
@@ -4298,6 +4326,18 @@ static void handle_mouse_down(App *app, int x, int y) {
         case PANE_INPUT: open_combo(app, PICK_TRACK_IN, t, app->arrange.pane_field[PANE_INPUT]); break;
         case PANE_OUTPUT: open_combo(app, PICK_TRACK, t, app->arrange.pane_field[PANE_OUTPUT]); break;
         case PANE_TYPE: open_combo(app, PICK_TRACK_TYPE, t, app->arrange.pane_field[PANE_TYPE]); break;
+        case PANE_CLIP: {                                                      /* the selected clips' gain, typed */
+            PartRef refs[ARR_MAX_SEL + 1];
+            int n = selected_parts(app, refs, ARR_MAX_SEL + 1), first = -1;
+            for (int i = 0; i < n && first < 0; i++) if (app->song.tracks[refs[i].track].parts[refs[i].part].file[0]) first = i;
+            if (first >= 0) {
+                char initial[16];
+                int g = app->song.tracks[refs[first].track].parts[refs[first].part].gain;
+                snprintf(initial, sizeof initial, "%.1f", g / 10.0);
+                ask_text(app, PK_CLIP_GAIN, "Clip Gain", "Gain in dB (-60 to +24, or -inf):", initial, 7, 0);
+            }
+            break;
+        }
         case PANE_MONITOR: open_combo(app, PICK_TRACK_MONITOR, t, app->arrange.pane_field[PANE_MONITOR]); break;
         case PANE_MONO:
             if (app->song.tracks[t].audio && begin_edit(app)) { app->song.tracks[t].audio_mono = !app->song.tracks[t].audio_mono; end_edit(app, 1); audio_refresh(app); }

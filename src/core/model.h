@@ -55,6 +55,8 @@ int part_filter_blocks(const PartFilter *f, const Event *e);
 int part_filter_neutral(const PartFilter *f);
 
 #define AUDIO_FILE_MAX 96
+#define CLIP_GAIN_MIN -600
+#define CLIP_GAIN_MAX 240
 
 /* A part plays what is in it between its start and its end (start + length): a part made shorter hides what is
  * past its end, and made longer again shows it. loop_len, if set, makes the part repeat: its content is
@@ -67,6 +69,7 @@ typedef struct {
     PartFilter filter;           /* what it does not send when it plays (see PartFilter) */
     char name[NAME_MAX_LEN];
     char file[AUDIO_FILE_MAX];   /* an audio region (a part of an audio track): the file it plays, by name relative to the project folder ("Audio/take-001.wav"); empty for MIDI */
+    int gain;                    /* (audio region) its own level, in tenths of a dB, -600 to +240: the Clip Gain of the Track Info pane, on top of the track's fader */
     int64_t file_offset_us;      /* ...and where in that file it begins, in microseconds (whatever the file's sample rate): trimming its start moves it */
     Event *events; int nevents, cevents;
     Note *notes; int nnotes, cnotes;

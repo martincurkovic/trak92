@@ -97,7 +97,7 @@ typedef struct { ArrangeEventKind kind; int index; int part; int tick, tick2; } 
 /* The Track Info pane: the settings of the selected track, in a column at the left of the Arrange window (Cubase's Trackinfo). */
 #define PANE_W 140
 #define PANE_TAB_W 15
-enum { PANE_NAME, PANE_INPUT, PANE_OUTPUT, PANE_TYPE, PANE_CHANNEL, PANE_SWING_GRID, PANE_SWING, PANE_DELAY, PANE_DUCK, PANE_TOGGLE, PANE_MONO, PANE_PAN, PANE_VOLUME, PANE_MONITOR, PANE_FIELDS };
+enum { PANE_NAME, PANE_INPUT, PANE_OUTPUT, PANE_TYPE, PANE_CHANNEL, PANE_SWING_GRID, PANE_SWING, PANE_DELAY, PANE_DUCK, PANE_TOGGLE, PANE_MONO, PANE_PAN, PANE_VOLUME, PANE_MONITOR, PANE_CLIP, PANE_FIELDS };
 
 #define TEMPO_LANE_H 58
 #define TEMPO_LANE_MIN_H 28

@@ -660,6 +660,7 @@ static int draw_part_wave(Pen *p, const Arrange *a, const Song *song, AudioFiles
     int mid = area_top + area_h / 2, half = imax(1, (area_h - 1) / 2);
     double rate = (double)wav_rate(w), start_s = song_seconds_at(song, part->start);
     double off = (double)part->file_offset_us / 1e6;
+    float clip_k = audio_clip_gain_of(part->gain);
     double loop_s = part_is_looped(part) ? song_seconds_at(song, part->start + part->loop_len) - start_s : 0;
     double end_s = song_seconds_at(song, part_end(part)) - start_s;
     for (int x = x_lo; x <= x_hi; x++) {
@@ -672,6 +673,9 @@ static int draw_part_wave(Pen *p, const Arrange *a, const Song *song, AudioFiles
         if (loop_s > 0) { s0 = fmod(s0, loop_s); s1 = s0 + span; }
         float mn = 0, mx = 0;
         peaks_columns(pk, w, (int64_t)llround((off + s0) * rate), span * rate > 1 ? span * rate : 1, 1, &mn, &mx);
+        mn *= clip_k; mx *= clip_k;                                              /* the clip's own gain: what is drawn is what is played (held to the block, as the speakers would cut it) */
+        if (mn < -1.0f) mn = -1.0f;
+        if (mx > 1.0f) mx = 1.0f;
         int top = mid - (int)lroundf(mx * (float)half), bottom = mid - (int)lroundf(mn * (float)half);
         if (bottom < top) bottom = top;
         p_vline(p, x, top, bottom - top + 1, ink);
@@ -1003,6 +1007,26 @@ static void draw_audio_pane(Arrange *a, const ArrangeView *v, Pen *p, Rect r, co
     p_text(p, x, y + 3, "Mon", BLACK, 1);                                       /* whether its input is heard through it: Auto, On or Off */
     pane_box(p, rect_make(bx, y, fw - lw, 17), t->monitor == 1 ? "On" : t->monitor == 2 ? "Off" : "Auto", PANE_MONITOR, a, 1);
     pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_MONITOR));
+    y += 17 + 5;
+    {                                                                            /* the selected clips' own gain, as Logic's region inspector has: "--" with none selected, "Mixed" when they differ */
+        PartRef refs[ARR_MAX_SEL + 1];
+        int n = arrange_selection(a, v->song, refs, ARR_MAX_SEL + 1), audio = 0, same = 1, gain = 0;
+        for (int i = 0; i < n; i++) {
+            const Part *q = &v->song->tracks[refs[i].track].parts[refs[i].part];
+            if (!q->file[0]) continue;
+            if (audio == 0) gain = q->gain; else if (q->gain != gain) same = 0;
+            audio++;
+        }
+        char shown[24];
+        if (audio == 0) snprintf(shown, sizeof shown, "--");
+        else if (!same) snprintf(shown, sizeof shown, "Mixed");
+        else if (gain <= CLIP_GAIN_MIN) snprintf(shown, sizeof shown, "-inf dB");
+        else snprintf(shown, sizeof shown, "%+.1f dB", gain / 10.0);
+        p_text(p, x, y + 3, "Clip", BLACK, 1);
+        pane_box(p, rect_make(bx, y, fw - lw, 17), shown, PANE_CLIP, a, 0);
+        if (audio == 0) a->pane_field[PANE_CLIP] = rect_make(0, 0, 0, 0);                  /* (nothing to set: not a button) */
+        pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_CLIP));
+    }
     y += 17 + 8;
 
     /* The knob and the fader hang from the bottom of the pane, the volume's reading at the very bottom; the fader takes what room there is between them and the rows above (36-120 px). */

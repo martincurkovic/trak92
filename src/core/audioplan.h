@@ -40,6 +40,8 @@ int         audio_part_file_ticks(const Song *song, AudioFiles *files, const Par
 
 /* A track's volume as a linear gain: tenths of a dB, -600 and below is off. */
 float       audio_gain_of(int tenths_db);
+/* A clip's own gain (tenths of a dB, CLIP_GAIN_MIN to CLIP_GAIN_MAX, up to +24 dB; the bottom is silence). */
+float       audio_clip_gain_of(int tenths_db);
 
 #define AUDIO_FADE_MS 2                                   /* the little fade at a region's ends that keeps a trim from clicking */
 

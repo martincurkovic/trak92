@@ -140,6 +140,15 @@ static void test_plan(void) {
     audioplan_free(p);
     s.tracks[0].port[0] = 0;
 
+    /* a clip's own gain: in the plan and so in what is heard and exported, on top of the track's fader, from -inf to +24 dB */
+    CHECK(audio_clip_gain_of(0) == 1.0f && near_f(audio_clip_gain_of(-60), 0.5011872, 1e-5) && near_f(audio_clip_gain_of(240), 15.848932, 1e-4) && audio_clip_gain_of(-600) == 0.0f && audio_clip_gain_of(-900) == 0.0f && near_f(audio_clip_gain_of(1000), 15.848932, 1e-4));
+    s.tracks[0].parts[0].gain = 60;
+    p = audioplan_build(&s, af, RATE);
+    tr = audioplan_tracks(p, &n);
+    CHECK(near_f(tr[0].regions[0].gain, 1.9952623, 1e-5) && tr[1].regions[0].gain == 1.0f);                        /* +6 dB on the first clip only */
+    audioplan_free(p);
+    s.tracks[0].parts[0].gain = 0;
+
     /* the volume scale */
     CHECK(audio_gain_of(0) == 1.0f && near_f(audio_gain_of(-60), 0.5011872, 1e-5) && near_f(audio_gain_of(60), 1.9952623, 1e-5) && audio_gain_of(-600) == 0.0f && audio_gain_of(-1000) == 0.0f && near_f(audio_gain_of(500), 1.9952623, 1e-5));
     audioplan_free(NULL);

@@ -4307,7 +4307,7 @@ static __attribute__((noinline)) void test_track_info(void) {
     app_draw(&app, &fb);
     CHECK(app.arrange.pane.w == PANE_W && app.arrange.content.x == app.arrange.pane.x + PANE_W);
     for (int i = 0; i < PANE_FIELDS; i++) {
-        if (i == PANE_MONO || i == PANE_PAN || i == PANE_VOLUME || i == PANE_MONITOR) { CHECK(app.arrange.pane_field[i].w == 0); continue; }      /* (an audio track's) */
+        if (i == PANE_MONO || i == PANE_PAN || i == PANE_VOLUME || i == PANE_MONITOR || i == PANE_CLIP) { CHECK(app.arrange.pane_field[i].w == 0); continue; }      /* (an audio track's) */
         CHECK(app.arrange.pane_field[i].w > 0 && rect_right(app.arrange.pane_field[i]) <= rect_right(app.arrange.pane));
     }
 
@@ -5541,6 +5541,106 @@ static __attribute__((noinline)) void test_export_audio(void) {
     /* a song that is not in a project folder keeps its place: nothing about the export changed the document's name */
     CHECK(strcmp(app.title, "Untitled") == 0 && app.path[0] == 0);
     app_close(&app);
+    fb_free(&fb);
+    remove_files_dir();
+}
+
+/* Clip Gain: a field in the audio track's pane for the selected audio clips, in dB; every selected clip gets it, one undo step; heard through the plan and drawn in the waveform. */
+static __attribute__((noinline)) void test_clip_gain(void) {
+    make_files_dir();
+    write_test_wav("tone.wav", 2 * 44100, 1);
+    App app;
+    Fb fb = {0};
+    CHECK(app_init(&app, &(AppOptions){NULL, NULL, NULL, 0, NULL, NULL}));
+    app.arrange.pane_collapsed = 0;
+    app.arrange.tempo_lane = 0;
+    fb_resize(&fb, 1000, 700);
+    app_draw(&app, &fb);
+    int base = app.song.ntracks;
+    for (int k = 0; k < 2; k++) {                                              /* two tracks with a clip on each */
+        app_action(&app, A_IMPORT_AUDIO);
+        type(&app, "t");
+        app_key(&app, SDLK_RETURN, 0);
+    }
+    app_draw(&app, &fb);
+    CHECK(app.song.ntracks == base + 2 && app.song.tracks[base].parts[0].gain == 0);
+
+    /* with a clip selected (the import left the last one selected): the field shows 0.0 dB, click, type, Return */
+    CHECK(app.arrange.pane_field[PANE_CLIP].w > 0);
+    int depth = app.history.npast;
+    click_abs(&app, app.arrange.pane_field[PANE_CLIP]);
+    CHECK(modal_kind(&app) == PANEL_PROMPT);
+    for (int i = 0; i < 8; i++) app_key(&app, SDLK_BACKSPACE, 0);
+    type(&app, "-6");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[base + 1].parts[0].gain == -60 && app.song.tracks[base].parts[0].gain == 0 && app.history.npast == depth + 1);
+    app_draw(&app, &fb);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[base + 1].parts[0].gain == 0);
+    app_action(&app, A_REDO);
+    CHECK(app.song.tracks[base + 1].parts[0].gain == -60);
+
+    /* both selected: the one number goes to both; "Mixed" shows while they differ */
+    arrange_select(&app.arrange, (PartRef[]){{base, 0}, {base + 1, 0}}, 2);
+    app_draw(&app, &fb);
+    click_abs(&app, app.arrange.pane_field[PANE_CLIP]);
+    for (int i = 0; i < 8; i++) app_key(&app, SDLK_BACKSPACE, 0);
+    type(&app, "+3.5");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[base].parts[0].gain == 35 && app.song.tracks[base + 1].parts[0].gain == 35);
+    app.song.tracks[base].parts[0].gain = 10;
+    app_draw(&app, &fb);
+    CHECK(app.arrange.pane_field[PANE_CLIP].w > 0);                                    /* (it reads "Mixed": the clips have different gains) */
+
+    /* limits and silence: past +24 held to +24, below -60 held, "-inf" is silence; text that is not a number is refused */
+    click_abs(&app, app.arrange.pane_field[PANE_CLIP]);
+    for (int i = 0; i < 8; i++) app_key(&app, SDLK_BACKSPACE, 0);
+    type(&app, "99");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[base].parts[0].gain == 240 && app.song.tracks[base + 1].parts[0].gain == 240);
+    app_draw(&app, &fb);
+    click_abs(&app, app.arrange.pane_field[PANE_CLIP]);
+    for (int i = 0; i < 8; i++) app_key(&app, SDLK_BACKSPACE, 0);
+    type(&app, "-inf");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[base].parts[0].gain == CLIP_GAIN_MIN);
+    app_draw(&app, &fb);
+    click_abs(&app, app.arrange.pane_field[PANE_CLIP]);
+    for (int i = 0; i < 8; i++) app_key(&app, SDLK_BACKSPACE, 0);
+    type(&app, "loud");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == PANEL_ALERT && app.song.tracks[base].parts[0].gain == CLIP_GAIN_MIN);
+    answer_alert(&app, 0);
+
+    /* nothing selected, or no audio clip selected: no field to click */
+    arrange_select_none(&app.arrange);
+    app.arrange.selected = 0;
+    app_draw(&app, &fb);
+    CHECK(app.arrange.pane_field[PANE_CLIP].w == 0);
+    app.arrange.selected = base;
+    arrange_select(&app.arrange, (PartRef[]){{base, 0}}, 1);
+    app_draw(&app, &fb);
+    CHECK(app.arrange.pane_field[PANE_CLIP].w > 0);
+
+    /* it is what is played: a clip at -6 dB (typed while it plays) is half as loud as it was */
+    app.song.tracks[base].parts[0].gain = 0;
+    AudioEngine *e = audio_engine_new(44100);
+    app_set_audio_engine(&app, e);
+    app.arrange.selected = base;
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    float before = render_some(e, 6, 256);
+    app_draw(&app, &fb);
+    click_abs(&app, app.arrange.pane_field[PANE_CLIP]);
+    for (int i = 0; i < 8; i++) app_key(&app, SDLK_BACKSPACE, 0);
+    type(&app, "-6");
+    app_key(&app, SDLK_RETURN, 0);
+    render_some(e, 2, 256);
+    float after = render_some(e, 6, 256);
+    CHECK(before > 0.05f && after > before * 0.45f && after < before * 0.55f);
+    app_key(&app, SDLK_SPACE, 0);
+    app_close(&app);
+    audio_engine_free(e);
     fb_free(&fb);
     remove_files_dir();
 }
@@ -12356,6 +12456,7 @@ int main(int argc, char **argv) {
     if (WANT("monitoring")) test_input_monitoring();
     if (WANT("audiorecord")) test_audio_recording();
     if (WANT("exportaudio")) test_export_audio();
+    if (WANT("clipgain")) test_clip_gain();
     if (WANT("duck")) test_track_duck();
     if (WANT("folders")) test_folders_ui();
     if (WANT("gap")) test_play_from_gap();

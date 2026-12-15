@@ -93,7 +93,7 @@ static int same_song(const Song *a, const Song *b) {
         for (int i = 0; i < x->nparts; i++) {
             const Part *p = &x->parts[i], *q = &y->parts[i];
             if (strcmp(p->name, q->name) || p->start != q->start || p->length != q->length) return 0;
-            if (strcmp(p->file, q->file) != 0 || p->file_offset_us != q->file_offset_us) return 0;
+            if (strcmp(p->file, q->file) != 0 || p->file_offset_us != q->file_offset_us || p->gain != q->gain) return 0;
             if (p->loop_len != q->loop_len || p->mute != q->mute || memcmp(&p->play, &q->play, sizeof p->play) || memcmp(&p->filter, &q->filter, sizeof p->filter)) return 0;
             if (p->nnotes != q->nnotes || p->nevents != q->nevents) return 0;
             if (p->nnotes && memcmp(p->notes, q->notes, (size_t)p->nnotes * sizeof *p->notes)) return 0;
@@ -966,15 +966,23 @@ static void test_audio_file(void) {
     Part *p = track_add_part(t, 0, 480, "x");
     snprintf(p->file, sizeof p->file, "Audio/take-001.wav");
     p->file_offset_us = 5000000000LL;
+    p->gain = -75;
     size_t size;
     uint8_t *data = mtk_write(&s, NULL, &size);
     Song back;
     const char *err = NULL;
-    CHECK(data && reads(data, size, &back, &err) && same_song(&s, &back) && back.tracks[0].volume == -600 && back.tracks[0].pan == -100);
+    CHECK(data && reads(data, size, &back, &err) && same_song(&s, &back) && back.tracks[0].volume == -600 && back.tracks[0].pan == -100 && back.tracks[0].parts[0].gain == -75);
     song_free(&back);
     size_t at = 0, len = strlen(p->file);
     for (size_t i = 0; i + len < size && !at; i++) if (memcmp(data + i, p->file, len) == 0) at = i;
     CHECK(at > 0);
+    if (at) {                                                                                              /* a gain out of range is refused */
+        uint8_t *copy = malloc(size);
+        memcpy(copy, data, size);
+        copy[at + len + 8] = 0; copy[at + len + 9] = 0; copy[at + len + 10] = 0x10; copy[at + len + 11] = 0;       /* 4096 tenths: +409 dB */
+        CHECK(!reads(copy, size, &back, &err));
+        free(copy);
+    }
     if (at) {
         static const char *const bad[] = {"../../../etcpasswd", "/Users/a/take-0001", "Audio\\take-001.wav", "Audio/../take-01.w", "..", "Audio/take:001.wa"};
         for (unsigned i = 0; i < sizeof bad / sizeof *bad; i++) {

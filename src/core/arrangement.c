@@ -701,6 +701,7 @@ int arr_split_parts(Song *s, const PartRef *refs, int n, int tick) {
             right.mute = left->mute;
             memcpy(right.name, left->name, sizeof right.name);
             memcpy(right.file, left->file, sizeof right.file);
+            right.gain = left->gain;
             right.file_offset_us = left->file_offset_us + (int64_t)llround((song_seconds_at(s, tick) - song_seconds_at(s, left->start)) * 1e6);
             right.play = left->play;
             if (adopt(t, &right, tick) < 0) break;

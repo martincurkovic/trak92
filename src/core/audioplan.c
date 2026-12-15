@@ -21,6 +21,12 @@ float audio_gain_of(int tenths_db) {
     return (float)pow(10.0, tenths_db / 200.0);
 }
 
+float audio_clip_gain_of(int tenths_db) {
+    if (tenths_db <= CLIP_GAIN_MIN) return 0.0f;
+    if (tenths_db > CLIP_GAIN_MAX) tenths_db = CLIP_GAIN_MAX;
+    return (float)pow(10.0, tenths_db / 200.0);
+}
+
 int64_t audio_frame_at_tick(const Song *song, int rate, double tick) {
     return (int64_t)llround(song_seconds_at(song, tick) * (double)rate);
 }
@@ -93,7 +99,7 @@ AudioPlan *audioplan_build(const Song *song, AudioFiles *files, int rate) {
                 r->content = (int64_t)llround(secs * (double)wav_rate(w));
                 if (r->content < 1) r->loop = 0;
             }
-            r->gain = 1.0f;
+            r->gain = audio_clip_gain_of(part->gain);
             r->fade = fade;
             if (r->length <= 0) continue;
             if (first + r->length > p->end) p->end = first + r->length;

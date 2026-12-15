@@ -112,6 +112,7 @@ static void write_part(Buf *b, const Part *p) {
         uint64_t us = p->file_offset_us < 0 ? 0 : (uint64_t)p->file_offset_us;
         put32(b, (uint32_t)(us >> 32));
         put32(b, (uint32_t)(us & 0xFFFFFFFFu));
+        put_i32(b, p->gain);                                       /* (appended: the clip's own gain) */
         end(b, at);
     }
     write_play(b, "PPLY", &p->play);
@@ -355,6 +356,12 @@ static int read_part(Span in, Track *track, int ppqn, int *parts_left, const cha
             if (us > (uint64_t)1 << 50) FAIL("an audio region's position in its file is out of range");
             memcpy(part->file, name, len + 1);
             part->file_offset_us = (int64_t)us;
+            part->gain = 0;
+            if (body.n >= len + 13) {
+                int g = rd_i32(body.p + 9 + len);
+                if (g < CLIP_GAIN_MIN || g > CLIP_GAIN_MAX) FAIL("an audio region's gain is out of range");
+                part->gain = g;
+            }
         } else if (is(tag, "PFLT")) {
             if (body.n < 1) FAIL("truncated part filter");
             PartFilter f = {0};
