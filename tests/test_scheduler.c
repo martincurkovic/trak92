@@ -8,6 +8,7 @@
 #include "check.h"
 #include "core/bars.h"
 #include "core/duck.h"
+#include "core/swing.h"
 #include "core/scheduler.h"
 
 static int near(double a, double b) { return fabs(a - b) < 1e-9; }
@@ -980,7 +981,67 @@ static void test_duck(void) {
     song_free(&s);
 }
 
+/* Live swing: the schedule has the swung times, the song keeps its straight notes, and a note stays after its own start. */
+static void test_live_swing(void) {
+    Song s;
+    song_init(&s, 480);
+    Track *t = song_add_track(&s, "t", 0);
+    Part *p = track_add_part(t, 0, 960, "p");
+    for (int i = 0; i < 4; i++) part_add_note(p, (Note){i * 120, 100, (uint8_t)(60 + i), 100, 0});
+    t->swing_grid = SWING_16;
+    t->swing = 66;
+    Schedule sc;
+    CHECK(schedule_build(&s, 0, &sc));
+    schedule_sort(&sc);
+    double per_tick = 60.0 / 120 / 480;                                           /* 120 bpm */
+    int checked = 0, ok = 1;
+    for (int i = 0; i < sc.n; i++) {
+        const Event *e = &sc.items[i].msg;
+        if (e->b[0] != 0x90) continue;
+        int index = e->b[1] - 60, warped = index % 2 ? (index / 2) * 240 + 158 : index * 120;
+        if (fabs(sc.items[i].seconds - warped * per_tick) > 1e-9) ok = 0;
+        checked++;
+    }
+    CHECK(checked == 4 && ok);
+    int ends_after_starts = 1;
+    for (int i = 0; i < sc.n; i++)                                                /* every note-off follows its note-on */
+        if (sc.items[i].msg.b[0] == 0x80) {
+            for (int j = 0; j < sc.n; j++)
+                if (sc.items[j].msg.b[0] == 0x90 && sc.items[j].msg.b[1] == sc.items[i].msg.b[1] && sc.items[j].seconds >= sc.items[i].seconds) ends_after_starts = 0;
+        }
+    CHECK(ends_after_starts);
+    schedule_free(&sc);
+    CHECK(p->notes[1].tick == 120 && p->notes[3].tick == 360);                   /* what is stored does not move */
+
+    /* a track that is not swung plays straight; a start in the middle of the song still gets the swung notes after it */
+    CHECK(schedule_build(&s, 200, &sc));
+    int later = 0;
+    for (int i = 0; i < sc.n; i++) if (sc.items[i].msg.b[0] == 0x90) later++;
+    CHECK(later == 2);                                                            /* the notes at 240 and 360 (swung to 398) are after 200 */
+    schedule_free(&sc);
+    t->swing_grid = SWING_OFF;
+    CHECK(schedule_build(&s, 0, &sc));
+    schedule_sort(&sc);
+    double second = -1;
+    for (int i = 0; i < sc.n; i++) if (sc.items[i].msg.b[0] == 0x90 && sc.items[i].msg.b[1] == 61) second = sc.items[i].seconds;
+    CHECK(fabs(second - 120 * per_tick) < 1e-9);
+    schedule_free(&sc);
+
+    /* a duck that follows a swung track is triggered when it is heard */
+    Track *pad = song_add_track(&s, "pad", 1);
+    track_add_part(pad, 0, 960, "pad");
+    pad->duck = (DuckSettings){60, DUCK_TRACK, 0, 0, 61 + 1, DUCK_HARD, DUCK_REL_4, 0, 0};          /* follows pitch 61: the second note */
+    int *trig, n;
+    CHECK(duck_triggers(&s, 1, &trig, &n) && n == 1 && trig[0] == 120);
+    free(trig);
+    t->swing_grid = SWING_16;
+    CHECK(duck_triggers(&s, 1, &trig, &n) && n == 1 && trig[0] == 158);
+    free(trig);
+    song_free(&s);
+}
+
 int main(void) {
+    test_live_swing();
     test_duck();
     test_sounding_and_progress();
     test_clock();

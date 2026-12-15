@@ -185,39 +185,6 @@ static void test_delete_doubles(void) {
     drop(&q);
 }
 
-static void test_swing(void) {
-    int ticks[] = {0, 118, 241, 362, 485};
-    Part p = make(ticks, 5);
-    CHECK(quantize_note_on(&p, 120, NULL, 0) == 4);                  /* 0, 120, 240, 360, 480 */
-    CHECK(quantize_swing(&p, 120, 50, NULL, 0) == 0);                /* 50% is straight: nothing moves */
-    CHECK(quantize_swing(&p, 120, 66, NULL, 0) == 2);                /* the notes on the 2nd and 4th steps */
-    CHECK(p.notes[0].tick == 0 && p.notes[1].tick == 158 && p.notes[2].tick == 240 && p.notes[3].tick == 398 && p.notes[4].tick == 480);
-    /* lengths untouched; and quantizing again then swinging again gives the same result: it does not drift */
-    CHECK(p.notes[1].length == 100);
-    CHECK(quantize_note_on(&p, 120, NULL, 0) == 2 && quantize_swing(&p, 120, 66, NULL, 0) == 2);
-    CHECK(p.notes[1].tick == 158 && p.notes[3].tick == 398);
-    drop(&p);
-
-    /* the limits and the selection: 75 and more are held to SWING_MAX, below 50 is straight, only the listed notes move */
-    int on_grid[] = {120, 360, 600};
-    Part q = make(on_grid, 3);
-    int only[] = {0, 2};
-    CHECK(quantize_swing(&q, 120, 40, NULL, 0) == 0);
-    CHECK(quantize_swing(&q, 120, 99, only, 2) == 2);
-    CHECK(q.notes[0].tick == 120 + (int)lround(2.0 * 120 * SWING_MAX / 100.0) - 120 && q.notes[1].tick == 360);
-    CHECK(q.notes[0].tick - 120 < 60);                               /* less than half a step: it still quantizes back to its own line */
-    CHECK(quantize_swing(&q, 0, 66, NULL, 0) == 0);                  /* no grid, no swing */
-    int bad[] = {-1, 9};
-    CHECK(quantize_swing(&q, 120, 66, bad, 2) == 0);
-    drop(&q);
-
-    /* off the grid or on an even line: left alone */
-    int mixed[] = {0, 77, 240, 480};
-    Part r = make(mixed, 4);
-    CHECK(quantize_swing(&r, 120, 66, NULL, 0) == 0);
-    drop(&r);
-}
-
 static void test_lengths(void) {
     int t[] = {0, 100, 250, 480};
     Part p = make(t, 4);                                            /* all 100 long; ends 100, 200, 350, 580; grid 120 */
@@ -301,6 +268,5 @@ int main(void) {
     test_over();
     test_iterative();
     test_delete_doubles();
-    test_swing();
     return finish();
 }

@@ -87,18 +87,6 @@ int quantize_fixed_length(Part *p, int grid, const int *indices, int n) {
     return changed;
 }
 
-int quantize_swing(Part *p, int grid, int swing, const int *indices, int n) {
-    if (grid <= 0) return 0;
-    if (swing > SWING_MAX) swing = SWING_MAX;
-    if (swing <= SWING_MIN) return 0;
-    int delta = (int)lround(2.0 * grid * swing / 100.0) - grid, changed = 0;
-    for (int i = 0, total = indices ? n : p->nnotes; i < total; i++) {
-        int k = indices ? indices[i] : i;
-        if (k >= 0 && k < p->nnotes && p->notes[k].tick % (2 * grid) == grid) changed += move(p, k, p->notes[k].tick + delta);
-    }
-    return changed;
-}
-
 int quantize_over(Part *p, int grid, int chord, const int *indices, int n) {
     if (grid <= 0) return 0;
     int count, changed = 0;

@@ -1,6 +1,6 @@
 #include "mtk.h"
 #include "arrangement.h"
-#include "quantize.h"                                   /* SWING_MIN, SWING_MAX */
+#include "swing.h"                                      /* SWING_MIN, SWING_MAX */
 
 #include <limits.h>
 #include <math.h>
@@ -195,6 +195,7 @@ uint8_t *mtk_write(const Song *song, const MtkMarks *marks, size_t *size) {
             put8(&b, d->cc11 ? 1 : 0);
             put8(&b, (uint32_t)(d->base < 0 || d->base > 127 ? 0 : d->base));
         }
+        put8(&b, (uint32_t)(track->swing_grid < 0 || track->swing_grid >= SWING_GRIDS ? 0 : track->swing_grid));      /* appended: the steps its swing pushes (0: none) */
         end(&b, at);
         write_play(&b, "TPLY", &track->play);
         for (int p = 0; p < track->nparts; p++) write_part(&b, &track->parts[p]);
@@ -374,6 +375,11 @@ static int read_track(Span in, Song *song, int *parts_left, const char **err) {
                     FAIL("a track's duck is out of range");
                 pos += 10;
             }
+            int has_grid = pos < body.n;
+            if (has_grid) {
+                if (body.p[pos] >= SWING_GRIDS) FAIL("a track's swing grid is out of range");
+                track->swing_grid = body.p[pos++];
+            } else if (track->swing > SWING_MIN) track->swing_grid = SWING_16;       /* a file from before live swing: the swing it had applies to sixteenths */
         } else if (is(tag, "TPLY")) {
             if (!read_play(body, song->ppqn, &track->play, err)) return 0;
         } else if (is(tag, "PART")) {

@@ -30,6 +30,8 @@
 #include "dialogs.h"
 #include "keymap.h"
 #include "core/duck.h"
+#include "core/swing.h"
+#include "core/scheduler.h"
 #include "core/arrangement.h"
 
 /* Geometry mirrored from arrange.c: rows start below the info strip and header. */
@@ -2445,13 +2447,16 @@ static __attribute__((noinline)) void test_snap(void) {
     app_close(&app);
 }
 
-/* Swing (Quantize menu): Q, W and E then push every second step later; Off by default; set from the menu or Edit Quantize. */
+static void click_abs(App *app, Rect r);
+
+/* Live swing: a track's grid and amount are in the Track Info pane, change what plays and not what is stored, and Commit Swing writes it into the notes.
+ * Quantize no longer swings. Every menu still opens inside the smallest window. */
 static __attribute__((noinline)) void test_swing(void) {
     App app;
     Fb fb = {0};
     fresh_app(&app, &fb);
+    app.arrange.pane_collapsed = 0;
     app_draw(&app, &fb);
-    CHECK(app.swing == 50 && menu_item(&app, A_SWING0)->checked);
     for (int m = 0; m < app.menubar.n; m++) {                            /* every menu opens inside the smallest window */
         app.menubar.open = m;
         app_draw(&app, &fb);
@@ -2469,110 +2474,92 @@ static __attribute__((noinline)) void test_swing(void) {
         app.menubar.open = -1;
         fb_free(&narrow);
     }
-    CHECK(strcmp(menu_item(&app, A_SWING0)->label, "Swing: Off") == 0 && strcmp(menu_item(&app, A_SWING0 + 2)->label, "Swing: 66%") == 0);
     for (int m = 0; m < app.menubar.n; m++)                              /* every item of every menu has its words (a menu keeps pointers) */
         for (int i = 0; i < app.menubar.menus[m].n; i++) {
             const MenuItem *it = &app.menubar.menus[m].items[i];
             CHECK(it->separator || (it->label && it->label[0] && (unsigned char)it->label[0] >= 32 && (unsigned char)it->label[0] < 127));
         }
+    CHECK(menu_item(&app, A_EDIT_QUANTIZE) != NULL);                     /* the Quantize menu has no swing entries now */
+    for (int i = 0; i < app.menubar.menus[menubar_find(&app.menubar, "Quantize")].n; i++)
+        CHECK(strstr(app.menubar.menus[menubar_find(&app.menubar, "Quantize")].items[i].label, "Swing") == NULL);
+
+    /* quantizing leaves the lines straight, whatever the track swings */
     int t[] = {5, 123, 244, 361};
     int pitches[] = {60, 62, 64, 65};
     set_bass(&app, t, pitches, 4);
-    app_key(&app, SDLK_w, 0);
-    CHECK(ticks_are(bass_part(&app), (int[]){0, 120, 240, 360}, 4));          /* straight to begin with */
-    app_key(&app, SDLK_z, MOD_CMD);
-
-    app_action(&app, A_SWING0 + 2);                                          /* 66% */
-    app_draw(&app, &fb);
-    CHECK(app.swing == 66 && menu_item(&app, A_SWING0 + 2)->checked && !menu_item(&app, A_SWING0)->checked);
-    app_key(&app, SDLK_w, 0);
-    CHECK(ticks_are(bass_part(&app), (int[]){0, 158, 240, 398}, 4));
-    app_key(&app, SDLK_w, 0);                                                /* again: it holds still, no empty undo step */
-    int depth = app.history.npast;
-    CHECK(ticks_are(bass_part(&app), (int[]){0, 158, 240, 398}, 4));
-    app_key(&app, SDLK_q, 0);
-    CHECK(ticks_are(bass_part(&app), (int[]){0, 158, 240, 398}, 4) && app.history.npast == depth);
-    app_key(&app, SDLK_z, MOD_CMD);                                          /* one undo takes the quantize and its swing together */
-    CHECK(ticks_are(bass_part(&app), t, 4));
-
-    /* Edit Quantize has a Swing field: out-of-range values are brought in, Cancel changes nothing */
-    app_action(&app, A_EDIT_QUANTIZE);
-    CHECK(wm_modal(&app.wm));
-    app_key(&app, SDLK_TAB, 0);
-    app_key(&app, SDLK_TAB, 0);
-    type(&app, "99");
-    app_key(&app, SDLK_RETURN, 0);
-    CHECK(app.swing == SWING_MAX);
-    app_action(&app, A_EDIT_QUANTIZE);
-    app_key(&app, SDLK_TAB, 0);
-    app_key(&app, SDLK_TAB, 0);
-    type(&app, "10");
-    app_key(&app, SDLK_RETURN, 0);
-    CHECK(app.swing == SWING_MIN);
-    app_action(&app, A_EDIT_QUANTIZE);
-    app_key(&app, SDLK_TAB, 0);
-    app_key(&app, SDLK_TAB, 0);
-    type(&app, "62");
-    app_key(&app, SDLK_ESCAPE, 0);
-    CHECK(app.swing == SWING_MIN && !wm_modal(&app.wm));
-    fb_free(&fb);
-    app_close(&app);
-}
-
-/* A track's own swing: the Quantize on that track uses it instead of the menu's; one undo step; 50 is "straight" even when the menu swings. */
-static __attribute__((noinline)) void test_track_swing(void) {
-    App app;
-    Fb fb = {0};
-    fresh_app(&app, &fb);
-    app_draw(&app, &fb);
-    int t[] = {5, 123, 244, 361};
-    int pitches[] = {60, 62, 64, 65};
-    set_bass(&app, t, pitches, 4);
-    CHECK(app.song.tracks[1].swing == 0 && app.swing == 50);
-    int depth = app.history.npast;
-
-    app_action(&app, A_TRACK_SWING);
-    CHECK(wm_modal(&app.wm));
-    type(&app, "66");
-    app_key(&app, SDLK_RETURN, 0);
-    CHECK(app.song.tracks[1].swing == 66 && app.history.npast == depth + 1);
-    app_key(&app, SDLK_w, 0);                                              /* the menu has no swing: the track's own is used */
-    CHECK(ticks_are(bass_part(&app), (int[]){0, 158, 240, 398}, 4));
-    app_key(&app, SDLK_z, MOD_CMD);
-    app_key(&app, SDLK_z, MOD_CMD);                                        /* quantize, then the swing setting */
-    CHECK(app.song.tracks[1].swing == 0);
-    app_key(&app, SDLK_z, MOD_CMD | MOD_SHIFT);
-    CHECK(app.song.tracks[1].swing == 66);
-
-    /* the track's value wins over the menu's, either way: 58 in the menu, 66 on the track; and 50 on the track is straight */
-    app_action(&app, A_SWING0 + 1);
-    set_bass(&app, t, pitches, 4);
-    app_key(&app, SDLK_w, 0);
-    CHECK(ticks_are(bass_part(&app), (int[]){0, 158, 240, 398}, 4));
-    app_key(&app, SDLK_z, MOD_CMD);
-    app_action(&app, A_TRACK_SWING);
-    type(&app, "50");
-    app_key(&app, SDLK_RETURN, 0);
-    CHECK(app.song.tracks[1].swing == 50);
+    app.arrange.selected = 1;
+    app.song.tracks[1].swing_grid = SWING_16;
+    app.song.tracks[1].swing = 66;
     app_key(&app, SDLK_w, 0);
     CHECK(ticks_are(bass_part(&app), (int[]){0, 120, 240, 360}, 4));
-    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.song.tracks[1].swing == 66);
 
-    /* 0 hands it back to the menu; a number out of range is brought in; Escape changes nothing; a track without swing follows the menu */
-    app_action(&app, A_TRACK_SWING);
-    type(&app, "0");
-    app_key(&app, SDLK_RETURN, 0);
-    CHECK(app.song.tracks[1].swing == 0);
-    app_key(&app, SDLK_w, 0);
-    CHECK(ticks_are(bass_part(&app), (int[]){0, 139, 240, 379}, 4));                  /* the menu's 58% */
-    app_action(&app, A_TRACK_SWING);
+    /* the pane: a grid drop-down and an amount; choosing a grid for a track that does not swing starts it at 58 */
+    app.song.tracks[1].swing_grid = SWING_OFF;
+    app.song.tracks[1].swing = 0;
+    app_draw(&app, &fb);
+    CHECK(app.arrange.pane_field[PANE_SWING_GRID].w > 0 && app.arrange.pane_field[PANE_SWING].w > 0 && rect_right(app.arrange.pane_field[PANE_SWING]) <= rect_right(app.arrange.pane));
+    int depth = app.history.npast;
+    click_abs(&app, app.arrange.pane_field[PANE_SWING_GRID]);
+    CHECK(app.menubar.open >= 0 && strcmp(app.menubar.menus[app.menubar.open].title, "Combo") == 0 && app.menubar.menus[app.menubar.open].n == SWING_GRIDS);
+    CHECK(strcmp(app.menubar.menus[app.menubar.open].items[SWING_16].label, "1/16") == 0 && app.menubar.menus[app.menubar.open].items[SWING_OFF].checked);
+    app_action(&app, A_COMBO0 + SWING_16);
+    app.menubar.open = -1;
+    CHECK(app.song.tracks[1].swing_grid == SWING_16 && app.song.tracks[1].swing == 58 && app.history.npast == depth + 1);
+    app_action(&app, A_COMBO0 + SWING_16);                                  /* the same again: no step */
+    CHECK(app.history.npast == depth + 1);
+
+    /* the amount: a prompt; out of range is brought in; 0 or 50 is straight; Escape changes nothing */
+    click_abs(&app, app.arrange.pane_field[PANE_SWING]);
+    CHECK(wm_modal(&app.wm));
     type(&app, "99");
     app_key(&app, SDLK_RETURN, 0);
-    CHECK(app.song.tracks[1].swing == SWING_MAX);
+    CHECK(app.song.tracks[1].swing == SWING_MAX && app.history.npast == depth + 2);
     app_action(&app, A_TRACK_SWING);
     type(&app, "60");
     app_key(&app, SDLK_ESCAPE, 0);
     CHECK(app.song.tracks[1].swing == SWING_MAX);
+    app_action(&app, A_TRACK_SWING);
+    type(&app, "0");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[1].swing == 0 && !swing_active(&app.song.tracks[1]));
+
+    /* an amount for a track with no grid gives it sixteenths */
+    app.song.tracks[1].swing_grid = SWING_OFF;
+    app_action(&app, A_TRACK_SWING);
+    type(&app, "66");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[1].swing == 66 && app.song.tracks[1].swing_grid == SWING_16);
+
+    /* what plays is swung, what is stored is not */
+    Schedule sc;
+    CHECK(schedule_build(&app.song, 0, &sc));
+    int heard = 0;
+    for (int i = 0; i < sc.n; i++)
+        if (sc.items[i].track == 1 && (sc.items[i].msg.b[0] & 0xF0) == 0x90 && sc.items[i].msg.b[1] == 62) heard = (int)lround(song_tick_at(&app.song, sc.items[i].seconds));
+    CHECK(heard == 158);
+    schedule_free(&sc);
+    CHECK(ticks_are(bass_part(&app), (int[]){0, 120, 240, 360}, 4));
+
+    /* Commit Swing writes it into the notes, in one undo step, and the track no longer swings; it needs a track that swings */
+    app_draw(&app, &fb);
+    CHECK(!menu_item(&app, A_COMMIT_SWING)->disabled);
+    depth = app.history.npast;
+    app_action(&app, A_COMMIT_SWING);
+    CHECK(ticks_are(bass_part(&app), (int[]){0, 158, 240, 398}, 4) && app.song.tracks[1].swing_grid == SWING_OFF && app.song.tracks[1].swing == 0);
+    CHECK(app.history.npast == depth + 1);
+    app_draw(&app, &fb);
+    CHECK(menu_item(&app, A_COMMIT_SWING)->disabled);
+    app_action(&app, A_COMMIT_SWING);                                       /* nothing to commit: no step */
+    CHECK(app.history.npast == depth + 1);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(ticks_are(bass_part(&app), (int[]){0, 120, 240, 360}, 4) && app.song.tracks[1].swing_grid == SWING_16 && app.song.tracks[1].swing == 66);
+
+    /* Edit Quantize has its two fields; Cancel changes nothing */
+    app_action(&app, A_EDIT_QUANTIZE);
+    CHECK(wm_modal(&app.wm));
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(!wm_modal(&app.wm));
     fb_free(&fb);
     app_close(&app);
 }
@@ -4246,6 +4233,7 @@ static __attribute__((noinline)) void test_track_info(void) {
     /* it shows the selected track: choosing another track by its name changes what the fields act on */
     app.arrange.selected = 1;
     app.song.tracks[1].swing = 62;
+    app.song.tracks[1].swing_grid = SWING_16;
     app.song.tracks[1].latency_ms = 40;
     app_draw(&app, &fb);
     int depth = app.history.npast;
@@ -9363,8 +9351,7 @@ static __attribute__((noinline)) void test_info_strip_menus(void) {
     app_mouse_down(&app, c.x + 300, c.y + 300);                              /* away: closes, and that click does nothing else */
     CHECK(app.menubar.open == -1);
 
-    /* a pop-up near the bottom or right of a small window is slid back into it, and the strip shows the swing when it is on */
-    app_action(&app, A_SWING0 + 2);
+    /* a pop-up near the bottom or right of a small window is slid back into it */
     app_draw(&app, &fb);
     Fb small = {0};
     fb_resize(&small, MIN_CANVAS_W, MIN_CANVAS_H);
@@ -9427,10 +9414,11 @@ static __attribute__((noinline)) void test_track_delay(void) {
 
     /* it shows in the track's tooltip with its swing and output */
     app.song.tracks[3].swing = 62;
+    app.song.tracks[3].swing_grid = SWING_8;
     snprintf(app.song.tracks[3].port, NAME_MAX_LEN, "Drum Machine");
     app_draw(&app, &fb);
     const char *tip = tip_at(&app, &fb, app.arrange.content.x + 70, row_py(&app, 3));
-    CHECK(has(tip, "Plays to Drum Machine") && has(tip, "Swing 62%") && has(tip, "Delay 500 ms"));
+    CHECK(has(tip, "Plays to Drum Machine") && has(tip, "Swing 1/8 62%") && has(tip, "Delay 500 ms"));
     fb_free(&fb);
     app_close(&app);
 }
@@ -10192,7 +10180,7 @@ int main(int argc, char **argv) {
     if (WANT("arrscroll")) test_arrange_scrolling();
     if (WANT("arrtracks")) test_tracks_and_parts();
     if (WANT("snap")) { test_snap(); test_auto_snap(); test_info_strip_menus(); }
-    if (WANT("quantize")) { test_quantize(); test_swing(); test_track_swing(); }
+    if (WANT("quantize")) { test_quantize(); test_swing(); }
     if (WANT("equant")) test_edit_quantize();
     if (WANT("tips")) { test_tooltips(); test_tooltip_timing(); }
     if (WANT("beep")) test_beep_settings();

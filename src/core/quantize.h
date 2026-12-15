@@ -32,12 +32,6 @@ int quantize_note_on(Part *p, int grid, const int *indices, int n);
  * repeating it closes in without ever quite arriving. Starts already within `dont` ticks of a line are
  * left alone ("Don't Quantize"). 100 and dont 0 is the same as Note-On Quantize. */
 int quantize_iterative(Part *p, int grid, int strength, int dont, const int *indices, int n);
-/* Swing: after a quantize, every note that sits on an odd line of `grid` (the second, fourth... step) is moved later so that
- * it falls `swing` percent of the way through the pair of steps it ends: 50 is straight (nothing moves), 66 is the triplet
- * feel, and the most it accepts is SWING_MAX. Notes on even lines, and notes off the grid, stay put. Returns how many moved. */
-#define SWING_MIN 50
-#define SWING_MAX 74
-int quantize_swing(Part *p, int grid, int swing, const int *indices, int n);
 /* Quantize Lengths: every note's end (start + length) goes to its nearest grid line; a note that would end at or before its own
  * start ends on the next line instead, so no note disappears. Starts stay where they are. Returns how many changed. */
 int quantize_lengths(Part *p, int grid, const int *indices, int n);

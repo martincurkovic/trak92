@@ -426,29 +426,31 @@ Drum Edit, or otherwise the selected part in Arrange (every part of the track if
 | Delete Doubles | | of notes with the same pitch, channel and start, keep the longest |
 
 **Edit Quantize...** (Quantize menu) types the Iterative strength (0-100 %, not only the 50 and 100 presets in the menu) and
-"Don't Quantize": notes already within that many ticks of a line are left alone, and the **Swing** amount. Tab moves
+"Don't Quantize": notes already within that many ticks of a line are left alone. Tab moves
 between the fields.
 
 **From the info strip:** the **Rec**, **Snap** and **Quantize** fields along the top of Arrange are pop-up menus: click one and its
-choices drop from it (record mode New Part / Overdub / Replace; the Snap menu; the Quantize menu with its values, strength and swing), so
-none of them needs a trip to the menu bar. Quantize's swing shows after it (`Swing 66%`) while it is on.
+choices drop from it (record mode New Part / Overdub / Replace; the Snap menu; the Quantize menu with its values and strength), so
+none of them needs a trip to the menu bar.
 
-**Swing** (Quantize > Swing: Off, 58 or 66 %, or any value from 50 to 74 in Edit Quantize) makes Over, Note-On and
-Iterative Quantize also push every second step of the Quantize value later: the notes on the 2nd, 4th... lines of the grid move
-to Swing % of the way through their pair of steps, so 50 is straight and 66 is a triplet feel (1/8 Quantize, 66 %, gives the
-classic shuffle). It edits the notes (it is part of the same undo step, and quantizing again does not push them further), is not
-saved in the song, and does nothing to notes that did not land exactly on an odd line. Its grid is the **Quantize** value (the Quantize menu, with Triplet and Dotted), not
-the Snap value, and not a fixed sixteenth.
+**Swing** is live, and per track. In the Track Info pane a track has a **Swing** grid (No swing, 1/8, 1/16 or 1/32 note) and an amount (50-74 %; 50 is
+straight, 58 a light shuffle, 66 the triplet feel). As the song plays, every second step of that grid is pushed later: time inside each pair of steps is
+stretched, so the second step begins at the amount you chose and the pair still ends where it did, and a note between the lines moves smoothly with it.
+The pairs start at each bar line (so a bar of an odd number of steps leaves its last step alone). The notes themselves do not move: Key Edit, Arrange and
+List Edit keep showing and editing the straight grid, and Quantize puts notes on straight lines. Choosing a grid for a track that does not swing starts it at
+58 %; setting an amount for one with no grid gives it sixteenths. It affects playback only: recording, step input, the metronome and thru stay straight,
+and an exported MIDI file has the straight notes (as it does for the Inspector's play parameters). A duck that follows a swung track dips when its notes are
+heard. **Tracks > Commit Swing** (for the selected track; available while it swings) writes the swing into the notes and events (a part's repeats are
+written out first, a note's start and its end both move, so a note that ends on a swung line is longer) as one undo step, and the track then plays straight.
+It is saved with the song and shows in the track's tooltip. A song from before live swing keeps a track's swing as sixteenths.
 
 **Structure > Track Delay...** sets, for the selected track, how many milliseconds (0-500) its gear takes to sound: a synth or interface that
 sounds late. The track with the slowest gear is sent on time and the others are held back to match, so everything is heard together, and
 the song position (the playhead, the metronome's MIDI click, and what you record against it) runs that long after the first message, so
 what you hear lines up with it. It is saved with the song and undoable, and shows in the track's tooltip. 0 for all of them is no change.
 
-**Structure > Track Swing...** gives a track a swing of its own
-(50-74; 0 hands it back to the Quantize menu, 50 keeps it straight whatever the menu says), which the Quantize functions use on that
-track's parts; it is saved with the song and is undoable.
-None of them change note lengths. Each is one undo step (Cmd+Z is also the book's "Undo Quantize"), and
+**Structure > Track Swing...** types the selected track's swing amount (the Swing box in the pane does the same).
+None of the quantize functions change note lengths. Each is one undo step (Cmd+Z is also the book's "Undo Quantize"), and
 does nothing, and leaves no undo step, if no note would move.
 
 **Key Edit** is a piano roll for one part, with an info strip along the top (the selected note's position, length,

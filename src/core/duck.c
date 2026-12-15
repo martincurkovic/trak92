@@ -7,6 +7,7 @@
 
 #include "bars.h"
 #include "drummap.h"
+#include "swing.h"
 
 static const double RELEASE_BEATS[DUCK_RELEASES] = {1.0, 0.5, 0.25, 2.0, 4.0};      /* in quarter notes */
 static const int GRID_DIV[DUCK_GRIDS] = {4, 8, 16};
@@ -115,7 +116,7 @@ int duck_triggers(const Song *s, int track, int **out, int *n) {
                 if (e.len < 3 || (e.b[0] & 0xF0) != 0x90 || e.b[2] == 0) continue;
                 if (src->drum) drum_map_apply(&s->drum_map, &e);        /* the pitch it is played with */
                 if (d->pitch > 0 && e.b[1] != d->pitch - 1) continue;
-                ADD(src->parts[j].start + msgs[m].tick);
+                ADD(swing_track_tick(s, d->track, src->parts[j].start + msgs[m].tick));     /* when it is heard */
             }
             free(msgs);
         }

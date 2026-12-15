@@ -7,6 +7,7 @@
 #include "core/bars.h"
 #include "core/drummap.h"
 #include "core/mtk.h"
+#include "core/swing.h"
 #include "core/playparams.h"
 #include "core/smf.h"
 
@@ -29,6 +30,7 @@ static Song make_song(void) {
     snprintf(a->port, sizeof a->port, "IAC Driver Bus 1");
     snprintf(a->input, sizeof a->input, "Keystation 49");
     a->swing = 66;
+    a->swing_grid = SWING_8;
     a->latency_ms = 37;
     Part *p = track_add_part(a, 960, 7680, "Verse");
     p->loop_len = 1920;
@@ -79,7 +81,7 @@ static int same_song(const Song *a, const Song *b) {
     for (int t = 0; t < a->ntracks; t++) {
         const Track *x = &a->tracks[t], *y = &b->tracks[t];
         if (strcmp(x->name, y->name) || x->channel != y->channel || x->mute != y->mute || x->solo != y->solo) return 0;
-        if (x->drum != y->drum || memcmp(&x->play, &y->play, sizeof x->play) || strcmp(x->port, y->port) || strcmp(x->input, y->input) || x->folder != y->folder || x->depth != y->depth || x->collapsed != y->collapsed || x->swing != y->swing || x->latency_ms != y->latency_ms || memcmp(&x->duck, &y->duck, sizeof x->duck)) return 0;
+        if (x->drum != y->drum || memcmp(&x->play, &y->play, sizeof x->play) || strcmp(x->port, y->port) || strcmp(x->input, y->input) || x->folder != y->folder || x->depth != y->depth || x->collapsed != y->collapsed || x->swing != y->swing || x->swing_grid != y->swing_grid || x->latency_ms != y->latency_ms || memcmp(&x->duck, &y->duck, sizeof x->duck)) return 0;
         if (x->nparts != y->nparts) return 0;
         for (int i = 0; i < x->nparts; i++) {
             const Part *p = &x->parts[i], *q = &y->parts[i];
@@ -890,7 +892,53 @@ static void test_duck_file(void) {
     song_free(&s);
 }
 
+static void test_swing_file(void) {
+    Song s;
+    song_init(&s, 480);
+    song_add_track(&s, "Pad", 0);
+    s.tracks[0].duck = (DuckSettings){77, DUCK_TRACK, DUCK_GRID_16, 1, 0, DUCK_HARD, DUCK_REL_8, 0, 0};       /* (a marker to find the end of the track's info) */
+    s.tracks[0].swing = 62;
+    s.tracks[0].swing_grid = SWING_32;
+    size_t size;
+    uint8_t *data = mtk_write(&s, NULL, &size);
+    Song back;
+    const char *err = NULL;
+    CHECK(data && reads(data, size, &back, &err) && back.tracks[0].swing == 62 && back.tracks[0].swing_grid == SWING_32);
+    song_free(&back);
+    const uint8_t at[] = {77, DUCK_TRACK, DUCK_GRID_16, 0, 1, 0, DUCK_HARD, DUCK_REL_8, 0, 0};
+    size_t found = 0;
+    for (size_t i = 0; i + sizeof at < size && !found; i++) if (memcmp(data + i, at, sizeof at) == 0) found = i;
+    CHECK(found > 0 && data[found + sizeof at] == SWING_32);                 /* the grid is the byte after the duck */
+    if (found) {
+        data[found + sizeof at] = SWING_GRIDS;                               /* out of range: refused */
+        CHECK(!reads(data, size, &back, &err));
+    }
+    free(data);
+    song_free(&s);
+
+    /* a file from before live swing: a swing above straight swings sixteenths, 50 or none does not swing */
+    uint8_t song_body[8], tinf[16], trak[64], tail[200];
+    be32(song_body, 480);
+    be32(song_body + 4, 0);
+    tinf[0] = 2; tinf[1] = 0; tinf[2] = 1; tinf[3] = 'k'; tinf[4] = 0; tinf[5] = 66; tinf[6] = 0; tinf[7] = 0;       /* "k", no output, swing 66, no delay */
+    size_t n = chunk(tail, "SONG", song_body, 8), tn = chunk(trak, "TINF", tinf, 8);
+    n += chunk(tail + n, "TRAK", trak, tn);
+    uint8_t *f = file_of((const char *)tail, n, &size, 1);
+    CHECK(reads(f, size, &back, &err) && back.tracks[0].swing == 66 && back.tracks[0].swing_grid == SWING_16);
+    song_free(&back);
+    free(f);
+    tinf[5] = 50;
+    tn = chunk(trak, "TINF", tinf, 8);
+    n = chunk(tail, "SONG", song_body, 8);
+    n += chunk(tail + n, "TRAK", trak, tn);
+    f = file_of((const char *)tail, n, &size, 1);
+    CHECK(reads(f, size, &back, &err) && back.tracks[0].swing == 50 && back.tracks[0].swing_grid == SWING_OFF);
+    song_free(&back);
+    free(f);
+}
+
 int main(void) {
+    test_swing_file();
     test_duck_file();
     test_roundtrip();
     test_names();

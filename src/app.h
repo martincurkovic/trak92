@@ -63,9 +63,6 @@ enum { A_DRUM_TRACK = 180, A_DRUM_SOUND, A_DRUM_NAME, A_DRUM_STANDARD };
 enum { A_MASTER = 190, A_TEMPO_ADD, A_SIG_ADD, A_MASTER_EDIT, A_MASTER_DELETE, A_PUNCH_IN, A_PUNCH_OUT, A_INSPECTOR, A_FREEZE_PLAY,
        A_PART_INFO, A_PART_POSITION };
 
-/* Quantize > Swing: A_SWING0 + i is swing SWING_PRESETS[i] percent (the table is in app.c). */
-enum { A_SWING0 = 220 };
-
 /* Transport > Play from Last Start Position / Play from Selection (Space and Return play from where the song is). */
 enum { A_PLAY_LAST_START = 230, A_PLAY_SELECTION };
 
@@ -88,7 +85,7 @@ enum { A_LANE_VELOCITY = 300, A_LANE_BEND, A_LANE_PRESSURE, A_LANE_CC0, A_LANE_C
 enum { A_ABOUT = 260, A_MIDI_OUTPUT, A_MIDI_INPUT, A_TRACK_OUTPUT, A_TRACK_SWING, A_TRACK_DELAY, A_ZOOM_FIT, A_CLOCK_OUT, A_SYNC_CLOCK, A_SYNC_INPUT, A_TRACK_INFO, A_TRACK_INPUT, A_TEMPO_LANE, A_NEW_FOLDER, A_TRACK_INDENT, A_TRACK_OUTDENT, A_UNGROUP_FOLDER };
 
 /* Commands that the keyboard shortcuts (keymap.c) can reach: the transport, and the dialog that sets them. */
-enum { A_PLAY_STOP = 360, A_PLAY, A_STOP, A_REWIND, A_MUTE_TRACK, A_KEYS_DIALOG, A_TRACK_DUCK };
+enum { A_PLAY_STOP = 360, A_PLAY, A_STOP, A_REWIND, A_MUTE_TRACK, A_KEYS_DIALOG, A_TRACK_DUCK, A_COMMIT_SWING };
 
 /* The drop-down lists of the Track Info pane: A_COMBO0 + the row chosen (see open_combo). */
 enum { A_COMBO0 = 400, A_COMBO_LAST = A_COMBO0 + 38 };
@@ -207,7 +204,6 @@ typedef struct App {
     int snap_auto;              /* Snap > Auto: instead, the finest division the zoom leaves room for (see app_snap_for_zoom) */
     NoteValue quant;            /* what Q and the other quantize functions move notes to */
     int strength;               /* Iterative Quantize: percent of the way to move */
-    int swing;                  /* the quantize functions then swing every second step: SWING_MIN (straight) to SWING_MAX percent */
     int dont_quantize;          /* Iterative Quantize: leave notes this close (ticks) to a line alone */
     int cycle;                  /* loop between the locators */
     int left_loc, right_loc;    /* ticks; not part of the song file */

@@ -138,7 +138,10 @@ the Logical Editor and the MIDI Mixer (sections below), and the non-code decisio
   - [x] Changes are heard live while the song plays (live edits).
   - [ ] The play parameters as part of the Track Info pane beside the track list, as in the book (the pane has the track's name, input,
     output, channel, swing and delay), and a mark in Arrange on tracks and parts that have parameters. **S** / **M**
-- [x] **Track Info pane**: the selected track's name, input, output, channel, swing and delay in a collapsible column at the left of the
+- [x] **Live swing**: per track, a grid (1/8, 1/16, 1/32) and an amount in the Track Info pane; applied as the song plays, the notes stay on the grid;
+  Tracks > Commit Swing writes it in. Replaced quantize-time swing. Still to do: a ghost mark in Key Edit where a swung note sounds, swing for the
+  metronome and recorded thru if wanted.
+- [x] **Track Info pane**: the selected track's name, input, output, channel, swing (grid and amount) and delay in a collapsible column at the left of the
   Arrange window; the transport bar runs under it, centred. Tracks have an input of their own, saved in the .mtk.
 - [x] **Track folders**: collapsible groups of tracks, nested to any depth; mute and solo on a folder apply to what is in it; dragging by name moves the block. Still to do: keyboard shortcuts for in / out of a folder, closing all folders at once, folders in the Master / Inspector views.
 - [x] **Part Info** [4.2.8]: kinds of events a part does not play (Cmd+I; the numeric start and end are Part Position...,

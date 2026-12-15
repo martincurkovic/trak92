@@ -95,7 +95,8 @@ typedef struct {
     int collapsed;               /* (folders) the tracks inside are hidden in the track list */
     int drum;                    /* a Drum Track: what it plays goes through the song's drum map */
     int latency_ms;              /* how long this track's hardware takes to sound, 0-500: its MIDI is sent that much early */
-    int swing;                   /* the swing Quantize gives this track, 50-74 percent; 0: whatever the Quantize menu has */
+    int swing;                   /* how far its swung steps are pushed, 50 (straight) to 74 percent of the way through each pair; 0 is straight too (see swing.h) */
+    int swing_grid;              /* the steps it swings: SWING_OFF (0), 1/8, 1/16 or 1/32 */
     char input[NAME_MAX_LEN];    /* the MIDI input it records from, by the name the system gives it; "" is the default input */
     char port[NAME_MAX_LEN];     /* the MIDI output it plays to, by the name the system gives it; "" is the default output */
     PlayParams play;             /* play parameters for every part of the track */

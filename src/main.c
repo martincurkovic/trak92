@@ -102,7 +102,7 @@ static int shot(const char *file, const char *path, int w, int h, int menu, int 
     if (editors & 268435456) { app_action(&app, A_KEYS_DIALOG); app_draw(&app, &fb); app_key(&app, SDLK_DOWN, 0); app_key(&app, SDLK_RETURN, 0); app_key(&app, SDLK_F5, 0); }    /* keys: the shortcuts dialog, with one key changed */
     if (editors & 2048) app_open_master(&app);
     if (editors & 8192) { app.arrange.selected_part = 0; app_open_inspector(&app); }
-    if (editors & 16777216) { app_draw(&app, &fb); menubar_popup(&app.menubar, menubar_find(&app.menubar, "Quantize"), app.arrange.content.x + app.arrange.info_field[2].x, app.arrange.content.y + app.arrange.info_field[2].h); app.swing = 66; }   /* popup: the Quantize pop-up */
+    if (editors & 16777216) { app_draw(&app, &fb); menubar_popup(&app.menubar, menubar_find(&app.menubar, "Quantize"), app.arrange.content.x + app.arrange.info_field[2].x, app.arrange.content.y + app.arrange.info_field[2].h); }   /* popup: the Quantize pop-up */
     if (editors & 4194304) app_action(&app, A_EDIT_QUANTIZE);
     if (editors & 8388608) { snprintf(app.song.tracks[1].port, NAME_MAX_LEN, "IAC Driver Bus 1"); app_action(&app, A_TRACK_OUTPUT); }   /* picker: a track with an output, and its dialog */
     if (editors & 16384) app_tempo_prompt(&app, -1);                                     /* the prompts and Part Info, to check their text fits */

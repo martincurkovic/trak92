@@ -101,6 +101,7 @@ static int append_copy(Song *s, int src_index, int with_suffix) {
     copy->drum = src->drum;                                  /* what makes it the same kind of track: the drum map, play parameters, output, swing and delay */
     copy->play = src->play;
     copy->swing = src->swing;
+    copy->swing_grid = src->swing_grid;
     copy->latency_ms = src->latency_ms;
     copy->duck = src->duck;                                  /* (a copy is triggered by what the original is) */
     memcpy(copy->port, src->port, sizeof copy->port);
@@ -336,6 +337,8 @@ int arr_merge_song(Song *dst, const Song *src) {
         to->folder = from->folder;
         to->collapsed = from->collapsed;
         to->duck = from->duck;
+        to->swing = from->swing;
+        to->swing_grid = from->swing_grid;
         if (to->duck.source == DUCK_TRACK) to->duck.track += first;          /* the merged tracks are appended in order, so a source stays the same track */
         for (int p = 0; p < from->nparts; p++) {
             Part clone;

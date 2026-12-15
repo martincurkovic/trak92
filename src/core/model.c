@@ -1,5 +1,6 @@
 #include "model.h"
 #include "duck.h"
+#include "swing.h"
 #include <limits.h>
 
 #include "drummap.h"
@@ -432,6 +433,8 @@ int song_events_tagged(const Song *s, int audible_only, TaggedEvent **out, int *
             }
             free(msgs);
         }
+        if (swing_active(&s->tracks[i]))                            /* live swing: what plays is the track's pairs of steps stretched (see swing.h); the notes stay put */
+            for (int m = first; m < k; m++) items[m].tick = items[m].e.tick = swing_track_tick(s, i, items[m].tick);
         if (duck_active(s, i)) {                                    /* the duck: its controller stream takes the place of the track's own (see duck.h) */
             Event *own = malloc((size_t)(k - first + 1) * sizeof *own), *gen = NULL;
             int ngen = 0, replace = 0;

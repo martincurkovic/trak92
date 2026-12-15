@@ -3,6 +3,7 @@
 #include "chrome.h"
 #include "core/bars.h"
 #include "core/duck.h"
+#include "core/swing.h"
 #include "core/scheduler.h"      /* clock_now, for double-click timing */
 #include "tip_text.h"
 
@@ -771,10 +772,13 @@ static void draw_pane(Arrange *a, const ArrangeView *v, Fb *fb, Rect r, int coll
     pane_box(p, rect_make(bx, y, 50, 17), text, PANE_CHANNEL, a, 1);
     pen_tip(p, rect_make(x, y, lw + 44, 17), tip_text(TIP_PANE_CHANNEL));
     y += 17 + 5;
-    if (t->swing) snprintf(text, sizeof text, "%d%%", t->swing); else snprintf(text, sizeof text, "Menu");
-    p_text(p, x, y + 3, "Swing", BLACK, 1);
-    pane_box(p, rect_make(bx, y, 44, 17), text, PANE_SWING, a, 0);
-    pen_tip(p, rect_make(x, y, lw + 44, 17), tip_text(TIP_PANE_SWING));
+    p_text(p, x, y + 3, "Swing", BLACK, 1);                                     /* the steps it swings, and by how much */
+    pane_box(p, rect_make(bx, y, 46, 17), t->swing_grid ? swing_grid_name(t->swing_grid) : "Off", PANE_SWING_GRID, a, 1);
+    pen_tip(p, rect_make(bx, y, 46, 17), tip_text(TIP_PANE_SWING_GRID));
+    if (t->swing_grid && t->swing > 50) snprintf(text, sizeof text, "%d%%", t->swing); else snprintf(text, sizeof text, t->swing_grid ? "50%%" : "--");
+    pane_box(p, rect_make(bx + 50, y, fw - lw - 50, 17), text, PANE_SWING, a, 0);
+    pen_tip(p, rect_make(x, y, lw, 17), tip_text(TIP_PANE_SWING));
+    pen_tip(p, rect_make(bx + 50, y, fw - lw - 50, 17), tip_text(TIP_PANE_SWING));
     y += 17 + 5;
     snprintf(text, sizeof text, "%d ms", t->latency_ms);
     p_text(p, x, y + 3, "Delay", BLACK, 1);
@@ -848,8 +852,7 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
     if (v->snap && v->quant) {
         char snap_t[24], quant_t[40];
         snprintf(snap_t, sizeof snap_t, "Snap %s", v->snap);
-        if (v->swing > 50) snprintf(quant_t, sizeof quant_t, "Quantize %s  Swing %d%%", v->quant, v->swing);
-        else snprintf(quant_t, sizeof quant_t, "Quantize %s", v->quant);
+        snprintf(quant_t, sizeof quant_t, "Quantize %s", v->quant);
         int sx = NAME_W + 156, qx = sx + text_width(snap_t, 1) + text_width("   ", 1);
         p_text(p, sx, 4, snap_t, BLACK, 1);
         p_text(p, qx, 4, quant_t, BLACK, 1);
@@ -974,11 +977,11 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         pen_tip(p, rect_make(COL_NAME - 3, l.header.y, COL_CHN - COL_NAME + 3, list_h), tip_text(TIP_ARR_COL_NAME));
         for (int row = 0; row < a->visible_rows && a->first_track + row < a->nvis; row++) {       /* a track's own output, where it is not the default */
             const Track *tr = &song->tracks[arrange_track_of_row(a, a->first_track + row)];
-            if (!tr->port[0] && !tr->swing && !tr->latency_ms) continue;
+            if (!tr->port[0] && !swing_active(tr) && !tr->latency_ms) continue;
             char tip[TIP_TEXT], more[80] = "";
             size_t at = 0;
             if (tr->port[0]) at += (size_t)snprintf(more + at, sizeof more - at, "Plays to %.40s", tr->port);
-            if (tr->swing) at += (size_t)snprintf(more + at, sizeof more - at, "%sSwing %d%%", at ? "; " : "", tr->swing);
+            if (swing_active(tr)) at += (size_t)snprintf(more + at, sizeof more - at, "%sSwing %s %d%%", at ? "; " : "", swing_grid_name(tr->swing_grid), tr->swing);
             if (tr->latency_ms) snprintf(more + at, sizeof more - at, "%sDelay %d ms", at ? "; " : "", tr->latency_ms);
             snprintf(tip, sizeof tip, "%.30s\n%s", tr->name, more);
             pen_tip(p, rect_make(COL_NAME - 3, l.rows.y + row * row_h(a), COL_CHN - COL_NAME + 3, row_h(a)), tip);

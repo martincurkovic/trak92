@@ -11,6 +11,7 @@
 #include <sys/stat.h>
 
 #include "core/bars.h"
+#include "core/swing.h"
 #include "core/drummap.h"
 #include "core/drums.h"
 #include "core/editing.h"
@@ -22,9 +23,6 @@
 #include "editors.h"
 
 _Static_assert(ARR_MOD_SHIFT == MOD_SHIFT && ARR_MOD_ALT == MOD_ALT, "Arrange reads the app's modifier bits");
-/* The Swing menu's choices (percent; 50 is straight). Edit Quantize takes any value from SWING_MIN to SWING_MAX. */
-#define SWING_PRESET_COUNT 3                  /* few: the Quantize menu must still fit the smallest window */
-static const int SWING_PRESETS[SWING_PRESET_COUNT] = {50, 58, 66};
 
 _Static_assert(REC_NEW == OD_NEW && REC_MERGE == OD_MERGE && REC_REPLACE == OD_REPLACE,
                "the UI's record modes and the engine's must agree");
@@ -316,7 +314,6 @@ int app_init(App *app, const AppOptions *options) {
     app->typing_velocity = 100;
     for (int i = 0; i < 128; i++) app->typing_pitch[i] = -1;
     app->last_start = -1;
-    app->swing = SWING_MIN;
     app->new_velocity = 100;
     app->click_beep = 1;
     app->click_midi = 1;                                    /* until the platform offers a beep, the click is the MIDI one */
@@ -488,9 +485,6 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(quant, "Strength: 50%", "", A_STRENGTH_50);
     menu_add(quant, "Strength: 100%", "", A_STRENGTH_100);
     menu_add_separator(quant);
-    static const char *const swing_names[SWING_PRESET_COUNT] = {                  /* a menu keeps the pointer: these must outlive this function */
-        "Swing: Off", "Swing: 58%", "Swing: 66%"};
-    for (int i = 0; i < SWING_PRESET_COUNT; i++) menu_add(quant, swing_names[i], "", A_SWING0 + i);
     menu_add(quant, "Edit Quantize...", "", A_EDIT_QUANTIZE);
 
     Menu *st = menubar_add(mb, "Structure");
@@ -532,6 +526,7 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(drums, "Ungroup Folder", "", A_UNGROUP_FOLDER);
     menu_add_separator(drums);
     menu_add(drums, "Track Duck...", "", A_TRACK_DUCK);
+    menu_add(drums, "Commit Swing", "", A_COMMIT_SWING);
 
     Menu *midi = menubar_add(mb, "MIDI");                    /* the ports, the clock, and the keyboard as an instrument: Options no longer had room */
     menu_add(midi, "Output...", "", A_MIDI_OUTPUT);
@@ -910,7 +905,6 @@ static void sync_menus(App *app) {
     menubar_set_checked(mb, A_FPS30, app->prefs.frame_rate == 30);
     menubar_set_checked(mb, A_QUANT_TRIPLET, app->quant.triplet);
     menubar_set_checked(mb, A_QUANT_DOTTED, app->quant.dotted);
-    for (int i = 0; i < SWING_PRESET_COUNT; i++) menubar_set_checked(mb, A_SWING0 + i, app->swing == SWING_PRESETS[i]);
     menubar_set_checked(mb, A_STRENGTH_50, app->strength == 50);
     menubar_set_checked(mb, A_STRENGTH_100, app->strength == 100);
     menubar_set_checked(mb, A_ZOOM1, app->zoom == 1);
@@ -963,6 +957,7 @@ static void sync_menus(App *app) {
     menubar_set_disabled(mb, A_TRACK_CHANNEL, tracks == 0);
     menubar_set_disabled(mb, A_TRACK_OUTPUT, tracks == 0 || app->recording);
     menubar_set_disabled(mb, A_TRACK_SWING, tracks == 0 || app->recording);
+    menubar_set_disabled(mb, A_COMMIT_SWING, tracks == 0 || app->recording || app->arrange.selected < 0 || app->arrange.selected >= tracks || !swing_active(&app->song.tracks[app->arrange.selected]));
     menubar_set_disabled(mb, A_TRACK_DELAY, tracks == 0 || app->recording);
     menubar_set_disabled(mb, A_TRACK_DUCK, tracks == 0 || app->recording || (app->arrange.selected >= 0 && app->arrange.selected < tracks && app->song.tracks[app->arrange.selected].folder));
     menubar_set_disabled(mb, A_MIDI_OUTPUT, app->recording);
@@ -1011,7 +1006,7 @@ void app_draw(App *app, Fb *fb) {
     else note_value_name(app->snap, snap_label, sizeof snap_label);
     note_value_name(app->quant, quant_label, sizeof quant_label);
     ArrangeView view = {
-        .snap = snap_label, .quant = quant_label, .swing = app->swing,
+        .snap = snap_label, .quant = quant_label,
         .song = &app->song, .title = app->title, .playhead = app->player.playhead,
         .playing = app->player.playing, .armed = app->armed, .recording = app->recording,
         .metronome = app->metronome, .rec_mode = app->rec_mode,
@@ -1168,14 +1163,35 @@ static void play_from(App *app, int tick) {
 
 /* -- choosing outputs and inputs ---------------------------------------------------------------------------------------- */
 
-enum { PICK_NONE = 0, PICK_OUTPUT, PICK_INPUT, PICK_TRACK, PICK_SYNC, PICK_TRACK_IN, PICK_CHANNEL };
+enum { PICK_NONE = 0, PICK_OUTPUT, PICK_INPUT, PICK_TRACK, PICK_SYNC, PICK_TRACK_IN, PICK_CHANNEL, PICK_SWING_GRID };
 
 typedef struct { int track, swing; } SwingEdit;
-static int track_swing_fn(Song *s, const void *arg) {
+static int track_swing_fn(Song *s, const void *arg) {              /* the amount; a track with none of the grid yet swings sixteenths */
     const SwingEdit *e = arg;
-    if (e->track < 0 || e->track >= s->ntracks || s->tracks[e->track].swing == e->swing) return 0;
-    s->tracks[e->track].swing = e->swing;
+    if (e->track < 0 || e->track >= s->ntracks) return 0;
+    Track *t = &s->tracks[e->track];
+    int grid = t->swing_grid == SWING_OFF && e->swing > SWING_MIN ? SWING_16 : t->swing_grid;
+    if (t->swing == e->swing && t->swing_grid == grid) return 0;
+    t->swing = e->swing;
+    t->swing_grid = grid;
     return 1;
+}
+
+static int track_swing_grid_fn(Song *s, const void *arg) {         /* the grid; one chosen for a track that does not swing yet starts at 58 percent */
+    const SwingEdit *e = arg;                                      /* (SwingEdit's second number: the grid here) */
+    if (e->track < 0 || e->track >= s->ntracks) return 0;
+    Track *t = &s->tracks[e->track];
+    int amount = e->swing != SWING_OFF && t->swing <= SWING_MIN ? 58 : t->swing;
+    if (t->swing_grid == e->swing && t->swing == amount) return 0;
+    t->swing_grid = e->swing;
+    t->swing = amount;
+    return 1;
+}
+
+static int commit_swing_fn(Song *s, const void *arg) {
+    const SwingEdit *e = arg;
+    if (e->track < 0 || e->track >= s->ntracks || !swing_active(&s->tracks[e->track])) return 0;
+    return swing_commit(s, e->track) >= 0;                          /* (the track stops swinging even if no note moved: that is a change too) */
 }
 
 typedef struct { int track; DuckSettings duck; } DuckEdit;
@@ -1333,13 +1349,17 @@ static void open_combo(App *app, int kind, int track, Rect field) {
         n = 16;
         for (int i = 0; i < n; i++) { snprintf(label[i], sizeof label[i], "%d", i + 1); labels[i] = label[i]; }
         selected = app->song.tracks[track].channel;
+    } else if (kind == PICK_SWING_GRID) {
+        n = SWING_GRIDS;
+        for (int i = 0; i < n; i++) { snprintf(label[i], sizeof label[i], "%s", i == SWING_OFF ? "No swing" : swing_grid_name(i)); labels[i] = label[i]; }
+        selected = app->song.tracks[track].swing_grid;
     } else {
         n = port_rows(app, kind, track, labels, &selected);
         if (n > 39) n = 39;
     }
     m->n = 0;
     for (int i = 0; i < n; i++) {
-        if (kind != PICK_CHANNEL) snprintf(label[i], sizeof label[i], "%s", labels[i]);
+        if (kind != PICK_CHANNEL && kind != PICK_SWING_GRID) snprintf(label[i], sizeof label[i], "%s", labels[i]);
         menu_add(m, label[i], "", A_COMBO0 + i);
         m->items[m->n - 1].checked = i == selected;
     }
@@ -1352,6 +1372,7 @@ static void open_combo(App *app, int kind, int track, Rect field) {
 static void apply_combo(App *app, int row) {
     if (row < 0 || row >= app->pick_n) return;
     if (app->pick_kind == PICK_CHANNEL) set_track_channel(app, app->pick_track, row);
+    else if (app->pick_kind == PICK_SWING_GRID) edit_map(app, track_swing_grid_fn, &(SwingEdit){app->pick_track, row});
     else if (app->pick_kind == PICK_TRACK_IN) app_set_track_input(app, app->pick_track, app->pick_name[row]);
     else if (app->pick_kind == PICK_TRACK) app_set_track_port(app, app->pick_track, app->pick_name[row]);
 }
@@ -1803,13 +1824,9 @@ static void quantize(App *app, int action) {
             Part *part = &app->song.tracks[targets[i].track].parts[targets[i].part];
             const int *only = targets[i].nnotes > 0 ? targets[i].notes : NULL;
             int n = targets[i].nnotes;
-            /* With Swing on, a note can be moved to its line and back out again: count what really changed, not the moves. */
-            int swing = app->song.tracks[targets[i].track].swing ? app->song.tracks[targets[i].track].swing : app->swing;   /* the track's own, or the menu's */
-            int swung = swing > SWING_MIN && (action == A_OVER_QUANTIZE || action == A_NOTE_ON_QUANTIZE || action == A_ITERATIVE_QUANTIZE);
             int moves_ticks = action == A_OVER_QUANTIZE || action == A_NOTE_ON_QUANTIZE || action == A_ITERATIVE_QUANTIZE;
-            int *before = (swung || moves_ticks) && part->nnotes > 0 ? malloc((size_t)part->nnotes * sizeof *before) : NULL;
+            int *before = moves_ticks && part->nnotes > 0 ? malloc((size_t)part->nnotes * sizeof *before) : NULL;
             if (before) for (int j = 0; j < part->nnotes; j++) before[j] = part->notes[j].tick;
-            int moves = changed;
             switch (action) {
             case A_OVER_QUANTIZE: changed += quantize_over(part, grid, chord, only, n); break;
             case A_NOTE_ON_QUANTIZE: changed += quantize_note_on(part, grid, only, n); break;
@@ -1823,11 +1840,6 @@ static void quantize(App *app, int action) {
                 break;
             }
             default: break;
-            }
-            if (swung) {
-                quantize_swing(part, grid, swing, only, n);                                  /* then every second step later */
-                changed = moves;
-                if (before) for (int j = 0; j < part->nnotes; j++) if (part->notes[j].tick != before[j]) changed++;
             }
             if (before && moves_ticks) {                                                     /* remember where the notes came from */
                 QuantMemory *mem = qmem_of(app, targets[i].track, targets[i].part, 1);
@@ -2143,18 +2155,16 @@ static void repeat_parts(App *app) {
 }
 
 static void edit_quantize(App *app) {
-    char strength[8], dont[8], swing[8];
+    char strength[8], dont[8];
     snprintf(strength, sizeof strength, "%d", app->strength);
     snprintf(dont, sizeof dont, "%d", app->dont_quantize);
-    snprintf(swing, sizeof swing, "%d", app->swing);
     app->editing_tempo = 0;
     app->menubar.open = -1;
     const PromptField fields[] = {
         {"Strength, 0-100 (%):", strength, 3},
         {"Skip notes within (ticks):", dont, 4},
-        {"Swing, 50-74 (66: triplet feel):", swing, 2},
     };
-    if (wm_add(&app->wm, prompt_fields_new(app->canvas_w, app->canvas_h, "Edit Quantize", fields, 3, 1)))
+    if (wm_add(&app->wm, prompt_fields_new(app->canvas_w, app->canvas_h, "Edit Quantize", fields, 2, 1)))
         app->prompt_kind = PK_QUANTIZE;
 }
 
@@ -2255,14 +2265,11 @@ static void apply_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEX
         break;
     }
     case PK_QUANTIZE: {
-        int strength = atoi(text[0]), dont = atoi(text[1]), swing = atoi(text[2]);
+        int strength = atoi(text[0]), dont = atoi(text[1]);
         if (strength < 0) strength = 0;
         if (strength > 100) strength = 100;
         if (dont < 0) dont = 0;
         if (dont > app->song.ppqn * 4) dont = app->song.ppqn * 4;     /* more than a bar means "never quantize" */
-        if (swing < SWING_MIN) swing = SWING_MIN;
-        if (swing > SWING_MAX) swing = SWING_MAX;
-        app->swing = swing;
         app->strength = strength;                                    /* settings, not song data: no undo step */
         app->dont_quantize = dont;
         break;
@@ -3449,7 +3456,7 @@ void app_action(App *app, int action) {
             char initial[8];
             snprintf(initial, sizeof initial, "%d", app->song.tracks[app->arrange.selected].swing);
             app->prompt_track = app->arrange.selected;
-            ask_text(app, PK_TRACK_SWING, "Track Swing", "Swing, 50-74 (0: as in the Quantize menu):", initial, 2, 1);
+            ask_text(app, PK_TRACK_SWING, "Track Swing", "Swing amount, 50-74 (0: straight):", initial, 2, 1);
         }
         break;
     case A_TRACK_DELAY:
@@ -3467,6 +3474,9 @@ void app_action(App *app, int action) {
             app->prompt_track = app->arrange.selected;
             wm_add(&app->wm, duckdialog_new(app->canvas_w, app->canvas_h, &app->song, app->arrange.selected));
         }
+        break;
+    case A_COMMIT_SWING:                                          /* write the selected track's swing into its notes: one undo step */
+        if (app->arrange.selected >= 0 && app->arrange.selected < app->song.ntracks && !app->recording) edit_map(app, commit_swing_fn, &(SwingEdit){app->arrange.selected, 0});
         break;
     case A_TRACK_OUTPUT: if (app->arrange.selected >= 0 && app->arrange.selected < app->song.ntracks) open_picker(app, PICK_TRACK, app->arrange.selected); break;
     case A_NEW_PART: new_part(app); break;
@@ -3529,7 +3539,6 @@ void app_action(App *app, int action) {
             int i = action - A_RECENT0;
             if (i < app->prefs.nrecent) request(app, THEN_OPEN, app->prefs.recent[i]);
         } else if (action >= A_SNAP_DIV0 && action < A_SNAP_DIV0 + NOTE_VALUE_COUNT) { app->snap.division = NOTE_DIVISIONS[action - A_SNAP_DIV0]; app->snap_auto = 0; }
-        else if (action >= A_SWING0 && action < A_SWING0 + SWING_PRESET_COUNT) app->swing = SWING_PRESETS[action - A_SWING0];
         else if (action >= A_QUANT_DIV0 && action < A_QUANT_DIV0 + NOTE_VALUE_COUNT) app->quant.division = NOTE_DIVISIONS[action - A_QUANT_DIV0];
         else if (action >= A_COMBO0 && action <= A_COMBO_LAST) apply_combo(app, action - A_COMBO0);
         else if (action >= A_LIST_SHOW0 && action <= A_LIST_SHOW_LAST) listedit_toggle_kind(wm_find(&app->wm, PANEL_LIST), 1 << (action - A_LIST_SHOW0));
@@ -3585,6 +3594,7 @@ static void handle_mouse_down(App *app, int x, int y) {
         case PANE_INPUT: open_combo(app, PICK_TRACK_IN, t, app->arrange.pane_field[PANE_INPUT]); break;
         case PANE_OUTPUT: open_combo(app, PICK_TRACK, t, app->arrange.pane_field[PANE_OUTPUT]); break;
         case PANE_CHANNEL: open_combo(app, PICK_CHANNEL, t, app->arrange.pane_field[PANE_CHANNEL]); break;
+        case PANE_SWING_GRID: open_combo(app, PICK_SWING_GRID, t, app->arrange.pane_field[PANE_SWING_GRID]); break;
         case PANE_SWING: app_action(app, A_TRACK_SWING); break;
         case PANE_DELAY: app_action(app, A_TRACK_DELAY); break;
         case PANE_DUCK: app_action(app, A_TRACK_DUCK); break;

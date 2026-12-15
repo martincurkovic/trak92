@@ -363,7 +363,7 @@ the schedule, loops and mutes are untouched; what a muted track had waiting is d
 song waits for it). The song position is a clock that starts the slowest latency *after* the first message, so what is heard lines up
 with the position and with what is recorded against it; the MIDI click is held by that much too (it is on the default output, which has no
 latency of its own to make up). The app hands the numbers to the player before each play (`build_latencies`). Swing is per track in the
-same way (`Track.swing`, with the Quantize menu's as the default).
+same way (`Track.swing` and `Track.swing_grid`; see below).
 
 **Pop-up menus** are the ordinary menus opened from somewhere other than their title: `menubar_popup` sets an anchor, and the dropdown drawn from it
 slides back inside the window at its right and bottom edges. The record mode has no menu of its own in the bar, so its three actions live in a
@@ -439,4 +439,11 @@ appended to the track's TINF (after the output name; 0 is "the Quantize menu's",
   ducked (`Player.ducked`) so a stop, or a resync that no longer ducks one, sends the level back (`duck_restore`). Measured here: four ducked pads at
   1/16 sent 296 messages in two seconds and moved the worst note timing over a virtual port from about 0.3 ms to 0.8-1.7 ms (the loopback test in
   `test_midiout`); a 4-minute song with four 1/16 ducks takes about 27 ms to build against 8 ms without, which a live edit pays while the dispatcher waits.
+- **Swing is a warp of time applied when the schedule is built (`core/swing.c`), not an edit of notes.** `song_events_tagged` maps each event of a swinging
+  track through `swing_warp` (before the duck is made, so a duck follows what is heard), and the stored notes never move, so every editor stays on the
+  straight grid. The warp stretches the first step of each pair of grid steps and shrinks the second, so it is continuous and monotone: a note between
+  lines, a note's end, a controller, all move consistently, and note-offs cannot overtake their note-ons (ties keep their original order). Pairs start
+  at the bar line; an odd last step is left alone. It replaced quantize-time swing (`quantize_swing`, `app->swing`, the Quantize menu entries), so there
+  is one place swing lives and no way to swing twice. Commit Swing (`swing_commit`) flattens the track's parts and applies the same warp to the notes
+  (start and end separately) and events once. Old files: a `.mtk` with a swing above 50 and no grid byte swings sixteenths.
 

@@ -45,7 +45,6 @@ typedef struct {
     const char *time_text;  /* the SMPTE readout for the song position ("00:00:01:12"), or NULL */
     int midi_in_lit, midi_out_lit;   /* the lamps at the left of the transport bar */
     const char *snap, *quant;   /* "1/16", "1/8T": shown in the info strip */
-    int swing;                  /* Quantize's swing, 50 (straight) to 74: shown after Quantize when it is on */
     struct Tips *tips;      /* where to register hover help, or NULL */
     const int *cue;         /* cue points in ticks, -1 where unset (CUE_POINTS of them), or NULL */
     int ncue;
@@ -82,7 +81,7 @@ typedef struct { ArrangeEventKind kind; int index; int part; int tick, tick2; } 
 /* The Track Info pane: the settings of the selected track, in a column at the left of the Arrange window (Cubase's Trackinfo). */
 #define PANE_W 140
 #define PANE_TAB_W 15
-enum { PANE_NAME, PANE_INPUT, PANE_OUTPUT, PANE_CHANNEL, PANE_SWING, PANE_DELAY, PANE_DUCK, PANE_TOGGLE, PANE_FIELDS };
+enum { PANE_NAME, PANE_INPUT, PANE_OUTPUT, PANE_CHANNEL, PANE_SWING_GRID, PANE_SWING, PANE_DELAY, PANE_DUCK, PANE_TOGGLE, PANE_FIELDS };
 
 #define TEMPO_LANE_H 58
 
