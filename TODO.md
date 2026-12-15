@@ -243,7 +243,7 @@ the Logical Editor and the MIDI Mixer (sections below), and the non-code decisio
 - [x] **Remappable keyboard shortcuts**: Options > Keyboard Shortcuts... (a drop-down of Miditrak, Cubase 1.x / 2.x, Ableton style and Logic style, then your own custom sets). Custom sets can be renamed and deleted. Still to do: shortcuts for more commands (folder in / out, the Key Edit tools), importing and exporting a set as a file.
 - [x] **A macOS app bundle**: `make app` (universal arm64 + x86_64, macOS 10.13+ on Intel and 11+ on Apple Silicon, official SDL2
   inside, ad hoc signed, temporary icon; the older CoreMIDI calls are used where the newer ones do not exist). Still to do: a real
-  icon (drop a 1024x1024 `tools/icon.png`), a Developer ID signature and notarisation, a `.dmg`; trying it on a real 10.13-10.15 Mac.
+  icon (drop a 1024x1024 `tools/icon.png`), a Developer ID signature and notarisation (`make dmg` makes an unsigned `.dmg` of the app); trying it on a real 10.13-10.15 Mac.
 
 ## Out of scope
 

@@ -34,6 +34,8 @@ Needs SDL2 (`brew install sdl2`) and the Xcode command-line tools.
     make app                                 build/Miditrak.app: a double-clickable universal bundle (arm64 + x86_64,
                                               macOS 10.13+ on Intel, 11+ on Apple Silicon) with the official
                                               SDL2 inside it; fetches SDL on first use
+    make dmg                                 build/Miditrak-<version>.dmg: that app and a link to /Applications in a
+                                              disk image (not signed or notarised)
 
 By default the app offers a virtual MIDI output called "Miditrak" (point a
 synth at it) and a virtual input called "Miditrak in". Do not route the

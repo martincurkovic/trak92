@@ -314,7 +314,7 @@ built for the newest macOS, so it could not be used for a portable bundle. The s
 `org.miditrak.Miditrak`, document types for .mtk and .mid, which reach the app as SDL drop-file events), makes an `.icns` from
 `tools/icon.png` (a temporary one drawn by `tools/gen_icon.py` while there is none) and signs it ad hoc, which runs on the machine that
 built it. Not done: a Developer ID signature with the hardened runtime and notarisation (`xcrun notarytool`), which handing it to
-anyone else needs; a real icon; a `.dmg`. `CFBundleVersion` is the git description, the version string comes from `VERSION=`.
+anyone else needs; a real icon (`make dmg`, `tools/make_dmg.sh`, makes `build/Miditrak-<version>.dmg` from the app with a link to /Applications, unsigned). `CFBundleVersion` is the git description, the version string comes from `VERSION=`.
 
 **Old macOS (10.13 to 10.15).** CoreMIDI's protocol API (`MIDISourceCreateWithProtocol`, event lists, `MIDIInputPortCreateWithProtocol`)
 is macOS 11 and later, so `midiout_macos.c` and `midiin_macos.c` pick at run time with `__builtin_available(macOS 11.0, *)` and fall

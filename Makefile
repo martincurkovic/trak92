@@ -133,6 +133,10 @@ app:
 	$(MAKE) UNIVERSAL=1 build/universal/miditrak
 	tools/make_app.sh
 
+# A disk image of it, build/Miditrak-<version>.dmg (make app first).
+dmg:
+	tools/make_dmg.sh
+
 clean:
 	rm -rf $(BUILD)
 
