@@ -266,6 +266,27 @@ static void drag_move(App *app, KeyEdit *k, int x, int y) {
         if (!app_push_undo(app)) return;
         k->drag_pushed = 1;
         part = part_of(app, k);
+        if (app->mods & MOD_ALT) {
+            /* Option: drag a copy. The originals stay where they were; copies of them are added and the rest of the drag moves those. */
+            Note *grown = realloc(k->orig, (size_t)(k->norig + k->ndrag) * sizeof *grown);
+            if (!grown) { app_drop_undo(app); end_drag(k); return; }
+            k->orig = grown;
+            int grab_copy = k->norig, ok = 1;
+            for (int i = 0; i < k->ndrag && ok; i++) {
+                if (k->drag_idx[i] == k->grab_note) grab_copy = k->norig + i;
+                ok = part_add_note(part, k->orig[k->drag_idx[i]]);
+            }
+            if (!ok) { app_drop_undo(app); end_drag(k); return; }
+            clear_selection(k);
+            for (int i = 0; i < k->ndrag; i++) {
+                k->orig[k->norig + i] = k->orig[k->drag_idx[i]];
+                k->drag_idx[i] = k->norig + i;
+                set_selected(k, k->drag_idx[i], 1);
+            }
+            k->selected = grab_copy;
+            k->grab_note = grab_copy;
+            k->norig += k->ndrag;
+        }
     }
     for (int i = 0; i < k->ndrag; i++) {
         const Note *o = &k->orig[k->drag_idx[i]];

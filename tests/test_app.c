@@ -1635,6 +1635,30 @@ static __attribute__((noinline)) void test_key_edit(void) {
     app_mouse_up(&app, gx, gy);
     CHECK(app.history.npast == depth);
 
+    /* Option+drag copies: the original stays, a copy goes where the drag ends, the copy is what is selected, and it is one undo step */
+    {
+        int count = part->nnotes, orig_tick = part->notes[0].tick;
+        app.mods = MOD_ALT;
+        app_mouse_down(&app, gx, gy);
+        app_mouse_move(&app, gx + 60, gy);
+        app_mouse_move(&app, gx + 240, gy - 2 * KEY_ROW_H);
+        app_mouse_up(&app, gx + 240, gy - 2 * KEY_ROW_H);
+        app.mods = 0;
+        part = &app.song.tracks[0].parts[0];
+        CHECK(part->nnotes == count + 1 && app.history.npast == depth + 1);
+        CHECK(part->notes[0].tick == orig_tick && part->notes[0].pitch == start_pitch);
+        CHECK(part->notes[count].pitch == start_pitch + 2 && part->notes[count].tick > orig_tick && part->notes[count].length == part->notes[0].length);
+        CHECK(k->selected == count && keyedit_selection(p, part, (int[8]){0}, 8) == 1);
+        app_key(&app, SDLK_z, MOD_CMD);
+        part = &app.song.tracks[0].parts[0];
+        CHECK(part->nnotes == count && part->notes[0].tick == orig_tick);
+        app.mods = MOD_ALT;                                           /* Option and a click that moves nothing copies nothing */
+        app_mouse_down(&app, gx, gy);
+        app_mouse_up(&app, gx, gy);
+        app.mods = 0;
+        CHECK(app.song.tracks[0].parts[0].nnotes == count && app.history.npast == depth);
+    }
+
     /* keys the editor does not use fall through to the app: Space still plays */
     app_key(&app, SDLK_SPACE, 0);
     CHECK(app.player.playing);

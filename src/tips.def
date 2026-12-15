@@ -69,7 +69,7 @@ TIP(TIP_KEY_LENGTH,     "Length of the selected notes, in ticks\nClick, type a n
 TIP(TIP_KEY_PITCH,      "Pitch of the selected note, 0-127\nClick, type a number and press Return")
 TIP(TIP_KEY_VELOCITY,   "Velocity of the selected notes, 1-127\nClick, type a number and press Return")
 TIP(TIP_KEY_NEWVEL,     "Velocity of the notes you draw next, 1-127\nClick, type a number and press Return")
-TIP(TIP_KEY_GRID,       "Double-click to draw a note, or on a note to delete it\nDrag for a rubber band; drag a note, or an end, to change it")
+TIP(TIP_KEY_GRID,       "Double-click to draw a note, or on a note to delete it\nDrag a note to move it (Option: copy), an end to resize")
 TIP(TIP_KEY_RULER,      "Time ruler: song bars and beats. Repeat sign: a loop\nDrag the flags to move the region's start or end")
 TIP(TIP_KEY_KEYBOARD,   "Keyboard: the pitch of each row\nClick or slide over the keys to hear them")
 TIP(TIP_KEY_LANE,       "Click the name to choose what it shows\nDrag a bar; Alt pencils, Alt+Shift slopes, Delete removes")

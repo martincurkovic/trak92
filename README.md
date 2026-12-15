@@ -491,7 +491,7 @@ plays).
   on its body or either end, to delete it.
 - Click a note to select it; Shift-click adds or removes one; Cmd+A selects them all and Esc clears.
 - Drag a note to move it, snapped to the Snap value. Everything selected moves together by the same amount
-  and stops at the edges (tick 0, pitch 0 and 127). Drag either end of a note to change its length (the pointer becomes the trim cursor there): the right end moves the end,
+  and stops at the edges (tick 0, pitch 0 and 127). Hold Option while you start moving them to drag copies instead: the originals stay, the copies are what is selected afterwards, and it is one undo step. Drag either end of a note to change its length (the pointer becomes the trim cursor there): the right end moves the end,
   the left end moves the start with the end staying put. With several selected they all change by the same amount. Each is
   one undo step.
 - Click a piano key, or slide over the keys, to hear it for as long as the button is held (on the channel the part's notes use;
