@@ -4265,6 +4265,18 @@ static __attribute__((noinline)) void test_track_info(void) {
     click_abs(&app, app.arrange.pane_field[PANE_DELAY]);
     CHECK(wm_modal(&app.wm));
     app_key(&app, SDLK_ESCAPE, 0);
+    click_abs(&app, app.arrange.pane_field[PANE_DUCK]);                    /* the duck row opens Track Duck */
+    CHECK(wm_find(&app.wm, PANEL_DUCK) != NULL && wm_modal(&app.wm));
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(wm_find(&app.wm, PANEL_DUCK) == NULL);
+    {                                                                      /* it fits in the pane of the smallest window that shows it */
+        Fb small = {0};
+        CHECK(fb_resize(&small, 720, 400));                                /* (below this width the pane folds itself away) */
+        app_draw(&app, &small);
+        CHECK(app.arrange.pane_field[PANE_DUCK].w > 0 && rect_bottom(app.arrange.pane_field[PANE_DUCK]) <= rect_bottom(app.arrange.pane));
+        fb_free(&small);
+        app_draw(&app, &fb);
+    }
     click_abs(&app, app.arrange.pane_field[PANE_NAME]);
     CHECK(wm_modal(&app.wm));
     app_key(&app, SDLK_ESCAPE, 0);

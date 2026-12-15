@@ -2,6 +2,7 @@
 
 #include "chrome.h"
 #include "core/bars.h"
+#include "core/duck.h"
 #include "core/scheduler.h"      /* clock_now, for double-click timing */
 #include "tip_text.h"
 
@@ -779,6 +780,14 @@ static void draw_pane(Arrange *a, const ArrangeView *v, Fb *fb, Rect r, int coll
     p_text(p, x, y + 3, "Delay", BLACK, 1);
     pane_box(p, rect_make(bx, y, 56, 17), text, PANE_DELAY, a, 0);
     pen_tip(p, rect_make(x, y, lw + 56, 17), tip_text(TIP_PANE_DELAY));
+    y += 17 + 5;
+    const DuckSettings *dk = &t->duck;                                         /* the duck: what it follows, and how far it dips */
+    if (dk->source == DUCK_GRID && dk->grid >= 0 && dk->grid < DUCK_GRIDS) snprintf(text, sizeof text, "%d%%  %s", dk->amount, duck_grid_name(dk->grid));
+    else if (dk->source == DUCK_TRACK && dk->track >= 0 && dk->track < song->ntracks) snprintf(text, sizeof text, "%d%% < %s", dk->amount, song->tracks[dk->track].name);
+    else snprintf(text, sizeof text, "Off");
+    p_text(p, x, y + 3, "Duck", BLACK, 1);
+    pane_box(p, rect_make(bx, y, fw - lw, 17), text, PANE_DUCK, a, 0);
+    pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_DUCK));
 }
 
 void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mouse_x) {

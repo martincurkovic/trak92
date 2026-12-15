@@ -964,7 +964,7 @@ static void sync_menus(App *app) {
     menubar_set_disabled(mb, A_TRACK_OUTPUT, tracks == 0 || app->recording);
     menubar_set_disabled(mb, A_TRACK_SWING, tracks == 0 || app->recording);
     menubar_set_disabled(mb, A_TRACK_DELAY, tracks == 0 || app->recording);
-    menubar_set_disabled(mb, A_TRACK_DUCK, tracks < 2 || app->recording || (app->arrange.selected >= 0 && app->arrange.selected < tracks && app->song.tracks[app->arrange.selected].folder));
+    menubar_set_disabled(mb, A_TRACK_DUCK, tracks == 0 || app->recording || (app->arrange.selected >= 0 && app->arrange.selected < tracks && app->song.tracks[app->arrange.selected].folder));
     menubar_set_disabled(mb, A_MIDI_OUTPUT, app->recording);
     menubar_set_disabled(mb, A_MIDI_INPUT, app->recording);
     menubar_set_disabled(mb, A_TRACK_UP, tracks == 0 || sel <= 0);
@@ -3587,6 +3587,7 @@ static void handle_mouse_down(App *app, int x, int y) {
         case PANE_CHANNEL: open_combo(app, PICK_CHANNEL, t, app->arrange.pane_field[PANE_CHANNEL]); break;
         case PANE_SWING: app_action(app, A_TRACK_SWING); break;
         case PANE_DELAY: app_action(app, A_TRACK_DELAY); break;
+        case PANE_DUCK: app_action(app, A_TRACK_DUCK); break;
         default: break;
         }
         break;

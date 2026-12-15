@@ -150,8 +150,8 @@ work, the other letters do nothing (so Q does not quantize), and Esc or the menu
 info strip shows `Keys C4 v100` while it is on.
 
 **Track Info.** At the left of the Arrange window is a column of settings for the selected track, as in Cubase's Trackinfo: its **name**, the MIDI
-**input** it records from, the **output** it plays to, its **channel**, its own **swing** and its **delay** (how late its gear sounds, 0-500 ms;
-the other tracks are held back to match). Click a field to change it: the name, swing and delay ask for a value; the input, output and channel are drop-down lists (the
+**input** it records from, the **output** it plays to, its **channel**, its own **swing**, its **delay** (how late its gear sounds, 0-500 ms;
+the other tracks are held back to match) and its **duck** (Track Duck, below). Click a field to change it: the name, swing and delay ask for a value, and the duck opens its dialog; the input, output and channel are drop-down lists (the
 input and output list what the system has; Default is the one chosen in the MIDI menu; the current one is ticked). Each change is one undo step and, while the song
 plays, carries on into it. The small button at the top right of the column folds it away to a thin tab (the tab brings it back, as does
 View > Track Info; it is remembered, and it folds itself away in a window too narrow to spare it). A track with an input of its own records
@@ -437,7 +437,10 @@ none of them needs a trip to the menu bar. Quantize's swing shows after it (`Swi
 Iterative Quantize also push every second step of the Quantize value later: the notes on the 2nd, 4th... lines of the grid move
 to Swing % of the way through their pair of steps, so 50 is straight and 66 is a triplet feel (1/8 Quantize, 66 %, gives the
 classic shuffle). It edits the notes (it is part of the same undo step, and quantizing again does not push them further), is not
-saved in the song, and does nothing to notes that did not land exactly on an odd line. **Structure > Track Delay...** sets, for the selected track, how many milliseconds (0-500) its gear takes to sound: a synth or interface that
+saved in the song, and does nothing to notes that did not land exactly on an odd line. Its grid is the **Quantize** value (the Quantize menu, with Triplet and Dotted), not
+the Snap value, and not a fixed sixteenth.
+
+**Structure > Track Delay...** sets, for the selected track, how many milliseconds (0-500) its gear takes to sound: a synth or interface that
 sounds late. The track with the slowest gear is sent on time and the others are held back to match, so everything is heard together, and
 the song position (the playhead, the metronome's MIDI click, and what you record against it) runs that long after the first message, so
 what you hear lines up with it. It is saved with the song and undoable, and shows in the track's tooltip. 0 for all of them is no change.
