@@ -546,4 +546,6 @@ appended to the track's TINF (after the output name; 0 is "the Quantize menu's",
   blocks, from `audio_frame_at_tick(from)` to the end of the last region or `audio_frame_at_tick(to)`, writing through `WavWriter` (24-bit, which clamps) and counting the samples that were past full scale and the pre-clip peak. A stretch with no region in it, a file that
   cannot be made and a cancelled run (the callback may return 0) all remove the file. The app runs it on the UI thread, at the engine's rate (44100 with none): a song takes seconds, and a progress dialog is a later nicety. Action numbers are the menu's identity:
   `A_SNAP_OFF` had been given 110, which is `A_QUANT_DIV0` (it was moved to 136; a test now keeps the two apart). `FILE_FIXED` counts the File menu's fixed items.
+- **Export gain and clipping choices.** `audio_export` takes a `gain` and a NULL path measures (peak, clipped samples at that gain, frames) without writing. The app measures first; with `prefs.export_normalise` it exports at `0.9999 / peak` (a hair under full scale so that rounding to
+  24 bits cannot cut), else at 1.0 if the peak is within full scale, else asks (`ASK_EXPORT_CLIP`: Stop, Clip, Normalise, the path, the locator flag and the peak kept in `App.export_*` until the answer). A silent mix has peak 0 and is exported as it is.
 

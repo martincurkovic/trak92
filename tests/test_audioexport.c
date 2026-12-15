@@ -51,7 +51,7 @@ int main(void) {
     AudioExportResult r;
 
     /* the whole song: to the end of the last region (1.5 s) */
-    CHECK(audio_export(&s, af, RATE, 0, 0, path, &r, &err, NULL, NULL) && r.regions == 2 && r.frames == (int64_t)(1.5 * RATE) && r.clipped == 0);
+    CHECK(audio_export(&s, af, RATE, 0, 0, 1.0, path, &r, &err, NULL, NULL) && r.regions == 2 && r.frames == (int64_t)(1.5 * RATE) && r.clipped == 0);
     CHECK(near_f(r.peak, 0.5 + 0.25, 1e-5));                                          /* the loudest: 0.25 (hard-left mono) + 0.5 left of B, where they overlap */
     Wav *w = wav_open(path, NULL);
     CHECK(w && wav_channels(w) == 2 && wav_rate(w) == RATE && wav_frames(w) == r.frames);
@@ -67,53 +67,76 @@ int main(void) {
     }
 
     /* a stretch: from tick 240 (a quarter of a second) to 720 (three quarters): half a second, and what is there at the start is what was at that point of the song */
-    CHECK(audio_export(&s, af, RATE, 240, 720, path, &r, &err, NULL, NULL) && r.frames == RATE / 2);
+    CHECK(audio_export(&s, af, RATE, 240, 720, 1.0, path, &r, &err, NULL, NULL) && r.frames == RATE / 2);
     w = wav_open(path, NULL);
     if (w) { float f[2]; wav_read(w, 0, 1, f); CHECK(near_f(f[0], 0.25, 2e-7) && near_f(f[1], 0.0, 2e-7)); wav_read(w, RATE / 2 - 1, 1, f); CHECK(near_f(f[0], 0.75, 2e-7)); wav_close(w); }
 
     /* what is not heard is not in it: a muted track, a soloed other one, no output */
     ta->mute = 1;
-    CHECK(audio_export(&s, af, RATE, 0, 0, path, &r, &err, NULL, NULL) && r.regions == 1 && near_f(r.peak, 0.5, 1e-5) && r.frames == (int64_t)(1.5 * RATE));
+    CHECK(audio_export(&s, af, RATE, 0, 0, 1.0, path, &r, &err, NULL, NULL) && r.regions == 1 && near_f(r.peak, 0.5, 1e-5) && r.frames == (int64_t)(1.5 * RATE));
     ta->mute = 0;
     tb->solo = 1;
-    CHECK(audio_export(&s, af, RATE, 0, 0, path, &r, &err, NULL, NULL) && r.regions == 1);
+    CHECK(audio_export(&s, af, RATE, 0, 0, 1.0, path, &r, &err, NULL, NULL) && r.regions == 1);
     tb->solo = 0;
     snprintf(tb->port, NAME_MAX_LEN, "%s", PORT_NONE);
-    CHECK(audio_export(&s, af, RATE, 0, 0, path, &r, &err, NULL, NULL) && r.regions == 1);
+    CHECK(audio_export(&s, af, RATE, 0, 0, 1.0, path, &r, &err, NULL, NULL) && r.regions == 1);
     tb->port[0] = 0;
 
     /* a different rate: the same song, the same length in time */
-    CHECK(audio_export(&s, af, 48000, 0, 0, path, &r, &err, NULL, NULL) && r.frames == (int64_t)(1.5 * 48000));
+    CHECK(audio_export(&s, af, 48000, 0, 0, 1.0, path, &r, &err, NULL, NULL) && r.frames == (int64_t)(1.5 * 48000));
     w = wav_open(path, NULL);
     CHECK(w && wav_rate(w) == 48000);
     if (w) wav_close(w);
 
     /* too loud: cut to full scale, and counted */
     ta->volume = 60; tb->volume = 60;                                                /* +6 dB: B's 0.5 becomes about 1.0, with A's 0.25 on top at 0.5 */
-    CHECK(audio_export(&s, af, RATE, 0, 0, path, &r, &err, NULL, NULL) && r.clipped > 10000 && r.peak > 1.4f);
+    CHECK(audio_export(&s, af, RATE, 0, 0, 1.0, path, &r, &err, NULL, NULL) && r.clipped > 10000 && r.peak > 1.4f);
     w = wav_open(path, NULL);
     if (w) { float f[2]; wav_read(w, RATE * 3 / 4, 1, f); CHECK(near_f(f[0], 1.0, 2e-7)); wav_close(w); }
     ta->volume = 0; tb->volume = 0;
 
+    /* measuring writes nothing: the peak and length it would have, and with a gain, what that gain makes of them (normalising is that measure, then 0.9999 / peak) */
+    remove(path);
+    CHECK(audio_export(&s, af, RATE, 0, 0, 1.0, NULL, &r, &err, NULL, NULL) && near_f(r.peak, 0.75, 1e-5) && r.frames == (int64_t)(1.5 * RATE) && r.clipped == 0);
+    FILE *none = fopen(path, "rb");
+    CHECK(none == NULL);
+    if (none) fclose(none);
+    double peak = r.peak;
+    CHECK(audio_export(&s, af, RATE, 0, 0, 0.5, NULL, &r, &err, NULL, NULL) && near_f(r.peak, 0.375, 1e-5));
+    CHECK(audio_export(&s, af, RATE, 0, 0, 0.9999 / peak, path, &r, &err, NULL, NULL) && near_f(r.peak, 0.9999, 1e-5) && r.clipped == 0);        /* normalised: the loudest sample is just under full scale */
+    w = wav_open(path, NULL);
+    if (w) {
+        float f[2];
+        double top = 0;
+        for (int i = 0; i < (int)wav_frames(w); i += 997) { wav_read(w, i, 1, f); if (fabs(f[0]) > top) top = fabs(f[0]); if (fabs(f[1]) > top) top = fabs(f[1]); }
+        CHECK(top > 0.99 && top < 1.0);
+        wav_close(w);
+    }
+    ta->volume = 60; tb->volume = 60;                                                /* a mix that was over: normalised down to the same */
+    CHECK(audio_export(&s, af, RATE, 0, 0, 1.0, NULL, &r, &err, NULL, NULL) && r.peak > 1.4f && r.clipped > 0);
+    double loud = r.peak;
+    CHECK(audio_export(&s, af, RATE, 0, 0, 0.9999 / loud, path, &r, &err, NULL, NULL) && r.clipped == 0 && near_f(r.peak, 0.9999, 1e-5));
+    ta->volume = 0; tb->volume = 0;
+
     /* nothing to export, a file that cannot be made, a missing file, and cancelling: told, and no file left */
     remove(path);
-    CHECK(audio_export(&s, af, RATE, 2000, 3000, path, &r, &err, NULL, NULL) == 0 && err != NULL);       /* a stretch with nothing in it */
+    CHECK(audio_export(&s, af, RATE, 2000, 3000, 1.0, path, &r, &err, NULL, NULL) == 0 && err != NULL);       /* a stretch with nothing in it */
     FILE *f = fopen(path, "rb");
     CHECK(f == NULL);
     if (f) fclose(f);
     err = NULL;
-    CHECK(audio_export(&s, af, RATE, 0, 0, "/no/such/folder/mix.wav", &r, &err, NULL, NULL) == 0 && err != NULL);
+    CHECK(audio_export(&s, af, RATE, 0, 0, 1.0, "/no/such/folder/mix.wav", &r, &err, NULL, NULL) == 0 && err != NULL);
     snprintf(ta->parts[0].file, sizeof ta->parts[0].file, "Audio/not-there.wav");
-    CHECK(audio_export(&s, af, RATE, 0, 0, path, &r, &err, NULL, NULL) && r.regions == 1);               /* the missing one is left out, as in playback */
+    CHECK(audio_export(&s, af, RATE, 0, 0, 1.0, path, &r, &err, NULL, NULL) && r.regions == 1);               /* the missing one is left out, as in playback */
     snprintf(ta->parts[0].file, sizeof ta->parts[0].file, "%s", a);
-    CHECK(audio_export(&s, af, RATE, 0, 0, path, &r, &err, NULL, NULL));
+    CHECK(audio_export(&s, af, RATE, 0, 0, 1.0, path, &r, &err, NULL, NULL));
     remove(path);
     calls = 0;
-    CHECK(audio_export(&s, af, RATE, 0, 0, path, &r, &err, stop_after, NULL) == 0 && calls >= 1 && strcmp(err, "cancelled") == 0);
+    CHECK(audio_export(&s, af, RATE, 0, 0, 1.0, path, &r, &err, stop_after, NULL) == 0 && calls >= 1 && strcmp(err, "cancelled") == 0);
     f = fopen(path, "rb");
     CHECK(f == NULL);
     if (f) fclose(f);
-    CHECK(audio_export(&s, af, RATE, 0, 0, path, NULL, NULL, NULL, NULL));                                 /* the optional arguments may all be NULL */
+    CHECK(audio_export(&s, af, RATE, 0, 0, 1.0, path, NULL, NULL, NULL, NULL));                                 /* the optional arguments may all be NULL */
     remove(path);
     song_free(&s);
     af_free(af);

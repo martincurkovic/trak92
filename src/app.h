@@ -86,7 +86,7 @@ enum { A_LANE_VELOCITY = 300, A_LANE_BEND, A_LANE_PRESSURE, A_LANE_CC0, A_LANE_C
 enum { A_ABOUT = 260, A_MIDI_OUTPUT, A_MIDI_INPUT, A_TRACK_OUTPUT, A_TRACK_SWING, A_TRACK_DELAY, A_ZOOM_FIT, A_CLOCK_OUT, A_SYNC_CLOCK, A_SYNC_INPUT, A_TRACK_INFO, A_TRACK_INPUT, A_TEMPO_LANE, A_NEW_FOLDER, A_TRACK_INDENT, A_TRACK_OUTDENT, A_UNGROUP_FOLDER };
 
 /* Commands that the keyboard shortcuts (keymap.c) can reach: the transport, and the dialog that sets them. */
-enum { A_PLAY_STOP = 360, A_PLAY, A_STOP, A_REWIND, A_MUTE_TRACK, A_KEYS_DIALOG, A_TRACK_DUCK, A_COMMIT_SWING, A_IMPORT_AUDIO };
+enum { A_PLAY_STOP = 360, A_PLAY, A_STOP, A_REWIND, A_MUTE_TRACK, A_KEYS_DIALOG, A_TRACK_DUCK, A_COMMIT_SWING, A_IMPORT_AUDIO, A_EXPORT_NORMALISE };
 
 /* The drop-down lists of the Track Info pane: A_COMBO0 + the row chosen (see open_combo). */
 enum { A_COMBO0 = 400, A_COMBO_LAST = A_COMBO0 + 38 };
@@ -200,6 +200,9 @@ typedef struct App {
     int ask;                    /* which question the alert on screen is asking (ASK_*) */
     int then;                   /* what to do once that is settled: new, open or quit (THEN_*) */
     int file_mode;              /* FILE_OPEN or FILE_SAVE, for the dialog on screen */
+    char export_path[1024];      /* an audio export waiting for the answer to "the mix is too loud": where it goes, whether between the locators, and how loud it is */
+    int export_locators;
+    double export_peak;
     int told_midi_export;        /* the note that an audio export has no MIDI in it was shown this session */
     int exporting;              /* the Export dialog on screen is for a MIDI file (EXPORT_FORMAT1 or EXPORT_FORMAT0) or the audio mix (EXPORT_WAV, EXPORT_WAV_LOCATORS); a copy, not the document */
     int merging;                /* the Open dialog on screen is for Merge File: add its tracks, do not replace */

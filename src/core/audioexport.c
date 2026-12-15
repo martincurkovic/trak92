@@ -10,7 +10,7 @@
 
 #define BLOCK 4096
 
-int audio_export(const Song *song, AudioFiles *files, int rate, int from_tick, int to_tick, const char *path, AudioExportResult *result, const char **err,
+int audio_export(const Song *song, AudioFiles *files, int rate, int from_tick, int to_tick, double gain, const char *path, AudioExportResult *result, const char **err,
                  int (*progress)(void *ud, double fraction), void *ud) {
     const char *dummy;
     if (!err) err = &dummy;
@@ -30,16 +30,17 @@ int audio_export(const Song *song, AudioFiles *files, int rate, int from_tick, i
         }
     if (regions == 0 || to <= from) { audioplan_free(plan); *err = "there is no audio to export (no audio region is heard in that stretch)"; return 0; }
 
-    WavWriter *w = wavw_open(path, 2, rate, err);
+    WavWriter *w = path ? wavw_open(path, 2, rate, err) : NULL;
     float *out = malloc((size_t)BLOCK * 2 * sizeof *out);
-    if (!w || !out) {
+    if ((path && !w) || !out) {
         if (w) { wavw_close(w); remove(path); }
         free(out);
         audioplan_free(plan);
-        if (!w) return 0;
+        if (path && !w) return 0;
         *err = "out of memory";
         return 0;
     }
+    float g = (float)gain;
     AudioExportResult r = none;
     r.regions = regions;
     int ok = 1, cancelled = 0;
@@ -48,20 +49,21 @@ int audio_export(const Song *song, AudioFiles *files, int rate, int from_tick, i
         for (int i = 0; i < n * 2; i++) out[i] = 0.0f;
         mix_tracks(tracks, ntracks, rate, at, n, out);
         for (int i = 0; i < n * 2; i++) {
+            out[i] *= g;
             float a = fabsf(out[i]);
             if (a > r.peak) r.peak = a;
             if (a > 1.0f) r.clipped++;
         }
-        ok = wavw_write(w, out, n);
-        if (!ok) *err = "the file could not be written (is the disk full?)";
+        if (w) { ok = wavw_write(w, out, n); if (!ok) *err = "the file could not be written (is the disk full?)"; }
+        else r.frames += n;
         if (ok && progress && !progress(ud, (double)(at + n - from) / (double)(to - from))) { ok = 0; cancelled = 1; *err = "cancelled"; }
     }
-    r.frames = wavw_frames(w);
-    int closed = wavw_close(w);
+    if (w) r.frames = wavw_frames(w);
+    int closed = w ? wavw_close(w) : 1;
     free(out);
     audioplan_free(plan);
     if (!ok || !closed) {
-        remove(path);
+        if (path) remove(path);
         if (ok && !closed) *err = "the file could not be finished";
         (void)cancelled;
         return 0;

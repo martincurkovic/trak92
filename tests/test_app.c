@@ -5465,9 +5465,63 @@ static __attribute__((noinline)) void test_export_audio(void) {
     for (int i = 0; i < 40; i++) app_key(&app, SDLK_BACKSPACE, 0);
     type(&app, "loud");
     app_key(&app, SDLK_RETURN, 0);
-    CHECK(modal_kind(&app) == PANEL_ALERT);
+    CHECK(modal_kind(&app) == PANEL_ALERT && !file_exists("loud.wav"));          /* it is measured first: over full scale, so it asks (nothing written yet): Stop, Clip, Normalise */
+    app_draw(&app, &fb);
+    answer_alert(&app, 0);                                                       /* Stop */
+    CHECK(modal_kind(&app) == 0 && !file_exists("loud.wav"));
+    app_action(&app, A_EXPORT_AUDIO);
+    for (int i = 0; i < 40; i++) app_key(&app, SDLK_BACKSPACE, 0);
+    type(&app, "loud");
+    app_key(&app, SDLK_RETURN, 0);
+    app_draw(&app, &fb);
+    answer_alert(&app, 1);                                                       /* Clip: cut off, and told how much was over */
+    CHECK(modal_kind(&app) == PANEL_ALERT && file_exists("loud.wav"));
     answer_alert(&app, 0);
-    CHECK(file_exists("loud.wav"));
+    in_dir(path, sizeof path, "loud.wav");
+    w = wav_open(path, NULL);
+    if (w) {                                                                     /* the left, over, is cut to full scale: some samples are all the way up, none past */
+        float f[2], top = 0;
+        for (int i = 0; i < (int)wav_frames(w); i += 101) { wav_read(w, i, 1, f); if (fabsf(f[0]) > top) top = fabsf(f[0]); }
+        CHECK(top > 0.9999f && top <= 1.0f);
+        wav_close(w);
+    }
+    app_action(&app, A_EXPORT_AUDIO);
+    for (int i = 0; i < 40; i++) app_key(&app, SDLK_BACKSPACE, 0);
+    type(&app, "fitted");
+    app_key(&app, SDLK_RETURN, 0);
+    app_draw(&app, &fb);
+    answer_alert(&app, 2);                                                       /* Normalise: all of it lowered to fit, nothing cut, nothing more to say */
+    CHECK(modal_kind(&app) == 0 && file_exists("fitted.wav"));
+    in_dir(path, sizeof path, "fitted.wav");
+    w = wav_open(path, NULL);
+    if (w) {
+        float f[2], top = 0;
+        for (int i = 0; i < (int)wav_frames(w); i += 101) { wav_read(w, i, 1, f); if (fabsf(f[0]) > top) top = fabsf(f[0]); if (fabsf(f[1]) > top) top = fabsf(f[1]); }
+        CHECK(top > 0.98f && top < 1.0f);
+        wav_close(w);
+    }
+
+    /* Options > Normalise Audio Export: every export is scaled to full scale, a quiet one up and a loud one down, and nothing is asked */
+    CHECK(!app.prefs.export_normalise && !menu_item(&app, A_EXPORT_NORMALISE)->checked);
+    app_action(&app, A_EXPORT_NORMALISE);
+    app_draw(&app, &fb);
+    CHECK(app.prefs.export_normalise && menu_item(&app, A_EXPORT_NORMALISE)->checked);
+    app.song.tracks[app.song.ntracks - 1].volume = -200;                         /* the second copy turned right down, and the first as well: a quiet mix */
+    app.song.tracks[app.song.ntracks - 2].volume = -200;
+    app_action(&app, A_EXPORT_AUDIO);
+    for (int i = 0; i < 40; i++) app_key(&app, SDLK_BACKSPACE, 0);
+    type(&app, "quiet");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == 0 && file_exists("quiet.wav"));
+    in_dir(path, sizeof path, "quiet.wav");
+    w = wav_open(path, NULL);
+    if (w) {
+        float f[2], top = 0;
+        for (int i = 0; i < (int)wav_frames(w); i += 101) { wav_read(w, i, 1, f); if (fabsf(f[0]) > top) top = fabsf(f[0]); if (fabsf(f[1]) > top) top = fabsf(f[1]); }
+        CHECK(top > 0.98f && top < 1.0f);                                        /* 0.3 * 0.1 became full scale */
+        wav_close(w);
+    }
+    app.prefs.export_normalise = 0;
 
     /* a song that is not in a project folder keeps its place: nothing about the export changed the document's name */
     CHECK(strcmp(app.title, "Untitled") == 0 && app.path[0] == 0);

@@ -48,6 +48,7 @@ int main(void) {
     p.arrange_zoom = 0.08;
     p.tempo_lane_h = 90;
     p.rec_offset_ms = -35;
+    p.export_normalise = 1;
     p.tempo_collapsed = 1;
     p.sig_collapsed = 1;
     snprintf(p.audio_device, sizeof p.audio_device, "USB Audio Interface (2 outputs)");
@@ -62,7 +63,7 @@ int main(void) {
     CHECK(q.tips == 0 && q.remember_zoom == 1 && q.reverse_scroll == 1 && q.play_last == 1 && q.play_selection == 1 && q.frame_rate == 30 && q.clock_out == 1);
     CHECK(strcmp(q.midi_out, "IAC Driver Bus 1") == 0 && strcmp(q.midi_in, "Keystation 49") == 0 && strcmp(q.midi_sync, "Drum Machine") == 0);
     CHECK(q.arrange_zoom == 0.08 && q.autosave_minutes == 10);
-    CHECK(q.tempo_collapsed == 1 && q.sig_collapsed == 1 && q.rec_offset_ms == -35);
+    CHECK(q.tempo_collapsed == 1 && q.sig_collapsed == 1 && q.rec_offset_ms == -35 && q.export_normalise == 1);
     CHECK(q.tempo_lane_h == 90 && strcmp(q.audio_device, "USB Audio Interface (2 outputs)") == 0 && q.audio_frames == 128);
     CHECK(q.keys_preset[0] == 0 && q.nkeysets == 0);
     CHECK(q.nrecent == 2 && strcmp(q.recent[0], "/two/song2.mid") == 0);

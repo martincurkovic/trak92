@@ -490,6 +490,7 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(opt, "Click: Beep", "", A_CLICK_BEEP);
     menu_add(opt, "Click: MIDI Note", "", A_CLICK_MIDI);
     menu_add(opt, "Beep Pitch...", "", A_BEEP_PITCH);
+    menu_add(opt, "Normalise Audio Export", "", A_EXPORT_NORMALISE);
     menu_add_separator(opt);
     menu_add(opt, "Hover Help", "", A_TIPS);
     menu_add_separator(opt);
@@ -961,6 +962,7 @@ static void sync_menus(App *app) {
     menubar_set_checked(mb, A_CLICK_BEEP, app->click_beep && !app->beep_failed);
     menubar_set_checked(mb, A_CLICK_MIDI, app->click_midi);
     menubar_set_checked(mb, A_TIPS, app->tips.enabled);
+    menubar_set_checked(mb, A_EXPORT_NORMALISE, app->prefs.export_normalise);
     menubar_set_disabled(mb, A_CLICK_BEEP, app->beep_failed);
     menubar_set_disabled(mb, A_BEEP_PITCH, app->beep_failed);
     menubar_set_checked(mb, A_CYCLE, app->cycle);
@@ -3336,7 +3338,7 @@ static void button(App *app, int which) {
 
 /* -- files, and the questions that come with them --------------------------- */
 
-enum { ASK_NONE, ASK_UNSAVED, ASK_OVERWRITE, ASK_NOTICE, ASK_REVERT, ASK_DRUM_OFF };
+enum { ASK_NONE, ASK_UNSAVED, ASK_OVERWRITE, ASK_NOTICE, ASK_REVERT, ASK_DRUM_OFF, ASK_EXPORT_CLIP };
 enum { THEN_NONE, THEN_NEW, THEN_OPEN, THEN_QUIT };
 
 int app_dirty(const App *app) { return app->history.edits != app->saved_edits; }
@@ -3639,20 +3641,41 @@ static void request(App *app, int then, const char *path) {
 
 /* A copy as a MIDI file (format 1, or format 0 in one track). Loops are written as the notes they play and a part's
  * mute is dropped, which a MIDI file cannot hold. The document, its name and whether it is "changed" are untouched. */
-/* The audio tracks as one stereo WAV: the whole song, or between the locators. Rendered at once with the same mixer as playback, at the audio device's rate (44.1 kHz with none); the MIDI tracks are not in it. */
-static int export_audio(App *app, const char *path, int locators) {
+/* The audio tracks as one stereo WAV: the whole song, or between the locators. Rendered at once with the same mixer as playback, at the audio device's rate (44.1 kHz with none); the MIDI tracks are not in it.
+ * First the mix is measured (nothing is written). With "Normalise Audio Export" on, it is scaled so that its loudest sample is at full scale, however loud or quiet it was. Otherwise it goes as it is, unless it is over full
+ * scale: then you choose between stopping, cutting off what is over (clipping), and scaling it down to fit. */
+static int export_audio_with(App *app, const char *path, int locators, double gain) {
     int rate = app->engine ? audio_engine_rate(app->engine) : 44100;
     const char *err = NULL;
     AudioExportResult r;
-    if (!audio_export(&app->song, app->audio, rate, locators ? app->left_loc : 0, locators ? app->right_loc : 0, path, &r, &err, NULL, NULL)) { notice(app, "export", path, err); return 0; }
+    if (!audio_export(&app->song, app->audio, rate, locators ? app->left_loc : 0, locators ? app->right_loc : 0, gain, path, &r, &err, NULL, NULL)) { notice(app, "export", path, err); return 0; }
     char message[300] = "";
-    if (r.clipped > 0) snprintf(message, sizeof message, "The mix is louder than full scale in places (up to %.1f dB over), and was cut off there in the file. Lower the faders and export again.", 20.0 * log10(r.peak));
+    if (r.clipped > 0) snprintf(message, sizeof message, "The mix is louder than full scale in places (up to %.1f dB over), and was cut off there in the file.", 20.0 * log10(r.peak));
     else if (!app->told_midi_export) {
         for (int t = 0; t < app->song.ntracks && !message[0]; t++)
             if (!app->song.tracks[t].audio) for (int j = 0; j < app->song.tracks[t].nparts; j++) if (app->song.tracks[t].parts[j].nnotes) { snprintf(message, sizeof message, "The file has the audio tracks only: the MIDI tracks are played by your instruments, so they are not in it."); break; }
         if (message[0]) app->told_midi_export = 1;
     }
     if (message[0]) tell(app, message);
+    return 1;
+}
+
+#define NORMAL_PEAK 0.9999                       /* "full scale", a hair under it, so that rounding to 24 bits cannot cut anything */
+
+static int export_audio(App *app, const char *path, int locators) {
+    int rate = app->engine ? audio_engine_rate(app->engine) : 44100;
+    const char *err = NULL;
+    AudioExportResult r;
+    if (!audio_export(&app->song, app->audio, rate, locators ? app->left_loc : 0, locators ? app->right_loc : 0, 1.0, NULL, &r, &err, NULL, NULL)) { notice(app, "export", path, err); return 0; }
+    if (app->prefs.export_normalise) return export_audio_with(app, path, locators, r.peak > 0 ? NORMAL_PEAK / r.peak : 1.0);
+    if (r.peak <= 1.0f) return export_audio_with(app, path, locators, 1.0);
+    snprintf(app->export_path, sizeof app->export_path, "%s", path);
+    app->export_locators = locators;
+    app->export_peak = r.peak;
+    char message[300];
+    snprintf(message, sizeof message, "The mix goes %.1f dB over full scale. Stop the export, clip it (cut off what is over), or normalise it (lower all of it to fit)?", 20.0 * log10(r.peak));
+    static const char *const labels[] = {"Stop", "Clip", "Normalise"};
+    ask(app, ASK_EXPORT_CLIP, message, 3, labels, 2, 0);
     return 1;
 }
 
@@ -3759,6 +3782,10 @@ static void answered(App *app, int kind, int button) {
     case ASK_DRUM_OFF:
         if (button != 0 && app->prompt_track >= 0 && app->prompt_track < app->song.ntracks && begin_edit(app))
             end_edit(app, drum_track_to_midi(&app->song, app->prompt_track, button == 2));
+        break;
+    case ASK_EXPORT_CLIP:                                                        /* Stop, Clip, Normalise */
+        if (button == 1) export_audio_with(app, app->export_path, app->export_locators, 1.0);
+        else if (button == 2) export_audio_with(app, app->export_path, app->export_locators, app->export_peak > 0 ? NORMAL_PEAK / app->export_peak : 1.0);
         break;
     case ASK_REVERT:
         if (button == 1) {
@@ -4023,6 +4050,7 @@ void app_action(App *app, int action) {
         break;
     }
     case A_SYNC_CLOCK: sync_set_on(app, !app->sync_on); break;
+    case A_EXPORT_NORMALISE: app->prefs.export_normalise = !app->prefs.export_normalise; app_save_prefs(app); break;
     case A_TEMPO_LANE: app->arrange.tempo_lane = !app->arrange.tempo_lane; app->prefs.tempo_lane = app->arrange.tempo_lane; app_save_prefs(app); break;
     case A_TRACK_INFO: app->arrange.pane_collapsed = !app->arrange.pane_collapsed; app->prefs.pane_collapsed = app->arrange.pane_collapsed; app_save_prefs(app); break;
     case A_TRACK_INPUT: if (app->arrange.selected >= 0 && app->arrange.selected < app->song.ntracks) open_picker(app, PICK_TRACK_IN, app->arrange.selected); break;
