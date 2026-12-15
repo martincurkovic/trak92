@@ -270,7 +270,11 @@ Note** sends the click as a note on channel 10 (76 on the first beat of a bar, 7
 connected, for a drum machine or a synth you can set the volume of. They are independent switches in the Options menu: use
 either, both or neither. The beep is on by default (the MIDI click is, if no audio device can be opened), and **Beep
 Pitch...** sets its pitch for the first beat and for the others (100-8000 Hz) and plays one to hear it. The beep goes
-through a small audio buffer, so it can arrive a few milliseconds after a MIDI click.
+through a small audio buffer, so it can arrive a few milliseconds after a MIDI click. Which output it plays on, and how big that buffer is, are set in
+**Options > Preferences**: **Beep output** lists the system's output devices (System Default first), and **Buffer size** is 32 to 4096 frames with what that is in
+milliseconds (256 frames, about 6 ms, is the usual; smaller is less delay and more risk of a dropout). Changing either moves the beep to it at once and plays one
+beep to hear it; if the device will not open the default is used and you are told. The choice is remembered by the device's name, and a device that is not connected
+at launch is kept in the list and the default is used meanwhile. The two rows are dimmed if there is no audio device at all.
 
 **Metronome...** (Options) types what the MIDI click sends: its channel and a note and velocity for the first beat of a
 bar and for the others, five fields, with Cubase's own values to begin with (channel 10, 76 at 112 and 77 at 72). Tab
@@ -584,7 +588,7 @@ keyboard, per-sound quantize, the book's four fixed levels per sound, reordering
     src/arrange.c    the Arrange window: a view over a Song (scrolling, selection, drag); reports clicks as events
     src/prompt.c     the modal text prompt: one to six fields, typed values (rename, channel, repeat, Metronome)
     src/prefs.c      the preferences file: tips, zoom, auto save, recent files (pure, tested)
-    src/prefsdialog.c the Preferences dialog: three switches and the auto-save interval
+    src/prefsdialog.c the Preferences dialog: the switches, the auto-save interval and the beep's audio output and buffer size
     src/app.c        song + history + transport + menus; draws into an Fb
     src/demo.c       the built-in four-bar song
     src/main.c       event loop, CLI, --shot, --bench

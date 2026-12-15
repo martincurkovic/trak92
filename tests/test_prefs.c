@@ -47,6 +47,8 @@ int main(void) {
     p.play_selection = 1;
     p.arrange_zoom = 0.08;
     p.tempo_lane_h = 90;
+    snprintf(p.audio_device, sizeof p.audio_device, "USB Audio Interface (2 outputs)");
+    p.audio_frames = 128;
     p.autosave_minutes = 10;
     prefs_add_recent(&p, "/one/song one.mid");
     prefs_add_recent(&p, "/two/song2.mid");
@@ -57,7 +59,7 @@ int main(void) {
     CHECK(q.tips == 0 && q.remember_zoom == 1 && q.reverse_scroll == 1 && q.play_last == 1 && q.play_selection == 1 && q.frame_rate == 30 && q.clock_out == 1);
     CHECK(strcmp(q.midi_out, "IAC Driver Bus 1") == 0 && strcmp(q.midi_in, "Keystation 49") == 0 && strcmp(q.midi_sync, "Drum Machine") == 0);
     CHECK(q.arrange_zoom == 0.08 && q.autosave_minutes == 10);
-    CHECK(q.tempo_lane_h == 90);
+    CHECK(q.tempo_lane_h == 90 && strcmp(q.audio_device, "USB Audio Interface (2 outputs)") == 0 && q.audio_frames == 128);
     CHECK(q.keys_preset[0] == 0 && q.nkeysets == 0);
     CHECK(q.nrecent == 2 && strcmp(q.recent[0], "/two/song2.mid") == 0);
     CHECK(strcmp(q.recent[1], "/one/song one.mid") == 0);
@@ -92,6 +94,24 @@ int main(void) {
     prefs_load(&q, path);
     CHECK(q.keys_preset[0] == 0 && q.nkeysets == 0);
     CHECK(q.keys_preset[0] == 0 && q.nkeysets == 0);
+    prefs_init(&q);
+    prefs_load(&q, path);
+
+    /* a buffer size that is not a power of two in range is ignored (the usual stays), and nothing is written for the default */
+    FILE *extra2 = fopen(path, "a");
+    if (extra2) { fputs("audio_frames 100\naudio_frames 8192\n", extra2); fclose(extra2); }
+    prefs_init(&q);
+    prefs_load(&q, path);
+    CHECK(q.audio_frames == 0 && strcmp(q.audio_device, "USB Audio Interface (2 outputs)") == 0);
+    p.audio_device[0] = 0;
+    p.audio_frames = 0;
+    CHECK(prefs_save(&p, path));
+    FILE *check = fopen(path, "r");
+    char line[600];
+    int mentions = 0;
+    while (check && fgets(line, sizeof line, check)) if (strncmp(line, "audio_", 6) == 0) mentions++;
+    if (check) fclose(check);
+    CHECK(mentions == 0);
     prefs_init(&q);
     prefs_load(&q, path);
 

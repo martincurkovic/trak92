@@ -23,6 +23,8 @@ typedef struct {
     char midi_in[128];              /* the MIDI input (a source's name); empty: the virtual port "Miditrak in" */
     int tempo_lane;                 /* the tempo lane under the tracks in Arrange is shown (on to begin with) */
     int tempo_lane_h;               /* its height, as dragged by its top edge (0: the usual) */
+    char audio_device[128];         /* the audio output the metronome's beep plays on, by name; empty: the system's default */
+    int audio_frames;               /* the buffer size asked of it, in frames (a power of two, 32-4096); 0: the usual */
     int pane_collapsed;             /* the Track Info pane in Arrange is folded away */
     int clock_out;                  /* send MIDI clock, Start, Continue, Stop and Song Position to the default output while playing */
     int frame_rate;                 /* the SMPTE readout's frames a second: 24, 25 or 30 */

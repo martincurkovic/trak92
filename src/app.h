@@ -138,6 +138,10 @@ typedef struct App {
     void (*beep_pitch)(void *ud, int accent_hz, int normal_hz);
     void *beep_ud;
     int beep_failed;            /* the platform tried and could not open an audio device */
+    int (*audio_count)(void *ud);                                   /* the audio outputs there are (the platform's; set by app_set_audio), and how to move the beep to one */
+    const char *(*audio_name)(void *ud, int index);
+    int (*audio_configure)(void *ud, const char *device, int frames);   /* 1 as asked, 0 the default is in use instead, -1 nothing opens */
+    void *audio_ud;
     Tips tips;                  /* hover help: regions are registered as things are drawn */
     int canvas_w, canvas_h;     /* last drawn size, so new windows open where they fit */
     Song song;
@@ -262,6 +266,9 @@ void app_open_file(App *app, const char *path);
  * click by default. app_beep_failed says the device could not be opened: Beep is dimmed and the MIDI click stays. */
 void app_set_beep(App *app, SinkFn sink, void (*set_pitches)(void *ud, int accent_hz, int normal_hz), void *ud);
 void app_beep_failed(App *app);
+/* Where the platform lets the beep's audio output be chosen (Preferences): the number of outputs and their names, and a call that moves the beep to
+ * a device (NULL or "" the default) with a buffer of `frames` (0 the usual). It returns 1 if it did as asked, 0 if it had to use the default, -1 if nothing opens. */
+void app_set_audio(App *app, int (*count)(void *ud), const char *(*name)(void *ud, int index), int (*configure)(void *ud, const char *device, int frames), void *ud);
 
 /* 1 while the MIDI Out / In lamp in the transport bar is lit (a message went out / came in a moment ago). */
 int  app_midi_out_lit(const App *app);

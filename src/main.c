@@ -41,6 +41,9 @@ static int key_repeats(int sym) {
 }
 
 static void beep_pitches(void *ud, int accent_hz, int normal_hz) { beep_set_pitches(ud, accent_hz, normal_hz); }
+static int audio_count(void *ud) { (void)ud; return beep_device_count(); }
+static const char *audio_name(void *ud, int index) { (void)ud; return beep_device_name(index); }
+static int audio_configure(void *ud, const char *device, int frames) { return beep_reopen(ud, device, frames); }
 
 static void redraw(void *ud, Fb *fb) { app_draw(ud, fb); }
 
@@ -276,8 +279,13 @@ int main(int argc, char **argv) {
     app.zoom = screen.zoom;
 
     /* The metronome's own sound. No audio device (or no sound card) is not an error: the MIDI click stays. */
-    Beep *beep = beep_open();
-    if (beep) app_set_beep(&app, beep_click_sink, beep_pitches, beep);
+    Beep *beep = beep_open_with(app.prefs.audio_device, app.prefs.audio_frames);       /* the device and buffer size from the preferences */
+    if (beep) {
+        app_set_beep(&app, beep_click_sink, beep_pitches, beep);
+        app_set_audio(&app, audio_count, audio_name, audio_configure, beep);
+        if (app.prefs.audio_device[0] && strcmp(beep_device(beep), app.prefs.audio_device) != 0)
+            fprintf(stderr, "audio output \"%s\" is not available: the system default is in use\n", app.prefs.audio_device);
+    }
     else {
         fprintf(stderr, "no audio output (%s): the beep is unavailable, the click is sent as a MIDI note\n", SDL_GetError());
         app_beep_failed(&app);

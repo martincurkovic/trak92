@@ -4664,6 +4664,157 @@ static __attribute__((noinline)) void test_shortcuts(void) {
     remove(prefs);
 }
 
+/* -- the audio output in Preferences ----------------------------------------------------------------------------------------- */
+
+static int g_audio_calls, g_audio_frames, g_audio_result = 1;
+static char g_audio_device[128];
+static int fake_audio_count(void *ud) { (void)ud; return 3; }
+static const char *fake_audio_name(void *ud, int i) { static const char *const names[] = {"Built-in Output", "USB DAC", "HDMI"}; (void)ud; return i >= 0 && i < 3 ? names[i] : NULL; }
+static int fake_audio_configure(void *ud, const char *device, int frames) {
+    (void)ud;
+    g_audio_calls++;
+    snprintf(g_audio_device, sizeof g_audio_device, "%s", device ? device : "");
+    g_audio_frames = frames;
+    return g_audio_result;
+}
+
+static Rect prefs_drop(const Panel *pd, int which) {                      /* the drop-down fields, as the dialog lays them out (content coordinates made absolute) */
+    Rect c = chrome_content(pd->rect);
+    int x = c.x + 12 + text_width("Beep output", 1) + 10, y = c.y + 22 + (6 + which) * 26 - 2;
+    return rect_make(x, y, which == 0 ? 250 : 190, 20);
+}
+
+static __attribute__((noinline)) void test_audio_prefs(void) {
+    char prefs[400];
+    make_files_dir();
+    in_dir(prefs, sizeof prefs, "audio-preferences");
+    remove(prefs);
+    App app;
+    Fb fb = {0};
+    AppOptions opt = {NULL, NULL, NULL, 0, prefs, NULL};
+    CHECK(app_init(&app, &opt));
+    fb_resize(&fb, 1024, 768);
+    app_draw(&app, &fb);
+
+    /* with no way to choose an output (no audio device at all) the two rows are dimmed and do nothing */
+    app_action(&app, A_PREFS);
+    Panel *pd = wm_find(&app.wm, PANEL_PREFS);
+    PrefsValues v;
+    prefsdialog_values(pd, &v);
+    CHECK(!v.audio_available);
+    Rect f = prefs_drop(pd, 0);
+    app_mouse_down(&app, f.x + 20, f.y + 8);
+    app_mouse_up(&app, f.x + 20, f.y + 8);
+    app_draw(&app, &fb);
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(g_audio_calls == 0 && wm_find(&app.wm, PANEL_PREFS) == NULL);
+
+    app_set_audio(&app, fake_audio_count, fake_audio_name, fake_audio_configure, NULL);
+    app_action(&app, A_PREFS);
+    pd = wm_find(&app.wm, PANEL_PREFS);
+    prefsdialog_values(pd, &v);
+    CHECK(v.audio_available && v.audio_device[0] == 0 && v.audio_frames == 0);
+    app_key(&app, SDLK_ESCAPE, 0);
+    Fb small = {0};                                                         /* it fits the smallest window, with a list open */
+    CHECK(fb_resize(&small, MIN_CANVAS_W, MIN_CANVAS_H));
+    app_draw(&app, &small);
+    app_action(&app, A_PREFS);
+    pd = wm_find(&app.wm, PANEL_PREFS);
+    app_mouse_down(&app, prefs_drop(pd, 1).x + 20, prefs_drop(pd, 1).y + 8);
+    app_draw(&app, &small);
+    CHECK(rect_bottom(pd->rect) <= small.h);
+    app_key(&app, SDLK_ESCAPE, 0);                                          /* closes the list only */
+    CHECK(wm_find(&app.wm, PANEL_PREFS) != NULL);
+    app_key(&app, SDLK_ESCAPE, 0);
+    fb_free(&small);
+    app_draw(&app, &fb);
+    app_action(&app, A_PREFS);
+    pd = wm_find(&app.wm, PANEL_PREFS);
+    app_draw(&app, &fb);
+
+    /* pick the second output from its list, and 128 frames from the other, with the mouse; OK moves the beep, remembers both, and is saved */
+    f = prefs_drop(pd, 0);
+    app_mouse_down(&app, f.x + 20, f.y + 8);
+    app_mouse_up(&app, f.x + 20, f.y + 8);
+    app_draw(&app, &fb);
+    app_mouse_down(&app, f.x + 20, f.y + 19 + 16 * 2 + 8);                  /* System Default, Built-in Output, USB DAC */
+    app_mouse_up(&app, f.x + 20, f.y + 19 + 16 * 2 + 8);
+    f = prefs_drop(pd, 1);
+    app_mouse_down(&app, f.x + 20, f.y + 8);
+    app_mouse_up(&app, f.x + 20, f.y + 8);
+    app_draw(&app, &fb);
+    app_mouse_down(&app, f.x + 20, f.y + 19 + 16 * 2 + 8);                  /* 32, 64, 128 */
+    app_mouse_up(&app, f.x + 20, f.y + 19 + 16 * 2 + 8);
+    prefsdialog_values(pd, &v);
+    CHECK(strcmp(v.audio_device, "USB DAC") == 0 && v.audio_frames == 128);
+    CHECK(g_audio_calls == 0);                                              /* nothing happens until OK */
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(g_audio_calls == 1 && strcmp(g_audio_device, "USB DAC") == 0 && g_audio_frames == 128);
+    CHECK(strcmp(app.prefs.audio_device, "USB DAC") == 0 && app.prefs.audio_frames == 128 && wm_find(&app.wm, PANEL_PREFS) == NULL);
+    Prefs back;
+    prefs_init(&back);
+    CHECK(prefs_load(&back, prefs) && strcmp(back.audio_device, "USB DAC") == 0 && back.audio_frames == 128);
+
+    /* it opens showing what is set; OK or Escape with nothing changed does not touch the device */
+    app_action(&app, A_PREFS);
+    pd = wm_find(&app.wm, PANEL_PREFS);
+    prefsdialog_values(pd, &v);
+    CHECK(strcmp(v.audio_device, "USB DAC") == 0 && v.audio_frames == 128);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(g_audio_calls == 1);
+    app_action(&app, A_PREFS);
+    pd = wm_find(&app.wm, PANEL_PREFS);
+    for (int i = 0; i < 6; i++) app_key(&app, SDLK_TAB, 0);                 /* the output drop-down: Down steps its choice, Space opens the list */
+    app_key(&app, SDLK_DOWN, 0);
+    prefsdialog_values(pd, &v);
+    CHECK(strcmp(v.audio_device, "HDMI") == 0);
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(g_audio_calls == 1 && strcmp(app.prefs.audio_device, "USB DAC") == 0);
+
+    /* the default again, and the usual buffer: both are written as nothing */
+    app_action(&app, A_PREFS);
+    pd = wm_find(&app.wm, PANEL_PREFS);
+    for (int i = 0; i < 6; i++) app_key(&app, SDLK_TAB, 0);
+    for (int i = 0; i < 4; i++) app_key(&app, SDLK_UP, 0);
+    app_key(&app, SDLK_TAB, 0);
+    app_key(&app, SDLK_DOWN, 0);                                            /* 128 -> 256, the usual */
+    prefsdialog_values(pd, &v);
+    CHECK(v.audio_device[0] == 0 && v.audio_frames == 0);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(g_audio_calls == 2 && g_audio_device[0] == 0 && app.prefs.audio_device[0] == 0 && app.prefs.audio_frames == 0);
+
+    /* an output that will not open: the default is used and remembered as the default, and you are told; nothing opens: told, and nothing changes */
+    g_audio_result = 0;
+    app_action(&app, A_PREFS);
+    pd = wm_find(&app.wm, PANEL_PREFS);
+    for (int i = 0; i < 6; i++) app_key(&app, SDLK_TAB, 0);
+    app_key(&app, SDLK_DOWN, 0);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == PANEL_ALERT && g_audio_calls == 3 && app.prefs.audio_device[0] == 0);
+    answer_alert(&app, 0);
+    g_audio_result = -1;
+    app_action(&app, A_PREFS);
+    pd = wm_find(&app.wm, PANEL_PREFS);
+    for (int i = 0; i < 6; i++) app_key(&app, SDLK_TAB, 0);
+    app_key(&app, SDLK_DOWN, 0);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == PANEL_ALERT && g_audio_calls == 4);
+    answer_alert(&app, 0);
+    g_audio_result = 1;
+
+    /* a device in the preferences that is not there now stays in the list, so that it is kept unless it is changed */
+    snprintf(app.prefs.audio_device, sizeof app.prefs.audio_device, "Old Interface");
+    app_action(&app, A_PREFS);
+    pd = wm_find(&app.wm, PANEL_PREFS);
+    prefsdialog_values(pd, &v);
+    CHECK(strcmp(v.audio_device, "Old Interface") == 0);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(g_audio_calls == 4);
+    fb_free(&fb);
+    app_close(&app);
+    remove(prefs);
+}
+
 /* -- changing a track's type ------------------------------------------------------------------------------------------------ */
 
 static __attribute__((noinline)) void test_track_type(void) {
@@ -10720,6 +10871,7 @@ int main(int argc, char **argv) {
     if (WANT("viewnew")) test_view_survives_new();
     if (WANT("keys")) test_shortcuts();
     if (WANT("tracktype")) test_track_type();
+    if (WANT("audioprefs")) test_audio_prefs();
     if (WANT("duck")) test_track_duck();
     if (WANT("folders")) test_folders_ui();
     if (WANT("gap")) test_play_from_gap();

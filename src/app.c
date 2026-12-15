@@ -777,6 +777,13 @@ void app_set_beep(App *app, SinkFn sink, void (*set_pitches)(void *ud, int accen
     apply_click(app);
 }
 
+void app_set_audio(App *app, int (*count)(void *ud), const char *(*name)(void *ud, int index), int (*configure)(void *ud, const char *device, int frames), void *ud) {
+    app->audio_count = count;
+    app->audio_name = name;
+    app->audio_configure = configure;
+    app->audio_ud = ud;
+}
+
 void app_beep_failed(App *app) {
     app->beep_failed = 1;
     app->beep_sink = NULL;
@@ -2217,8 +2224,24 @@ static void metronome_dialog(App *app) {
 static void preferences_dialog(App *app) {
     app->editing_tempo = 0;
     app->menubar.open = -1;
-    PrefsValues now = {app->tips.enabled, app->prefs.remember_zoom, app->prefs.reverse_scroll, app->prefs.play_last,
-                       app->prefs.play_selection, app->prefs.autosave_minutes};
+    PrefsValues now;
+    memset(&now, 0, sizeof now);
+    now.tips = app->tips.enabled;
+    now.remember_zoom = app->prefs.remember_zoom;
+    now.reverse_scroll = app->prefs.reverse_scroll;
+    now.play_last = app->prefs.play_last;
+    now.play_selection = app->prefs.play_selection;
+    now.autosave_minutes = app->prefs.autosave_minutes;
+    snprintf(now.audio_device, sizeof now.audio_device, "%s", app->prefs.audio_device);
+    now.audio_frames = app->prefs.audio_frames;
+    now.audio_available = app->audio_configure != NULL && !app->beep_failed;
+    if (now.audio_available && app->audio_count && app->audio_name) {
+        int n = app->audio_count(app->audio_ud);
+        for (int i = 0; i < n && now.ndevices < PREFS_DEVICES_MAX; i++) {
+            const char *name = app->audio_name(app->audio_ud, i);
+            if (name && name[0]) snprintf(now.devices[now.ndevices++], sizeof now.devices[0], "%s", name);
+        }
+    }
     wm_add(&app->wm, prefsdialog_new(app->canvas_w, app->canvas_h, &now));
 }
 
@@ -3293,7 +3316,8 @@ static void pump(App *app) {
     int prefs_answer = prefs ? prefsdialog_result(prefs) : 0;
     if (prefs_answer) {
         if (prefs_answer > 0) {
-            PrefsValues got = {1, 1, 0, 0, 0, 0};
+            PrefsValues got;
+            memset(&got, 0, sizeof got);
             prefsdialog_values(prefs, &got);
             app->tips.enabled = got.tips != 0;
             if (!app->tips.enabled) tips_dismiss(&app->tips);
@@ -3303,6 +3327,21 @@ static void pump(App *app) {
             app->prefs.play_selection = got.play_selection != 0;
             app->prefs.autosave_minutes = got.autosave_minutes;
             app->last_autosave = clock_now();               /* a fresh interval for a new setting */
+            if (got.audio_available && app->audio_configure &&
+                (strcmp(got.audio_device, app->prefs.audio_device) != 0 || got.audio_frames != app->prefs.audio_frames)) {
+                int r = app->audio_configure(app->audio_ud, got.audio_device, got.audio_frames);
+                if (r == 1) {                                /* as asked: remembered, and heard once */
+                    snprintf(app->prefs.audio_device, sizeof app->prefs.audio_device, "%s", got.audio_device);
+                    app->prefs.audio_frames = got.audio_frames;
+                    if (app->beep_sink) { const uint8_t high[3] = {0x99, 76, 112}; app->beep_sink(app->beep_ud, high, 3); }
+                } else if (r == 0) {                         /* that output would not open: the default is in use, and is what is remembered */
+                    app->prefs.audio_device[0] = 0;
+                    app->prefs.audio_frames = got.audio_frames;
+                    tell(app, "That audio output could not be opened. The system default is being used instead.");
+                } else {
+                    tell(app, "No audio output could be opened, so the beep is silent. The MIDI click still works.");
+                }
+            }
             app_save_prefs(app);
         }
         wm_remove(&app->wm, prefs);

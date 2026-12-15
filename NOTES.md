@@ -417,6 +417,11 @@ appended to the track's TINF (after the output name; 0 is "the Quantize menu's",
   tempo until the next) and reports a click or a finished drag as one event (AR_TEMPO_POINT: change, tick, hundredths of a bpm) that the app
   turns into the same TE_ADD / TE_EDIT the Master Track window uses, so there is one place tempo changes are made and undone. While a drag is
   held the lane draws a copy of the list with the dragged change moved; the song is touched once, on release.
+- **The beep's audio device is chosen in Preferences and reopened in place (`beep_reopen`).** The `Beep` pointer the app and the dispatcher hold stays the same: the
+  device is closed (SDL waits for the callback), reopened by name with a buffer of 32-4096 frames (a power of two), and the voice re-initialised at the rate granted. A
+  device that will not open falls back to the default (return 0), nothing opening is -1 and leaves the beep silent but valid. The app knows nothing of SDL audio: it is
+  handed `count`, `name` and `configure` callbacks (`app_set_audio`), which is also how the tests use fake devices. The preferences hold the device by name
+  and the frames (0 = 256). Any future audio track should share this device and buffer rather than open its own.
 - **The Time Signature dialog is its own panel (`sigdialog.c`), not a prompt**, so Note Value can be a list of the six legal values (a prompt only takes text and
   had to refuse a 3). Number of Beats sits directly above it; Bar shows only when it is a new change or not the first. It is as tall as its open list needs.
 - **Where a play starts is the song position, whatever Cycle says (`player_play`).** It used to pull a start outside the loop back to the loop's left end, and
