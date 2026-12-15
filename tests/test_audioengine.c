@@ -324,10 +324,101 @@ static void test_engine_loop_and_swap(void) {
     af_free(af);
 }
 
+/* Monitoring: the device's input goes to the output through a track's volume and pan while the track is being monitored, mono tracks listening to one channel and stereo ones to a pair. */
+static void test_monitoring(void) {
+    AudioFiles *af = af_new();
+    Song s;
+    song_init(&s, 480);
+    Track *mono = add_audio(&s, "Mono"), *stereo;
+    mono->audio_mono = 1;
+    stereo = add_audio(&s, "Stereo");
+    stereo->audio_mono = 0;
+    stereo->audio_in = 2;                                                            /* the second pair: inputs 3 and 4 */
+    AudioPlan *plan = audioplan_build(&s, af, RATE);
+    int nm;
+    const MonitorSource *ms = audioplan_monitors(plan, &nm);
+    CHECK(nm == 2 && ms[0].track == 0 && ms[0].channel == 0 && ms[0].channels == 1 && ms[1].track == 1 && ms[1].channel == 2 && ms[1].channels == 2);   /* (tracks with nothing on them are listed: a new track can be listened through) */
+    mono->audio_in = 3;                                                              /* "Input 3" */
+    audioplan_free(plan);
+    plan = audioplan_build(&s, af, RATE);
+    ms = audioplan_monitors(plan, &nm);
+    CHECK(ms[0].channel == 2);
+
+    AudioEngine *e = audio_engine_new(RATE);
+    audio_engine_set_plan(e, plan);
+    audio_engine_set_inputs(e, 4);
+    CHECK(audio_engine_inputs(e) == 4);
+    float in[4 * 64], out[2 * 64];
+    for (int i = 0; i < 64; i++) { in[i * 4] = 0.5f; in[i * 4 + 1] = -0.25f; in[i * 4 + 2] = 0.8f; in[i * 4 + 3] = -0.4f; }
+    audio_engine_render_in(e, out, in, 4, 64, 1.0);
+    float ml = 0, mr = 0, ip = 0;
+    int quiet = 1;
+    for (int i = 0; i < 128; i++) if (out[i] != 0.0f) quiet = 0;
+    CHECK(quiet);                                                                    /* not monitored yet: nothing, though the input is measured */
+    audio_engine_input_peak(e, 0, &ip);
+    CHECK(near_f(ip, 0.5, 1e-5));
+    audio_engine_input_peak(e, 3, &ip);
+    CHECK(near_f(ip, 0.4, 1e-5));
+    audio_engine_input_peak(e, 3, &ip);
+    CHECK(ip == 0.0f);
+
+    audio_engine_set_monitor(e, 0, 1);                                               /* the mono track, listening to input 3 (0.8), centre: constant power */
+    audio_engine_render_in(e, out, in, 4, 64, 1.1);
+    CHECK(near_f(out[0], 0.8 * 0.70710678, 1e-5) && near_f(out[1], out[0], 1e-6) && near_f(out[126], out[0], 1e-6));
+    audio_engine_meter(e, 0, &ml, &mr);
+    CHECK(near_f(ml, 0.8 * 0.70710678, 1e-5) && near_f(mr, ml, 1e-6));
+    audio_engine_set_monitor(e, 1, 1);                                               /* and the stereo one: inputs 3 and 4 as a pair, as they are: 0.8 left, -0.4 right, added to the other */
+    audio_engine_render_in(e, out, in, 4, 64, 1.2);
+    CHECK(near_f(out[0], 0.8 * 0.70710678 + 0.8, 1e-5) && near_f(out[1], 0.8 * 0.70710678 - 0.4, 1e-5));
+    audio_engine_meter(e, 1, &ml, &mr);
+    CHECK(near_f(ml, 0.8, 1e-5) && near_f(mr, 0.4, 1e-5));
+    audio_engine_set_monitor(e, 0, 0);
+    audio_engine_set_monitor(e, 1, 0);
+    audio_engine_render_in(e, out, in, 4, 64, 1.3);
+    quiet = 1;
+    for (int i = 0; i < 128; i++) if (out[i] != 0.0f) quiet = 0;
+    CHECK(quiet);
+
+    /* volume and pan apply; an input the device does not have, no input at all, and a muted track are not heard */
+    mono->volume = -60;                                                              /* about -6 dB */
+    mono->pan = -100;
+    audio_engine_set_plan(e, audioplan_build(&s, af, RATE));
+    audio_engine_set_monitor(e, 0, 1);
+    audio_engine_render_in(e, out, in, 4, 64, 1.4);
+    CHECK(near_f(out[0], 0.8 * 0.5011872, 1e-5) && near_f(out[1], 0.0, 1e-6));
+    audio_engine_render_in(e, out, in, 2, 64, 1.5);                                  /* a two-channel device: input 3 is not there */
+    CHECK(out[0] == 0.0f);
+    audio_engine_render_in(e, out, NULL, 0, 64, 1.6);
+    CHECK(out[0] == 0.0f);
+    snprintf(mono->input, NAME_MAX_LEN, "%s", PORT_NONE);
+    audio_engine_set_plan(e, audioplan_build(&s, af, RATE));
+    audio_engine_render_in(e, out, in, 4, 64, 1.7);
+    CHECK(out[0] == 0.0f);
+    mono->input[0] = 0;
+    mono->mute = 1;
+    audio_engine_set_plan(e, audioplan_build(&s, af, RATE));
+    audio_engine_render_in(e, out, in, 4, 64, 1.8);
+    CHECK(out[0] == 0.0f);
+
+    /* monitoring goes on while the transport plays, added to what plays */
+    mono->mute = 0;
+    char name[AUDIO_FILE_MAX];
+    make_file(af, "bed", RATE, 0.25f, 1, RATE, name);
+    add_region(stereo, 0, 3840, name);
+    audio_engine_set_plan(e, audioplan_build(&s, af, RATE));
+    audio_engine_play(e, 0, 0.0, 0, 0, 0);
+    audio_engine_render_in(e, out, in, 4, 64, 1.9);
+    CHECK(out[2 * 40] > 0.2f && audio_engine_playing(e));                           /* (the file on the stereo track, and the mono track monitored) */
+    audio_engine_free(e);
+    song_free(&s);
+    af_free(af);
+}
+
 int main(void) {
     test_plan();
     test_engine_basics();
     test_engine_timing();
     test_engine_loop_and_swap();
+    test_monitoring();
     return finish();
 }

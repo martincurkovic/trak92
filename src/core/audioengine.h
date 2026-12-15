@@ -26,6 +26,15 @@ int          audio_engine_playing(const AudioEngine *e);
 /* A song track's meter: the loudest sample it has put on each side since the last time this was asked (0 and 0 if it has made no sound, or is not in the plan). The UI thread's call;
  * asking is what resets it. Track indices from 0 to AUDIO_METERS - 1. */
 #define AUDIO_METERS 256
+/* Live input, for monitoring and for the level of an armed track: the device has `n` input channels (0: none). A track is monitored while its flag is set (by the app, from its Monitor setting
+ * and the transport): its input channels go to the output through its volume and pan, and show on its meter. Each device input channel also has a meter of its own (the raw level, before any fader). */
+#define AUDIO_INPUTS 64
+void         audio_engine_set_inputs(AudioEngine *e, int n);
+int          audio_engine_inputs(const AudioEngine *e);
+void         audio_engine_set_monitor(AudioEngine *e, int track, int on);
+void         audio_engine_input_peak(AudioEngine *e, int channel, float *peak);      /* since last asked, as audio_engine_meter */
+/* As audio_engine_render, with the device's input for the same buffer: `in` is interleaved, `in_channels` wide (NULL, 0: none). */
+void         audio_engine_render_in(AudioEngine *e, float *out, const float *in, int in_channels, int frames, double buffer_time);
 void         audio_engine_meter(AudioEngine *e, int track, float *left, float *right);
 int64_t      audio_engine_position(const AudioEngine *e);  /* where the cursor is, as of the last callback */
 

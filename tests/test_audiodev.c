@@ -27,6 +27,7 @@ int main(void) {
     CHECK(audio_engine_rate(audiodev_engine(d)) == audiodev_rate(d));
     CHECK(audiodev_frames(d) >= AUDIODEV_FRAMES_MIN && audiodev_frames(d) <= 16384 && audiodev_latency_frames(d) >= audiodev_frames(d));
     CHECK(audiodev_name(d)[0] != 0);
+    CHECK(audiodev_input_channels(d) >= 0 && audiodev_input_channels(d) <= AUDIO_INPUTS && audio_engine_inputs(audiodev_engine(d)) == audiodev_input_channels(d));      /* the engine knows how many inputs came with the device */
 
     /* it runs: buffers are rendered, the transport sits still until told to play, then moves at the sample rate */
     wait_for_callbacks(d, 5);

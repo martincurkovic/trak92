@@ -27,6 +27,7 @@ const char *audiodev_name(const AudioDev *d);             /* the device in use, 
 int       audiodev_as_asked(const AudioDev *d);           /* 0 if the device asked for was not there (or would not open) and the default is in use instead */
 int       audiodev_rate(const AudioDev *d);
 int       audiodev_frames(const AudioDev *d);             /* the buffer the device granted */
+int       audiodev_input_channels(const AudioDev *d);     /* how many input channels the device has, which are open for monitoring (0: it has none, or they would not open) */
 int       audiodev_latency_frames(const AudioDev *d);     /* from the engine's buffer to the speaker: device latency, safety offset and the buffer itself */
 unsigned long audiodev_callbacks(const AudioDev *d);      /* how many buffers have been rendered (a watcher, and the tests') */
 

@@ -682,6 +682,7 @@ static void apply_part_filter(App *app, const PartFilter *filter);
 static void typing_release_all(App *app);
 static void audio_drop(App *app);
 static void audio_refresh(App *app);
+static void audio_sync(App *app);
 
 void app_close(App *app) {
     app_preview_stop(app);
@@ -876,6 +877,7 @@ void app_beep_failed(App *app) {
 static void poll_midi(App *app);
 
 void app_update(App *app) {
+    audio_sync(app);
     poll_midi(app);
     inports_sync(app, 0);
     update_thru(app);
@@ -1114,8 +1116,18 @@ void app_draw(App *app, Fb *fb) {
         .active = app->wm.n == 0,
     };
     if (app->engine && app->arrange.selected >= 0 && app->arrange.selected < app->song.ntracks && app->song.tracks[app->arrange.selected].audio) {
-        audio_engine_meter(app->engine, app->arrange.selected, &view.meter_l, &view.meter_r);               /* what the selected audio track has put out since the last draw */
-        view.meter_track = app->arrange.selected;
+        int sel = app->arrange.selected;
+        const Track *st = &app->song.tracks[sel];
+        audio_engine_meter(app->engine, sel, &view.meter_l, &view.meter_r);                                  /* what the selected audio track has put out since the last draw */
+        view.meter_track = sel;
+        int inputs = audio_engine_inputs(app->engine);
+        float in[2] = {0, 0};
+        int ch = st->audio_in > 0 && st->audio_in < 255 ? st->audio_in - 1 : 0, first = st->audio_mono ? ch : 2 * ch, count = st->audio_mono ? 1 : 2;
+        for (int c = 0; c < count && first + c < inputs && strcmp(st->input, PORT_NONE) != 0; c++) audio_engine_input_peak(app->engine, first + c, &in[c]);
+        if (!app->audio_mon[sel] && !app->player.playing && inputs > 0 && strcmp(st->input, PORT_NONE) != 0) {  /* not heard through it and nothing playing: the level coming in, to set a recording level by */
+            view.meter_l = in[0];
+            view.meter_r = count == 2 ? in[1] : in[0];
+        }
     }
     if (app->drop_hover && !wm_covers(&app->wm, app->drop_x, app->drop_y)) {         /* a file on its way in: where it would start, and on which track */
         int track, tick;
@@ -1229,6 +1241,7 @@ static void configure_player(App *app) {
 /* -- the audio tracks: the engine plays them in step with the song ------------------------------------------------------------- */
 
 void app_set_audio_engine(App *app, AudioEngine *engine) { app->engine = engine; }
+void app_set_audio_inputs(App *app, int channels) { app->audio_inputs = channels < 0 ? 0 : channels; }
 
 static int song_has_audio(const Song *s) {
     for (int t = 0; t < s->ntracks; t++) if (s->tracks[t].audio) return 1;
@@ -1237,6 +1250,7 @@ static int song_has_audio(const Song *s) {
 
 /* Take the plan (and so every pointer into an audio file) away from the engine and stop it: before a file can be closed. */
 static void audio_drop(App *app) {
+    app->audio_plan_ok = 0;                                        /* (so the next update builds one again, if there is something to build it from) */
     if (!app->engine) return;
     audio_engine_stop(app->engine);
     audio_engine_set_plan(app->engine, NULL);
@@ -1251,6 +1265,41 @@ static void audio_play_from(App *app, double tick, double at_time) {
     if (!song_has_audio(&app->song)) { audio_engine_stop(app->engine); return; }
     audio_engine_play(app->engine, audio_frame_at_tick(&app->song, rate, tick), at_time, p->looping,
                       audio_frame_at_tick(&app->song, rate, p->loop_start), audio_frame_at_tick(&app->song, rate, p->loop_end));
+}
+
+/* Is a track's input being sent to its output now? On: always. Auto: the track you record on (the selected one), while the song is not playing back (or is recording). Off: never. */
+static int monitor_active(const App *app, int track) {
+    const Track *t = &app->song.tracks[track];
+    if (!t->audio) return 0;
+    if (t->monitor == 1) return 1;
+    if (t->monitor == 2) return 0;
+    return track == app->arrange.selected && (!app->player.playing || app->recording);
+}
+
+/* Keep the engine up to date with what is not about to change by itself: a plan (so that a track can be listened through with nothing on it, and the song plays the instant it is asked to), rebuilt when an audio track's
+ * settings change, and which tracks are monitored. Called every update. */
+static void audio_sync(App *app) {
+    if (!app->engine) return;
+    unsigned h = 2166136261u;
+#define MIX(v) h = (h ^ (unsigned)(v)) * 16777619u
+    MIX(app->song.ntracks);
+    for (int t = 0; t < app->song.ntracks; t++) {
+        const Track *tr = &app->song.tracks[t];
+        if (!tr->audio) continue;
+        MIX(t); MIX(tr->volume); MIX(tr->pan); MIX(tr->audio_mono); MIX(tr->audio_in); MIX(tr->mute); MIX(tr->solo);
+        MIX(strcmp(tr->input, PORT_NONE) == 0); MIX(strcmp(tr->port, PORT_NONE) == 0);
+    }
+#undef MIX
+    if (!app->audio_plan_ok || h != app->audio_sig) {
+        app->audio_sig = h;
+        app->audio_plan_ok = 1;
+        if (app->player.playing) audio_refresh(app);
+        else audio_engine_set_plan(app->engine, song_has_audio(&app->song) ? audioplan_build(&app->song, app->audio, audio_engine_rate(app->engine)) : NULL);
+    }
+    for (int t = 0; t < 256; t++) {
+        int on = t < app->song.ntracks && monitor_active(app, t);
+        if (on != app->audio_mon[t]) { app->audio_mon[t] = (unsigned char)on; audio_engine_set_monitor(app->engine, t, on); }
+    }
 }
 
 static void audio_start(App *app) { audio_play_from(app, app->player.start_tick, app->player.origin + app->player.pre_roll); }
@@ -1317,7 +1366,7 @@ static void play_from(App *app, int tick) {
 
 /* -- choosing outputs and inputs ---------------------------------------------------------------------------------------- */
 
-enum { PICK_NONE = 0, PICK_OUTPUT, PICK_INPUT, PICK_TRACK, PICK_SYNC, PICK_TRACK_IN, PICK_CHANNEL, PICK_SWING_GRID, PICK_TRACK_TYPE };
+enum { PICK_NONE = 0, PICK_OUTPUT, PICK_INPUT, PICK_TRACK, PICK_SYNC, PICK_TRACK_IN, PICK_CHANNEL, PICK_SWING_GRID, PICK_TRACK_TYPE, PICK_TRACK_MONITOR };
 
 typedef struct { int track, swing; } SwingEdit;
 static int track_swing_fn(Song *s, const void *arg) {              /* the amount; a track with none of the grid yet swings sixteenths */
@@ -1515,6 +1564,26 @@ static void open_combo(App *app, int kind, int track, Rect field) {
         snprintf(label[0], sizeof label[0], "MIDI Track"); snprintf(label[1], sizeof label[1], "Drum Track"); snprintf(label[2], sizeof label[2], "Audio Track");
         labels[0] = label[0]; labels[1] = label[1]; labels[2] = label[2];
         selected = app->song.tracks[track].audio ? 2 : app->song.tracks[track].drum ? 1 : 0;
+    } else if (kind == PICK_TRACK_MONITOR) {
+        n = 3;
+        snprintf(label[0], sizeof label[0], "Auto"); snprintf(label[1], sizeof label[1], "On"); snprintf(label[2], sizeof label[2], "Off");
+        for (int i = 0; i < 3; i++) labels[i] = label[i];
+        selected = app->song.tracks[track].monitor >= 0 && app->song.tracks[track].monitor <= 2 ? app->song.tracks[track].monitor : 0;
+    } else if (kind == PICK_TRACK_IN && app->song.tracks[track].audio) {                    /* an audio track's input: the default, none, or one of the device's inputs (one for a mono track, a pair for a stereo one) */
+        const Track *tr = &app->song.tracks[track];
+        int choices = tr->audio_mono ? app->audio_inputs : app->audio_inputs / 2;
+        if (choices > 37) choices = 37;
+        n = 2 + choices;
+        snprintf(label[0], sizeof label[0], "Default"); snprintf(label[1], sizeof label[1], "None");
+        app->pick_name[0][0] = 0;
+        snprintf(app->pick_name[1], MIDI_NAME_MAX, "%s", PORT_NONE);
+        for (int i = 0; i < choices; i++) {
+            if (tr->audio_mono) snprintf(label[2 + i], sizeof label[2 + i], "Input %d", i + 1);
+            else snprintf(label[2 + i], sizeof label[2 + i], "Inputs %d-%d", 2 * i + 1, 2 * i + 2);
+            snprintf(app->pick_name[2 + i], MIDI_NAME_MAX, "#%d", i + 1);
+        }
+        for (int i = 0; i < n; i++) labels[i] = label[i];
+        selected = strcmp(tr->input, PORT_NONE) == 0 ? 1 : tr->audio_in > 0 && tr->audio_in <= choices ? tr->audio_in + 1 : 0;
     } else if (kind == PICK_SWING_GRID) {
         n = SWING_GRIDS;
         for (int i = 0; i < n; i++) { snprintf(label[i], sizeof label[i], "%s", i == SWING_OFF ? "No swing" : swing_grid_name(i)); labels[i] = label[i]; }
@@ -1533,7 +1602,7 @@ static void open_combo(App *app, int kind, int track, Rect field) {
     }
     m->n = 0;
     for (int i = 0; i < n; i++) {
-        if (kind != PICK_CHANNEL && kind != PICK_SWING_GRID && kind != PICK_TRACK_TYPE) snprintf(label[i], sizeof label[i], "%s", labels[i]);
+        if (kind != PICK_CHANNEL && kind != PICK_SWING_GRID && kind != PICK_TRACK_TYPE && kind != PICK_TRACK_MONITOR && !(kind == PICK_TRACK_IN && app->song.tracks[track].audio)) snprintf(label[i], sizeof label[i], "%s", labels[i]);
         menu_add(m, label[i], "", A_COMBO0 + i);
         m->items[m->n - 1].checked = i == selected;
     }
@@ -1547,11 +1616,39 @@ static void set_track_drum(App *app, int track, int drum);
 static void set_track_type(App *app, int track, int type);
 static void tell(App *app, const char *message);
 
+typedef struct { int track, value; } MonitorEdit;
+static int monitor_edit_fn(Song *s, const void *arg) {
+    const MonitorEdit *e = arg;
+    if (e->track < 0 || e->track >= s->ntracks || s->tracks[e->track].monitor == e->value) return 0;
+    s->tracks[e->track].monitor = e->value;
+    return 1;
+}
+
+/* An audio track's input chosen from its list: channel < 0 is the default or None by name (the channel pick is kept for None, cleared for the default); else the 1-based input or pair. */
+typedef struct { int track, channel; const char *name; } AudioInEdit;
+static int audio_input_edit_fn(Song *s, const void *arg) {
+    const AudioInEdit *e = arg;
+    if (e->track < 0 || e->track >= s->ntracks) return 0;
+    Track *t = &s->tracks[e->track];
+    char name[NAME_MAX_LEN] = "";
+    int pick = t->audio_in;
+    if (e->channel >= 1) pick = e->channel;
+    else if (strcmp(e->name, PORT_NONE) == 0) snprintf(name, sizeof name, "%s", PORT_NONE);
+    else pick = 0;                                                                  /* the default */
+    if (strcmp(t->input, name) == 0 && t->audio_in == pick) return 0;
+    snprintf(t->input, NAME_MAX_LEN, "%s", name);
+    t->audio_in = pick;
+    return 1;
+}
+
 static void apply_combo(App *app, int row) {
     if (row < 0 || row >= app->pick_n) return;
     if (app->pick_kind == PICK_CHANNEL) set_track_channel(app, app->pick_track, row);
     else if (app->pick_kind == PICK_TRACK_TYPE) set_track_type(app, app->pick_track, row);
     else if (app->pick_kind == PICK_SWING_GRID) edit_map(app, track_swing_grid_fn, &(SwingEdit){app->pick_track, row});
+    else if (app->pick_kind == PICK_TRACK_MONITOR) edit_map(app, monitor_edit_fn, &(MonitorEdit){app->pick_track, row});
+    else if (app->pick_kind == PICK_TRACK_IN && app->pick_track >= 0 && app->pick_track < app->song.ntracks && app->song.tracks[app->pick_track].audio)
+        edit_map(app, audio_input_edit_fn, &(AudioInEdit){app->pick_track, app->pick_name[row][0] == '#' ? atoi(app->pick_name[row] + 1) : -1, app->pick_name[row]});
     else if (app->pick_kind == PICK_TRACK_IN) app_set_track_input(app, app->pick_track, app->pick_name[row]);
     else if (app->pick_kind == PICK_TRACK) app_set_track_port(app, app->pick_track, app->pick_name[row]);
 }
@@ -4051,6 +4148,7 @@ static void handle_mouse_down(App *app, int x, int y) {
         case PANE_INPUT: open_combo(app, PICK_TRACK_IN, t, app->arrange.pane_field[PANE_INPUT]); break;
         case PANE_OUTPUT: open_combo(app, PICK_TRACK, t, app->arrange.pane_field[PANE_OUTPUT]); break;
         case PANE_TYPE: open_combo(app, PICK_TRACK_TYPE, t, app->arrange.pane_field[PANE_TYPE]); break;
+        case PANE_MONITOR: open_combo(app, PICK_TRACK_MONITOR, t, app->arrange.pane_field[PANE_MONITOR]); break;
         case PANE_MONO:
             if (app->song.tracks[t].audio && begin_edit(app)) { app->song.tracks[t].audio_mono = !app->song.tracks[t].audio_mono; end_edit(app, 1); audio_refresh(app); }
             break;

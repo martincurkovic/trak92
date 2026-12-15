@@ -57,6 +57,7 @@ static int audio_configure(void *ud, const char *device, int frames) {
     audiodev_close(c->dev);
     c->dev = audiodev_open(device, frames);
     app_set_audio_engine(c->app, c->dev ? audiodev_engine(c->dev) : NULL);
+    app_set_audio_inputs(c->app, c->dev ? audiodev_input_channels(c->dev) : 0);
     return beep_reopen(c->beep, device, frames);
 }
 
@@ -346,7 +347,7 @@ int main(int argc, char **argv) {
     }
     g_audio.app = &app;
     g_audio.dev = audiodev_open(app.prefs.audio_device, app.prefs.audio_frames);        /* where the audio tracks play */
-    if (g_audio.dev) app_set_audio_engine(&app, audiodev_engine(g_audio.dev));
+    if (g_audio.dev) { app_set_audio_engine(&app, audiodev_engine(g_audio.dev)); app_set_audio_inputs(&app, audiodev_input_channels(g_audio.dev)); }
     else fprintf(stderr, "no audio output for the audio tracks\n");
     if (!beep) {
         fprintf(stderr, "no audio output (%s): the beep is unavailable, the click is sent as a MIDI note\n", SDL_GetError());

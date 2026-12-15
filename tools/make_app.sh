@@ -40,6 +40,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleName</key><string>Miditrak</string>
     <key>CFBundleDisplayName</key><string>Miditrak</string>
     <key>CFBundleIdentifier</key><string>org.miditrak.Miditrak</string>
+    <key>NSMicrophoneUsageDescription</key><string>Miditrak listens to your audio interface so that you can hear the audio inputs through its audio tracks (and, later, record them).</string>
     <key>CFBundleExecutable</key><string>miditrak</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>

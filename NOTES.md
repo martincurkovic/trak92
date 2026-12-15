@@ -531,4 +531,10 @@ appended to the track's TINF (after the output name; 0 is "the Quantize menu's",
   (the plan's `ids`), the loudest peak since last read as an atomic fixed-point max (`audio_engine_meter` reads and resets it: the UI thread's call). The app reads the selected audio track's once per draw and hands it to Arrange
   (`meter_l/r`), which keeps the displayed level in dB with a fall of 30 dB/s, a hold of 1.2 s and a clip lamp of 3 s, forgets all of it when the meter is not on show (so nothing keeps the screen redrawing), and asks to be redrawn
   while it is not at rest (`arrange_meter_moving`, part of `app_animating`). Playback only so far: input monitoring will feed the same meter.
+- **Input and monitoring (phase 5a).** The HAL unit opens its input side (bus 1) on a device that has input channels, as interleaved float at the device's rate, and `render_cb` pulls it with `AudioUnitRender` for the same buffer before calling
+  `audio_engine_render_in`. The engine measures every input channel (`audio_engine_input_peak`) and, for the tracks the app has flagged (`audio_engine_set_monitor`), mixes the input channels their plan entry names (`MonitorSource`, built for every
+  audible audio track whose input is not None: a mono track one channel, `audio_in - 1` or 0; a stereo track a pair, `2 * (audio_in - 1)`) through `mix_monitor` with the track's gain and pan, and into that track's meter. The app keeps the plan present
+  while stopped (`audio_sync`, every update: rebuilt when an audio track's settings change, from a hash of them) and sets the flags from `monitor_active`: On always, Off never, Auto for the selected track while the song is not playing back (or is recording).
+  `Track.audio_in`: 0 default, k the k-th input or pair; None is `PORT_NONE` in `Track.input`, as for MIDI. The input is the same device as the output (one duplex unit); the app bundle's plist has `NSMicrophoneUsageDescription`. Output channel
+  pairs (a track to outputs 3-4) are not done: the unit is a stereo output.
 

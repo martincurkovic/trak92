@@ -16,6 +16,10 @@ struct AudioDev {
     AudioEngine *engine;
     char name[AUDIODEV_NAME];
     int rate, frames, latency;
+    int in_channels;                        /* 0: no input side */
+    float *in_buf;                          /* what the input unit delivers each callback, interleaved */
+    int in_cap;                             /* frames it has room for */
+    AudioBufferList in_list;
     int as_asked;
     atomic_ulong callbacks;
 };
@@ -87,6 +91,20 @@ static AudioDeviceID find_output(const char *name) {
     return kAudioObjectUnknown;
 }
 
+/* How many input channels the device has, all its input streams together. */
+static int input_channel_count(AudioDeviceID id) {
+    AudioObjectPropertyAddress a = {kAudioDevicePropertyStreamConfiguration, kAudioObjectPropertyScopeInput, kAudioObjectPropertyElementMain};
+    UInt32 size = 0;
+    if (AudioObjectGetPropertyDataSize(id, &a, 0, NULL, &size) != noErr || size < sizeof(AudioBufferList)) return 0;
+    AudioBufferList *list = malloc(size);
+    if (!list) return 0;
+    int n = 0;
+    if (AudioObjectGetPropertyData(id, &a, 0, NULL, &size, list) == noErr)
+        for (UInt32 i = 0; i < list->mNumberBuffers; i++) n += (int)list->mBuffers[i].mNumberChannels;
+    free(list);
+    return n > AUDIO_INPUTS ? AUDIO_INPUTS : n;
+}
+
 static UInt32 u32_prop(AudioDeviceID id, AudioObjectPropertySelector sel, AudioObjectPropertyScope scope) {
     AudioObjectPropertyAddress a = {sel, scope, kAudioObjectPropertyElementMain};
     UInt32 v = 0, n = sizeof v;
@@ -97,7 +115,7 @@ static UInt32 u32_prop(AudioDeviceID id, AudioObjectPropertySelector sel, AudioO
 /* -- the render callback ------------------------------------------------------------------------------------------------------ */
 
 static OSStatus render_cb(void *ref, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *ts, UInt32 bus, UInt32 frames, AudioBufferList *io) {
-    (void)flags; (void)bus;
+    (void)bus;
     AudioDev *d = ref;
     if (io->mNumberBuffers < 1 || io->mBuffers[0].mData == NULL) return noErr;
     float *out = io->mBuffers[0].mData;
@@ -117,7 +135,15 @@ static OSStatus render_cb(void *ref, AudioUnitRenderActionFlags *flags, const Au
         when = now_mono + (host - now_mach);
     } else when = now_mono;
     when += (double)(d->latency - d->frames) / (double)d->rate;       /* (the buffer is already counted: the stamp is for its first frame) */
-    audio_engine_render(d->engine, out, (int)frames, when);
+    const float *in = NULL;
+    if (d->in_channels > 0 && (int)frames <= d->in_cap) {                         /* the input side of the same device, for this same buffer */
+        d->in_list.mNumberBuffers = 1;
+        d->in_list.mBuffers[0].mNumberChannels = (UInt32)d->in_channels;
+        d->in_list.mBuffers[0].mDataByteSize = frames * (UInt32)d->in_channels * sizeof(float);
+        d->in_list.mBuffers[0].mData = d->in_buf;
+        if (AudioUnitRender(d->unit, flags, ts, 1, frames, &d->in_list) == noErr) in = d->in_buf;
+    }
+    audio_engine_render_in(d->engine, out, in, in ? d->in_channels : 0, (int)frames, when);
     atomic_fetch_add(&d->callbacks, 1);
     return noErr;
 }
@@ -143,11 +169,16 @@ static void shut(AudioDev *d) {
 }
 
 static int start(AudioDev *d, AudioDeviceID id, int frames) {
+    free(d->in_buf);                                                    /* (a try on the device asked for that failed leaves nothing for this one to leak) */
+    d->in_buf = NULL;
+    d->in_channels = 0;
     AudioComponentDescription desc = {kAudioUnitType_Output, kAudioUnitSubType_HALOutput, kAudioUnitManufacturer_Apple, 0, 0};
     AudioComponent comp = AudioComponentFindNext(NULL, &desc);
     if (!comp || AudioComponentInstanceNew(comp, &d->unit) != noErr) { d->unit = NULL; return 0; }
     UInt32 off = 0, on = 1;
-    if (AudioUnitSetProperty(d->unit, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Input, 1, &off, sizeof off) != noErr ||
+    int channels = input_channel_count(id);
+    UInt32 want_input = channels > 0 ? on : off;                       /* the input side is opened only on a device that has one */
+    if (AudioUnitSetProperty(d->unit, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Input, 1, &want_input, sizeof want_input) != noErr ||
         AudioUnitSetProperty(d->unit, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Output, 0, &on, sizeof on) != noErr ||
         AudioUnitSetProperty(d->unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &id, sizeof id) != noErr) { shut(d); return 0; }
 
@@ -174,15 +205,29 @@ static int start(AudioDev *d, AudioDeviceID id, int frames) {
     if (AudioUnitSetProperty(d->unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &fmt, sizeof fmt) != noErr ||
         AudioUnitSetProperty(d->unit, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &cb, sizeof cb) != noErr) { shut(d); return 0; }
 
+    d->in_channels = 0;
+    if (channels > 0) {                                                 /* what the input side hands us: float, interleaved, at the device's rate */
+        AudioStreamBasicDescription in_fmt = fmt;
+        in_fmt.mChannelsPerFrame = (UInt32)channels;
+        in_fmt.mBytesPerFrame = in_fmt.mBytesPerPacket = 4 * (UInt32)channels;
+        int cap = d->frames > 4096 ? d->frames : 4096;
+        d->in_buf = calloc((size_t)cap * (size_t)channels, sizeof *d->in_buf);
+        if (d->in_buf && AudioUnitSetProperty(d->unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 1, &in_fmt, sizeof in_fmt) == noErr) { d->in_cap = cap; d->in_channels = channels; }
+        else { free(d->in_buf); d->in_buf = NULL; }
+    }
     d->rate = (int)rate;
     d->latency = d->frames + (int)u32_prop(id, kAudioDevicePropertyLatency, kAudioObjectPropertyScopeOutput) + (int)u32_prop(id, kAudioDevicePropertySafetyOffset, kAudioObjectPropertyScopeOutput);
     d->engine = audio_engine_new(d->rate);
-    if (!d->engine) { shut(d); return 0; }
+    if (!d->engine) { shut(d); free(d->in_buf); d->in_buf = NULL; return 0; }
+    audio_engine_set_inputs(d->engine, d->in_channels);
     d->device = id;
     if (AudioUnitInitialize(d->unit) != noErr || AudioOutputUnitStart(d->unit) != noErr) {
         shut(d);
         audio_engine_free(d->engine);
         d->engine = NULL;
+        free(d->in_buf);
+        d->in_buf = NULL;
+        d->in_channels = 0;
         return 0;
     }
     return 1;
@@ -211,6 +256,7 @@ void audiodev_close(AudioDev *d) {
     if (!d) return;
     shut(d);
     audio_engine_free(d->engine);
+    free(d->in_buf);
     free(d);
 }
 
@@ -218,6 +264,7 @@ AudioEngine *audiodev_engine(AudioDev *d) { return d->engine; }
 const char *audiodev_name(const AudioDev *d) { return d->name; }
 int audiodev_as_asked(const AudioDev *d) { return d->as_asked; }
 int audiodev_rate(const AudioDev *d) { return d->rate; }
+int audiodev_input_channels(const AudioDev *d) { return d->in_channels; }
 int audiodev_frames(const AudioDev *d) { return d->frames; }
 int audiodev_latency_frames(const AudioDev *d) { return d->latency; }
 unsigned long audiodev_callbacks(const AudioDev *d) { return atomic_load(&d->callbacks); }

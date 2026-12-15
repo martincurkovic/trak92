@@ -999,6 +999,10 @@ static void draw_audio_pane(Arrange *a, const ArrangeView *v, Pen *p, Rect r, co
     p_text(p, x, y + 3, "Chan", BLACK, 1);
     pane_box(p, rect_make(bx, y, fw - lw, 17), t->audio_mono ? "Mono" : "Stereo", PANE_MONO, a, 0);
     pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_MONO));
+    y += 17 + 5;
+    p_text(p, x, y + 3, "Mon", BLACK, 1);                                       /* whether its input is heard through it: Auto, On or Off */
+    pane_box(p, rect_make(bx, y, fw - lw, 17), t->monitor == 1 ? "On" : t->monitor == 2 ? "Off" : "Auto", PANE_MONITOR, a, 1);
+    pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_MONITOR));
     y += 17 + 8;
 
     /* The knob and the fader hang from the bottom of the pane, the volume's reading at the very bottom; the fader takes what room there is between them and the rows above (36-120 px). */

@@ -4307,7 +4307,7 @@ static __attribute__((noinline)) void test_track_info(void) {
     app_draw(&app, &fb);
     CHECK(app.arrange.pane.w == PANE_W && app.arrange.content.x == app.arrange.pane.x + PANE_W);
     for (int i = 0; i < PANE_FIELDS; i++) {
-        if (i == PANE_MONO || i == PANE_PAN || i == PANE_VOLUME) { CHECK(app.arrange.pane_field[i].w == 0); continue; }      /* (an audio track's) */
+        if (i == PANE_MONO || i == PANE_PAN || i == PANE_VOLUME || i == PANE_MONITOR) { CHECK(app.arrange.pane_field[i].w == 0); continue; }      /* (an audio track's) */
         CHECK(app.arrange.pane_field[i].w > 0 && rect_right(app.arrange.pane_field[i]) <= rect_right(app.arrange.pane));
     }
 
@@ -5141,6 +5141,141 @@ static __attribute__((noinline)) void test_audio_pane(void) {
     render_some(e, 2, 256);                                                             /* the plan swaps at once; a buffer or two for it to be heard */
     CHECK(render_some(e, 4, 256) == 0.0f && audio_engine_playing(e));
     app_key(&app, SDLK_SPACE, 0);
+    app_close(&app);
+    audio_engine_free(e);
+    fb_free(&fb);
+}
+
+/* Monitoring: the device's input heard through an audio track (Auto while it is the track you record on and nothing plays back, On, Off), the In list of an audio track naming the device's inputs,
+ * and the track's meter showing the level coming in when it is not heard. The device is played by hand: inputs are fed to the engine as a callback would. */
+static float render_input(AudioEngine *e, int channels, const float *levels, int buffers) {
+    static float in[4 * 256], out[2 * 256];
+    float loudest = 0;
+    for (int i = 0; i < 256; i++) for (int c = 0; c < channels; c++) in[i * channels + c] = levels[c];
+    for (int b = 0; b < buffers; b++) {
+        audio_engine_render_in(e, out, in, channels, 256, clock_now());
+        for (int i = 0; i < 512; i++) if (fabsf(out[i]) > loudest) loudest = fabsf(out[i]);
+    }
+    return loudest;
+}
+
+static __attribute__((noinline)) void test_input_monitoring(void) {
+    App app;
+    Fb fb = {0};
+    CHECK(app_init(&app, &(AppOptions){NULL, NULL, NULL, 0, NULL, NULL}));
+    app.arrange.pane_collapsed = 0;
+    app.arrange.tempo_lane = 0;
+    fb_resize(&fb, 1000, 700);
+    AudioEngine *e = audio_engine_new(44100);
+    audio_engine_set_inputs(e, 4);
+    app_set_audio_engine(&app, e);
+    app_set_audio_inputs(&app, 4);
+    int base = app.song.ntracks;
+    Track *t = song_add_track(&app.song, "Mic", 5);
+    t->audio = 1;
+    t->audio_mono = 1;
+    app.arrange.selected = base;
+    app_draw(&app, &fb);
+    app_update(&app);                                                                   /* a plan is made for the track, though nothing is on it */
+    const float levels[4] = {0.5f, -0.25f, 0.8f, -0.4f};
+
+    /* Auto, the default: the track you record on is heard while the song is stopped (input 1, the default, at the centre of a mono pan) */
+    CHECK(app.song.tracks[base].monitor == 0);
+    float heard = render_input(e, 4, levels, 2);
+    CHECK(heard > 0.34f && heard < 0.36f);                                              /* 0.5 * 0.7071 */
+    app.arrange.selected = 0;                                                           /* another track: it is no longer the one being recorded on */
+    app_update(&app);
+    CHECK(render_input(e, 4, levels, 2) == 0.0f);
+    app.arrange.selected = base;
+    app_update(&app);
+    CHECK(render_input(e, 4, levels, 2) > 0.3f);
+    app_key(&app, SDLK_SPACE, 0);                                                       /* playing back: Auto lets go of the input */
+    app_update(&app);
+    CHECK(app.player.playing && render_input(e, 4, levels, 2) == 0.0f);
+
+    /* the pane's Monitor list: Auto, On, Off; On is heard while it plays, one undo step */
+    app_draw(&app, &fb);
+    CHECK(app.arrange.pane_field[PANE_MONITOR].w > 0);
+    int depth = app.history.npast;
+    click_abs(&app, app.arrange.pane_field[PANE_MONITOR]);
+    int combo = menubar_find(&app.menubar, "Combo");
+    CHECK(app.menubar.menus[combo].n == 3 && strcmp(app.menubar.menus[combo].items[0].label, "Auto") == 0 && app.menubar.menus[combo].items[0].checked);
+    app_action(&app, A_COMBO0 + 1);
+    app.menubar.open = -1;
+    app_update(&app);
+    CHECK(app.song.tracks[base].monitor == 1 && app.history.npast == depth + 1 && render_input(e, 4, levels, 2) > 0.3f);
+    app_key(&app, SDLK_SPACE, 0);
+    app_update(&app);
+    CHECK(render_input(e, 4, levels, 2) > 0.3f);                                        /* stopped, still On */
+    app_draw(&app, &fb);
+    click_abs(&app, app.arrange.pane_field[PANE_MONITOR]);
+    app_action(&app, A_COMBO0 + 2);
+    app.menubar.open = -1;
+    app_update(&app);
+    CHECK(app.song.tracks[base].monitor == 2 && render_input(e, 4, levels, 2) == 0.0f);
+    app_action(&app, A_UNDO);
+    app_update(&app);
+    CHECK(app.song.tracks[base].monitor == 1);
+
+    /* its In list: Default, None, then the device's inputs: a mono track one at a time */
+    app_draw(&app, &fb);
+    click_abs(&app, app.arrange.pane_field[PANE_INPUT]);
+    CHECK(app.menubar.menus[combo].n == 6 && strncmp(app.menubar.menus[combo].items[0].label, "Default", 7) == 0 && strcmp(app.menubar.menus[combo].items[1].label, "None") == 0);
+    CHECK(strcmp(app.menubar.menus[combo].items[2].label, "Input 1") == 0 && strcmp(app.menubar.menus[combo].items[5].label, "Input 4") == 0 && app.menubar.menus[combo].items[0].checked);
+    app_action(&app, A_COMBO0 + 4);                                                     /* Input 3: 0.8 */
+    app.menubar.open = -1;
+    app_update(&app);
+    CHECK(app.song.tracks[base].audio_in == 3 && app.song.tracks[base].input[0] == 0);
+    heard = render_input(e, 4, levels, 2);
+    CHECK(heard > 0.55f && heard < 0.58f);                                              /* 0.8 * 0.7071 */
+
+    /* a stereo track listens to a pair; the list is of pairs, and the pick is kept as that pair */
+    app_draw(&app, &fb);
+    click_abs(&app, app.arrange.pane_field[PANE_MONO]);
+    app_update(&app);
+    CHECK(!app.song.tracks[base].audio_mono);
+    app_draw(&app, &fb);
+    click_abs(&app, app.arrange.pane_field[PANE_INPUT]);
+    CHECK(app.menubar.menus[combo].n == 4 && strcmp(app.menubar.menus[combo].items[2].label, "Inputs 1-2") == 0 && strcmp(app.menubar.menus[combo].items[3].label, "Inputs 3-4") == 0);
+    app_action(&app, A_COMBO0 + 3);
+    app.menubar.open = -1;
+    app_update(&app);
+    CHECK(app.song.tracks[base].audio_in == 2);
+    heard = render_input(e, 4, levels, 2);
+    CHECK(heard > 0.79f && heard < 0.81f);                                              /* inputs 3 and 4 as a pair: 0.8 left, 0.4 right, at unity */
+
+    /* not heard (Off) and nothing playing: the meter shows the level coming in, before any fader, so that a recording level can be set */
+    app.song.tracks[base].monitor = 2;
+    app_update(&app);
+    app.arrange.meter_for = -1;                                                         /* (a fresh meter: the one on show had been following the monitored output, and falls in real time) */
+    app_draw(&app, &fb);
+    render_input(e, 4, levels, 3);
+    app_draw(&app, &fb);
+    render_input(e, 4, levels, 3);
+    app_draw(&app, &fb);
+    CHECK(app.arrange.meter_db[0] > -4.0f && app.arrange.meter_db[0] < -1.0f && app.arrange.meter_db[1] > -9.0f && app.arrange.meter_db[1] < -6.0f);       /* 0.8 is -1.9 dB, 0.4 is -8 dB */
+
+    /* None: not heard, and no meter on it either */
+    app.song.tracks[base].monitor = 1;
+    app_draw(&app, &fb);
+    click_abs(&app, app.arrange.pane_field[PANE_INPUT]);
+    app_action(&app, A_COMBO0 + 1);
+    app.menubar.open = -1;
+    app_update(&app);
+    CHECK(strcmp(app.song.tracks[base].input, PORT_NONE) == 0 && render_input(e, 4, levels, 2) == 0.0f);
+    app_action(&app, A_UNDO);
+    app_update(&app);
+    CHECK(app.song.tracks[base].input[0] == 0 && render_input(e, 4, levels, 2) > 0.7f);
+
+    /* a device with no inputs: the list is Default and None, and nothing is heard */
+    app_set_audio_inputs(&app, 0);
+    app_draw(&app, &fb);
+    click_abs(&app, app.arrange.pane_field[PANE_INPUT]);
+    CHECK(app.menubar.menus[combo].n == 2);
+    app_key(&app, SDLK_ESCAPE, 0);
+    app.menubar.open = -1;
+    audio_engine_set_inputs(e, 0);
+    CHECK(render_input(e, 0, levels, 2) == 0.0f);
     app_close(&app);
     audio_engine_free(e);
     fb_free(&fb);
@@ -11934,6 +12069,7 @@ int main(int argc, char **argv) {
     if (WANT("foldlanes")) test_fold_global_lanes();
     if (WANT("loopedges")) { test_loop_edges(); test_start_trim_keeps_notes(); }
     if (WANT("noneports")) test_no_input_or_output();
+    if (WANT("monitoring")) test_input_monitoring();
     if (WANT("duck")) test_track_duck();
     if (WANT("folders")) test_folders_ui();
     if (WANT("gap")) test_play_from_gap();

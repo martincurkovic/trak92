@@ -264,3 +264,4 @@ Chosen not to build, because they do not fit a MIDI-only, no-notation, simple to
   Linux MIDI backend.
 - [ ] **Drag preview for files from Finder**: show the clip's outline in the timeline while a WAV is dragged over the window, before the drop. SDL2 only reports a drop on release, so this needs a small Objective-C drag destination on the window (draggingEntered/Updated reading the file URL and its length) feeding the app.
 - [ ] **Audio track Input and Output as the device's channel pairs, and Monitor, in the Track Info pane** (with recording, phase 5; today they are Default or None), a per-track audio delay, and level meters.
+- [ ] **Audio recording** (phase 5b): armed audio tracks record their input to 24-bit WAV in the project folder, with latency compensation; output channel pairs for audio tracks (the unit is a stereo output today); monitoring latency to be checked on real hardware; a way to tell when macOS has refused the audio input.

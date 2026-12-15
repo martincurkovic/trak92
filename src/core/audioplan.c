@@ -8,6 +8,8 @@
 struct AudioPlan {
     MixTrack *tracks;
     int *ids;
+    MonitorSource *mons;
+    int nmons;
     MixRegion *regions;
     int ntracks, nregions, rate;
     int64_t end;
@@ -52,11 +54,21 @@ AudioPlan *audioplan_build(const Song *song, AudioFiles *files, int rate) {
     p->tracks = calloc((size_t)(audio_tracks ? audio_tracks : 1), sizeof *p->tracks);
     p->regions = calloc((size_t)(parts ? parts : 1), sizeof *p->regions);
     p->ids = calloc((size_t)(audio_tracks ? audio_tracks : 1), sizeof *p->ids);
-    if (!p->tracks || !p->regions || !p->ids) { audioplan_free(p); return NULL; }
+    p->mons = calloc((size_t)(audio_tracks ? audio_tracks : 1), sizeof *p->mons);
+    if (!p->tracks || !p->regions || !p->ids || !p->mons) { audioplan_free(p); return NULL; }
     int fade = rate * AUDIO_FADE_MS / 1000;
     for (int t = 0; t < song->ntracks; t++) {
         const Track *tr = &song->tracks[t];
         if (!tr->audio || !track_audible(song, t) || strcmp(tr->port, PORT_NONE) == 0) continue;           /* (no output: it plays nowhere) */
+        if (strcmp(tr->input, PORT_NONE) != 0) {                                    /* where it would listen: a mono track to one input channel, a stereo one to a pair */
+            int pick = tr->audio_in > 0 && tr->audio_in < 255 ? tr->audio_in - 1 : 0;
+            MonitorSource *m = &p->mons[p->nmons++];
+            m->track = t;
+            m->channels = tr->audio_mono ? 1 : 2;
+            m->channel = tr->audio_mono ? pick : 2 * pick;
+            m->gain = audio_gain_of(tr->volume);
+            m->pan = (float)(tr->pan < -100 ? -100 : tr->pan > 100 ? 100 : tr->pan) / 100.0f;
+        }
         p->ids[p->ntracks] = t;
         MixTrack *mt = &p->tracks[p->ntracks++];
         mt->regions = &p->regions[p->nregions];
@@ -97,12 +109,14 @@ void audioplan_free(AudioPlan *p) {
     if (!p) return;
     free(p->tracks);
     free(p->ids);
+    free(p->mons);
     free(p->regions);
     free(p);
 }
 
 const MixTrack *audioplan_tracks(const AudioPlan *p, int *n) { *n = p->ntracks; return p->tracks; }
 const int *audioplan_ids(const AudioPlan *p) { return p->ids; }
+const MonitorSource *audioplan_monitors(const AudioPlan *p, int *n) { *n = p->nmons; return p->mons; }
 int audioplan_rate(const AudioPlan *p) { return p->rate; }
 int64_t audioplan_end(const AudioPlan *p) { return p->end; }
 int audioplan_regions(const AudioPlan *p) { return p->nregions; }

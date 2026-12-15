@@ -137,6 +137,10 @@ typedef struct App {
     SinkFn beep_sink;           /* the platform's beep, or NULL: set by app_set_beep */
     void (*beep_pitch)(void *ud, int accent_hz, int normal_hz);
     void *beep_ud;
+    unsigned audio_sig;          /* a summary of the audio tracks' settings the engine's plan was last built for (audio_plan_ok: it was), to see when it must be again */
+    int audio_plan_ok;
+    unsigned char audio_mon[256]; /* which tracks the engine was last told to monitor (256 is AUDIO_METERS) */
+    int audio_inputs;            /* how many input channels the audio device has (app_set_audio_inputs): the choices in an audio track's In list */
     struct AudioEngine *engine;  /* where the audio tracks play (set by app_set_audio_engine; NULL: no audio output, they are silent) */
     struct AudioFiles *audio;   /* the song's audio files: where they are and which are open (core/audiofiles.h) */
     int beep_failed;            /* the platform tried and could not open an audio device */
@@ -246,6 +250,8 @@ void app_action(App *app, int action);
  * up to date with edits made while playing, and takes the plan away before any audio file is closed. The engine stays the caller's. */
 struct AudioEngine;
 void app_set_audio_engine(App *app, struct AudioEngine *engine);
+/* The audio device's input channels (0: none), for the In list of audio tracks; set with the engine, and again when the device changes. */
+void app_set_audio_inputs(App *app, int channels);
 void app_mouse_down(App *app, int x, int y);
 /* The right button: on Arrange's ruler, a pop-up of marker commands (add one there, rename or delete the one under the pointer). */
 void app_right_click(App *app, int x, int y);

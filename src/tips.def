@@ -36,6 +36,7 @@ TIP(TIP_PANE_DUCK,      "Duck: this track dips at each trigger,\nlike a pad unde
 TIP(TIP_PANE_SWING_GRID, "Swing: which steps of the grid this track swings\nOn playback only; the notes stay on the grid")
 TIP(TIP_PANE_SWING,     "How far the swung steps are pushed, 50-74%\n50 is straight, 66 the triplet feel")
 TIP(TIP_PANE_MONO,      "Mono or stereo: what this track records, and how\na stereo file is mixed on a mono one. Click to change")
+TIP(TIP_PANE_MONITOR,   "Hear this track's input through it: Auto when it is the\ntrack you record on and the song is not playing; On; Off")
 TIP(TIP_PANE_PAN,       "Pan: drag up and down. Mono pans at constant power,\nstereo as a balance. Double-click for the centre")
 TIP(TIP_PANE_VOLUME,    "Volume: drag the fader, -inf to +6 dB\nDouble-click to put it back to 0 dB")
 TIP(TIP_PANE_METER,     "Level: what this track puts out, after its fader\nand pan. A lit lamp at the top: it clipped")
