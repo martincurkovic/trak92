@@ -41,9 +41,9 @@ static void build_tree(void) {
     char target[512], link[512];
     snprintf(target, sizeof target, "%s/sub", g_root);
     snprintf(link, sizeof link, "%s/link", g_root);
-    symlink(target, link);                                   /* a link to a folder behaves as a folder */
+    if (symlink(target, link) != 0) perror("symlink");       /* a link to a folder behaves as a folder */
     snprintf(link, sizeof link, "%s/broken.mid", g_root);
-    symlink("/nonexistent/nowhere", link);                   /* a link to nothing is not listed */
+    if (symlink("/nonexistent/nowhere", link) != 0) perror("symlink");   /* a link to nothing is not listed */
     make_dir("many");
     for (int i = 0; i < 60; i++) {
         char name[64];

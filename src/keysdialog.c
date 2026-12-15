@@ -25,6 +25,7 @@ typedef struct {
     KeySets sets;                    /* the custom sets, edited as a copy too */
     int dropped;                     /* the set drop-down is open */
     int renaming;                    /* the set's name is being typed (in name) */
+    int fresh;                       /* ...and it is as it was (shown highlighted): typing replaces it */
     char name[KM_SET_NAME];
     int sel, first;
     int capturing;                   /* waiting for the key to give the chosen command */
@@ -70,8 +71,10 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
     if (d->renaming) {
         pen_frame(pen, rect_inflate(pr, -2, -2), BLACK);
         char shown[KM_SET_NAME + 2];
-        snprintf(shown, sizeof shown, "%s|", d->name);                                   /* the caret */
-        pen_text(pen, pr.x + 6, pr.y + 7, shown, BLACK, 1);
+        int highlighted = d->fresh && d->name[0];
+        snprintf(shown, sizeof shown, "%s%s", d->name, highlighted ? "" : "|");           /* the caret */
+        if (highlighted) pen_fill(pen, pr.x + 4, pr.y + 4, text_width(d->name, 1) + 4, pr.h - 8, BLACK);
+        pen_text(pen, pr.x + 6, pr.y + 7, shown, highlighted ? WHITE : BLACK, 1);
     } else {
         pen_text(pen, pr.x + 6, pr.y + 7, keysets_name(&d->sets, d->km.preset), BLACK, 1);
         for (int i = 0; i < 5; i++) pen_fill(pen, pr.x + pr.w - 17 + i, pr.y + 8 + i, 9 - 2 * i, 1, BLACK);       /* the arrow of a pop-up */
@@ -219,6 +222,7 @@ static void mouse_up(Panel *p, void *app, int x, int y) {
         if (d->km.preset >= PRESET_COUNT) {
             snprintf(d->name, sizeof d->name, "%s", keysets_name(&d->sets, d->km.preset));
             d->renaming = 1;
+            d->fresh = 1;
             d->note[0] = 0;
         }
         break;
@@ -248,9 +252,14 @@ static int key_down(Panel *p, void *app, int key, int mods) {
         if (mods & MOD_CMD) return 1;
         if (key == SDLK_ESCAPE) { d->renaming = 0; d->note[0] = 0; }
         else if (key == SDLK_RETURN || key == SDLK_KP_ENTER) { if (finish_rename(d)) d->renaming = 0; }     /* a bad name stays up for another try */
-        else if (key == SDLK_BACKSPACE || key == SDLK_DELETE) { if (n) d->name[n - 1] = 0; }
-        else {
+        else if (key == SDLK_BACKSPACE || key == SDLK_DELETE) {
+            if (d->fresh) d->name[0] = 0;
+            else if (n) d->name[n - 1] = 0;
+            d->fresh = 0;
+        } else {
             int ch = dialog_typed_char(key, mods);
+            if (ch && d->fresh) { d->name[0] = 0; n = 0; }
+            if (ch) d->fresh = 0;
             if (ch && n < KM_SET_NAME - 1) { d->name[n] = (char)ch; d->name[n + 1] = 0; }
         }
         return 1;

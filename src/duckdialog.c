@@ -40,6 +40,7 @@ typedef struct {
     char (*track_label)[40];
     int pressed, inside, result;
     char title[NAME_MAX_LEN + 16];
+    int fresh;                                            /* the focused number is as offered (shown highlighted): typing or Backspace replaces it all */
     int audio;                                            /* an audio track: it is ducked in the mixer, so there is no controller and no level to set */
 } DuckDialog;
 
@@ -99,6 +100,9 @@ static Rect button_rect(int which, int w, int h) {
 }
 
 /* A field that does nothing now: the note is for a track to follow. */
+/* Give the focus to field f; a number that has text in it is highlighted, to be replaced by what is typed. */
+static void focus_field(DuckDialog *d, int f);
+
 static int field_off(const DuckDialog *d, int f) { return (f == F_NOTE && d->choice[F_FOLLOW] < GRID_ENTRIES) || (d->audio && (f == F_CC || f == F_LEVEL)); }
 
 static void draw(Panel *p, void *app, Pen *pen, Rect content) {
@@ -115,8 +119,10 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
         if (d->focus == f && !off) pen_frame(pen, rect_inflate(r, -2, -2), BLACK);
         if (is_number(f)) {
             char shown[8];
-            snprintf(shown, sizeof shown, "%s%s", d->number[f], d->focus == f && !off ? "|" : "");
-            if (!off) pen_text(pen, r.x + 6, r.y + 7, shown, BLACK, 1);
+            int highlighted = d->focus == f && !off && d->fresh && d->number[f][0];
+            snprintf(shown, sizeof shown, "%s%s", d->number[f], d->focus == f && !off && !highlighted ? "|" : "");
+            if (highlighted) pen_fill(pen, r.x + 4, r.y + 4, text_width(d->number[f], 1) + 4, r.h - 8, BLACK);
+            if (!off) pen_text(pen, r.x + 6, r.y + 7, shown, highlighted ? WHITE : BLACK, 1);
         } else {
             char buf[48];
             const char *t = list_text(d, f, d->choice[f], buf, sizeof buf);
@@ -182,7 +188,7 @@ static int mouse_down(Panel *p, void *app, int x, int y) {
     }
     for (int f = 0; f < F_COUNT; f++)
         if (rect_contains(ctrl_rect(f), x, y) && !field_off(d, f)) {
-            d->focus = f;
+            focus_field(d, f);
             if (!is_number(f)) { d->open = f; d->first = 0; keep_in_view(d); }
             return 1;
         }
@@ -217,9 +223,14 @@ static void wheel(Panel *p, void *app, int x, int y, int dx, int dy) {
     if (d->first < 0) d->first = 0;
 }
 
+static void focus_field(DuckDialog *d, int f) {
+    d->focus = f;
+    d->fresh = is_number(f) && d->number[f][0] != 0;
+}
+
 static void next_field(DuckDialog *d, int delta) {
     for (int i = 0; i < F_COUNT; i++) {
-        d->focus = (d->focus + delta + F_COUNT) % F_COUNT;
+        focus_field(d, (d->focus + delta + F_COUNT) % F_COUNT);
         if (!field_off(d, d->focus)) return;
     }
 }
@@ -252,10 +263,16 @@ static int key_down(Panel *p, void *app, int key, int mods) {
     if (is_number(d->focus)) {
         char *t = d->number[d->focus];
         size_t n = strlen(t);
-        if ((key == SDLK_BACKSPACE || key == SDLK_DELETE) && n) t[n - 1] = 0;
-        else if (key >= SDLK_0 && key <= SDLK_9 && n < 3) { t[n] = (char)('0' + key - SDLK_0); t[n + 1] = 0; }
-        else if (key >= SDLK_KP_1 && key <= SDLK_KP_9 && n < 3) { t[n] = (char)('1' + key - SDLK_KP_1); t[n + 1] = 0; }
-        else if (key == SDLK_KP_0 && n < 3) { t[n] = '0'; t[n + 1] = 0; }
+        int digit = key >= SDLK_0 && key <= SDLK_9 ? key - SDLK_0 : key >= SDLK_KP_1 && key <= SDLK_KP_9 ? key - SDLK_KP_1 + 1 : key == SDLK_KP_0 ? 0 : -1;
+        if (key == SDLK_BACKSPACE || key == SDLK_DELETE) {
+            if (d->fresh) t[0] = 0;
+            else if (n) t[n - 1] = 0;
+            d->fresh = 0;
+        } else if (digit >= 0) {
+            if (d->fresh) { t[0] = 0; n = 0; }
+            d->fresh = 0;
+            if (n < 3) { t[n] = (char)('0' + digit); t[n + 1] = 0; }
+        }
     }
     return 1;
 }
@@ -294,6 +311,7 @@ Panel *duckdialog_new(int canvas_w, int canvas_h, const Song *song, int track) {
     d->choice[F_RELEASE] = s->release >= 0 && s->release < DUCK_RELEASES ? s->release : 0;
     d->choice[F_CC] = s->cc11 ? 1 : 0;
     d->open = -1;
+    focus_field(d, 0);                                    /* the amount, highlighted */
     snprintf(d->title, sizeof d->title, "Duck: %.*s", NAME_MAX_LEN - 1, song->tracks[track].name);
     int w = WIDTH < canvas_w - 8 ? WIDTH : canvas_w - 8, h = HEIGHT < canvas_h - 40 ? HEIGHT : canvas_h - 40;
     int y = (canvas_h - h) / 3;

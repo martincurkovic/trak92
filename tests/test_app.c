@@ -6786,6 +6786,50 @@ static __attribute__((noinline)) void test_track_type(void) {
 
 /* -- track duck ---------------------------------------------------------------------------------------------------------------- */
 
+/* Text that is offered is shown highlighted and the first key replaces all of it (as in the prompts): the file dialog's name and the Track Duck numbers (the keyboard dialog's set name works the same way, untested by a driver). A key after that edits as usual. */
+static __attribute__((noinline)) void test_text_highlight(void) {
+    make_files_dir();
+    App app;
+    Fb fb = {0};
+    fresh_in_files(&app, &fb, NULL);
+    app_key(&app, SDLK_s, MOD_CMD | MOD_SHIFT);
+    Panel *pf = wm_find(&app.wm, PANEL_FILE);
+    CHECK(pf && strcmp(filedialog_name(pf), "Untitled.mtk") == 0);
+    app_draw(&app, &fb);
+    app_key(&app, SDLK_x, 0);                                                 /* replaces the offered name */
+    CHECK(strcmp(filedialog_name(pf), "x") == 0);
+    app_key(&app, SDLK_y, 0);                                                 /* and then it is appended to */
+    CHECK(strcmp(filedialog_name(pf), "xy") == 0);
+    app_key(&app, SDLK_BACKSPACE, 0);
+    CHECK(strcmp(filedialog_name(pf), "x") == 0);
+    app_key(&app, SDLK_ESCAPE, 0);
+    app_key(&app, SDLK_s, MOD_CMD | MOD_SHIFT);                               /* Backspace on a fresh name clears it all */
+    pf = wm_find(&app.wm, PANEL_FILE);
+    app_key(&app, SDLK_BACKSPACE, 0);
+    CHECK(filedialog_name(pf)[0] == 0);
+    app_key(&app, SDLK_ESCAPE, 0);
+
+    app.arrange.selected = 0;
+    app_action(&app, A_TRACK_DUCK);
+    Panel *pd = wm_find(&app.wm, PANEL_DUCK);
+    CHECK(pd != NULL);
+    DuckSettings got;
+    duckdialog_values(pd, &got);
+    int offered = got.amount;                                                 /* (the amount, highlighted when it opens) */
+    app_draw(&app, &fb);
+    app_key(&app, SDLK_4, 0);
+    duckdialog_values(pd, &got);
+    CHECK(got.amount == 4 && offered != 4);                                   /* replaced, not "<offered>4" */
+    app_key(&app, SDLK_2, 0);
+    duckdialog_values(pd, &got);
+    CHECK(got.amount == 42);
+    app_key(&app, SDLK_ESCAPE, 0);
+
+    app_close(&app);
+    fb_free(&fb);
+    remove_files_dir();
+}
+
 static __attribute__((noinline)) void test_track_duck(void) {
     App app;
     Fb fb = {0};
@@ -12893,6 +12937,7 @@ int main(int argc, char **argv) {
     if (WANT("automation")) test_automation_view();
     if (WANT("phaseduck")) test_audio_phase_duck();
     if (WANT("tools")) test_tools();
+    if (WANT("highlight")) test_text_highlight();
     if (WANT("duck")) test_track_duck();
     if (WANT("folders")) test_folders_ui();
     if (WANT("gap")) test_play_from_gap();

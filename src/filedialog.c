@@ -40,6 +40,7 @@ typedef struct {
     int n, cap;
     int selected, first;
     char name[NAME_MAX_CHARS + 1];     /* the file name being typed (Save) */
+    int fresh;                         /* it is as offered (shown highlighted): the first key replaces it all */
     int result;                        /* 0 open, 1 chosen, -1 cancelled */
     char path[1100];
     int pressed;                       /* 1 Cancel, 2 the OK button; 0 none */
@@ -238,7 +239,7 @@ static void select_entry(FileDialog *f, int index, int rows) {
     f->selected = imax(0, imin(f->n - 1, index));
     ensure_visible(f, rows);
     const Entry *e = &f->entries[f->selected];
-    if (is_save(f) && !e->is_dir) snprintf(f->name, sizeof f->name, "%s", e->name);
+    if (is_save(f) && !e->is_dir) { snprintf(f->name, sizeof f->name, "%s", e->name); f->fresh = 1; }
 }
 
 /* -- drawing --------------------------------------------------------------- */
@@ -303,8 +304,10 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
         pen_fillr(pen, l.name, WHITE);
         pen_frame(pen, l.name, BLACK);
         char typed[NAME_MAX_CHARS + 2];
-        snprintf(typed, sizeof typed, "%s_", f->name);
-        pen_text(pen, l.name.x + 6, l.name.y + 6, typed, BLACK, 1);
+        int highlighted = f->fresh && f->name[0];
+        snprintf(typed, sizeof typed, "%s%s", f->name, highlighted ? "" : "_");
+        if (highlighted) pen_fill(pen, l.name.x + 4, l.name.y + 3, text_width(f->name, 1) + 4, l.name.h - 6, BLACK);
+        pen_text(pen, l.name.x + 6, l.name.y + 6, typed, highlighted ? WHITE : BLACK, 1);
     }
 
     Rect cancel = l.cancel, ok = l.ok;
@@ -457,9 +460,14 @@ static int key_down(Panel *p, void *app, int key, int mods) {
 
     if (is_save(f)) {
         size_t len = strlen(f->name);
-        if (key == SDLK_BACKSPACE || key == SDLK_DELETE) { if (len) f->name[len - 1] = 0; }
-        else {
+        if (key == SDLK_BACKSPACE || key == SDLK_DELETE) {
+            if (f->fresh) f->name[0] = 0;
+            else if (len) f->name[len - 1] = 0;
+            f->fresh = 0;
+        } else {
             int ch = dialog_typed_char(key, mods);
+            if (ch && f->fresh) { f->name[0] = 0; len = 0; }
+            if (ch) f->fresh = 0;
             if (ch && len < NAME_MAX_CHARS) { f->name[len] = (char)ch; f->name[len + 1] = 0; }
         }
     } else {
@@ -491,6 +499,7 @@ Panel *filedialog_new(int canvas_w, int canvas_h, int mode, const char *dir, con
     f->selected = -1;
     f->last_row = -1;
     if (name) snprintf(f->name, sizeof f->name, "%s", name);
+    f->fresh = f->name[0] != 0;                                       /* highlighted: typing a name replaces the one offered */
 
     int w = imin(WIDTH, canvas_w - 8), h = imin(HEIGHT + TITLE_H + 3, canvas_h - MENU_BAR_H - 8);
     Rect rect = rect_make((canvas_w - w) / 2, imax(MENU_BAR_H + 4, (canvas_h - h) / 4), w, h);
