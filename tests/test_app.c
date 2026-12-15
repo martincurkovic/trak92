@@ -4426,7 +4426,7 @@ static __attribute__((noinline)) void test_playhead_and_list(void) {
 /* The tempo lane under the tracks: a step graph of the tempo; click to add a change, drag to move one, double-click to type, Delete to remove. */
 static int tl_x(const App *app, int tick) { return app->arrange.content.x + 170 + (int)floor((tick - app->arrange.scroll_tick) * app->arrange.px_per_tick); }
 static int tl_y(const App *app, double bpm) {
-    int bottom = app->arrange.content.y + app->arrange.content.h - 52 - 16, top = bottom - TEMPO_LANE_H;      /* above the scroll bar, which is above the transport bar */
+    int bottom = app->arrange.content.y + app->arrange.content.h - 52 - 16 - SIG_LANE_H, top = bottom - (app->arrange.tl_h > 0 ? app->arrange.tl_h : TEMPO_LANE_H);      /* above the Signature lane, which is above the scroll bar, which is above the transport bar */
     return top + 12 + (int)lround((app->arrange.tl_hi - bpm) / (app->arrange.tl_hi - app->arrange.tl_lo) * (TEMPO_LANE_H - 20));
 }
 
@@ -4936,7 +4936,7 @@ static __attribute__((noinline)) void test_tempo_lane_editing(void) {
     app_mouse_up(&app, gx, grip_y + 400);
     CHECK(app.arrange.tl_h == TEMPO_LANE_MIN_H);
     app_draw(&app, &fb);
-    grip_y = rect_bottom(app.arrange.pane) - 16 - TEMPO_LANE_MIN_H;
+    grip_y = rect_bottom(app.arrange.pane) - 16 - SIG_LANE_H - TEMPO_LANE_MIN_H;
     app_mouse_down(&app, gx, grip_y);                                      /* and larger is held to leave the tracks their rows */
     app_mouse_move(&app, gx, 5);
     app_mouse_up(&app, gx, 5);
@@ -4954,6 +4954,82 @@ static __attribute__((noinline)) void test_tempo_lane_editing(void) {
     remove(prefs);
 }
 
+/* The Signature lane under the tempo lane: a tag for each change; click chooses it (Delete takes it), double-click edits it, double-click elsewhere adds one at that bar. */
+static int sig_lane_y(const App *app) { return app->arrange.content.y + app->arrange.content.h - 52 - 16 - SIG_LANE_H / 2; }
+
+static __attribute__((noinline)) void test_signature_lane(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app.arrange.tempo_lane = 1;
+    app_draw(&app, &fb);
+    CHECK(app.song.nsigs == 0 && app.arrange.nsig_rects == 1 && app.arrange.sig_index[0] == -1);          /* 4/4 from the start, which is not a change yet */
+    int depth = app.history.npast;
+
+    /* a double-click on that first tag makes the opening signature: here 3/4 */
+    Rect tag = app.arrange.sig_rect[0];
+    for (int i = 0; i < 2; i++) { app_mouse_down(&app, tag.x + 4, tag.y + 3); app_mouse_up(&app, tag.x + 4, tag.y + 3); }
+    CHECK(wm_modal(&app.wm) && strstr(wm_top(&app.wm)->title, "Signature"));
+    app_key(&app, SDLK_TAB, 0);
+    type(&app, "3");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.nsigs >= 1 && app.song.sigs[0].bar == 0 && app.song.sigs[0].num == 3 && app.song.sigs[0].den == 4 && app.history.npast == depth + 1);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.nsigs == 0);
+    depth = app.history.npast;
+
+    /* tags for each change: a single click chooses one, and Delete takes it (never the first); one undo step */
+    CHECK(song_set_signature(&app.song, 2, 3, 4) && song_set_signature(&app.song, 4, 6, 8));
+    CHECK(app.song.nsigs == 3);
+    app_draw(&app, &fb);
+    CHECK(app.arrange.nsig_rects == 3 && app.arrange.sig_index[1] == 1);
+    tag = app.arrange.sig_rect[1];
+    app_mouse_down(&app, tag.x + 4, tag.y + 3);
+    app_mouse_up(&app, tag.x + 4, tag.y + 3);
+    CHECK(app.arrange.sig_sel == 1 && !wm_modal(&app.wm));
+    app_draw(&app, &fb);
+    app_key(&app, SDLK_DELETE, 0);
+    CHECK(app.song.nsigs == 2 && app.song.sigs[1].bar == 4 && app.history.npast == depth + 1 && app.arrange.sig_sel == -1);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.nsigs == 3);
+    app_draw(&app, &fb);
+    tag = app.arrange.sig_rect[0];
+    app_mouse_down(&app, tag.x + 4, tag.y + 3);
+    app_mouse_up(&app, tag.x + 4, tag.y + 3);
+    app_key(&app, SDLK_DELETE, 0);                                         /* the first one stays */
+    CHECK(app.song.nsigs == 3);
+
+    /* a double-click on a tag edits it; on empty lane at bar 7 it adds a change there (3/4), asking first */
+    app_draw(&app, &fb);
+    tag = app.arrange.sig_rect[2];
+    for (int i = 0; i < 2; i++) { app_mouse_down(&app, tag.x + 4, tag.y + 3); app_mouse_up(&app, tag.x + 4, tag.y + 3); }
+    CHECK(wm_modal(&app.wm) && strstr(wm_top(&app.wm)->title, "Signature"));
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(app.song.nsigs == 3);
+    app_draw(&app, &fb);
+    int x = tl_x(&app, song_bar_start(&app.song, 6) + 200), y = sig_lane_y(&app);
+    for (int i = 0; i < 2; i++) { app_mouse_down(&app, x, y); app_mouse_up(&app, x, y); }
+    CHECK(wm_modal(&app.wm) && strstr(wm_top(&app.wm)->title, "Add Signature"));
+    app_key(&app, SDLK_TAB, 0);
+    type(&app, "3");
+    app_key(&app, SDLK_TAB, 0);
+    type(&app, "4");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.nsigs == 4 && app.song.sigs[3].bar == 6 && app.song.sigs[3].num == 3 && app.song.sigs[3].den == 4);
+    app_draw(&app, &fb);
+    CHECK(app.arrange.nsig_rects == 4);
+
+    /* one click on empty lane does nothing and lets go of the chosen tag; the lane hides with the tempo lane */
+    app_mouse_down(&app, x + 40, y);
+    app_mouse_up(&app, x + 40, y);
+    CHECK(app.song.nsigs == 4 && !wm_modal(&app.wm) && app.arrange.sig_sel == -1);
+    app_action(&app, A_TEMPO_LANE);
+    app_draw(&app, &fb);
+    CHECK(!app.arrange.tempo_lane);
+    fb_free(&fb);
+    app_close(&app);
+}
+
 static __attribute__((noinline)) void test_tempo_lane(void) {
     App app;
     Fb fb = {0};
@@ -4968,7 +5044,7 @@ static __attribute__((noinline)) void test_tempo_lane(void) {
     {                                                                      /* the lane's label runs on down beside the horizontal scroll bar (not the track list's columns), and the vertical bar runs beside the lane */
         int strip_y = rect_bottom(app.arrange.pane) - 8, label_x = app.arrange.content.x + 20;
         CHECK(fb.px[strip_y * fb.w + label_x] == FACE && fb.px[(strip_y - 20) * fb.w + label_x] == FACE);
-        int lane_mid = rect_bottom(app.arrange.pane) - 16 - TEMPO_LANE_H / 2, bar_x = rect_right(app.arrange.content) - 7;
+        int lane_mid = rect_bottom(app.arrange.pane) - 16 - SIG_LANE_H - TEMPO_LANE_H / 2, bar_x = rect_right(app.arrange.content) - 7;
         int marked = 0;
         for (int y = lane_mid - 10; y < lane_mid + 10; y++) for (int x = bar_x - 5; x <= bar_x + 5; x++) marked += fb.px[y * fb.w + x] != WHITE;
         CHECK(marked > 20);                                                /* the scroll bar's track is not left blank beside the lane */
@@ -5012,20 +5088,12 @@ static __attribute__((noinline)) void test_tempo_lane(void) {
     app_mouse_up(&app, x0 + 2, tl_y(&app, 100));
     CHECK(app.song.ntempos == 1 && app.song.tempos[0].tick == 0 && fabs(app.song.tempos[0].bpm - 100) <= 4);
 
-    /* a double-click on a change asks for its tempo; a click on the mark of a signature change asks for the signature */
+    /* a double-click on a change asks for its tempo */
     app_draw(&app, &fb);
     x0 = tl_x(&app, 0) + 1; y0 = tl_y(&app, app.song.tempos[0].bpm);
     app_mouse_down(&app, x0, y0); app_mouse_up(&app, x0, y0);
     app_mouse_down(&app, x0, y0); app_mouse_up(&app, x0, y0);
     CHECK(wm_modal(&app.wm) && strstr(wm_top(&app.wm)->title, "Tempo"));
-    app_key(&app, SDLK_ESCAPE, 0);
-    CHECK(song_set_signature(&app.song, 2, 3, 4));
-    app_draw(&app, &fb);
-    CHECK(app.arrange.nsig_rects >= 1);
-    Rect mark = app.arrange.sig_rect[app.arrange.nsig_rects - 1];
-    app_mouse_down(&app, mark.x + 3, mark.y + 3);
-    app_mouse_up(&app, mark.x + 3, mark.y + 3);
-    CHECK(wm_modal(&app.wm) && strstr(wm_top(&app.wm)->title, "Signature"));
     app_key(&app, SDLK_ESCAPE, 0);
 
     /* a song whose tempo goes outside 60-200 widens the range; the lane folds away again from the menu */
@@ -10351,7 +10419,7 @@ int main(int argc, char **argv) {
     if (WANT("keys")) test_shortcuts();
     if (WANT("duck")) test_track_duck();
     if (WANT("folders")) test_folders_ui();
-    if (WANT("tempolane")) { test_tempo_lane(); test_tempo_ramp(); test_tempo_lane_editing(); }
+    if (WANT("tempolane")) { test_tempo_lane(); test_tempo_ramp(); test_tempo_lane_editing(); test_signature_lane(); }
     if (WANT("playhead")) test_playhead_and_list();
     if (WANT("drumsel")) test_drum_selection();
     if (WANT("trackinfo")) test_track_info();

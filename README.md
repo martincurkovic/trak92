@@ -173,7 +173,7 @@ be put on a folder (dropped there, they go to the track below), nothing is recor
 Delete Track on a folder deletes what is inside it too (Cmd+Z brings it all back); Duplicate Track copies the lot. A folder has no
 channel or output: the Track Info pane shows its name and how many tracks it holds. In a MIDI file a folder is not a track.
 
-**Tempo lane.** Under the tracks, pinned there while they scroll, is a lane (View > Tempo Lane; on to begin with, and remembered) that draws the
+**Tempo lane.** Under the tracks, pinned there while they scroll, are the global lanes (View > Global Lanes; on to begin with, and remembered), the first of them a lane that draws the
 song's tempo as a step graph: a square for each tempo change and a line at its tempo until the next. It spans 60 to 200 beats a minute
 (wider, in steps of ten, if the song goes outside that); the left of the lane says so, and what the tempo is at the song position. Click empty
 lane to add a change at the nearest beat, with the tempo under the pointer (whole beats a minute; type the exact number with a double-click);
@@ -185,8 +185,9 @@ every sixteenth note (a file cannot glide). A change dragged in the lane keeps i
 shortcut: click it to make that change glide, click it again to make it jump (it is solid while it glides). Press on empty lane and drag to draw a
 **rubber band**: the changes inside it are chosen (Shift-click a change adds it to the chosen ones or takes it away), and Delete removes every chosen change in
 one undo step (never the first). A plain click on empty lane still adds a change. Drag the lane's **top edge** up or down to make it taller or shorter; the height is
-remembered (and the tracks always keep three rows). The marks at the top of the lane are the time signature changes (`3/4` where a bar of that signature begins): click one
-to change it. It shows the same data as the Master Track window, which stays.
+remembered (and the tracks always keep three rows). Under it is the **Signature lane**: a tag for each time signature change (`3/4` where a bar of that signature begins; the song's opening 4/4 is
+shown too). Click a tag to choose it and press Delete to remove it (never the first), double-click it for the dialog (Bar, Number of Beats, Note
+Value), or double-click empty lane to make a change at that bar. Both lanes show the same data as the Master Track window, which stays.
 
 **Tempo bend.** Two small arrow buttons to the right of the Tempo reading (and the **,** and **.** keys) slow the playback down or speed it up
 for as long as you hold them, to bring the beat in line with another player or a drummer; let go and it returns to the song's tempo. The bend

@@ -138,6 +138,7 @@ the Logical Editor and the MIDI Mixer (sections below), and the non-code decisio
   - [x] Changes are heard live while the song plays (live edits).
   - [ ] The play parameters as part of the Track Info pane beside the track list, as in the book (the pane has the track's name, input,
     output, channel, swing and delay), and a mark in Arrange on tracks and parts that have parameters. **S** / **M**
+- [x] **Signature lane** under the tempo lane (tags, Delete, double-click to edit or add), replacing the marks in the tempo lane; the View item is now Global Lanes.
 - [x] **Tempo ramps**: a tempo change can glide to the next (a per-change flag, set in the tempo box or by clicking the corner handle in the lane);
   the lane draws the slope; a rubber band and Shift-click choose several changes (Delete takes them), and the lane's top edge resizes it.
 - [x] **Live swing**: per track, a grid (1/8, 1/16, 1/32) and an amount in the Track Info pane; applied as the song plays, the notes stay on the grid;

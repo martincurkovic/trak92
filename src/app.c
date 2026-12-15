@@ -407,7 +407,7 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(view, "Zoom Out", "Cmd -", A_ZOOM_OUT);
     menu_add(view, "Zoom to Fit", "", A_ZOOM_FIT);
     menu_add(view, "Track Info", "", A_TRACK_INFO);
-    menu_add(view, "Tempo Lane", "", A_TEMPO_LANE);
+    menu_add(view, "Global Lanes", "", A_TEMPO_LANE);                    /* the tempo lane and the Signature lane under it */
     menu_add(view, "Taller Tracks", "Shift Cmd +", A_TALLER);
     menu_add(view, "Shorter Tracks", "Shift Cmd -", A_SHORTER);
 
@@ -2741,11 +2741,15 @@ static int do_sig_edit(Song *s, const void *arg) {
     return song_set_signature(s, e->bar, e->num, e->den);
 }
 
-void app_signature_prompt(App *app, int index) {
+static void signature_prompt(App *app, int index, int at_bar);
+void app_signature_prompt(App *app, int index) { signature_prompt(app, index, -1); }
+
+/* index >= 0 edits that change; -1 adds one, at `at_bar` (0-based) or, if that is negative, where the song position is. */
+static void signature_prompt(App *app, int index, int at_bar) {
     const Song *s = &app->song;
     if (app->recording || index >= s->nsigs) return;
     BarPos at;
-    song_bar_at(s, song_position(app), &at);
+    song_bar_at(s, at_bar >= 0 ? song_bar_start(s, at_bar) : song_position(app), &at);
     int bar = index >= 0 ? s->sigs[index].bar : at.bar;
     int num = index >= 0 ? s->sigs[index].num : at.num, den = index >= 0 ? s->sigs[index].den : at.den;
     char bar_text[12], num_text[4], den_text[4];
@@ -2758,8 +2762,8 @@ void app_signature_prompt(App *app, int index) {
     PromptField fields[3];
     int n = 0;
     if (index != 0) fields[n++] = (PromptField){"Bar:", bar_text, 5};          /* the first one is always at the very start */
-    fields[n++] = (PromptField){"Beats in a bar (1-32):", num_text, 2};
-    fields[n++] = (PromptField){"Beat note (1, 2, 4, 8, 16 or 32):", den_text, 2};
+    fields[n++] = (PromptField){"Number of Beats (1-32):", num_text, 2};
+    fields[n++] = (PromptField){"Note Value (1, 2, 4, 8, 16, 32):", den_text, 2};
     if (wm_add(&app->wm, prompt_fields_new(app->canvas_w, app->canvas_h, index < 0 ? "Add Signature Change" : "Time Signature",
                                            fields, n, 1)))
         app->prompt_kind = PK_SIG_CHANGE;
@@ -3614,6 +3618,7 @@ static void handle_mouse_down(App *app, int x, int y) {
             edit_tempo_map(app, &(TempoEdit){TE_EDIT, e.index, app->song.tempos[e.index].tick, app->song.tempos[e.index].bpm, !app->song.tempos[e.index].ramp, NULL, 0});
         break;
     case AR_SIG_EDIT: app_signature_prompt(app, e.index); break;
+    case AR_SIG_ADD: signature_prompt(app, -1, e.index); break;
     case AR_PANE: {                                            /* a field of the Track Info pane: the same commands as the menus and the track list */
         int t = app->arrange.selected;
         if (e.index == PANE_TOGGLE) { app->prefs.pane_collapsed = app->arrange.pane_collapsed; app_save_prefs(app); break; }
@@ -3753,6 +3758,12 @@ static int handle_key(App *app, int key, int mods) {
             app_delete_tempos(app, chosen, k);
             return 1;
         }
+    }
+    if ((key == SDLK_DELETE || key == SDLK_BACKSPACE) && !(mods & MOD_CMD) && app->arrange.tempo_lane && app->arrange.sig_sel >= 1 && !app->editing_tempo) {    /* the signature change chosen in the Signature lane (never the first) */
+        int i = app->arrange.sig_sel;
+        app->arrange.sig_sel = -1;
+        app_delete_signature(app, i);
+        return 1;
     }
     int command = keymap_find(&app->keys, key, mods);                          /* the shortcuts, as set in the Keyboard Shortcuts dialog */
     if (command >= 0) { app_action(app, keymap_command(command)->action); return 1; }

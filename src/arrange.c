@@ -73,7 +73,7 @@ static void disclosure(Pen *p, int x, int y, int open, uint32_t c) {
 
 /* -- layout --------------------------------------------------------------- */
 
-typedef struct { Rect info, header, rows, lane, vbar, hbar, corner, transport; } Layout;
+typedef struct { Rect info, header, rows, lane, sig, vbar, hbar, corner, transport; } Layout;
 
 static Layout layout(const Arrange *a, int w, int h) {
     Layout l;
@@ -83,10 +83,13 @@ static Layout layout(const Arrange *a, int w, int h) {
     int area_bottom = l.transport.y - SCROLL_W;                           /* the tracks, and the tempo lane under them, end where the scroll bar begins */
     int want = a->tl_h > 0 ? a->tl_h : TEMPO_LANE_H, room = area_bottom - rect_bottom(l.header) - 3 * ROW_H;      /* the lane's own height, held to what the window can spare */
     if (want > room) want = room;
-    int lane_h = a->tempo_lane && want >= TEMPO_LANE_MIN_H ? want : 0;
-    l.rows = rect_make(0, rect_bottom(l.header), w - SCROLL_W, area_bottom - lane_h - rect_bottom(l.header));
+    room -= SIG_LANE_H;                                                  /* (the Signature lane has its own strip under the tempo lane) */
+    if (want > room) want = room;
+    int lane_h = a->tempo_lane && want >= TEMPO_LANE_MIN_H ? want : 0, sig_h = lane_h > 0 ? SIG_LANE_H : 0;
+    l.rows = rect_make(0, rect_bottom(l.header), w - SCROLL_W, area_bottom - lane_h - sig_h - rect_bottom(l.header));
     l.lane = rect_make(0, rect_bottom(l.rows), w - SCROLL_W, lane_h);
-    l.vbar = rect_make(w - SCROLL_W, l.header.y, SCROLL_W, (lane_h > 0 ? rect_bottom(l.lane) : rect_bottom(l.rows)) - l.header.y);       /* it runs down beside the lane too */
+    l.sig = rect_make(0, rect_bottom(l.lane), w - SCROLL_W, sig_h);
+    l.vbar = rect_make(w - SCROLL_W, l.header.y, SCROLL_W, (lane_h > 0 ? rect_bottom(l.sig) : rect_bottom(l.rows)) - l.header.y);       /* it runs down beside the lanes too */
     l.hbar = rect_make(NAME_W, area_bottom, w - SCROLL_W - NAME_W, SCROLL_W);
     l.corner = rect_make(w - SCROLL_W, area_bottom, SCROLL_W, SCROLL_W);
     return l;
@@ -470,6 +473,7 @@ int arrange_tempo_selected(const Arrange *a, int *out, int max) {
 void arrange_song_replaced(Arrange *a) {
     arrange_select_none(a);
     tsel_clear(a);
+    a->sig_sel = -1;
     a->drag = DRAG_NONE;
 }
 
@@ -577,6 +581,8 @@ void arrange_init(Arrange *a) {
     a->tempo_lane = 1;
     a->tempo_sel = -1;
     a->last_tpt_index = -1;
+    a->sig_sel = -1;
+    a->last_sig_index = -9;
     a->visible_rows = 8;
     a->view_ticks = 8 * 7680;
 }
@@ -671,6 +677,45 @@ static int lane_points(const Arrange *a, const Song *s, LanePoint **out) {
     return k;
 }
 
+/* The Signature lane under the tempo lane: a block for each stretch of one time signature, tagged with it; the tag is clicked to choose the change (Delete takes it)
+ * and double-clicked to edit it, and a double-click anywhere else makes a change at that bar. */
+static void draw_sig_lane(Arrange *a, const ArrangeView *v, Pen *p, const Layout *l, int view_w) {
+    const Song *s = v->song;
+    Rect lane = l->sig;
+    p_fill(p, 0, lane.y, view_w, lane.h, WHITE);
+    p_fill(p, 0, lane.y, NAME_W, lane.h + SCROLL_W, FACE);                     /* the label runs on down beside the horizontal scroll bar, not the track list's columns */
+    p_hline(p, 0, lane.y, view_w, BLACK);
+    p_vline(p, NAME_W, lane.y, lane.h + SCROLL_W, BLACK);
+    p_text(p, 6, lane.y + 3, "Signature", BLACK, 1);
+    pen_tip(p, rect_make(0, lane.y, view_w, lane.h), tip_text(TIP_SIG_LANE));
+    if (a->sig_sel >= s->nsigs) a->sig_sel = -1;
+    Fb *fb = p->fb;
+    int left = NAME_W + 1;
+    fb_set_clip(fb, rect_make(p->ox + left, p->oy + lane.y, view_w - left, lane.h));
+    a->nsig_rects = 0;
+    int blocks = s->nsigs > 0 ? s->nsigs : 1;                                  /* a song with none is in 4/4 from the first bar, which is a block that is not a change yet */
+    for (int i = 0; i < blocks && a->nsig_rects < 64; i++) {
+        int bar = s->nsigs > 0 ? s->sigs[i].bar : 0, num = s->nsigs > 0 ? s->sigs[i].num : 4, den = s->nsigs > 0 ? s->sigs[i].den : 4;
+        int x = x_of(a, song_bar_start(s, bar));
+        int next = i + 1 < s->nsigs ? x_of(a, song_bar_start(s, s->sigs[i + 1].bar)) : view_w;
+        if (next < left || x >= view_w) continue;
+        if (x >= left) p_vline(p, x, lane.y + 1, lane.h - 1, BLACK);
+        char tag[12];
+        snprintf(tag, sizeof tag, "%d/%d", num, den);
+        int tw = text_width(tag, 1) + 6, tx = imax(x, left - 1) + 2;
+        int chosen = s->nsigs > 0 && i == a->sig_sel;
+        Rect box = rect_make(tx, lane.y + 2, imin(tw, imax(0, next - tx - 1)), lane.h - 4);
+        if (box.w > 6) {
+            p_fillr(p, box, chosen ? BLACK : WHITE);
+            p_frame(p, box, BLACK);
+            p_text(p, box.x + 3, box.y + 1, tag, chosen ? WHITE : BLACK, 1);
+            a->sig_rect[a->nsig_rects] = rect_make(p->ox + box.x, p->oy + box.y, box.w, box.h);
+            a->sig_index[a->nsig_rects++] = s->nsigs > 0 ? i : -1;
+        }
+    }
+    fb_set_clip(fb, rect_make(p->ox, p->oy + lane.y, view_w, lane.h + SCROLL_W));
+}
+
 static void draw_tempo_lane(Arrange *a, const ArrangeView *v, Pen *p, const Layout *l, int view_w) {
     const Song *s = v->song;
     Rect lane = l->lane;
@@ -679,9 +724,9 @@ static void draw_tempo_lane(Arrange *a, const ArrangeView *v, Pen *p, const Layo
     for (int k = a->ntsel - 1; k >= 0; k--) if (a->tsel[k] >= s->ntempos) { a->tsel[k] = a->tsel[--a->ntsel]; }       /* a change that is gone */
     tsel_sync(a);
     p_fill(p, 0, lane.y, view_w, lane.h, WHITE);
-    p_fill(p, 0, lane.y, NAME_W, lane.h + SCROLL_W, FACE);                     /* the label runs on down beside the horizontal scroll bar, not the track list's columns */
+    p_fill(p, 0, lane.y, NAME_W, lane.h, FACE);
     p_hline(p, 0, lane.y, view_w, BLACK);
-    p_vline(p, NAME_W, lane.y, lane.h + SCROLL_W, BLACK);
+    p_vline(p, NAME_W, lane.y, lane.h, BLACK);
     p_text(p, 6, lane.y + 5, "Tempo", BLACK, 1);
     char range[24];
     snprintf(range, sizeof range, "%d - %d", (int)lo, (int)hi);
@@ -700,18 +745,6 @@ static void draw_tempo_lane(Arrange *a, const ArrangeView *v, Pen *p, const Layo
     for (int g = 1; g < 4; g++) {                                               /* three faint guide lines across */
         int gy = lane.y + 12 + (lane.h - 20) * g / 4;
         for (int x = left; x < view_w; x += 4) pen_pixel(p, x, gy, FACE);
-    }
-    a->nsig_rects = 0;
-    for (int i = 0; i < s->nsigs && a->nsig_rects < 16; i++) {                  /* where the signature changes, and to what */
-        int x = x_of(a, song_bar_start(s, s->sigs[i].bar));
-        if (x < left - 30 || x >= view_w) continue;
-        char tag[12];
-        snprintf(tag, sizeof tag, "%d/%d", s->sigs[i].num, s->sigs[i].den);
-        if (x >= left) p_vline(p, x, lane.y + 1, lane.h - 1, FACE);
-        int tw = text_width_small(tag);
-        pen_text_small(p, x + 3, lane.y + 3, tag, BLACK);
-        a->sig_rect[a->nsig_rects] = rect_make(p->ox + x, p->oy + lane.y + 1, tw + 6, 10);
-        a->sig_index[a->nsig_rects++] = i;
     }
     LanePoint *pts;
     int n = lane_points(a, s, &pts);
@@ -1258,12 +1291,12 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         fb_set_clip(fb, c);
     }
 
-    if (l.lane.h > 0) { fb_set_clip(fb, c); draw_tempo_lane(a, v, p, &l, view_w); fb_set_clip(fb, c); }
+    if (l.lane.h > 0) { fb_set_clip(fb, c); draw_tempo_lane(a, v, p, &l, view_w); fb_set_clip(fb, c); draw_sig_lane(a, v, p, &l, view_w); fb_set_clip(fb, c); }
 
     /* The playhead. */
     int px = x_of(a, (int)v->playhead);
     if (px >= NAME_W && px < view_w) {                                          /* two pixels wide, with a white pixel either side, so a bar line under it does not hide it */
-        int top = l.header.y + 1, len = (l.lane.h > 0 ? rect_bottom(l.lane) : rect_bottom(l.rows)) - l.header.y - 1;
+        int top = l.header.y + 1, len = (l.lane.h > 0 ? rect_bottom(l.sig) : rect_bottom(l.rows)) - l.header.y - 1;
         if (px - 1 > NAME_W) p_vline(p, px - 1, top, len, WHITE);
         p_vline(p, px, top, len, BLACK);
         if (px + 1 < view_w) { p_vline(p, px + 1, top, len, BLACK); if (px + 2 < view_w) p_vline(p, px + 2, top, len, WHITE); }
@@ -1483,10 +1516,30 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
         a->press_y = y;
         return none;
     }
+    if (l.sig.h > 0 && lx > NAME_W && rect_contains(l.sig, lx, ly)) {              /* the Signature lane: click a tag to choose it, double-click it to edit, double-click elsewhere to make a change there */
+        tsel_clear(a);
+        double now = clock_now();
+        for (int k = 0; k < a->nsig_rects; k++)
+            if (rect_contains(a->sig_rect[k], x, y)) {
+                int idx = a->sig_index[k], twice = a->last_sig_index == idx && now - a->last_sig_time < 0.4;
+                a->last_sig_index = twice ? -9 : idx;
+                a->last_sig_time = now;
+                a->sig_sel = idx;
+                if (twice) return idx >= 0 ? (ArrangeEvent){AR_SIG_EDIT, idx, 0, 0, 0} : (ArrangeEvent){AR_SIG_ADD, 0, 0, 0, 0};
+                return none;
+            }
+        int twice = a->last_sig_index == -2 && now - a->last_sig_time < 0.4;
+        a->last_sig_index = twice ? -9 : -2;
+        a->last_sig_time = now;
+        a->sig_sel = -1;
+        if (!twice) return none;
+        BarPos at;
+        song_bar_at(song, tick_of(a, lx), &at);
+        return (ArrangeEvent){AR_SIG_ADD, at.bar, 0, 0, 0};
+    }
+    a->sig_sel = -1;
     if (!(l.lane.h > 0 && lx > NAME_W && rect_contains(l.lane, lx, ly))) tsel_clear(a);          /* a click anywhere else lets go of the changes */
     if (l.lane.h > 0 && lx > NAME_W && rect_contains(l.lane, lx, ly)) {            /* the tempo lane: a mark, a change, its corner, or empty space to make one */
-        for (int k = 0; k < a->nsig_rects; k++)
-            if (rect_contains(a->sig_rect[k], x, y)) { tsel_clear(a); return (ArrangeEvent){AR_SIG_EDIT, a->sig_index[k], 0, 0, 0}; }
         int hit = -1;
         for (int i = 0; i < song->ntempos && hit < 0; i++)
             if (abs(x_of(a, song->tempos[i].tick) - lx) <= 6 && abs(lane_y(&l.lane, a->tl_lo, a->tl_hi, song->tempos[i].bpm) - ly) <= 6) hit = i;
