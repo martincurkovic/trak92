@@ -93,7 +93,7 @@ enum { PANE_NAME, PANE_INPUT, PANE_OUTPUT, PANE_TYPE, PANE_CHANNEL, PANE_SWING_G
 #define SIG_LANE_H 18                 /* the Signature lane under the tempo lane (shown with it) */
 #define TEMPO_SEL_MAX 128
 
-typedef enum { DRAG_NONE, DRAG_RULER, DRAG_PARTS, DRAG_BAND, DRAG_VTHUMB, DRAG_HTHUMB, DRAG_RESIZE, DRAG_LOOP, DRAG_TRIMSTART, DRAG_LOC_LEFT, DRAG_LOC_RIGHT, DRAG_TRACK, DRAG_TEMPO, DRAG_TBAND, DRAG_TLANE, DRAG_SIG } ArrangeDrag;
+typedef enum { DRAG_NONE, DRAG_RULER, DRAG_PARTS, DRAG_BAND, DRAG_VTHUMB, DRAG_HTHUMB, DRAG_RESIZE, DRAG_LOOP, DRAG_TRIMSTART, DRAG_LOC_LEFT, DRAG_LOC_RIGHT, DRAG_TRACK, DRAG_TEMPO, DRAG_TBAND, DRAG_TLANE, DRAG_SIG, DRAG_PLAYHEAD } ArrangeDrag;
 
 typedef struct {
     int selected;           /* selected (record) track */
@@ -155,6 +155,7 @@ typedef struct {
     Rect info_field[3];               /* the Rec, Snap and Quantize fields of the info strip as last drawn (content-relative) */
     int loc_left, loc_right;          /* the locators as last drawn (ticks; right <= left: none shown), so a press on a flag can find it */
     int drag_reach;                   /* DRAG_PARTS / RESIZE / LOOP: the furthest end a part has been taken to in this drag */
+    double playhead_tick;             /* where the playhead was drawn, so a press on it can take hold of it */
     int drag_dlength;                 /* DRAG_RESIZE / DRAG_LOOP: how much longer (or shorter) the ends would become;
                                          DRAG_TRIMSTART: how much later the starts would be */
     int ruler_dragged;

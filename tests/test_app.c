@@ -2094,6 +2094,23 @@ static __attribute__((noinline)) void test_locator_flags(void) {
     app_mouse_move(&app, far2, y);
     app_mouse_up(&app, far2, y);
     CHECK(app.left_loc == 8 * beat * 4 && app.right_loc == 12 * beat * 4);
+
+    /* a press on the playhead takes hold of it: dragging moves the song position, snapped, and the locators stay */
+    app.player.playhead = 4 * beat * 4;
+    app_draw(&app, &fb);
+    l0 = app.left_loc; r0 = app.right_loc;
+    int px = ruler_x(&app, 4 * beat * 4) + 1;
+    app_mouse_down(&app, px, y);
+    CHECK(app.arrange.drag == DRAG_PLAYHEAD && (int)app.player.playhead == 4 * beat * 4);          /* the press itself does not move it */
+    app_mouse_move(&app, ruler_x(&app, 6 * beat * 4), y);
+    CHECK((int)app.player.playhead == 6 * beat * 4);                                              /* it follows as the pointer goes */
+    app_mouse_move(&app, ruler_x(&app, 2 * beat * 4), y);
+    app_mouse_up(&app, ruler_x(&app, 2 * beat * 4), y);
+    CHECK((int)app.player.playhead == 2 * beat * 4 && app.left_loc == l0 && app.right_loc == r0 && app.arrange.drag == DRAG_NONE);
+    app_draw(&app, &fb);
+    app_mouse_down(&app, ruler_x(&app, 2 * beat * 4) - 20, y);                                   /* well away from it: a seek, as ever */
+    CHECK(app.arrange.drag == DRAG_RULER);
+    app_mouse_up(&app, ruler_x(&app, 2 * beat * 4) - 20, y);
     fb_free(&fb);
     app_close(&app);
 }

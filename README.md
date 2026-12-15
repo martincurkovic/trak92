@@ -231,7 +231,7 @@ tempo map (so tempo changes count). Options > SMPTE: 24, 25 or 30 fps chooses th
 preferences file). It is hidden on a window too narrow to fit it beside Snap and Quantize.
 
 **Locators and cycle:** the locators mark a stretch of the song (bars 1-5 to begin with; they are
-not saved in the file). Click the ruler to move the song position; drag along it to set the
+not saved in the file). Click the ruler to move the song position, or take hold of the playhead (the line) and drag it about (it follows the pointer, snapped to a sixteenth, playing or not); drag elsewhere along it to set the
 locators to the beats you cover, or drag one flag on its own to move just that locator (to a beat, never past the
 other). The Left and Right fields show them, and flags and a bar mark
 them on the ruler. Cycle (the button, C, or Transport > Cycle) loops between them: the

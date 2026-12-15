@@ -3904,6 +3904,7 @@ void app_mouse_move(App *app, int x, int y) {
     if (!wm_modal(&app->wm)) {
         ArrangeEvent e = arrange_mouse_move(&app->arrange, &app->song, x, y);
         if (e.kind == AR_LOCATORS) set_locators(app, e.tick, e.tick2);
+        else if (e.kind == AR_SEEK && !app->recording) seek(app, e.tick);               /* dragging the playhead */
     }
 }
 

@@ -47,7 +47,7 @@ TIP(TIP_LOCATOR_RIGHT,  "Right locator: where a cycle ends\n] sets it to the son
 TIP(TIP_ARR_MOUSE,      "Mouse position, in bars and beats")
 TIP(TIP_ARR_RECMODE,    "Record mode: where a recording goes\nClick to choose")
 TIP(TIP_ARR_GRIDS,      "Snap: where the mouse puts things. Quantize: what Q moves notes to\nClick one to choose")
-TIP(TIP_ARR_RULER,      "Bar ruler\nClick to move the song position; drag along it to set both locators")
+TIP(TIP_ARR_RULER,      "Bar ruler: click to move the song position\nDrag the playhead to scrub, elsewhere to set locators")
 TIP(TIP_ARR_COL_ARM,    "Record track\nClick a box to choose where the next recording goes")
 TIP(TIP_ARR_COL_MUTE,   "Mute\nClick a box to silence a track, even while playing")
 TIP(TIP_ARR_COL_TYPE,   "Track type: click to change it\nS: soloed (S key). D: a Drum Track, played through the drum map")
