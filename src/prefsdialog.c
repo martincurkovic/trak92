@@ -1,4 +1,4 @@
-/* The Preferences dialog: five switches, the auto-save interval, and the audio output of the metronome's beep (a device and a buffer size, both drop-downs).
+/* The Preferences dialog: five switches, the auto-save interval, and the audio output (the metronome's beep and the audio tracks: a device and a buffer size, both drop-downs).
  * Like the other dialogs it only records an answer; the app reads it with prefsdialog_values and applies it. A checkbox is a small box
  * and its label, which is also a click target; Tab moves between the controls and Space flips a switch or opens a list. */
 #include <SDL_keycode.h>
@@ -63,8 +63,8 @@ static Rect box_rect(int which) { return rect_make(12, row_y(which) + 1, BOX, BO
 static Rect row_rect(int which) { return rect_make(12, row_y(which), 340, 15); }
 static Rect number_rect(int n) { return rect_make(12 + text_width(NUMBER[n].label, 1) + 8, row_y(SWITCHES + n) - 2, FIELD_W, FIELD_H); }
 static Rect drop_rect(int which) {                             /* the field of a drop-down: its label, then a box */
-    static const char *const label[DROPS] = {"Beep output", "Buffer size"};
-    int x = 12 + text_width("Beep output", 1) + 10;
+    static const char *const label[DROPS] = {"Audio output", "Buffer size"};
+    int x = 12 + text_width("Audio output", 1) + 10;
     (void)label;
     return rect_make(x, row_y(SWITCHES + NUMBERS + which) - 2, which == 0 ? 250 : 190, FIELD_H + 2);
 }
@@ -110,7 +110,7 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
         pen_text(pen, rect_right(f) + 8, y + 4, NUMBER[n].unit, BLACK, 1);
     }
     for (int d = 0; d < DROPS; d++) {
-        static const char *const label[DROPS] = {"Beep output", "Buffer size"};
+        static const char *const label[DROPS] = {"Audio output", "Buffer size"};
         int focused = pr->focus == SWITCHES + NUMBERS + d;
         Rect f = drop_rect(d);
         if (pr->audio_available) pen_text(pen, 12, f.y + 5, label[d], BLACK, 1);

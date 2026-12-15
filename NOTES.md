@@ -339,7 +339,7 @@ but selects against the unclipped rectangle.
 
 **Named markers** are the document's, like the locators and cue points: they have no undo, do not make the song "changed", and live in
 the `MARK` chunk, appended after the cue points (a count, then each marker's tick and name), which is how an older reader simply
-stops before them and a newer one reads an older file as having none. `Marker` is in `core/model.h`; the reader range-checks
+stops before them and a newer one reads an older file as having none. After the markers come two more numbers in the same chunk, the **song start and end** (`MtkMarks.song_start / song_end`; an end of 0 means "where the last part ends", which is also what a file without them reads as). The player takes them as `Player.song_start / song_end` from `configure_player`: a rewinding stop goes to the start, `player_update` and the scheduler horizon use the end when it is set. Audio export of "the whole song" is from the start to the end. `Marker` is in `core/model.h`; the reader range-checks
 the count (64), every tick and every name length. The tags are drawn over the top of Arrange's ruler, over whatever is there, and
 their rectangles are kept from the draw for hit testing. The Master Track's items (Add Tempo Change... and the rest) moved from
 Transport to View to make room for the Markers items: with them Transport no longer fit the smallest window.

@@ -1438,6 +1438,22 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         fb_set_clip(fb, c);
     }
 
+    /* The song start and end: a dotted line down through the tracks with an S or an E at the foot of the ruler. */
+    fb_set_clip(fb, rect_clip(c, rect_make(c.x + NAME_W + 1, c.y, view_w - NAME_W - 1, c.h)));
+    for (int k = 0; k < 2; k++) {
+        int tick = k == 0 ? v->song_start : v->song_end;
+        if (k == 1 && tick <= 0) continue;
+        if (k == 0 && tick <= 0) tick = 0;
+        int x = x_of(a, tick);
+        if (x < NAME_W || x >= view_w) continue;
+        for (int y = rect_bottom(l.header); y < rect_bottom(l.rows); y += 4) p_vline(p, x, y, 2, BLACK);
+        Rect flag = rect_make(k == 0 ? x : x - 8, rect_bottom(l.header) - 10, 9, 9);
+        if (v->song_start <= 0 && k == 0) continue;                           /* (a start at the very beginning is the default: nothing is drawn for it) */
+        p_fillr(p, flag, BLACK);
+        pen_text_small(p, flag.x + 2, flag.y + 1, k == 0 ? "S" : "E", WHITE);
+    }
+    fb_set_clip(fb, c);
+
     /* Markers: a tag at the top of the ruler, a little flag and the name in a white box, drawn over whatever is there. */
     a->nmarker_rects = 0;
     fb_set_clip(fb, rect_clip(c, rect_make(c.x + NAME_W + 1, c.y, view_w - NAME_W - 1, c.h)));

@@ -86,7 +86,7 @@ enum { A_LANE_VELOCITY = 300, A_LANE_BEND, A_LANE_PRESSURE, A_LANE_CC0, A_LANE_C
 enum { A_ABOUT = 260, A_MIDI_OUTPUT, A_MIDI_INPUT, A_TRACK_OUTPUT, A_TRACK_SWING, A_TRACK_DELAY, A_ZOOM_FIT, A_CLOCK_OUT, A_SYNC_CLOCK, A_SYNC_INPUT, A_TRACK_INFO, A_TRACK_INPUT, A_TEMPO_LANE, A_NEW_FOLDER, A_TRACK_INDENT, A_TRACK_OUTDENT, A_UNGROUP_FOLDER };
 
 /* Commands that the keyboard shortcuts (keymap.c) can reach: the transport, and the dialog that sets them. */
-enum { A_PLAY_STOP = 360, A_PLAY, A_STOP, A_REWIND, A_MUTE_TRACK, A_KEYS_DIALOG, A_TRACK_DUCK, A_COMMIT_SWING, A_IMPORT_AUDIO, A_EXPORT_NORMALISE, A_AUTO_VIEW, A_AUTO_VOLUME, A_AUTO_PAN };
+enum { A_PLAY_STOP = 360, A_PLAY, A_STOP, A_REWIND, A_MUTE_TRACK, A_KEYS_DIALOG, A_TRACK_DUCK, A_COMMIT_SWING, A_IMPORT_AUDIO, A_EXPORT_NORMALISE, A_AUTO_VIEW, A_AUTO_VOLUME, A_AUTO_PAN, A_SONG_START, A_SONG_END, A_SONG_CLEAR };
 
 /* The drop-down lists of the Track Info pane: A_COMBO0 + the row chosen (see open_combo). */
 enum { A_COMBO0 = 400, A_COMBO_LAST = A_COMBO0 + 38 };
@@ -229,6 +229,7 @@ typedef struct App {
     int dont_quantize;          /* Iterative Quantize: leave notes this close (ticks) to a line alone */
     int cycle;                  /* loop between the locators */
     int left_loc, right_loc;    /* ticks; not part of the song file */
+    int song_start, song_end;   /* the song start and end markers (kept with the song, like the locators; no undo): Stop and Go to Start return to the start, the song ends at the end (0: the end of its last part) */
     int cue[CUE_POINTS];        /* cue points 1-9, in ticks, or -1 where unset; not saved either */
     Marker markers[MARKER_MAX]; /* named markers, sorted by tick: the document's, like the locators and cue points (no undo) */
     int nmarkers;

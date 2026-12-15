@@ -25,6 +25,7 @@ typedef struct Player {
     double play_rate;         /* the rate the running schedule was built with */
     int clock;                /* send MIDI clock (and Start / Continue / Stop) to the default output as the song plays; set before player_play */
     double playhead;          /* ticks; the song position when stopped */
+    int song_start, song_end;  /* the song start and end markers: Stop (with a rewind) returns to the start, and the song ends at the end (0: at the end of its last part); set before player_play */
     int start_tick;
     double start_seconds;     /* song_seconds_at(start_tick) */
     double origin;            /* clock_now() when play began */

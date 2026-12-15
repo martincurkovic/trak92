@@ -59,6 +59,7 @@ typedef struct {
     int cue[MTK_CUES];              /* ticks, or -1 */
     int nmarkers;                   /* named markers, sorted by tick (appended to the MARK chunk) */
     Marker marker[MARKER_MAX];
+    int song_start, song_end;       /* the song start and end markers (appended to the MARK chunk): where Stop and Go to Start return to, and where the song ends; 0 for the end is the end of the last part */
 } MtkMarks;
 
 /* `marks` may be NULL when the caller has none. On success `out` is an initialised Song the caller must song_free. */

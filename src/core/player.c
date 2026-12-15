@@ -128,7 +128,7 @@ int player_play(Player *p, const Song *song, int allow_empty) {
     p->start_tick = p->resume ? p->resume_tick : (int)p->playhead;
     p->looping = p->cycle && p->loop_end > p->loop_start;
     if (p->looping && p->start_tick >= p->loop_end) p->looping = 0;    /* started past the loop: it plays on from there, not back into it. (Started before it, the song plays up to it and then goes round.) */
-    int horizon = song_length_ticks(song);
+    int horizon = p->song_end > 0 ? p->song_end : song_length_ticks(song);
     int minimum = p->start_tick + song->ppqn * 4 * 64;       /* a long take keeps its click */
     if (minimum > horizon) horizon = minimum;
 
@@ -221,13 +221,13 @@ void player_stop(Player *p, const Song *song, int rewind) {
             if (p->ducked[t]) restore_duck(p, song, t, p->ducked[t], (int)position);
     if (p->clock && p->playing) p->sink(p->sink_ud, (const uint8_t[]){0xFC}, 1);       /* Stop, for the gear that follows */
     p->playing = 0;
-    p->playhead = rewind ? 0.0 : position;
+    p->playhead = rewind ? (double)p->song_start : position;
 }
 
 int player_update(Player *p, const Song *song, int keep_going) {
     if (!p->playing) return 0;
     double position = player_position(p, song);
-    if (!keep_going && !p->looping && position >= song_length_ticks(song)) {
+    if (!keep_going && !p->looping && position >= (p->song_end > 0 ? p->song_end : song_length_ticks(song))) {
         player_stop(p, song, 1);
         return 1;
     }

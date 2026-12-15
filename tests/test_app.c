@@ -712,6 +712,8 @@ static __attribute__((noinline)) void test_song_format(void) {
     app.nmarkers = 2;
     app.markers[0] = (Marker){480, "Intro"};
     app.markers[1] = (Marker){1920, "Drop"};
+    app.song_start = 960;
+    app.song_end = 7680;
     int nnotes = part->nnotes, length = part->length;
     save_as_named(&app, "round");
     CHECK(modal_kind(&app) == 0 && file_starts("round/round.mtk", "MTKF") && !app_dirty(&app));
@@ -722,6 +724,7 @@ static __attribute__((noinline)) void test_song_format(void) {
     CHECK(app.song.tracks[1].solo == 1 && app.song.tracks[0].solo == 0);
     CHECK(app.left_loc == 960 && app.right_loc == 3840 && app.cue[2] == 1920 && app.cue[8] == 0 && app.cue[0] == -1);
     CHECK(app.nmarkers == 2 && app.markers[0].tick == 480 && strcmp(app.markers[0].name, "Intro") == 0 && strcmp(app.markers[1].name, "Drop") == 0);
+    CHECK(app.song_start == 960 && app.song_end == 7680);                   /* the song start and end come back */
     CHECK(strcmp(app.title, "round.mtk") == 0 && !app_dirty(&app));
 
     /* Revert and the recent list use the same file, so they keep it all too */
@@ -6190,7 +6193,8 @@ static __attribute__((noinline)) void test_audio_region_limits(void) {
 
 /* -- the audio output in Preferences ----------------------------------------------------------------------------------------- */
 
-static int g_audio_calls, g_audio_frames, g_audio_result = 1;
+static int g_audio_calls, g_audio_frames, g_audio_result = 1, g_prefs_beeps;
+static void prefs_beep(void *ud, const uint8_t *msg, int len) { (void)ud; (void)msg; (void)len; g_prefs_beeps++; }
 static char g_audio_device[128];
 static int fake_audio_count(void *ud) { (void)ud; return 3; }
 static const char *fake_audio_name(void *ud, int i) { static const char *const names[] = {"Built-in Output", "USB DAC", "HDMI"}; (void)ud; return i >= 0 && i < 3 ? names[i] : NULL; }
@@ -6204,7 +6208,7 @@ static int fake_audio_configure(void *ud, const char *device, int frames) {
 
 static Rect prefs_drop(const Panel *pd, int which) {                      /* the drop-down fields, as the dialog lays them out (content coordinates made absolute) */
     Rect c = chrome_content(pd->rect);
-    int x = c.x + 12 + text_width("Beep output", 1) + 10, y = c.y + 22 + (7 + which) * 24 - 2;
+    int x = c.x + 12 + text_width("Audio output", 1) + 10, y = c.y + 22 + (7 + which) * 24 - 2;
     return rect_make(x, y, which == 0 ? 250 : 190, 20);
 }
 
@@ -6325,8 +6329,11 @@ static __attribute__((noinline)) void test_audio_prefs(void) {
     prefsdialog_values(pd, &v);
     CHECK(strcmp(v.audio_device, "USB DAC") == 0 && v.audio_frames == 128);
     CHECK(g_audio_calls == 0);                                              /* nothing happens until OK */
+    app_set_beep(&app, prefs_beep, NULL, NULL);
+    g_prefs_beeps = 0;
     app_key(&app, SDLK_RETURN, 0);
     CHECK(g_audio_calls == 1 && strcmp(g_audio_device, "USB DAC") == 0 && g_audio_frames == 128);
+    CHECK(g_prefs_beeps == 0);                                              /* a new output is not announced with a beep */
     CHECK(strcmp(app.prefs.audio_device, "USB DAC") == 0 && app.prefs.audio_frames == 128 && wm_find(&app.wm, PANEL_PREFS) == NULL);
     Prefs back;
     prefs_init(&back);
@@ -11293,6 +11300,65 @@ static __attribute__((noinline)) void test_smpte(void) {
 }
 
 /* Markers: named places at the top of the ruler, kept with the document; Transport > Add/Rename/Delete Marker, next and previous. */
+/* Song start and end markers: Transport > Set Song Start / Set Song End at the song position; Stop (with a rewind) and keypad 0 go back to the start, playing stops at the end, and a new song has neither. */
+static __attribute__((noinline)) void test_song_markers(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    CHECK(app.song_start == 0 && app.song_end == 0 && app.player.song_start == 0 && app.player.song_end == 0);
+
+    app.player.playhead = 1920;
+    app_action(&app, A_SONG_START);
+    CHECK(app.song_start == 1920 && app.song_end == 0 && app.player.song_start == 1920);
+    app.player.playhead = 960;
+    app_action(&app, A_SONG_END);                                          /* an end before the start is refused */
+    CHECK(app.song_end == 0);
+    app.player.playhead = 1920;
+    app_action(&app, A_SONG_END);                                          /* and so is one on it */
+    CHECK(app.song_end == 0);
+    app.player.playhead = 5760;
+    app_action(&app, A_SONG_END);
+    CHECK(app.song_end == 5760 && app.player.song_end == 5760);
+    app.player.playhead = 6000;
+    app_action(&app, A_SONG_START);                                        /* a start past the end is refused too */
+    CHECK(app.song_start == 1920);
+
+    /* Stop: with a rewind it returns to the song start, not to 0; keypad 0 goes to the start from anywhere else */
+    app.player.playhead = 3000;
+    click_button(&app, BTN_PLAY);
+    CHECK(app.player.playing);
+    click_button(&app, BTN_ZERO);
+    CHECK(!app.player.playing && (int)app.player.playhead == 1920);
+    app.player.playhead = 700;
+    app_key(&app, SDLK_KP_0, 0);
+    CHECK((int)app.player.playhead == 1920);
+    app.left_loc = 960;                                                    /* a left locator still comes first, as before */
+    app.player.playhead = 700;
+    app_key(&app, SDLK_KP_0, 0);
+    CHECK((int)app.player.playhead == 960);
+    app_key(&app, SDLK_KP_0, 0);
+    CHECK((int)app.player.playhead == 1920);
+    app.left_loc = 0;
+
+    /* playing stops at the end marker, though the song goes on longer */
+    CHECK(song_length_ticks(&app.song) > 5760);
+    app.player.playhead = 5700;
+    click_button(&app, BTN_PLAY);
+    CHECK(app.player.playing);
+    for (int i = 0; i < 200 && app.player.playing; i++) { usleep(10000); app_update(&app); }
+    CHECK(!app.player.playing && (int)app.player.playhead == 1920);
+
+    /* clearing both: back to the whole song from 0 */
+    app_action(&app, A_SONG_CLEAR);
+    CHECK(app.song_start == 0 && app.song_end == 0 && app.player.song_start == 0 && app.player.song_end == 0);
+    app.player.playhead = 700;
+    app_key(&app, SDLK_KP_0, 0);
+    CHECK((int)app.player.playhead == 0);
+    app_close(&app);
+    fb_free(&fb);
+}
+
 static __attribute__((noinline)) void test_markers(void) {
     App app;
     Fb fb = {0};
@@ -12546,6 +12612,7 @@ int main(int argc, char **argv) {
     if (WANT("tkeys")) test_transport_keys();
     if (WANT("playopts")) test_play_options();
     if (WANT("markers")) test_markers();
+    if (WANT("songmarkers")) test_song_markers();
     if (WANT("ports")) { test_midi_ports(); test_track_output_display(); test_track_delay(); }
     if (WANT("about")) test_about();
     if (WANT("typing")) test_musical_typing();

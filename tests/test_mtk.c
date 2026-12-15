@@ -141,7 +141,7 @@ static int reads(const uint8_t *data, size_t size, Song *out, const char **err) 
 
 static void test_roundtrip(void) {
     Song s = make_song();
-    MtkMarks marks = {1, 480, 5760, {960, -1, 0, -1, -1, -1, -1, -1, 1920}, 0, {{0, ""}}};
+    MtkMarks marks = {1, 480, 5760, {960, -1, 0, -1, -1, -1, -1, -1, 1920}, 0, {{0, ""}}, 0, 0};
     size_t size;
     uint8_t *data = mtk_write(&s, &marks, &size);
     CHECK(data && memcmp(data, "MTKF", 4) == 0);
@@ -690,7 +690,7 @@ static void test_fuzz(void) {
     Part *p = track_add_part(t, 0, 960, "Bass");
     for (int i = 0; i < 20; i++) part_add_note(p, (Note){i * 40, 30, (uint8_t)(36 + i), 100, 1});
     song_add_tempo(&base, 960, 140.0);
-    MtkMarks marks = {1, 0, 1920, {0, 480, -1, -1, -1, -1, -1, -1, -1}, 0, {{0, ""}}};
+    MtkMarks marks = {1, 0, 1920, {0, 480, -1, -1, -1, -1, -1, -1, -1}, 0, {{0, ""}}, 0, 0};
     size_t size;
     uint8_t *good = mtk_write(&base, &marks, &size);
     song_free(&base);
@@ -744,7 +744,7 @@ static void test_fuzz(void) {
 
 static void test_files(void) {
     Song s = make_song();
-    MtkMarks marks = {1, 0, 3840, {-1, -1, -1, -1, -1, -1, -1, -1, 480}, 0, {{0, ""}}};
+    MtkMarks marks = {1, 0, 3840, {-1, -1, -1, -1, -1, -1, -1, -1, 480}, 0, {{0, ""}}, 0, 0};
     const char *err = NULL;
     const char *path = "build/test_mtk_tmp.mtk";
     CHECK(mtk_save(&s, &marks, path, &err));
@@ -816,6 +816,16 @@ static void test_markers(void) {
     CHECK(got.right == 1920 && got.cue[0] == -1);                         /* the older fields are where they were */
     song_free(&back);
     free(data);
+
+    /* the song start and end ride after the markers; a file that stops before them reads as 0 and 0; a negative one is refused */
+    marks.song_start = 1920; marks.song_end = 9600;
+    data = mtk_write(&s, &marks, &size);
+    CHECK(mtk_read(data, size, &back, &got, &err) && got.song_start == 1920 && got.song_end == 9600 && got.nmarkers == 3);
+    song_free(&back);
+    memset(data + size - 8, 0xFF, 4);                                         /* the MARK chunk is the last in the file: its last 8 bytes are the start and the end */
+    CHECK(!mtk_read(data, size, &back, &got, &err) && err);
+    free(data);
+    marks.song_start = marks.song_end = 0;
 
     /* none: nothing is appended beyond a count of zero, and an old file (no count at all) reads as no markers */
     marks.nmarkers = 0;

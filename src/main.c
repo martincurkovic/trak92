@@ -172,6 +172,7 @@ static int shot(const char *file, const char *path, int w, int h, int menu, unsi
         app.arrange.meter_db[0] = -12; app.arrange.meter_db[1] = -3; app.arrange.meter_hold[0] = -8; app.arrange.meter_hold[1] = -1.5f;
         app.arrange.meter_clip_at[1] = clock_now(); app.arrange.meter_last = clock_now();
     }
+    if (editors & 1099511627776ull) { app.song_start = 1920; app.song_end = 7680; }                  /* songmarks */
     if (editors & 549755813888ull) {                                                              /* automation: the automation view with a volume envelope and a pan envelope on the audio track */
         Track *at = &app.song.tracks[app.song.ntracks - 1];
         track_auto_set(at, AUTO_VOLUME, 0, 0); track_auto_set(at, AUTO_VOLUME, 960, -250); track_auto_set(at, AUTO_VOLUME, 1920, -20); track_auto_set(at, AUTO_VOLUME, 3000, -600);
@@ -311,6 +312,7 @@ int main(int argc, char **argv) {
                 else if (strcmp(argv[j], "dropline") == 0) editors |= 34359738368ull;
                 else if (strcmp(argv[j], "meter") == 0) editors |= 274877906944ull;
                 else if (strcmp(argv[j], "automation") == 0) editors |= 549755813888ull;
+                else if (strcmp(argv[j], "songmarks") == 0) editors |= 1099511627776ull;
                 else if (strcmp(argv[j], "tempofold") == 0) editors |= 68719476736ull;
                 else if (strcmp(argv[j], "sigfold") == 0) editors |= 137438953472ull;
                 else if (strcmp(argv[j], "master") == 0) editors |= 2048;

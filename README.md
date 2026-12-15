@@ -140,6 +140,8 @@ Next / Previous Marker. **Rename Marker...** and **Delete Marker** act on the ma
 get there). There can be 64. They are kept with the song in the .mtk, like the locators and the cue points (no undo, and changing
 them does not mark the song as having unsaved changes), and a MIDI file has no place for them.
 
+**Song start and end:** **Transport > Set Song Start** and **Set Song End** put the song's own boundaries at the song position (an end can only go after the start, and the start before the end); **Clear Song Start/End** takes both away. They show on the ruler as a black **S** and **E** flag, with a dotted line down through the tracks. **Stop** (the rewind button, and keypad `0` once there is no left locator to go to) goes back to the song start instead of bar 1, playing stops by itself at the song end (the song may hold more after it), and **Export Audio Mix** of the whole song covers just the start to the end (locators still win when you export between them). With neither set the song starts at 0 and ends where its last part does, as before. They are kept in the .mtk like the locators (no undo).
+
 **About:** the diamond at the far left of the menu bar is a menu, as in System 7; its one item, About Miditrak..., names the
 program and its version (`MIDITRAK_VERSION` in `src/app.h`, which the app bundle reads too) and credits the typeface.
 
@@ -271,9 +273,8 @@ connected, for a drum machine or a synth you can set the volume of. They are ind
 either, both or neither. The beep is on by default (the MIDI click is, if no audio device can be opened), and **Beep
 Pitch...** sets its pitch for the first beat and for the others (100-8000 Hz) and plays one to hear it. The beep goes
 through a small audio buffer, so it can arrive a few milliseconds after a MIDI click. Which output it plays on, and how big that buffer is, are set in
-**Options > Preferences**: **Beep output** lists the system's output devices (System Default first), and **Buffer size** is 32 to 4096 frames with what that is in
-milliseconds (256 frames, about 6 ms, is the usual; smaller is less delay and more risk of a dropout). Changing either moves the beep to it at once and plays one
-beep to hear it; if the device will not open the default is used and you are told. The choice is remembered by the device's name, and a device that is not connected
+**Options > Preferences**: **Audio output** (the beep and the audio tracks share it) lists the system's output devices (System Default first), and **Buffer size** is 32 to 4096 frames with what that is in
+milliseconds (256 frames, about 6 ms, is the usual; smaller is less delay and more risk of a dropout). Changing either moves the audio to it at once (silently); if the device will not open the default is used and you are told. The choice is remembered by the device's name, and a device that is not connected
 at launch is kept in the list and the default is used meanwhile. The two rows are dimmed if there is no audio device at all. A drop-down list that holds more than it shows (the buffer sizes, a long list of outputs, Track Duck's Follow list)
 has a scroll bar down its edge, as the Mac's own long pop-ups do: click its arrows or its trough, use the mouse wheel, or the Up and Down keys.
 

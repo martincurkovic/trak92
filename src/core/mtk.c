@@ -262,6 +262,8 @@ uint8_t *mtk_write(const Song *song, const MtkMarks *marks, size_t *size) {
         int nm = marks->nmarkers < 0 ? 0 : marks->nmarkers > MARKER_MAX ? MARKER_MAX : marks->nmarkers;
         put32(&b, (uint32_t)nm);                                 /* appended: the named markers */
         for (int i = 0; i < nm; i++) { put_i32(&b, marks->marker[i].tick); put_string(&b, marks->marker[i].name); }
+        put_i32(&b, marks->song_start < 0 ? 0 : marks->song_start);       /* appended: the song start and end markers */
+        put_i32(&b, marks->song_end < 0 ? 0 : marks->song_end);
         end(&b, at);
     }
     if (b.bad) { free(b.p); return NULL; }
@@ -587,6 +589,11 @@ static int read_marks(Span body, MtkMarks *marks, const char **err) {
             for (size_t c = 0; c < len; c++) if ((unsigned char)m.marker[m.nmarkers].name[c] < 32) m.marker[m.nmarkers].name[c] = ' ';
             m.nmarkers++;
             at += 5 + len;
+        }
+        if (body.n >= at + 8) {                                                    /* appended after the markers: the song start and end */
+            m.song_start = rd_i32(body.p + at);
+            m.song_end = rd_i32(body.p + at + 4);
+            if (!in_ticks(m.song_start) || !in_ticks(m.song_end)) FAIL("a song marker is out of range");
         }
     }
     if (marks) *marks = m;

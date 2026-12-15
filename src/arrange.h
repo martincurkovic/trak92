@@ -37,6 +37,7 @@ typedef struct {
     int punch_in, punch_out;    /* recording starts at the left locator / ends at the right one */
     int punch_wait;         /* a punched take is armed and the song has not reached its start yet */
     int left, right;        /* locators, in ticks */
+    int song_start, song_end;   /* the song start and end markers, in ticks (the end 0: not set: the end of the last part) */
     const Marker *markers;  /* named markers, sorted by tick (drawn as tags at the top of the ruler), or NULL */
     int nmarkers;
     const char *sync_text;      /* "Clock: waiting" or "Clock: following" while Sync to Clock is on, else NULL */

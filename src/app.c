@@ -196,6 +196,8 @@ static void marks_of(const App *app, MtkMarks *m) {
     for (int i = 0; i < CUE_POINTS; i++) m->cue[i] = app->cue[i];
     m->nmarkers = app->nmarkers;
     memcpy(m->marker, app->markers, sizeof app->markers);
+    m->song_start = app->song_start;
+    m->song_end = app->song_end;
 }
 
 static void apply_marks(App *app, const MtkMarks *m) {
@@ -205,9 +207,12 @@ static void apply_marks(App *app, const MtkMarks *m) {
         for (int i = 0; i < CUE_POINTS; i++) app->cue[i] = m->cue[i];
         app->nmarkers = m->nmarkers;
         memcpy(app->markers, m->marker, sizeof app->markers);
+        app->song_start = m->song_start;
+        app->song_end = m->song_end;
         return;
     }
     app->nmarkers = 0;
+    app->song_start = app->song_end = 0;
     app->left_loc = 0;
     app->right_loc = song_bar_start(&app->song, 4);    /* bars 1-4: the first thing most people loop */
     for (int i = 0; i < CUE_POINTS; i++) app->cue[i] = -1;
@@ -516,6 +521,9 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(tr, "Set Right Locator", "]", A_SET_RIGHT);
     menu_add(tr, "Go to Left Locator", "", A_GOTO_LEFT);
     menu_add(tr, "Go to Right Locator", "", A_GOTO_RIGHT);
+    menu_add(tr, "Set Song Start", "", A_SONG_START);                         /* where Stop and Go to Start return to */
+    menu_add(tr, "Set Song End", "", A_SONG_END);                             /* where playing stops, and what an audio export covers */
+    menu_add(tr, "Clear Song Start/End", "", A_SONG_CLEAR);
     menu_add_separator(tr);
     menu_add(tr, "Count-in: Off", "", A_COUNT_OFF);
     menu_add(tr, "Count-in: 1 Bar", "", A_COUNT_1);
@@ -1127,7 +1135,7 @@ void app_draw(App *app, Fb *fb) {
         .punch_in = app->punch_in, .punch_out = app->punch_out,
         .punch_wait = app->recording && app->record_exact && app->player.playhead < app->record_start,
         .typing_text = app->typing ? typing_text : NULL, .sync_text = sync_text, .sync_bpm = app->sync_following ? clocksync_bpm(&app->clk) : 0, .time_text = time_text, .midi_in_lit = app_midi_in_lit(app), .midi_out_lit = app_midi_out_lit(app),
-        .left = app->left_loc, .right = app->right_loc, .snap_ticks = app_grid_for_zoom(app, app->arrange.px_per_tick), .snap_off = app->snap_off, .meter_track = -1, .rec_audio_start = app->arec ? app->arec_start : -1, .rec_audio_track = app->arec_track, .audio = app->audio, .drop_tick = -1, .drop_track = -1,
+        .left = app->left_loc, .right = app->right_loc, .song_start = app->song_start, .song_end = app->song_end, .snap_ticks = app_grid_for_zoom(app, app->arrange.px_per_tick), .snap_off = app->snap_off, .meter_track = -1, .rec_audio_start = app->arec ? app->arec_start : -1, .rec_audio_track = app->arec_track, .audio = app->audio, .drop_tick = -1, .drop_track = -1,
         .cue = app->cue, .ncue = CUE_POINTS, .markers = app->markers, .nmarkers = app->nmarkers, .tips = &app->tips,
         .tempo_edit = app->editing_tempo ? app->tempo_buf : NULL,
         .capture = app->capture, .ncapture = app->ncapture,
@@ -1256,6 +1264,8 @@ static void configure_player(App *app) {
     app->player.cycle = app->cycle;
     app->player.loop_start = app->left_loc;
     app->player.loop_end = app->right_loc;
+    app->player.song_start = app->song_start;
+    app->player.song_end = app->song_end;
     app->player.clock = app->prefs.clock_out != 0;
     build_routes(app);
     build_latencies(app);
@@ -2142,7 +2152,7 @@ static void toggle_punch(App *app, int which) {
 static void stop_key(App *app) {
     if (app->player.playing || app->recording) { stop(app, 0); return; }
     if (app->left_loc > 0 && (int)app->player.playhead != app->left_loc) seek(app, app->left_loc);
-    else seek(app, 0);
+    else seek(app, app->song_start);
 }
 
 /* Keypad 1-9: the locators, cue points 3-8 and the last stop. Shift saves (a locator, a cue point). */
@@ -3701,14 +3711,14 @@ static void request(App *app, int then, const char *path) {
 
 /* A copy as a MIDI file (format 1, or format 0 in one track). Loops are written as the notes they play and a part's
  * mute is dropped, which a MIDI file cannot hold. The document, its name and whether it is "changed" are untouched. */
-/* The audio tracks as one stereo WAV: the whole song, or between the locators. Rendered at once with the same mixer as playback, at the audio device's rate (44.1 kHz with none); the MIDI tracks are not in it.
+/* The audio tracks as one stereo WAV: the whole song (between the song start and end markers, if they are set), or between the locators. Rendered at once with the same mixer as playback, at the audio device's rate (44.1 kHz with none); the MIDI tracks are not in it.
  * First the mix is measured (nothing is written). With "Normalise Audio Export" on, it is scaled so that its loudest sample is at full scale, however loud or quiet it was. Otherwise it goes as it is, unless it is over full
  * scale: then you choose between stopping, cutting off what is over (clipping), and scaling it down to fit. */
 static int export_audio_with(App *app, const char *path, int locators, double gain) {
     int rate = app->engine ? audio_engine_rate(app->engine) : 44100;
     const char *err = NULL;
     AudioExportResult r;
-    if (!audio_export(&app->song, app->audio, rate, locators ? app->left_loc : 0, locators ? app->right_loc : 0, gain, path, &r, &err, NULL, NULL)) { notice(app, "export", path, err); return 0; }
+    if (!audio_export(&app->song, app->audio, rate, locators ? app->left_loc : app->song_start, locators ? app->right_loc : app->song_end, gain, path, &r, &err, NULL, NULL)) { notice(app, "export", path, err); return 0; }
     char message[300] = "";
     if (r.clipped > 0) snprintf(message, sizeof message, "The mix is louder than full scale in places (up to %.1f dB over), and was cut off there in the file.", 20.0 * log10(r.peak));
     else if (!app->told_midi_export) {
@@ -3726,7 +3736,7 @@ static int export_audio(App *app, const char *path, int locators) {
     int rate = app->engine ? audio_engine_rate(app->engine) : 44100;
     const char *err = NULL;
     AudioExportResult r;
-    if (!audio_export(&app->song, app->audio, rate, locators ? app->left_loc : 0, locators ? app->right_loc : 0, 1.0, NULL, &r, &err, NULL, NULL)) { notice(app, "export", path, err); return 0; }
+    if (!audio_export(&app->song, app->audio, rate, locators ? app->left_loc : app->song_start, locators ? app->right_loc : app->song_end, 1.0, NULL, &r, &err, NULL, NULL)) { notice(app, "export", path, err); return 0; }
     if (app->prefs.export_normalise) return export_audio_with(app, path, locators, r.peak > 0 ? NORMAL_PEAK / r.peak : 1.0);
     if (r.peak <= 1.0f) return export_audio_with(app, path, locators, 1.0);
     snprintf(app->export_path, sizeof app->export_path, "%s", path);
@@ -3965,10 +3975,9 @@ static void pump(App *app) {
             if (got.audio_available && app->audio_configure &&
                 (strcmp(got.audio_device, app->prefs.audio_device) != 0 || got.audio_frames != app->prefs.audio_frames)) {
                 int r = app->audio_configure(app->audio_ud, got.audio_device, got.audio_frames);
-                if (r == 1) {                                /* as asked: remembered, and heard once */
+                if (r == 1) {                                /* as asked: remembered */
                     snprintf(app->prefs.audio_device, sizeof app->prefs.audio_device, "%s", got.audio_device);
                     app->prefs.audio_frames = got.audio_frames;
-                    if (app->beep_sink) { const uint8_t high[3] = {0x99, 76, 112}; app->beep_sink(app->beep_ud, high, 3); }
                 } else if (r == 0) {                         /* that output would not open: the default is in use, and is what is remembered */
                     app->prefs.audio_device[0] = 0;
                     app->prefs.audio_frames = got.audio_frames;
@@ -4074,6 +4083,21 @@ void app_action(App *app, int action) {
     case A_PUNCH_OUT: toggle_punch(app, BTN_PUNCH_OUT); break;
     case A_METRO: app->metronome = !app->metronome; app->player.metronome = app->metronome; carry_on(app); break;
     case A_CYCLE: toggle_cycle(app); break;
+    case A_SONG_START: {                                                       /* where Stop and Go to Start return to */
+        int at = song_position(app);
+        if (app->recording || (app->song_end > 0 && at >= app->song_end)) break;
+        app->song_start = at;
+        configure_player(app);
+        break;
+    }
+    case A_SONG_END: {                                                         /* where the song ends: playing stops there */
+        int at = song_position(app);
+        if (app->recording || at <= app->song_start) break;
+        app->song_end = at;
+        configure_player(app);
+        break;
+    }
+    case A_SONG_CLEAR: app->song_start = app->song_end = 0; configure_player(app); break;
     case A_SET_LEFT: set_locators(app, song_position(app), app->right_loc); carry_on(app); break;
     case A_SET_RIGHT: {
         int at = song_position(app);
