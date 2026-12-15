@@ -400,3 +400,9 @@ appended to the track's TINF (after the output name; 0 is "the Quantize menu's",
 - **Playback rate is a multiplier on the schedule, not a tempo edit.** `Player.rate` divides every time the schedule holds (notes, click, clock,
   pre-roll, loop lengths) and multiplies the position maths, so the tempo map is untouched and a rate change is a `player_resync` with the new
   number. `play_rate` is the one the running schedule was built with. Tempo bend uses it now, and following an external clock will.
+- **Following a clock is a rate controller on the same resync machinery.** `core/clocksync.c` is pure: it turns the clock input's messages (Timing
+  Clock, Start, Continue, Stop, Song Position, with their arrival times) into the master's tempo and an interpolated position. The app arms on Play
+  (nothing starts by itself), starts the song when the master's first clock arrives (at the Song Position, or 0 after Start), and then, every 0.2 s,
+  sets `Player.rate` to the master's tempo over the song's, nudged up to 5% to close the gap in position (a gap over a sixteenth starts again from
+  the master's place). The clock input is a second MidiIn that delivers only clock messages (two-byte `{status, 0}` for the real-time ones, so the
+  inbox needs no one-byte case), separate from the notes input.

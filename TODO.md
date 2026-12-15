@@ -86,7 +86,8 @@ reference only: describe what Cubase does, write our own code.
   fast forward remain on the transport buttons.
 - [x] **MIDI clock out + Song Position Pointer** (MIDI > Clock Out; Start / Continue / Stop too).
 - [x] Tempo bend (hold-to-bend buttons right of the Tempo reading, the , and . keys): the playback rate, 1% growing to 8% while held.
-- [ ] MIDI clock **in**, to follow another machine [chapter 17, "Synchronization"]. **L**
+- [x] MIDI clock **in**, to follow another machine [chapter 17, "Synchronization"]: MIDI > Sync Input... and Sync to Clock; Play waits for the master's Start / Continue.
+  Still to do: SMPTE / MTC, and a Cubase-style choice of what happens when the master is already running.
 - [x] Musical Typing: the letter keys as a piano (MIDI menu). Still to do: key-up length shown while recording.
 - [x] **Tempo changes over time** ["The Master Track"]: the Master Track window lists them (add at the song position,
   edit, move, delete), the Tempo field follows the song position, all undoable and saved in the .mtk. Still to do: a

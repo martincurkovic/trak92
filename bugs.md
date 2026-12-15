@@ -20,7 +20,7 @@
 - [x] Click on midi keyboard or drum part list on the left in the editor to preview the note
 - [x] Change zoom keyboard shortcuts for horizontal or vertical zoom (maybe cmd + or - for horizontal zoom, cmd shift + or - for vertical zoom??)
 - [x] Pitch bend + or - buttons to allow "beat matching" with an external source
-- [ ] Speaking of external sources, maybe have a way to sync to other hardware/software (eg SMPTE). If its too hard then don't worry about it
+- [x] Speaking of external sources, maybe have a way to sync to other hardware/software (eg SMPTE). If its too hard then don't worry about it
 - [x] Hardware delay compensation (will have to be a manual millisecond setting or something i reckon)
 - [ ] Remappable keyboard shortcuts with presets
 - [x] Thicker outline of MIDI regions or maybe some shading, just so its clearer to see where a midi region is in the arrangement window
@@ -39,8 +39,8 @@
 - [x] Ability to edit swing per track
 - [x] Ability to edit quantize amount, snapping, swing, cycle recording mode from above time ruler
 - [x] About window
-- [ ] Per track swing setting, midi input, midi output setting (maybe add a track inspector section to the left that can be opened/closed)
-- [ ] Metronome doesnt apply during playback, needs to be restarted for metronome to be heard
+- [ ] Per track swing setting, midi input, midi output, channel, delay compensation setting (maybe add a track inspector section to the left that can be opened/closed)
+- [x] Metronome doesnt apply during playback, needs to be restarted for metronome to be heard
 - [ ] Decide the license (probably GPL)
 - [ ] macOS app bundle packaging
 - [ ] App icon

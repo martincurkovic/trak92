@@ -21,6 +21,7 @@ struct MidiIn {
     MIDIPortRef port;               /* port mode */
     MIDIEndpointRef endpoint;       /* virtual mode: our destination */
     int is_virtual;
+    int sync;                       /* a clock input: system real-time messages only (see midiin_open_port_sync) */
     Inbox *inbox;
     _Atomic(SinkFn) thru;
     void *_Atomic thru_ud;
@@ -49,12 +50,26 @@ static void deliver(MidiIn *m, double t, uint8_t status, uint8_t d1, uint8_t d2,
     if (thru) thru(atomic_load(&m->thru_ud), msg, len);
 }
 
+/* A clock message into the inbox: real-time ones as two bytes, the Song Position Pointer as three. */
+static void deliver_clock(MidiIn *m, double t, uint8_t status, uint8_t d1, uint8_t d2) {
+    uint8_t msg[3] = {status, d1, d2};
+    atomic_fetch_add(&m->received, 1);
+    inbox_push(m->inbox, t, msg, status == 0xF2 ? 3 : 2);
+}
+static int clock_status(uint8_t s) { return s == 0xF8 || s == 0xFA || s == 0xFB || s == 0xFC || s == 0xF2; }
+
 static void handle_packets(MidiIn *m, const MIDIPacketList *list) {
     const MIDIPacket *pk = &list->packet[0];
     for (UInt32 i = 0; i < list->numPackets; i++) {
         double t = arrival_time(pk->timeStamp);
         for (UInt16 b = 0; b < pk->length;) {
             uint8_t status = pk->data[b];
+            if (m->sync) {                                  /* a clock input hears the clock and nothing else */
+                if (status == 0xF2 && b + 2 < pk->length) { deliver_clock(m, t, status, (uint8_t)(pk->data[b + 1] & 0x7F), (uint8_t)(pk->data[b + 2] & 0x7F)); b = (UInt16)(b + 3); continue; }
+                if (clock_status(status) && status != 0xF2) deliver_clock(m, t, status, 0, 0);
+                b++;
+                continue;
+            }
             if (status < 0x80 || status >= 0xF0) { b++; continue; }
             int two = (status & 0xF0) == 0xC0 || (status & 0xF0) == 0xD0, len = two ? 2 : 3;
             if (b + len > pk->length) break;
@@ -76,6 +91,13 @@ static void handle(MidiIn *m, const MIDIEventList *list) {
         double t = arrival_time(pk->timeStamp);
         for (UInt32 w = 0; w < pk->wordCount; w++) {
             uint32_t word = pk->words[w];
+            if (m->sync) {                                 /* a clock input: system messages (type 1), and only the clock ones */
+                if ((word >> 28) == 1) {
+                    uint8_t s = (uint8_t)((word >> 16) & 0xFF);
+                    if (clock_status(s)) deliver_clock(m, t, s, (uint8_t)((word >> 8) & 0x7F), (uint8_t)(word & 0x7F));
+                }
+                continue;
+            }
             if ((word >> 28) != 2) continue;               /* channel voice only: no clock, no sysex */
             uint8_t status = (uint8_t)((word >> 16) & 0xFF);
             if (status < 0x80 || status >= 0xF0) continue;
@@ -125,6 +147,9 @@ static OSStatus create_port(MidiIn *m, CFStringRef name) {
     return MIDIInputPortCreate(m->client, name, read_proc, m, &m->port);
 }
 
+static MidiIn *open_virtual(const char *name, Inbox *inbox, int sync);
+static MidiIn *open_port(const char *match, Inbox *inbox, int sync);
+
 static MidiIn *alloc_in(Inbox *inbox) {
     MidiIn *m = calloc(1, sizeof *m);
     if (!m) return NULL;
@@ -134,9 +159,13 @@ static MidiIn *alloc_in(Inbox *inbox) {
     return m;
 }
 
-MidiIn *midiin_open_virtual(const char *name, Inbox *inbox) {
+MidiIn *midiin_open_virtual(const char *name, Inbox *inbox) { return open_virtual(name, inbox, 0); }
+MidiIn *midiin_open_virtual_sync(const char *name, Inbox *inbox) { return open_virtual(name, inbox, 1); }
+
+static MidiIn *open_virtual(const char *name, Inbox *inbox, int sync) {
     MidiIn *m = alloc_in(inbox);
     if (!m) return NULL;
+    m->sync = sync;
     CFStringRef n = cfstr(name);
     OSStatus b = -1;
     for (int attempt = 0; attempt < MIDI_RETRIES && b != noErr; attempt++) {
@@ -191,7 +220,10 @@ int midiin_list(char names[][MIDI_NAME_MAX], int max) {
     return (int)n;
 }
 
-MidiIn *midiin_open_port(const char *match, Inbox *inbox) {
+MidiIn *midiin_open_port(const char *match, Inbox *inbox) { return open_port(match, inbox, 0); }
+MidiIn *midiin_open_port_sync(const char *match, Inbox *inbox) { return open_port(match, inbox, 1); }
+
+static MidiIn *open_port(const char *match, Inbox *inbox, int sync) {
     MIDIEndpointRef source = 0;
     ItemCount n = MIDIGetNumberOfSources();
     for (int exact = 1; exact >= 0 && !source; exact--)           /* a name that is exactly right wins over one that merely contains it */
@@ -204,7 +236,8 @@ MidiIn *midiin_open_port(const char *match, Inbox *inbox) {
     if (!source) return NULL;
     MidiIn *m = alloc_in(inbox);
     if (!m) return NULL;
-    CFStringRef n1 = cfstr("Miditrak in");
+    m->sync = sync;
+    CFStringRef n1 = cfstr(sync ? "Miditrak sync" : "Miditrak in");
     OSStatus b = -1;
     for (int attempt = 0; attempt < MIDI_RETRIES && b != noErr; attempt++) {
         if (attempt) retry_pause();

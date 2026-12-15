@@ -151,6 +151,15 @@ in at one place and is one undo step, and the position moves on a step when the 
 and forward (a rest) when no editor has anything selected. It goes into the front Key Edit's part, or the front Drum Edit's (a grid step long, and on by one grid step; the note is the one you play, which the drum map turns into a sound), else the selected part, else the
 selected track's part under the position, else a new bar-long part. A part grows by whole bars to hold what runs past its end.
 
+**Following a clock (MIDI clock in).** *MIDI > Sync Input...* chooses where another machine's clock arrives (a list of the system's sources, or a
+virtual port "Miditrak sync" for software to send to); it is remembered. *MIDI > Sync to Clock* switches following on. While it is on, **Play
+waits for the master**: press Play (or Space) and the info strip says "Clock: waiting"; when the master sends Start the song starts from the
+beginning, and when it sends Song Position and Continue it starts from there, at once (if the master is already running when you press Play, it
+joins in). The song then runs at the master's speed (the Tempo field shows it, and bending is off), a little faster or slower as needed to stay
+in step, and it finds its place again if the two drift a sixteenth note apart. The master's Stop stops the song and leaves Play armed for its
+next Start; the Stop button, Space or Esc stops and disarms. Record armed works too (the take starts with the master, with no count-in). The
+song's own tempo map is ignored while following. Only the clock is listened to on this input, never notes.
+
 **MIDI clock out** (MIDI > Clock Out, off to begin with) makes Miditrak the master for gear that follows a clock: while the song
 plays it sends the timing clock (24 pulses a quarter note, through the tempo map), Start from the beginning, or Song Position and Continue
 from anywhere else (and again each time a cycle goes round), and Stop when you stop. It goes to the default output. Receiving a clock

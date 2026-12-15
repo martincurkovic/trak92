@@ -102,8 +102,54 @@ static void run(int legacy_out, int legacy_in) {
     midiin_close(virt);
 }
 
+/* A clock input hears the clock and nothing else: Start, Continue, Stop and the timing clocks as two bytes, Song Position as three. */
+static void run_sync(int legacy_out, int legacy_in) {
+    midiout_force_legacy(legacy_out);
+    midiin_force_legacy(legacy_in);
+    static Inbox q;
+    inbox_init(&q);
+    MidiIn *in = midiin_open_virtual_sync("miditrak-test-sync", &q);
+    CHECK(in != NULL);
+    if (!in) return;
+    MidiOut *out = midiout_open_port("miditrak-test-sync");
+    CHECK(out != NULL);
+    if (!out) { midiin_close(in); return; }
+    sleep_ms(50);
+    const uint8_t note[3] = {0x90, 60, 100}, cc[3] = {0xB0, 1, 20}, spp[3] = {0xF2, 8, 1};
+    const uint8_t start[1] = {0xFA}, tick[1] = {0xF8}, cont[1] = {0xFB}, stop[1] = {0xFC};
+    double before = clock_now();
+    midiout_send(out, note, 3);                                        /* neither of these reaches it */
+    midiout_send(out, cc, 3);
+    midiout_send(out, spp, 3);
+    midiout_send(out, start, 1);
+    midiout_send(out, tick, 1);
+    midiout_send(out, tick, 1);
+    midiout_send(out, cont, 1);
+    midiout_send(out, stop, 1);
+    InMsg got[16];
+    int n = drain(&q, got, 16, 6);
+    sleep_ms(50);
+    InMsg more;
+    CHECK(!inbox_pop(&q, &more));                                      /* and nothing else came */
+    CHECK(n == 6);
+    if (n == 6) {
+        CHECK(got[0].len == 3 && got[0].b[0] == 0xF2 && got[0].b[1] == 8 && got[0].b[2] == 1);
+        CHECK(got[1].len == 2 && got[1].b[0] == 0xFA);
+        CHECK(got[2].len == 2 && got[2].b[0] == 0xF8 && got[3].b[0] == 0xF8);
+        CHECK(got[4].b[0] == 0xFB && got[5].b[0] == 0xFC);
+        CHECK(got[0].time >= before - 0.01 && got[5].time < before + 1.0);
+        CHECK(midiin_count(in) == 6);
+    }
+    midiout_close(out);
+    midiin_close(in);
+}
+
 int main(void) {
     if (!coremidi_works(20)) return 0;
+    run_sync(0, 0);
+    run_sync(1, 1);
+    run_sync(1, 0);
+    run_sync(0, 1);
     run(0, 0);
     run(1, 1);                                               /* the old calls at both ends */
     run(1, 0);                                               /* and mixed: the two APIs share one MIDI server */

@@ -39,6 +39,8 @@ typedef struct {
     int left, right;        /* locators, in ticks */
     const Marker *markers;  /* named markers, sorted by tick (drawn as tags at the top of the ruler), or NULL */
     int nmarkers;
+    const char *sync_text;      /* "Clock: waiting" or "Clock: following" while Sync to Clock is on, else NULL */
+    double sync_bpm;            /* following: the master's tempo, shown in the Tempo field in place of the song's (0: not following) */
     const char *typing_text;    /* "Keys C4 v100" while Musical Typing is on, else NULL */
     const char *time_text;  /* the SMPTE readout for the song position ("00:00:01:12"), or NULL */
     int midi_in_lit, midi_out_lit;   /* the lamps at the left of the transport bar */

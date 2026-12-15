@@ -16,6 +16,11 @@ typedef struct MidiIn MidiIn;
 MidiIn *midiin_open_virtual(const char *name, Inbox *inbox);
 /* Listen to the first source whose name contains `match` (case-insensitive). */
 MidiIn *midiin_open_port(const char *match, Inbox *inbox);
+/* The same, but for the timing of another machine: only MIDI clock reaches the inbox, and no note or controller does. Each Timing Clock (0xF8), Start
+ * (0xFA), Continue (0xFB) and Stop (0xFC) arrives as a two-byte message {status, 0} (the inbox holds two or three), a Song Position Pointer (0xF2)
+ * as {0xF2, lsb, msb}. Times are when the message was sent, as for notes. */
+MidiIn *midiin_open_virtual_sync(const char *name, Inbox *inbox);
+MidiIn *midiin_open_port_sync(const char *match, Inbox *inbox);
 /* Echo every incoming message to sink as well. Pass NULL to turn thru off. */
 void midiin_set_thru(MidiIn *m, SinkFn sink, void *ud);
 void midiin_close(MidiIn *m);

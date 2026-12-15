@@ -224,7 +224,7 @@ static void draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t) {
     if (bpm > 999.99) bpm = 999.99;
     char tempo[16], position[24];
     if (v->tempo_edit) snprintf(tempo, sizeof tempo, "%s_", v->tempo_edit);   /* typing: show the cursor */
-    else snprintf(tempo, sizeof tempo, "%6.2f", bpm);
+    else snprintf(tempo, sizeof tempo, "%6.2f", v->sync_bpm > 0 ? (v->sync_bpm > 999.99 ? 999.99 : v->sync_bpm) : bpm);   /* following a clock: the master's */
     int ticks = (int)(v->playhead < 0 ? 0 : v->playhead);
     BarPos here;
     song_bar_at(song, ticks, &here);
@@ -583,6 +583,11 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         a->info_field[1] = rect_make(sx - 3, 0, text_width(snap_t, 1) + 6, INFO_H - 1);
         a->info_field[2] = rect_make(qx - 3, 0, text_width(quant_t, 1) + 6, INFO_H - 1);
         info_end = qx + text_width(quant_t, 1);
+    }
+    if (v->sync_text) {                                                        /* following a clock: what it is doing */
+        int tx = info_end + 14;
+        p_text(p, tx, 4, v->sync_text, BLACK, 1);
+        info_end = tx + text_width(v->sync_text, 1);
     }
     if (v->typing_text) {                                                      /* Musical Typing: the octave and velocity, in the middle of the strip */
         int tx = info_end + 14;

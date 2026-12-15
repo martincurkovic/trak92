@@ -11,6 +11,7 @@
 #include "core/inbox.h"
 #include "core/midiin.h"
 #include "core/midiout.h"
+#include "core/clocksync.h"
 #include "core/model.h"
 #include "core/arrangement.h"
 #include "core/player.h"
@@ -83,7 +84,7 @@ enum { A_LIST_SHOW0 = 320, A_LIST_SHOW_LAST = A_LIST_SHOW0 + 5, A_LIST_INSERT0 =
  * app.c), A_LANE_OTHER asks for a controller number. */
 enum { A_LANE_VELOCITY = 300, A_LANE_BEND, A_LANE_PRESSURE, A_LANE_CC0, A_LANE_CC_LAST = A_LANE_CC0 + 7, A_LANE_OTHER, A_LANE_PROGRAM };
 
-enum { A_ABOUT = 260, A_MIDI_OUTPUT, A_MIDI_INPUT, A_TRACK_OUTPUT, A_TRACK_SWING, A_TRACK_DELAY, A_ZOOM_FIT, A_CLOCK_OUT };
+enum { A_ABOUT = 260, A_MIDI_OUTPUT, A_MIDI_INPUT, A_TRACK_OUTPUT, A_TRACK_SWING, A_TRACK_DELAY, A_ZOOM_FIT, A_CLOCK_OUT, A_SYNC_CLOCK, A_SYNC_INPUT };
 
 enum { A_MARKER_ADD = 250, A_MARKER_RENAME, A_MARKER_DELETE, A_MARKER_NEXT, A_MARKER_PREV };
 
@@ -137,6 +138,15 @@ typedef struct App {
     Player player;
     MidiOut *midi;              /* the default output: the virtual port, or the one chosen in Options > MIDI Output */
     MidiIn *midi_in;
+    MidiIn *sync_in;            /* the clock of another machine, when following it (MIDI > Sync to Clock) */
+    Inbox sync_inbox;
+    char sync_name[MIDI_NAME_MAX];   /* what was asked for (empty: the virtual port "Miditrak sync") */
+    ClockSync clk;
+    int sync_on;                /* Sync to Clock is switched on: Play waits for the master instead of starting */
+    int sync_armed;             /* Play was pressed: the song starts when the master sends Start or Continue */
+    int sync_following;         /* the running play was started by the master and is held to it */
+    int sync_starting;          /* (while play() runs for a start from the master: no count-in) */
+    double sync_adjust, sync_relock;   /* when the speed was last corrected, and the position last re-found */
     char out_name[MIDI_NAME_MAX], in_name[MIDI_NAME_MAX];   /* what was asked for (empty: the virtual ports), for the dialogs */
     /* The other outputs tracks play to (Structure > Track Output), opened when first needed and kept until the app closes. */
 #define MAX_PORTS 16
@@ -279,6 +289,8 @@ void app_preview_stop(App *app);
  * (otherwise the old one stays). Stops playing first; refused while recording. */
 int  app_set_output(App *app, const char *name);
 int  app_set_input(App *app, const char *name);
+/* Where the clock of another machine is heard (a source's name; empty: the virtual port "Miditrak sync"). Reopens it if Sync to Clock is on. */
+int  app_set_sync_input(App *app, const char *name);
 /* Make a track play to the output called `name` ("" the default one): one undo step. 1 if it changed. */
 int  app_set_track_port(App *app, int track, const char *name);
 /* Change a part's region from inside its editor, as one undo step and without closing the editor: move its start by `dstart` ticks

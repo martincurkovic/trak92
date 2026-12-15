@@ -255,6 +255,9 @@ int app_init(App *app, const AppOptions *options) {
     player_init(&app->player, midiout_sink, app->midi);
 
     inbox_init(&app->inbox);
+    inbox_init(&app->sync_inbox);
+    clocksync_init(&app->clk, 480);
+    snprintf(app->sync_name, sizeof app->sync_name, "%s", app->prefs.midi_sync);
     if (options->open_midi) {
         app->midi_in = want_in ? midiin_open_port(want_in, &app->inbox) : midiin_open_virtual("Miditrak in", &app->inbox);
         if (!app->midi_in && want_in && !options->midi_in_match) {
@@ -433,6 +436,8 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(midi, "Output...", "", A_MIDI_OUTPUT);
     menu_add(midi, "Input...", "", A_MIDI_INPUT);
     menu_add(midi, "Clock Out", "", A_CLOCK_OUT);
+    menu_add(midi, "Sync Input...", "", A_SYNC_INPUT);
+    menu_add(midi, "Sync to Clock", "", A_SYNC_CLOCK);
     menu_add_separator(midi);
     menu_add(midi, "Musical Typing", "", A_TYPING);
     menu_add(midi, "Step Input", "", A_STEP_INPUT);
@@ -509,6 +514,8 @@ void app_close(App *app) {
     wm_free(&app->wm);
     midiin_close(app->midi_in);                        /* before the inbox and the output go away */
     app->midi_in = NULL;
+    midiin_close(app->sync_in);
+    app->sync_in = NULL;
     free(app->capture);
     app->capture = NULL;
     midiout_close(app->midi);
@@ -615,6 +622,7 @@ static void step_message(App *app, const InMsg *m) {
  * a note is heard as it goes without a new schedule on every pixel; the last change of a drag is always carried over, a moment after. */
 #define LIVE_GAP 0.1
 static void bend_follow(App *app);
+static void sync_update(App *app);
 static void configure_player(App *app);
 static void live_sync(App *app) {
     if (!app->live_dirty) return;
@@ -676,6 +684,7 @@ static void poll_midi(App *app);
 void app_update(App *app) {
     poll_midi(app);
     update_thru(app);
+    sync_update(app);
     drain_input(app);
     /* While recording, keep going past the end of the song: that is how an empty
      * song gets its first part. */
@@ -768,6 +777,7 @@ static void sync_menus(App *app) {
     menubar_set_checked(mb, A_TYPING, app->typing);
     menubar_set_checked(mb, A_STEP_INPUT, app->step_input);
     menubar_set_checked(mb, A_CLOCK_OUT, app->prefs.clock_out);
+    menubar_set_checked(mb, A_SYNC_CLOCK, app->sync_on);
     Panel *kp = wm_find(&app->wm, PANEL_KEY);
     Lane now = keyedit_lane(wm_top(&app->wm) && wm_top(&app->wm)->kind == PANEL_KEY ? wm_top(&app->wm) : kp);
     Panel *lp = wm_find(&app->wm, PANEL_LIST);
@@ -875,6 +885,7 @@ void app_draw(App *app, Fb *fb) {
     tips_begin(&app->tips);                                 /* the regions are registered again as things are drawn */
     app->wm.tips = &app->tips;
 
+    const char *sync_text = !app->sync_on ? NULL : app->sync_following ? "Clock: following" : app->sync_armed ? "Clock: waiting" : "Clock: press Play";
     char typing_text[32];
     snprintf(typing_text, sizeof typing_text, "Keys C%d v%d", app->typing_octave, app->typing_velocity);
     char time_text[16];
@@ -891,7 +902,7 @@ void app_draw(App *app, Fb *fb) {
         .counting_in = player_counting_in(&app->player), .cycle = app->cycle,
         .punch_in = app->punch_in, .punch_out = app->punch_out,
         .punch_wait = app->recording && app->record_exact && app->player.playhead < app->record_start,
-        .typing_text = app->typing ? typing_text : NULL, .time_text = time_text, .midi_in_lit = app_midi_in_lit(app), .midi_out_lit = app_midi_out_lit(app),
+        .typing_text = app->typing ? typing_text : NULL, .sync_text = sync_text, .sync_bpm = app->sync_following ? clocksync_bpm(&app->clk) : 0, .time_text = time_text, .midi_in_lit = app_midi_in_lit(app), .midi_out_lit = app_midi_out_lit(app),
         .left = app->left_loc, .right = app->right_loc, .snap_ticks = app_snap_for_zoom(app, app->arrange.px_per_tick),
         .cue = app->cue, .ncue = CUE_POINTS, .markers = app->markers, .nmarkers = app->nmarkers, .tips = &app->tips,
         .tempo_edit = app->editing_tempo ? app->tempo_buf : NULL,
@@ -997,7 +1008,7 @@ static void configure_player(App *app) {
 
 static void play(App *app) {
     configure_player(app);
-    app->player.precount_bars = app->armed ? app->precount : 0;       /* a count-in is for recording */
+    app->player.precount_bars = app->armed && !app->sync_starting ? app->precount : 0;       /* a count-in is for recording (the master's start is the count-in) */
     /* The locators punch only when not cycling (round a loop a take is the whole loop). Recording with Punch In
      * starts at the left locator; without Record armed, Punch In records from the left locator on its way past. */
     int punching = !app->cycle;
@@ -1036,7 +1047,7 @@ static void play_from(App *app, int tick) {
 
 /* -- choosing outputs and inputs ---------------------------------------------------------------------------------------- */
 
-enum { PICK_NONE = 0, PICK_OUTPUT, PICK_INPUT, PICK_TRACK };
+enum { PICK_NONE = 0, PICK_OUTPUT, PICK_INPUT, PICK_TRACK, PICK_SYNC };
 
 typedef struct { int track, swing; } SwingEdit;
 static int track_swing_fn(Song *s, const void *arg) {
@@ -1116,14 +1127,14 @@ static void open_picker(App *app, int kind, int track) {
     app->editing_tempo = 0;
     app->menubar.open = -1;
     static char names[MAX_PORTS * 4][MIDI_NAME_MAX];
-    int total = kind == PICK_INPUT ? midiin_list(names, MAX_PORTS * 4) : midiout_list(names, MAX_PORTS * 4);
+    int total = kind == PICK_INPUT || kind == PICK_SYNC ? midiin_list(names, MAX_PORTS * 4) : midiout_list(names, MAX_PORTS * 4);
     if (total > MAX_PORTS * 4) total = MAX_PORTS * 4;
-    const char *own = kind == PICK_INPUT ? "Miditrak" : "Miditrak in";          /* what we made ourselves is not a place to send to */
+    const char *own = kind == PICK_INPUT || kind == PICK_SYNC ? "Miditrak" : "Miditrak in";          /* what we made ourselves is not a place to send to */
     const char *labels[MAX_PORTS * 4 + 1];
     int n = 0, selected = 0;
-    const char *current = kind == PICK_OUTPUT ? app->out_name : kind == PICK_INPUT ? app->in_name : app->song.tracks[track].port;
+    const char *current = kind == PICK_OUTPUT ? app->out_name : kind == PICK_INPUT ? app->in_name : kind == PICK_SYNC ? app->sync_name : app->song.tracks[track].port;
     app->pick_name[n][0] = 0;
-    labels[n++] = kind == PICK_INPUT ? "Miditrak in (virtual port)" : kind == PICK_OUTPUT ? "Miditrak (virtual port)" : "Default output";
+    labels[n++] = kind == PICK_INPUT ? "Miditrak in (virtual port)" : kind == PICK_SYNC ? "Miditrak sync (virtual port)" : kind == PICK_OUTPUT ? "Miditrak (virtual port)" : "Default output";
     for (int i = 0; i < total && n < MAX_PORTS * 4; i++) {
         if (strcmp(names[i], own) == 0 || !names[i][0]) continue;
         snprintf(app->pick_name[n], MIDI_NAME_MAX, "%s", names[i]);
@@ -1140,8 +1151,8 @@ static void open_picker(App *app, int kind, int track) {
     }
     char prompt[96], title[32];
     if (kind == PICK_TRACK) snprintf(prompt, sizeof prompt, "Output for track %d, %.40s:", track + 1, app->song.tracks[track].name);
-    else snprintf(prompt, sizeof prompt, kind == PICK_INPUT ? "Where MIDI is recorded from:" : "Where MIDI is played to:");
-    snprintf(title, sizeof title, kind == PICK_INPUT ? "MIDI Input" : kind == PICK_OUTPUT ? "MIDI Output" : "Track Output");
+    else snprintf(prompt, sizeof prompt, kind == PICK_INPUT ? "Where MIDI is recorded from:" : kind == PICK_SYNC ? "Where the clock to follow comes from:" : "Where MIDI is played to:");
+    snprintf(title, sizeof title, kind == PICK_INPUT ? "MIDI Input" : kind == PICK_SYNC ? "Sync Input" : kind == PICK_OUTPUT ? "MIDI Output" : "Track Output");
     if (wm_add(&app->wm, picker_new(app->canvas_w, app->canvas_h, title, prompt, labels, n, selected))) {
         app->pick_kind = kind;
         app->pick_track = track;
@@ -1155,6 +1166,8 @@ static void apply_pick(App *app, int row) {
         if (!app_set_output(app, name)) tell(app, "That MIDI output could not be opened.");
     } else if (app->pick_kind == PICK_INPUT) {
         if (!app_set_input(app, name)) tell(app, "That MIDI input could not be opened.");
+    } else if (app->pick_kind == PICK_SYNC) {
+        if (!app_set_sync_input(app, name)) tell(app, "That MIDI input could not be opened.");
     } else if (app->pick_kind == PICK_TRACK) {
         app_set_track_port(app, app->pick_track, name);
     }
@@ -1225,7 +1238,7 @@ static int bend_percent(const App *app) {                                      /
 
 void app_bend(App *app, int dir) {
     dir = dir < 0 ? -1 : dir > 0 ? 1 : 0;
-    if (dir == app->bend) return;
+    if (dir == app->bend || (dir && app->sync_following)) return;                   /* the master sets the speed */
     app->bend = dir;
     app->bend_since = clock_now();
     player_set_rate(&app->player, &app->song, 1.0 + dir * (dir ? BEND_START : 0) / 100.0);
@@ -1245,9 +1258,113 @@ void app_key_up(App *app, int key) {
     app->typing_pitch[key] = -1;
 }
 
+/* -- following another machine's clock -------------------------------------------------------------------------------------------- */
+
+static int sync_open(App *app) {
+    if (app->sync_in) return 1;
+    app->sync_in = app->sync_name[0] ? midiin_open_port_sync(app->sync_name, &app->sync_inbox) : midiin_open_virtual_sync("Miditrak sync", &app->sync_inbox);
+    return app->sync_in != NULL;
+}
+
+static void sync_close(App *app) {
+    midiin_close(app->sync_in);
+    app->sync_in = NULL;
+}
+
+int app_set_sync_input(App *app, const char *name) {
+    if (!name) name = "";
+    int was_open = app->sync_in != NULL;
+    if (was_open && strcmp(name, app->sync_name) == 0) return 1;
+    char old[MIDI_NAME_MAX];
+    snprintf(old, sizeof old, "%s", app->sync_name);
+    sync_close(app);
+    snprintf(app->sync_name, sizeof app->sync_name, "%s", name);
+    if (app->sync_on && !sync_open(app)) {                          /* the new one will not open: back to the old, still listening */
+        snprintf(app->sync_name, sizeof app->sync_name, "%s", old);
+        sync_open(app);
+        return 0;
+    }
+    snprintf(app->prefs.midi_sync, sizeof app->prefs.midi_sync, "%s", name);
+    app_save_prefs(app);
+    return 1;
+}
+
+static void sync_set_on(App *app, int on) {
+    if (on == app->sync_on) return;
+    if (on) {
+        if (!sync_open(app)) { tell(app, "The clock input could not be opened."); return; }
+        clocksync_reset(&app->clk, app->song.ppqn);
+        app->sync_on = 1;
+    } else {
+        app->sync_on = 0;
+        app->sync_armed = 0;
+        if (app->sync_following) player_set_rate(&app->player, &app->song, 1.0);       /* it plays on, at its own speed */
+        app->sync_following = 0;
+        sync_close(app);
+    }
+}
+
+/* The master has begun (or was already going when Play was pressed): start where it is, at its speed. */
+static void sync_start(App *app) {
+    if (!app->sync_on || !app->sync_armed || app->player.playing || app->recording) return;
+    double now = clock_now(), tick = clocksync_tick_at(&app->clk, now), bpm = clocksync_bpm(&app->clk);
+    double own = song_bpm_at(&app->song, (int)tick);
+    double rate = bpm > 0 && own > 0 ? bpm / own : 1.0;
+    app->player.rate = rate < 0.5 ? 0.5 : rate > 2.0 ? 2.0 : rate;
+    app->player.playhead = tick;
+    app->sync_starting = 1;
+    play(app);
+    app->sync_starting = 0;
+    app->sync_following = app->player.playing;
+    app->sync_adjust = app->sync_relock = now;
+}
+
+/* Hold the running play to the master: its speed from the spacing of the clocks, a little more or less to close what is left between the
+ * two positions, and a fresh start from the master's position if they have come far apart. */
+static void sync_follow(App *app) {
+    if (!app->sync_following) return;
+    if (!app->player.playing) { app->sync_following = 0; return; }
+    if (!app->clk.running || app->clk.waiting || app->clk.period <= 0) return;
+    double now = clock_now(), master = clocksync_tick_at(&app->clk, now), mine = player_position(&app->player, &app->song);
+    double err = master - mine, ppqn = app->song.ppqn;
+    if (fabs(err) > ppqn / 4 && !app->recording && now - app->sync_relock > 0.5) {         /* more than a sixteenth apart: find the place again */
+        app->sync_relock = now;
+        seek(app, master);
+        return;
+    }
+    if (now - app->sync_adjust < 0.2) return;
+    double own = song_bpm_at(&app->song, (int)mine), base = own > 0 ? clocksync_bpm(&app->clk) / own : 1.0;
+    double pull = err / ppqn;                                                              /* closing the gap over about a quarter note */
+    pull = pull < -0.05 ? -0.05 : pull > 0.05 ? 0.05 : pull;
+    double rate = base * (1.0 + pull);
+    rate = rate < 0.5 ? 0.5 : rate > 2.0 ? 2.0 : rate;
+    if (fabs(rate - app->player.rate) < 0.003) return;
+    app->sync_adjust = now;
+    player_set_rate(&app->player, &app->song, rate);
+}
+
+static void sync_update(App *app) {
+    InMsg m;
+    while (inbox_pop(&app->sync_inbox, &m)) {
+        if (!app->sync_on) continue;
+        app->clk.ppqn = app->song.ppqn > 0 ? app->song.ppqn : app->clk.ppqn;
+        ClockAction a = clocksync_message(&app->clk, m.time, m.b, m.len);
+        if (a == CS_START) sync_start(app);
+        else if (a == CS_STOP && app->sync_following) { app->sync_following = 0; stop(app, 0); }
+    }
+    sync_follow(app);
+}
+
+/* Play, with Sync to Clock on, waits for the master: it arms, or (armed) lets go. If the master is already going it joins in. */
+static void sync_play_pressed(App *app) {
+    app->sync_armed = !app->sync_armed;
+    if (app->sync_armed && app->clk.running && !app->clk.waiting) sync_start(app);
+}
+
 /* The Play button, Space and Return: from where the song is, unless Preferences says Play starts from the selection or from the last
  * start position (the selection first, when there is one). Recording takes its own start, so these do not apply to it. */
 static void play_pressed(App *app) {
+    if (app->sync_on) { sync_play_pressed(app); return; }
     if (!app->armed && !app->recording) {
         int at = app->prefs.play_selection ? selection_start(app) : -1;
         if (at < 0 && app->prefs.play_last) at = app->last_start;
@@ -2401,8 +2518,8 @@ static void button(App *app, int which) {
     case BTN_ZERO: stop(app, 1); break;
     case BTN_REWIND: seek(app, app->player.playhead - before.bar_ticks); break;
     case BTN_FORWARD: seek(app, app->player.playhead + here.bar_ticks); break;
-    case BTN_STOP: stop(app, 0); break;
-    case BTN_PLAY: if (app->player.playing) stop(app, 0); else play_pressed(app); break;
+    case BTN_STOP: app->sync_armed = 0; stop(app, 0); break;
+    case BTN_PLAY: if (app->player.playing) { app->sync_armed = 0; stop(app, 0); } else play_pressed(app); break;
     case BTN_RECORD: record_button(app); break;
     case BTN_PUNCH_IN: case BTN_PUNCH_OUT: toggle_punch(app, which); break;
     case BTN_CLICK: app->metronome = !app->metronome; app->player.metronome = app->metronome; carry_on(app); break;
@@ -2965,6 +3082,8 @@ void app_action(App *app, int action) {
         ask_text(app, PK_LANE_CC, "Controller Lane", "Controller number (0-127):", now, 3, 1);
         break;
     }
+    case A_SYNC_CLOCK: sync_set_on(app, !app->sync_on); break;
+    case A_SYNC_INPUT: open_picker(app, PICK_SYNC, -1); break;
     case A_CLOCK_OUT:
         app->prefs.clock_out = !app->prefs.clock_out;
         app_save_prefs(app);
@@ -3296,7 +3415,7 @@ static int handle_key(App *app, int key, int mods) {
     case SDLK_RETURN: case SDLK_KP_ENTER: if (!app->player.playing) play_pressed(app); return 1;
     case SDLK_KP_DIVIDE: case SDLK_SLASH: toggle_cycle(app); return 1;
     case SDLK_SPACE: button(app, BTN_PLAY); return 1;
-    case SDLK_ESCAPE: stop(app, 0); return 1;
+    case SDLK_ESCAPE: app->sync_armed = 0; stop(app, 0); return 1;
     case SDLK_HOME: stop(app, 1); return 1;
     case SDLK_r: app_action(app, A_ARM); return 1;
     case SDLK_m: app_action(app, A_METRO); return 1;

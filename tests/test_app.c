@@ -4077,6 +4077,97 @@ static __attribute__((noinline)) void test_live_edit(void) {
     app_close(&app);
 }
 
+/* Sync to Clock: Play waits for the master's Start; then the song follows its speed and place, and its Stop stops it. The clock is put in the
+ * sync inbox directly, as the input's thread would. */
+static void sync_send(App *app, int status, int d1, int d2) {
+    uint8_t msg[3] = {(uint8_t)status, (uint8_t)d1, (uint8_t)d2};
+    CHECK(inbox_push(&app->sync_inbox, clock_now(), msg, status == 0xF2 ? 3 : 2));
+}
+/* n clocks, `period` seconds apart in real time, the app looking after each */
+static void sync_clocks(App *app, int n, double period) {
+    for (int i = 0; i < n; i++) {
+        sync_send(app, 0xF8, 0, 0);
+        app_update(app);
+        sleep_ms((int)(period * 1000));
+    }
+}
+
+static __attribute__((noinline)) void test_sync_clock(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    CHECK(!app.sync_on && !menu_item(&app, A_SYNC_CLOCK)->checked);
+    sync_send(&app, 0xFA, 0, 0);                                           /* off: the master is ignored */
+    sync_send(&app, 0xF8, 0, 0);
+    app_update(&app);
+    CHECK(!app.player.playing);
+
+    app.sync_on = 1;                                                       /* (as the menu does, without opening a port) */
+    app_draw(&app, &fb);
+    CHECK(menu_item(&app, A_SYNC_CLOCK)->checked);
+    app_key(&app, SDLK_SPACE, 0);                                          /* Play arms */
+    CHECK(app.sync_armed && !app.player.playing);
+    app_key(&app, SDLK_SPACE, 0);                                          /* and again lets go */
+    CHECK(!app.sync_armed);
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.sync_armed);
+    sync_clocks(&app, 6, 0.025);                                           /* clocks before a Start start nothing */
+    CHECK(!app.player.playing);
+
+    /* the master starts, at 100 bpm: its first clock begins the song, and the speed follows the spacing of the clocks */
+    sync_send(&app, 0xFA, 0, 0);
+    sync_clocks(&app, 1, 0.025);
+    CHECK(app.player.playing && app.sync_following);
+    sync_clocks(&app, 40, 0.025);                                          /* a second */
+    CHECK(app.player.playing && app.sync_following && app.clk.running);
+    double bpm = clocksync_bpm(&app.clk);
+    CHECK(bpm > 80 && bpm < 125);                                          /* 25 ms a clock is 100 bpm, give or take a sleeping thread */
+    CHECK(app.player.rate > 0.6 && app.player.rate < 1.1);                 /* the song is at 120: a bit slower */
+    double now = clock_now(), master = clocksync_tick_at(&app.clk, now), mine = player_position(&app.player, &app.song);
+    CHECK(fabs(master - mine) < 130 && master > 300);                      /* together, to within a sixteenth */
+    app_draw(&app, &fb);
+    CHECK(app_animating(&app));
+    app_key(&app, SDLK_PERIOD, 0);                                         /* the master sets the speed: no bending */
+    CHECK(app.bend == 0);
+
+    /* the master stops: so does the song, and Play stays armed for the next time */
+    sync_send(&app, 0xFC, 0, 0);
+    app_update(&app);
+    CHECK(!app.player.playing && !app.sync_following && app.sync_armed);
+
+    /* Song Position and Continue: from there (8 sixteenths: 960 ticks) */
+    sync_send(&app, 0xF2, 8, 0);
+    sync_send(&app, 0xFB, 0, 0);
+    sync_clocks(&app, 3, 0.025);
+    CHECK(app.player.playing && app.sync_following);
+    double at = player_position(&app.player, &app.song);
+    CHECK(at >= 900 && at < 1300);
+
+    /* Stop on the transport lets go of the master as well */
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(!app.player.playing && !app.sync_armed);
+    sync_send(&app, 0xFA, 0, 0);
+    sync_clocks(&app, 3, 0.025);
+    CHECK(!app.player.playing);                                            /* not armed: it ignores the start */
+
+    /* switching it off: back to Play as usual */
+    app_action(&app, A_SYNC_CLOCK);
+    CHECK(!app.sync_on);
+    /* the input is chosen in a picker and remembered; it is opened when Sync to Clock goes on, not before */
+    CHECK(app_set_sync_input(&app, "Some Drum Machine") && strcmp(app.prefs.midi_sync, "Some Drum Machine") == 0 && app.sync_in == NULL);
+    app_action(&app, A_SYNC_INPUT);
+    CHECK(wm_modal(&app.wm));
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(app_set_sync_input(&app, "") && app.prefs.midi_sync[0] == 0);
+
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.player.playing);
+    app_key(&app, SDLK_SPACE, 0);
+    fb_free(&fb);
+    app_close(&app);
+}
+
 /* -- Key Edit: controller lanes ------------------------------------------------------------------- */
 
 static int lane_count(const Part *part, Lane lane) {
@@ -9295,6 +9386,7 @@ int main(int argc, char **argv) {
     if (WANT("about")) test_about();
     if (WANT("typing")) test_musical_typing();
     if (WANT("lanes")) test_controller_lanes();
+    if (WANT("sync")) test_sync_clock();
     if (WANT("bend")) test_tempo_bend();
     if (WANT("live")) test_live_edit();
     if (WANT("stepinput")) test_step_input();
