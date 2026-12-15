@@ -442,6 +442,7 @@ plays).
   pressed to the pointer (the bars in between lie on the line); both act on every note in reach, not just the selected ones, and
   a stroke is one undo step. Drag the strip's top edge
   up or down to make the lane taller or shorter (the grid gives up or takes back the room; it is a view setting, not an edit).
+- **Black-key rows:** the rows of the black keys are tinted light grey across the grid, so the piano keys line up with it by eye. A double-click on a part of a Drum Track opens Drum Edit, not Key Edit.
 - **Controller lanes:** click the lane's name (Vel, with a small arrow) to choose what it shows: **Velocity**, **Pitch Bend**, **Channel
   Pressure**, **Program Change**, a named controller (Mod Wheel, Breath, Volume, Pan, Expression, Sustain, Reverb, Chorus) or **Other Controller...** by
   number. The others show the part's events of that kind, any channel, as a bar each at the event's time (a bend's bars hang from the

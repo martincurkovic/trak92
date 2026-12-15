@@ -21,6 +21,7 @@
 #include "editors.h"
 #include "tip_text.h"
 
+#define ROW_SHADE 0xFFE6E6E6u   /* the tint of a black key's rows in the grid: light, so notes and the dotted grid still read */
 #define DRAG_SLOP 4
 #define NOTE_EDGE_PX 4          /* how close to either end of a note counts as its edge */
 #define EDGE_PX 12              /* a drag this close to an edge of the view scrolls it */
@@ -921,7 +922,9 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
         int y = KEY_TOP + row * row_h(k), pc = pitch % 12;
         if (y + row_h(k) > grid_h + 1) break;
         int pressed = k->drag == KD_PREVIEW && pitch == k->preview_pitch;      /* the key being held goes grey, so it can be seen sounding */
-        if (pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10) {
+        int black = pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10;
+        if (black) pen_fill(pen, KEY_W + 1, y, w - KEY_SCROLL - KEY_W - 1, row_h(k) - 1, ROW_SHADE);   /* the rows of the black keys are tinted, as on a piano roll */
+        if (black) {
             pen_fill(pen, 0, y, KEY_W - 14, row_h(k) - 1, pressed ? FACE : BLACK);
             if (pressed) pen_frame(pen, rect_make(0, y, KEY_W - 14, row_h(k) - 1), BLACK);
         } else if (pressed) {

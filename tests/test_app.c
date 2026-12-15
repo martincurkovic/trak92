@@ -1508,6 +1508,27 @@ static __attribute__((noinline)) void test_key_edit(void) {
     p = open_key(&app, 0, 0);
     app_draw(&app, &fb);
 
+    /* the rows of the black keys are tinted in the grid, the white keys' are white (looked at above the notes, where nothing covers them) */
+    {
+        KeyEdit *ke = p->data;
+        int was_top = ke->top_pitch, was_placed = ke->placed;
+        ke->placed = 1;
+        ke->top_pitch = 120;
+        app_draw(&app, &fb);
+        Rect kc = chrome_content(p->rect);
+        int shaded = 0, plain = 0;
+        for (int pitch = 120; pitch > 108; pitch--) {
+            int y = kc.y + KEY_TOP + (ke->top_pitch - pitch) * ke->row_h + ke->row_h / 2;
+            uint32_t px = fb.px[y * fb.w + kc.x + KEY_W + 3];
+            int pc = pitch % 12, black = pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10;
+            if (black) shaded += px != WHITE && px != BLACK; else plain += px == WHITE;
+        }
+        CHECK(shaded == 5 && plain == 7);
+        ke->top_pitch = was_top;
+        ke->placed = was_placed;
+        app_draw(&app, &fb);
+    }
+
     /* clicking empty grid inserts a note; one undo removes it */
     Part *part = &app.song.tracks[0].parts[0];
     int before = part->nnotes;
