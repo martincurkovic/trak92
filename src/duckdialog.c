@@ -136,15 +136,17 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
         int n = list_count(d, d->open), rows = n < LIST_ROWS ? n : LIST_ROWS;
         pen_fillr(pen, lr, WHITE);
         pen_frame(pen, lr, BLACK);
+        int bar = n > rows ? LIST_BAR_W + 1 : 0;                                     /* a scroll bar says there are more entries than show */
         for (int row = 0; row < rows; row++) {
             int i = d->first + row;
             if (i >= n) break;
             int y = lr.y + 1 + row * LIST_ROW, chosen = i == d->choice[d->open];
-            if (chosen) pen_fill(pen, lr.x + 1, y, lr.w - 2, LIST_ROW, BLACK);
+            if (chosen) pen_fill(pen, lr.x + 1, y, lr.w - 2 - bar, LIST_ROW, BLACK);
             char buf[48];
             pen_text(pen, lr.x + 8, y + 4, list_text(d, d->open, i, buf, sizeof buf), chosen ? WHITE : BLACK, 1);
-            if (d->open == F_SHAPE) draw_shape(pen, lr.x + lr.w - 8 - DIAGRAM_W, y + 1, i, chosen ? WHITE : BLACK);
+            if (d->open == F_SHAPE) draw_shape(pen, lr.x + lr.w - 8 - DIAGRAM_W - bar, y + 1, i, chosen ? WHITE : BLACK);
         }
+        chrome_list_bar(pen->fb, rect_make(pen->ox + lr.x, pen->oy + lr.y, lr.w, lr.h), d->first, n, rows);
     }
 }
 
@@ -167,7 +169,9 @@ static int mouse_down(Panel *p, void *app, int x, int y) {
     DuckDialog *d = p->data;
     if (d->open >= 0) {                                                                      /* the list takes the click, wherever it lands */
         Rect lr = list_rect(d, d->open);
-        int f = d->open;
+        int f = d->open, count = list_count(d, f);
+        int to = chrome_list_bar_hit(lr, d->first, count, count < LIST_ROWS ? count : LIST_ROWS, x, y);
+        if (to >= 0) { d->first = to; return 1; }                                    /* the list's scroll bar: it stays open */
         d->open = -1;
         if (rect_contains(lr, x, y)) {
             int i = d->first + (y - lr.y - 1) / LIST_ROW;

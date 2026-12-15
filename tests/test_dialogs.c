@@ -9,6 +9,7 @@
 
 #include "app.h"            /* MOD_CMD, MOD_SHIFT (only the constants are used) */
 #include "check.h"
+#include "chrome.h"
 #include "dialogs.h"
 
 static char g_root[256];
@@ -849,7 +850,34 @@ static void test_picker(void) {
     wm_free(&wm);
 }
 
+/* The scroll bar down the open list of a drop-down that holds more than it shows: drawn only then, and its arrows and trough move the list. */
+static void test_list_bar(void) {
+    Rect list = rect_make(10, 20, 150, 98);                                    /* 6 rows of 16 and the frame */
+    Fb fb = {0};
+    CHECK(fb_resize(&fb, 200, 160));
+    fb_fill(&fb, rect_make(0, 0, 200, 160), WHITE);
+    chrome_list_bar(&fb, list, 0, 6, 6);                                       /* everything shows: nothing drawn, nothing to hit */
+    int marked = 0;
+    for (int i = 0; i < 200 * 160; i++) marked += fb.px[i] != WHITE;
+    CHECK(marked == 0 && chrome_list_bar_hit(list, 0, 6, 6, 150, 100) == -1 && chrome_list_bar_hit(list, 0, 3, 6, 150, 100) == -1);
+    chrome_list_bar(&fb, list, 0, 20, 6);                                      /* more than shows: a bar at the right edge, inside the frame */
+    int in_bar = 0, elsewhere = 0;
+    for (int y = 0; y < 160; y++)
+        for (int x = 0; x < 200; x++)
+            if (fb.px[y * 200 + x] != WHITE) { if (x >= list.x + list.w - LIST_BAR_W - 2 && x < list.x + list.w && y >= list.y && y < list.y + list.h) in_bar++; else elsewhere++; }
+    CHECK(in_bar > 100 && elsewhere == 0);
+    Rect bar = rect_make(list.x + list.w - LIST_BAR_W - 1, list.y + 1, LIST_BAR_W, list.h - 2);
+    int mid = bar.x + bar.w / 2;
+    CHECK(chrome_list_bar_hit(list, 5, 20, 6, 20, 30) == -1 && chrome_list_bar_hit(list, 5, 20, 6, mid, list.y + list.h + 10) == -1);         /* off the bar */
+    CHECK(chrome_list_bar_hit(list, 5, 20, 6, mid, bar.y + 3) == 4 && chrome_list_bar_hit(list, 0, 20, 6, mid, bar.y + 3) == 0);               /* the up arrow, held at the top */
+    CHECK(chrome_list_bar_hit(list, 5, 20, 6, mid, bar.y + bar.h - 3) == 6 && chrome_list_bar_hit(list, 14, 20, 6, mid, bar.y + bar.h - 3) == 14);   /* the down arrow, held at the end (20 - 6) */
+    CHECK(chrome_list_bar_hit(list, 8, 20, 6, mid, bar.y + 20) == 2);                                                                         /* the trough above the thumb: a page back */
+    CHECK(chrome_list_bar_hit(list, 0, 20, 6, mid, bar.y + bar.h - 20) == 6 && chrome_list_bar_hit(list, 12, 20, 6, mid, bar.y + bar.h - 20) == 14);   /* below it: a page on, held at the end */
+    fb_free(&fb);
+}
+
 int main(void) {
+    test_list_bar();
     test_picker();
     build_tree();
     test_listing();

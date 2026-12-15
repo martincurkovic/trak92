@@ -72,7 +72,12 @@ static int save_bmp(const Fb *fb, const char *path) {
     return ok;
 }
 
-static int shot(const char *file, const char *path, int w, int h, int menu, int editors, int hover_x, int hover_y) {
+/* (the screenshot of Preferences pretends there are audio outputs, so that the lists can be seen) */
+static int shot_audio_count(void *ud) { (void)ud; return 9; }
+static const char *shot_audio_name(void *ud, int i) { static char n[40]; (void)ud; snprintf(n, sizeof n, i == 0 ? "Built-in Output" : "Audio Output %d", i + 1); return n; }
+static int shot_audio_configure(void *ud, const char *d, int f) { (void)ud; (void)d; (void)f; return 1; }
+
+static int shot(const char *file, const char *path, int w, int h, int menu, unsigned long long editors, int hover_x, int hover_y) {
     App app;
     AppOptions opt = {file, NULL, NULL, 0, NULL, NULL};
     if (!app_init(&app, &opt)) return 1;
@@ -102,6 +107,7 @@ static int shot(const char *file, const char *path, int w, int h, int menu, int 
     if (editors & 256) app_action(&app, A_METRONOME_DIALOG);
     if (editors & 1024) app_action(&app, A_PREFS);
     if (editors & 2147483648u) { app_action(&app, A_SIG_ADD); app_draw(&app, &fb); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_SPACE, 0); }    /* sig: the Time Signature dialog with the Note Value list open */
+    if (editors & 4294967296ull) { app_set_audio(&app, shot_audio_count, shot_audio_name, shot_audio_configure, NULL); app_action(&app, A_PREFS); app_draw(&app, &fb); for (int i = 0; i < 7; i++) app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_SPACE, 0); }    /* prefsbuffer: Preferences with the buffer size list open */
     if (editors & 1073741824) { app_action(&app, A_TRACK_DUCK); app_draw(&app, &fb); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_SPACE, 0); }    /* duckshape: the Track Duck dialog with the Shape list open */
     if (editors & 536870912) { app_action(&app, A_TRACK_DUCK); app_draw(&app, &fb); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_SPACE, 0); }    /* duck: the Track Duck dialog, with the Follow list open */
     if (editors & 268435456) { app_action(&app, A_KEYS_DIALOG); app_draw(&app, &fb); app_key(&app, SDLK_DOWN, 0); app_key(&app, SDLK_RETURN, 0); app_key(&app, SDLK_F5, 0); }    /* keys: the shortcuts dialog, with one key changed */
@@ -204,7 +210,8 @@ int main(int argc, char **argv) {
         }
         if (strcmp(argv[i], "--shot") == 0) {
             if (i + 1 >= argc) { fprintf(stderr, "--shot needs an output path\n"); return 2; }
-            int w = 640, h = 480, menu = -1, editors = 0, hx = -1, hy = -1;
+            int w = 640, h = 480, menu = -1, hx = -1, hy = -1;
+            unsigned long long editors = 0;
             for (int j = i + 2; j < argc; j++) {
                 if (strchr(argv[j], 'x')) sscanf(argv[j], "%dx%d", &w, &h);
                 else if (strcmp(argv[j], "key") == 0) editors |= 1;
@@ -219,12 +226,13 @@ int main(int argc, char **argv) {
                 else if (strcmp(argv[j], "keyzoom") == 0) editors |= 512;
                 else if (strcmp(argv[j], "lane") == 0) editors |= 33554432;
                 else if (strcmp(argv[j], "folder") == 0) editors |= 67108864;
-                else if (strcmp(argv[j], "folderclosed") == 0) editors |= 67108864 | 134217728;
+                else if (strcmp(argv[j], "folderclosed") == 0) editors |= 67108864ull | 134217728ull;
                 else if (strcmp(argv[j], "prefs") == 0) editors |= 1024;
                 else if (strcmp(argv[j], "keys") == 0) editors |= 268435456;
                 else if (strcmp(argv[j], "duck") == 0) editors |= 536870912;
                 else if (strcmp(argv[j], "duckshape") == 0) editors |= 1073741824;
                 else if (strcmp(argv[j], "sig") == 0) editors |= 2147483648u;
+                else if (strcmp(argv[j], "prefsbuffer") == 0) editors |= 4294967296ull;
                 else if (strcmp(argv[j], "master") == 0) editors |= 2048;
                 else if (strcmp(argv[j], "punch") == 0) editors |= 4096;
                 else if (strcmp(argv[j], "inspector") == 0) editors |= 8192;

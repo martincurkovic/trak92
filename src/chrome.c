@@ -147,3 +147,26 @@ void chrome_button(Fb *fb, Rect r, const char *label, int is_default, int presse
     if (disabled) fb_text_dim(fb, tx, ty, label, BLACK);
     else fb_text(fb, tx, ty, label, ink, 1);
 }
+
+static Rect list_bar_rect(Rect list) { return rect_make(list.x + list.w - LIST_BAR_W - 1, list.y + 1, LIST_BAR_W, list.h - 2); }
+
+void chrome_list_bar(Fb *fb, Rect list, int first, int n, int rows) {
+    if (n <= rows) return;
+    Rect bar = list_bar_rect(list);
+    fb_vline(fb, bar.x - 1, bar.y, bar.h, BLACK);                                   /* a rule between the entries and the bar */
+    chrome_vscrollbar(fb, bar, chrome_scroll_fraction(first, n, rows), (double)rows / n);
+}
+
+int chrome_list_bar_hit(Rect list, int first, int n, int rows, int x, int y) {
+    if (n <= rows) return -1;
+    Rect bar = list_bar_rect(list);
+    if (!rect_contains(bar, x, y)) return -1;
+    ScrollGeom g = chrome_vscroll_geom(bar, chrome_scroll_fraction(first, n, rows), (double)rows / n);
+    int part = chrome_scroll_hit(g, bar, 1, x, y), to = first;
+    if (part == SB_BACK) to = first - 1;
+    else if (part == SB_FORWARD) to = first + 1;
+    else if (part == SB_PAGE_BACK) to = first - rows;
+    else if (part == SB_PAGE_FORWARD) to = first + rows;
+    return to < 0 ? 0 : to > n - rows ? n - rows : to;
+}
+

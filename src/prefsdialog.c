@@ -136,14 +136,16 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
         int chosen = which == 0 ? pr->device_choice : pr->frame_choice;
         pen_fillr(pen, lr, WHITE);
         pen_frame(pen, lr, BLACK);
+        int bar = n > rows ? LIST_BAR_W + 1 : 0;                                    /* a scroll bar says there are more entries than show */
         for (int row = 0; row < rows && pr->first + row < n; row++) {
             int i = pr->first + row, y = lr.y + 1 + row * LIST_ROW;
             char text[160];
             list_text(pr, which, i, text, sizeof text);
-            text[text_fit(text, lr.w - 16)] = 0;
-            if (i == chosen) pen_fill(pen, lr.x + 1, y, lr.w - 2, LIST_ROW, BLACK);
+            text[text_fit(text, lr.w - 16 - bar)] = 0;
+            if (i == chosen) pen_fill(pen, lr.x + 1, y, lr.w - 2 - bar, LIST_ROW, BLACK);
             pen_text(pen, lr.x + 8, y + 4, text, i == chosen ? WHITE : BLACK, 1);
         }
+        chrome_list_bar(pen->fb, rect_make(pen->ox + lr.x, pen->oy + lr.y, lr.w, lr.h), pr->first, n, rows);
     }
 }
 
@@ -166,8 +168,10 @@ static int mouse_down(Panel *p, void *app, int x, int y) {
     (void)app;
     PrefsDialog *pr = p->data;
     if (pr->open) {                                                                 /* the list takes the click, wherever it lands */
-        int which = pr->open - 1;
+        int which = pr->open - 1, n = list_count(pr, which);
         Rect lr = list_rect(pr, which);
+        int to = chrome_list_bar_hit(lr, pr->first, n, n < LIST_ROWS ? n : LIST_ROWS, x, y);
+        if (to >= 0) { pr->first = to; return 1; }                                  /* the list's scroll bar: it stays open */
         pr->open = 0;
         if (rect_contains(lr, x, y)) {
             int i = pr->first + (y - lr.y - 1) / LIST_ROW;
@@ -184,6 +188,16 @@ static int mouse_down(Panel *p, void *app, int x, int y) {
     pr->pressed = b;
     pr->inside = b != BTN_NONE;
     return b != BTN_NONE;
+}
+
+static void wheel(Panel *p, void *app, int x, int y, int dx, int dy) {
+    (void)app; (void)x; (void)y; (void)dx;
+    PrefsDialog *pr = p->data;
+    if (!pr->open) return;
+    int n = list_count(pr, pr->open - 1), most = n - LIST_ROWS;
+    pr->first -= dy;
+    if (pr->first > most) pr->first = most;
+    if (pr->first < 0) pr->first = 0;
 }
 
 static void mouse_move(Panel *p, void *app, int x, int y) {
@@ -286,6 +300,7 @@ Panel *prefsdialog_new(int canvas_w, int canvas_h, const PrefsValues *v) {
     p->mouse_move = mouse_move;
     p->mouse_up = mouse_up;
     p->key_down = key_down;
+    p->wheel = wheel;
     return p;
 }
 
