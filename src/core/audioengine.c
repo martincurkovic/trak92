@@ -1,0 +1,127 @@
+#include "audioengine.h"
+
+#include <math.h>
+#include <sched.h>
+#include <stdatomic.h>
+#include <stdlib.h>
+#include <string.h>
+
+struct AudioEngine {
+    int rate;
+    _Atomic(AudioPlan *) plan;
+    atomic_int busy;                       /* 1 while a callback is running (so a plan being replaced is not freed under it) */
+
+    /* a request from the UI thread, in a seqlock: req_seq is odd while it is being written, and the callback takes the request only if it reads the same even
+     * number before and after copying it (otherwise it waits for the next callback). Only the UI thread writes. */
+    atomic_int req_seq;
+    int applied_seq;                       /* (the callback's) the sequence number of the last request it took */
+    int req_kind;                          /* 1 play, 2 stop */
+    int64_t req_from, req_loop_start, req_loop_end;
+    double req_time;
+    int req_loop;
+
+    /* the callback's own state */
+    atomic_int playing;
+    _Atomic int64_t cursor;
+    int loop;
+    int64_t loop_start, loop_end;
+    double start_time;                     /* the instant the cursor's frame should sound (0: now) */
+};
+
+AudioEngine *audio_engine_new(int rate) {
+    AudioEngine *e = calloc(1, sizeof *e);
+    if (!e) return NULL;
+    e->rate = rate > 0 ? rate : 44100;
+    atomic_init(&e->plan, NULL);
+    return e;
+}
+
+int audio_engine_rate(const AudioEngine *e) { return e->rate; }
+
+void audio_engine_set_plan(AudioEngine *e, AudioPlan *plan) {
+    AudioPlan *old = atomic_exchange(&e->plan, plan);
+    while (atomic_load(&e->busy)) sched_yield();       /* a callback that began before the swap may still hold the old plan: it is short */
+    audioplan_free(old);
+}
+
+void audio_engine_free(AudioEngine *e) {
+    if (!e) return;
+    audio_engine_set_plan(e, NULL);
+    free(e);
+}
+
+void audio_engine_play(AudioEngine *e, int64_t from, double at_time, int loop, int64_t loop_start, int64_t loop_end) {
+    atomic_fetch_add(&e->req_seq, 1);                                                    /* odd: being written */
+    e->req_kind = 1;
+    e->req_from = from < 0 ? 0 : from;
+    e->req_time = at_time;
+    e->req_loop = loop && loop_end > loop_start;
+    e->req_loop_start = loop_start;
+    e->req_loop_end = loop_end;
+    atomic_fetch_add(&e->req_seq, 1);
+}
+
+void audio_engine_stop(AudioEngine *e) {
+    atomic_fetch_add(&e->req_seq, 1);
+    e->req_kind = 2;
+    atomic_fetch_add(&e->req_seq, 1);
+}
+
+int audio_engine_playing(const AudioEngine *e) { return atomic_load(&e->playing); }
+int64_t audio_engine_position(const AudioEngine *e) { return atomic_load(&e->cursor); }
+
+void audio_engine_render(AudioEngine *e, float *out, int frames, double buffer_time) {
+    memset(out, 0, (size_t)frames * 2 * sizeof *out);
+    atomic_store(&e->busy, 1);
+    AudioPlan *plan = atomic_load(&e->plan);
+    int seq = atomic_load(&e->req_seq);
+    if (seq != e->applied_seq && !(seq & 1)) {                                           /* a new request from the UI thread, not half written */
+        int kind = e->req_kind, loop = e->req_loop;
+        int64_t from = e->req_from, ls = e->req_loop_start, le = e->req_loop_end;
+        double at = e->req_time;
+        if (atomic_load(&e->req_seq) == seq) {                                           /* and not changed while it was read */
+            e->applied_seq = seq;
+            if (kind == 1) {
+                atomic_store(&e->cursor, from);
+                e->start_time = at;
+                e->loop = loop;
+                e->loop_start = ls;
+                e->loop_end = le;
+                atomic_store(&e->playing, 1);
+            } else atomic_store(&e->playing, 0);
+        }
+    }
+    if (atomic_load(&e->playing) && plan) {
+        int lead = 0;                                                                     /* frames of silence before the start's instant */
+        if (e->start_time > 0) {
+            double ahead = (e->start_time - buffer_time) * (double)e->rate;
+            if (ahead >= frames) lead = frames;
+            else if (ahead > 0) lead = (int)llround(ahead);
+            else {                                                                        /* already late: skip over what has passed */
+                atomic_store(&e->cursor, atomic_load(&e->cursor) + (int64_t)llround(-ahead));
+            }
+            if (lead < frames) e->start_time = 0;                                        /* started */
+        }
+        int n = frames - lead, done = lead;
+        int64_t cursor = atomic_load(&e->cursor);
+        int ntracks;
+        const MixTrack *tracks = audioplan_tracks(plan, &ntracks);
+        while (n > 0) {
+            int chunk = n;
+            if (e->loop && cursor >= e->loop_end) cursor = e->loop_start;                /* (a start past the loop end goes round at once) */
+            if (e->loop && cursor + chunk > e->loop_end) chunk = (int)(e->loop_end - cursor);
+            mix_tracks(tracks, ntracks, e->rate, cursor, chunk, out + (size_t)done * 2);
+            cursor += chunk;
+            done += chunk;
+            n -= chunk;
+            if (e->loop && cursor >= e->loop_end) cursor = e->loop_start;
+        }
+        if (lead < frames) atomic_store(&e->cursor, cursor);
+    } else if (atomic_load(&e->playing)) {                                                /* playing with nothing to play: the cursor still moves */
+        if (e->start_time <= 0 || buffer_time >= e->start_time) {
+            atomic_store(&e->cursor, atomic_load(&e->cursor) + frames);
+            e->start_time = 0;
+        }
+    }
+    atomic_store(&e->busy, 0);
+}

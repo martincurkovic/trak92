@@ -1,0 +1,31 @@
+/* The audio engine, without a device: what an audio callback does. It holds the current AudioPlan, a cursor in engine frames, and a transport (play, stop, cycle, a start at a
+ * given instant), and `audio_engine_render` fills a buffer. The platform layer (audio_macos.c) calls render from the device's thread; everything else is called from the UI
+ * thread. No locks and no allocation in render; the plan is swapped with an atomic pointer. Times are seconds on the program's clock (clock_now), so a start can be lined up
+ * with the MIDI dispatcher's. See AUDIO_PLAN.md. */
+#ifndef CORE_AUDIOENGINE_H
+#define CORE_AUDIOENGINE_H
+
+#include <stdint.h>
+
+#include "audioplan.h"
+
+typedef struct AudioEngine AudioEngine;
+
+AudioEngine *audio_engine_new(int rate);
+void         audio_engine_free(AudioEngine *e);           /* frees the plan it holds too. NULL is fine */
+int          audio_engine_rate(const AudioEngine *e);
+
+/* Give the engine a new plan (NULL: none, silence). The old one is freed here, once the callback is known to have let go of it. The engine owns the plan afterwards. */
+void         audio_engine_set_plan(AudioEngine *e, AudioPlan *plan);
+
+/* Start playing from engine frame `from` so that it sounds at `at_time` (a clock_now() value; 0 or in the past: as soon as possible, and if it is already late the cursor
+ * is moved on by what has passed). With `loop` the cursor goes from loop_end back to loop_start. Takes effect at the next callback. */
+void         audio_engine_play(AudioEngine *e, int64_t from, double at_time, int loop, int64_t loop_start, int64_t loop_end);
+void         audio_engine_stop(AudioEngine *e);
+int          audio_engine_playing(const AudioEngine *e);
+int64_t      audio_engine_position(const AudioEngine *e);  /* where the cursor is, as of the last callback */
+
+/* The audio thread's call: fill `out` (frames * 2 interleaved floats, overwritten) for the buffer whose first frame sounds at `buffer_time`. */
+void         audio_engine_render(AudioEngine *e, float *out, int frames, double buffer_time);
+
+#endif

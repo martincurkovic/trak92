@@ -1,0 +1,86 @@
+#include "audioplan.h"
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+struct AudioPlan {
+    MixTrack *tracks;
+    MixRegion *regions;
+    int ntracks, nregions, rate;
+    int64_t end;
+};
+
+float audio_gain_of(int tenths_db) {
+    if (tenths_db <= -600) return 0.0f;
+    if (tenths_db > 60) tenths_db = 60;
+    return (float)pow(10.0, tenths_db / 200.0);
+}
+
+int64_t audio_frame_at_tick(const Song *song, int rate, double tick) {
+    return (int64_t)llround(song_seconds_at(song, tick) * (double)rate);
+}
+
+double audio_tick_at_frame(const Song *song, int rate, int64_t frame) {
+    return song_tick_at(song, (double)frame / (double)rate);
+}
+
+AudioPlan *audioplan_build(const Song *song, AudioFiles *files, int rate) {
+    AudioPlan *p = calloc(1, sizeof *p);
+    if (!p) return NULL;
+    p->rate = rate;
+    int audio_tracks = 0, parts = 0;
+    for (int t = 0; t < song->ntracks; t++)
+        if (song->tracks[t].audio) { audio_tracks++; parts += song->tracks[t].nparts; }
+    p->tracks = calloc((size_t)(audio_tracks ? audio_tracks : 1), sizeof *p->tracks);
+    p->regions = calloc((size_t)(parts ? parts : 1), sizeof *p->regions);
+    if (!p->tracks || !p->regions) { audioplan_free(p); return NULL; }
+    int fade = rate * AUDIO_FADE_MS / 1000;
+    for (int t = 0; t < song->ntracks; t++) {
+        const Track *tr = &song->tracks[t];
+        if (!tr->audio || !track_audible(song, t)) continue;
+        MixTrack *mt = &p->tracks[p->ntracks++];
+        mt->regions = &p->regions[p->nregions];
+        mt->gain = audio_gain_of(tr->volume);
+        mt->pan = (float)(tr->pan < -100 ? -100 : tr->pan > 100 ? 100 : tr->pan) / 100.0f;
+        for (int j = 0; j < tr->nparts; j++) {
+            const Part *part = &tr->parts[j];
+            if (part->mute || !part->file[0] || part->length <= 0) continue;
+            const Wav *w = af_get(files, part->file);
+            if (!w) continue;                                          /* a missing file plays nothing, and the song still plays */
+            MixRegion *r = &p->regions[p->nregions];
+            int64_t first = audio_frame_at_tick(song, rate, part->start), last = audio_frame_at_tick(song, rate, part_end(part));
+            r->wav = w;
+            r->start = first;
+            r->length = last - first;
+            r->offset = (int64_t)llround((double)part->file_offset_us / 1e6 * (double)wav_rate(w));
+            r->loop = part_is_looped(part);
+            r->content = 0;
+            if (r->loop) {                                              /* the pattern repeats: loop_len ticks of the file, from where it begins */
+                double secs = song_seconds_at(song, part->start + part->loop_len) - song_seconds_at(song, part->start);
+                r->content = (int64_t)llround(secs * (double)wav_rate(w));
+                if (r->content < 1) r->loop = 0;
+            }
+            r->gain = 1.0f;
+            r->fade = fade;
+            if (r->length <= 0) continue;
+            if (first + r->length > p->end) p->end = first + r->length;
+            mt->nregions++;
+            p->nregions++;
+        }
+        if (mt->nregions == 0) p->ntracks--;                           /* nothing to play on it */
+    }
+    return p;
+}
+
+void audioplan_free(AudioPlan *p) {
+    if (!p) return;
+    free(p->tracks);
+    free(p->regions);
+    free(p);
+}
+
+const MixTrack *audioplan_tracks(const AudioPlan *p, int *n) { *n = p->ntracks; return p->tracks; }
+int audioplan_rate(const AudioPlan *p) { return p->rate; }
+int64_t audioplan_end(const AudioPlan *p) { return p->end; }
+int audioplan_regions(const AudioPlan *p) { return p->nregions; }

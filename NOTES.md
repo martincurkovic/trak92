@@ -482,4 +482,11 @@ appended to the track's TINF (after the output name; 0 is "the Quantize menu's",
   pieces and comparing). Mono sources use a constant-power pan law (-3 dB each side at the centre); stereo sources use a balance (centre is unity). Regions are in *engine frames*
   here; turning song ticks into frames through the tempo map is the playback phase's job, which keeps the mixer ignorant of the Song. Nothing in it allocates, locks or reads
   outside what it is given, because the audio callback will call it.
+- **The audio plan and engine (phase 3a, `core/audioplan.c`, `core/audioengine.c`): the whole of playback except the device.** Engine frames count from song time zero, so a seek, a cycle and a start in the middle
+  are only a different cursor into one plan, and the plan never needs the start position. `audioplan_build` turns the audible audio tracks into `MixTrack`s (frames by the tempo map, so a region
+  lasts as long as its ticks take whatever the tempo; file offsets in microseconds become frames at the file's own rate; a looped region repeats its pattern's seconds of the file; a missing file or
+  a muted part is left out; volume tenths of dB become a gain). `AudioEngine` is what an audio callback does with it: a request (play from a frame to sound at an instant, with an optional loop; stop)
+  handed over in a seqlock, a cursor, and `audio_engine_render(out, frames, buffer_time)`, which puts silence before the start instant (or, if it is already late, moves the cursor on by what has passed),
+  wraps the cursor at the loop end, and mixes. The plan is swapped by an atomic pointer and the old one freed only when no callback is running, so the callback never looks at the Song and never
+  allocates or locks. Times are `clock_now()` seconds, the same clock the MIDI dispatcher uses, so one wall-clock start instant can drive both.
 

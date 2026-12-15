@@ -1,0 +1,274 @@
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "check.h"
+#include "core/audioengine.h"
+#include "core/audioplan.h"
+
+#define RATE 44100
+
+static int near_f(double a, double b, double tol) { return fabs(a - b) <= tol; }
+
+/* A WAV in the song's audio folder: `frames` frames, every sample `value` (or a ramp i/frames if value < 0), at `rate`. Returns its name. */
+static const char *make_file(AudioFiles *af, const char *stem, int frames, float value, int channels, int rate, char *name) {
+    char path[1400];
+    af_new_name(af, stem, name, AUDIO_FILE_MAX, path, sizeof path);
+    WavWriter *w = wavw_open(path, channels, rate, NULL);
+    float *buf = malloc((size_t)frames * (size_t)channels * sizeof *buf);
+    for (int i = 0; i < frames; i++)
+        for (int c = 0; c < channels; c++) buf[i * channels + c] = value >= 0 ? value : (float)i / (float)frames;
+    wavw_write(w, buf, frames);
+    wavw_close(w);
+    free(buf);
+    return name;
+}
+
+static Track *add_audio(Song *s, const char *name) {
+    Track *t = song_add_track(s, name, 0);
+    t->audio = 1;
+    return t;
+}
+
+static Part *add_region(Track *t, int start, int length, const char *file) {
+    Part *p = track_add_part(t, start, length, "r");
+    snprintf(p->file, sizeof p->file, "%s", file);
+    return p;
+}
+
+static void test_plan(void) {
+    AudioFiles *af = af_new();
+    char loud[AUDIO_FILE_MAX], other[AUDIO_FILE_MAX];
+    make_file(af, "loud", RATE, 1.0f, 1, RATE, loud);
+    make_file(af, "other", 22050, 0.5f, 2, 22050, other);
+    Song s;
+    song_init(&s, 480);                                                              /* 120 bpm: 960 ticks a second */
+    Track *a = add_audio(&s, "A");
+    a->volume = -60; a->pan = -100;
+    Part *r = add_region(a, 960, 1920, loud);                                        /* from 1 s, for 2 s */
+    song_add_track(&s, "Midi", 1);                                                   /* a MIDI track: not in the plan */
+    Track *b = add_audio(&s, "B");
+    Part *r2 = add_region(b, 0, 960, other);
+    r2->file_offset_us = 500000;
+    Part *r3 = add_region(b, 1920, 1920, other);
+    r3->loop_len = 480;                                                              /* a 0.5 s pattern repeated for 2 s */
+    AudioPlan *p = audioplan_build(&s, af, RATE);
+    int n;
+    const MixTrack *tr = audioplan_tracks(p, &n);
+    CHECK(p && n == 2 && audioplan_regions(p) == 3 && audioplan_rate(p) == RATE);
+    CHECK(near_f(tr[0].gain, 0.5011872, 1e-5) && near_f(tr[0].pan, -1.0, 1e-9) && tr[0].nregions == 1 && !tr[0].mute);
+    CHECK(tr[0].regions[0].start == RATE && tr[0].regions[0].length == 2 * RATE && tr[0].regions[0].offset == 0 && !tr[0].regions[0].loop && tr[0].regions[0].fade == 88);
+    CHECK(near_f(tr[1].gain, 1.0, 1e-9) && tr[1].nregions == 2 && tr[1].regions[0].start == 0 && tr[1].regions[0].length == RATE);
+    CHECK(tr[1].regions[0].offset == 11025);                                         /* 0.5 s into a 22050 Hz file */
+    CHECK(tr[1].regions[1].start == 2 * RATE && tr[1].regions[1].loop && tr[1].regions[1].content == 11025);              /* 0.5 s of the file repeats */
+    CHECK(audioplan_end(p) == 4 * RATE);
+    audioplan_free(p);
+
+    /* the tempo map decides frames: at 60 bpm from the start, a tick is twice as long; and frames convert back */
+    song_set_tempo(&s, 0, 60.0);
+    CHECK(audio_frame_at_tick(&s, RATE, 480) == RATE && near_f(audio_tick_at_frame(&s, RATE, RATE), 480, 1e-6));
+    p = audioplan_build(&s, af, RATE);
+    tr = audioplan_tracks(p, &n);
+    CHECK(tr[0].regions[0].start == 2 * RATE && tr[0].regions[0].length == 4 * RATE);        /* the same ticks, twice the time: the region does not stretch the file, it just lasts longer */
+    audioplan_free(p);
+    song_set_tempo(&s, 0, 120.0);
+
+    /* what is left out: a part that is muted or has no file, a missing file, a muted track, and a track with nothing left to play */
+    r->mute = 1;
+    p = audioplan_build(&s, af, RATE);
+    tr = audioplan_tracks(p, &n);
+    CHECK(n == 1 && audioplan_regions(p) == 2);
+    audioplan_free(p);
+    r->mute = 0;
+    snprintf(r->file, sizeof r->file, "Audio/not-there.wav");
+    p = audioplan_build(&s, af, RATE);
+    CHECK(audioplan_tracks(p, &n) && n == 1);
+    audioplan_free(p);
+    snprintf(r->file, sizeof r->file, "%s", loud);
+    b->mute = 1;
+    p = audioplan_build(&s, af, RATE);
+    CHECK(audioplan_tracks(p, &n) && n == 1 && audioplan_regions(p) == 1);
+    audioplan_free(p);
+    b->mute = 0;
+    s.tracks[1].solo = 1;                                                            /* a soloed MIDI track: no audio track is heard */
+    p = audioplan_build(&s, af, RATE);
+    audioplan_tracks(p, &n);
+    CHECK(n == 0 && audioplan_end(p) == 0);
+    audioplan_free(p);
+    s.tracks[1].solo = 0;
+    s.tracks[0].solo = 1;                                                            /* soloed itself: heard, and B is not */
+    p = audioplan_build(&s, af, RATE);
+    CHECK(audioplan_tracks(p, &n) && n == 1 && audioplan_regions(p) == 1);
+    audioplan_free(p);
+    s.tracks[0].solo = 0;
+
+    /* the volume scale */
+    CHECK(audio_gain_of(0) == 1.0f && near_f(audio_gain_of(-60), 0.5011872, 1e-5) && near_f(audio_gain_of(60), 1.9952623, 1e-5) && audio_gain_of(-600) == 0.0f && audio_gain_of(-1000) == 0.0f && near_f(audio_gain_of(500), 1.9952623, 1e-5));
+    audioplan_free(NULL);
+    song_free(&s);
+    af_free(af);
+}
+
+/* One audio track, a constant-1 file, hard left, from frame 0 to the end of a long region: the output is the fade in, then 1. */
+static AudioPlan *constant_plan(AudioFiles *af, Song *s, int start_tick, int length_ticks) {
+    char name[AUDIO_FILE_MAX];
+    make_file(af, "const", 4 * RATE, 1.0f, 1, RATE, name);
+    song_init(s, 480);
+    Track *t = add_audio(s, "T");
+    t->pan = -100;
+    add_region(t, start_tick, length_ticks, name);
+    return audioplan_build(s, af, RATE);
+}
+
+static void test_engine_basics(void) {
+    AudioFiles *af = af_new();
+    Song s;
+    AudioPlan *plan = constant_plan(af, &s, 0, 3840);
+    AudioEngine *e = audio_engine_new(RATE);
+    float out[2 * 4096];
+    CHECK(e && audio_engine_rate(e) == RATE && !audio_engine_playing(e));
+    audio_engine_render(e, out, 256, 1.0);                                           /* nothing playing, no plan: silence */
+    int silent = 1;
+    for (int i = 0; i < 512; i++) if (out[i] != 0.0f) silent = 0;
+    CHECK(silent && audio_engine_position(e) == 0);
+
+    audio_engine_set_plan(e, plan);
+    audio_engine_render(e, out, 256, 1.0);                                           /* a plan, but not playing */
+    CHECK(out[0] == 0.0f && !audio_engine_playing(e));
+    audio_engine_play(e, 0, 0.0, 0, 0, 0);                                            /* as soon as possible */
+    audio_engine_render(e, out, 256, 1.0);
+    CHECK(audio_engine_playing(e) && audio_engine_position(e) == 256);
+    CHECK(near_f(out[0], 1.0 / 88, 1e-6) && near_f(out[2 * 87], 1.0, 1e-6) && near_f(out[2 * 200], 1.0, 1e-6) && out[1] == 0.0f);   /* the fade, then the file; hard left */
+    audio_engine_render(e, out, 100, 1.0);
+    CHECK(audio_engine_position(e) == 356 && near_f(out[0], 1.0, 1e-6));
+    audio_engine_stop(e);
+    audio_engine_render(e, out, 64, 1.0);
+    CHECK(!audio_engine_playing(e) && out[0] == 0.0f && audio_engine_position(e) == 356);
+
+    /* from the middle: the cursor starts where it was told */
+    audio_engine_play(e, 10000, 0.0, 0, 0, 0);
+    audio_engine_render(e, out, 64, 2.0);
+    CHECK(audio_engine_position(e) == 10064 && near_f(out[0], 1.0, 1e-6));
+    audio_engine_play(e, 20000, 0.0, 0, 0, 0);                                        /* two requests before a callback: the last one wins */
+    audio_engine_play(e, 30000, 0.0, 0, 0, 0);
+    audio_engine_render(e, out, 64, 2.1);
+    CHECK(audio_engine_position(e) == 30064);
+    audio_engine_play(e, -5, 0.0, 0, 0, 0);                                           /* a start before the beginning is the beginning */
+    audio_engine_render(e, out, 8, 2.2);
+    CHECK(audio_engine_position(e) == 8);
+    audio_engine_free(e);
+    audio_engine_free(NULL);
+    song_free(&s);
+    af_free(af);
+}
+
+static void test_engine_timing(void) {
+    AudioFiles *af = af_new();
+    Song s;
+    AudioPlan *plan = constant_plan(af, &s, 0, 3840);
+    AudioEngine *e = audio_engine_new(RATE);
+    audio_engine_set_plan(e, plan);
+    float out[2 * 1024];
+
+    /* a start at an instant: silence until the buffer that holds it, then the file begins exactly there */
+    double t0 = 100.0, dt = 256.0 / RATE;
+    audio_engine_play(e, 0, t0 + 0.0075, 0, 0, 0);                                    /* 7.5 ms after the first buffer begins: 330.75 frames in */
+    audio_engine_render(e, out, 256, t0);                                             /* the whole buffer is before it */
+    int silent = 1;
+    for (int i = 0; i < 512; i++) if (out[i] != 0.0f) silent = 0;
+    CHECK(silent && audio_engine_position(e) == 0 && audio_engine_playing(e));
+    audio_engine_render(e, out, 256, t0 + dt);                                        /* it begins 330.75 - 256 = 74.75 frames into this one */
+    int first = -1;
+    for (int i = 0; i < 256 && first < 0; i++) if (out[2 * i] != 0.0f) first = i;
+    CHECK(first == 75 && audio_engine_position(e) == 256 - 75);                       /* (rounded to the nearest frame) */
+
+    /* a start that is already late: the cursor goes on by what has passed (10 ms = 441 frames) */
+    audio_engine_play(e, 0, t0 + 1.0, 0, 0, 0);
+    audio_engine_render(e, out, 128, t0 + 1.010);
+    CHECK(audio_engine_position(e) == 441 + 128 && near_f(out[0], 1.0, 1e-6));        /* past the fade in */
+    audio_engine_render(e, out, 128, t0 + 1.010 + 128.0 / RATE);                      /* from then on, continuous: no second catch-up */
+    CHECK(audio_engine_position(e) == 441 + 256);
+
+    /* a start in the future by more than a buffer, in small steps: the audio begins on the right frame whatever the block size */
+    int sizes[] = {64, 100, 33, 256};
+    for (int k = 0; k < 4; k++) {
+        audio_engine_play(e, 0, t0 + 5.0 + 0.0123, 0, 0, 0);
+        double bt = t0 + 5.0;
+        int rendered = 0, found = -1;
+        for (int blk = 0; blk < 40 && found < 0; blk++) {
+            int n = sizes[k];
+            audio_engine_render(e, out, n, bt + (double)rendered / RATE);
+            for (int i = 0; i < n && found < 0; i++) if (out[2 * i] != 0.0f) found = rendered + i;
+            rendered += n;
+        }
+        CHECK(found >= 0 && abs(found - (int)llround(0.0123 * RATE)) <= 1);          /* 542.4 frames, to the frame */
+    }
+    audio_engine_free(e);
+    song_free(&s);
+    af_free(af);
+}
+
+static void test_engine_loop_and_swap(void) {
+    AudioFiles *af = af_new();
+    char name[AUDIO_FILE_MAX];
+    make_file(af, "ramp", 4 * RATE, -1.0f, 1, RATE, name);                           /* a ramp: every frame has its own value */
+    Song s;
+    song_init(&s, 480);
+    Track *t = add_audio(&s, "T");
+    t->pan = -100;
+    add_region(t, 0, 3840, name);
+    AudioEngine *e = audio_engine_new(RATE);
+    audio_engine_set_plan(e, audioplan_build(&s, af, RATE));
+    static float out[2 * 4000];
+
+    /* the loop: from 2000 to 2500 the cursor goes round, the same samples each pass */
+    audio_engine_play(e, 2000, 0.0, 1, 2000, 2500);
+    audio_engine_render(e, out, 1200, 1.0);
+    CHECK(audio_engine_position(e) == 2000 + 1200 % 500);
+    int same = 1;
+    for (int k = 0; k < 500; k++) {
+        if (!near_f(out[2 * k], out[2 * (k + 500)], 1e-7) || !near_f(out[2 * k], (double)(2000 + k) / (4.0 * RATE), 1e-6)) same = 0;
+    }
+    CHECK(same);
+    audio_engine_play(e, 2300, 0.0, 1, 2000, 2500);                                    /* the same loop in blocks of every size: identical to one render */
+    audio_engine_render(e, out, 1700, 2.0);
+    static float pieces[2 * 1700];
+    audio_engine_play(e, 2300, 0.0, 1, 2000, 2500);
+    int sizes[] = {1, 7, 255, 256, 257, 100, 64, 333}, at = 0, k = 0;
+    while (at < 1700) {
+        int n = sizes[k++ % 8];
+        if (n > 1700 - at) n = 1700 - at;
+        audio_engine_render(e, pieces + 2 * at, n, 3.0 + (double)at / RATE);
+        at += n;
+    }
+    int equal = 1;
+    for (int i = 0; i < 2 * 1700; i++) if (!near_f(out[i], pieces[i], 1e-7)) equal = 0;
+    CHECK(equal);
+    audio_engine_play(e, 5000, 0.0, 1, 2000, 2500);                                    /* a start past the loop's end goes round at once */
+    audio_engine_render(e, out, 10, 4.0);
+    CHECK(audio_engine_position(e) == 2010 && near_f(out[0], 2000.0 / (4.0 * RATE), 1e-6));
+
+    /* a new plan while playing: the next buffer is made from it; the old one is freed (the leak check sees that it is) */
+    audio_engine_play(e, 100, 0.0, 0, 0, 0);
+    audio_engine_render(e, out, 4, 5.0);
+    CHECK(out[2 * 3] != 0.0f);
+    s.tracks[0].volume = -600;                                                         /* off */
+    audio_engine_set_plan(e, audioplan_build(&s, af, RATE));
+    audio_engine_render(e, out, 4, 5.1);
+    CHECK(out[2 * 3] == 0.0f && audio_engine_position(e) == 108);                      /* silent, but the transport goes on */
+    audio_engine_set_plan(e, NULL);
+    audio_engine_render(e, out, 4, 5.2);
+    CHECK(out[0] == 0.0f && audio_engine_position(e) == 112);
+    audio_engine_free(e);
+    song_free(&s);
+    af_free(af);
+}
+
+int main(void) {
+    test_plan();
+    test_engine_basics();
+    test_engine_timing();
+    test_engine_loop_and_swap();
+    return finish();
+}

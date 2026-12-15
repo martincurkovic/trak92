@@ -1,0 +1,34 @@
+/* The audio plan: the song's audio tracks turned into what the mixer plays, at the engine's sample rate. Built on the UI thread whenever the song or the transport changes
+ * and handed to the engine as one immutable object, so the audio callback never looks at the Song. Engine frames count from song time zero (frame 0 is tick 0), so a seek, a
+ * cycle or a start in the middle of the song is only a different cursor into the same plan. No SDL, no device. See AUDIO_PLAN.md. */
+#ifndef CORE_AUDIOPLAN_H
+#define CORE_AUDIOPLAN_H
+
+#include <stdint.h>
+
+#include "audiofiles.h"
+#include "mixer.h"
+#include "model.h"
+
+typedef struct AudioPlan AudioPlan;
+
+/* One MixTrack for each audio track that sounds (not muted, and heard with the solos: track_audible), its regions in frames. A region whose file is missing, or that is muted or
+ * empty, is left out. The files stay open in `files`, which must outlive the plan. NULL on out-of-memory. */
+AudioPlan *audioplan_build(const Song *song, AudioFiles *files, int rate);
+void       audioplan_free(AudioPlan *p);                  /* NULL is fine */
+
+const MixTrack *audioplan_tracks(const AudioPlan *p, int *n);
+int         audioplan_rate(const AudioPlan *p);
+int64_t     audioplan_end(const AudioPlan *p);            /* the frame the last region ends at (0 if there is none) */
+int         audioplan_regions(const AudioPlan *p);
+
+/* Song time to engine frames and back, through the tempo map. */
+int64_t     audio_frame_at_tick(const Song *song, int rate, double tick);
+double      audio_tick_at_frame(const Song *song, int rate, int64_t frame);
+
+/* A track's volume as a linear gain: tenths of a dB, -600 and below is off. */
+float       audio_gain_of(int tenths_db);
+
+#define AUDIO_FADE_MS 2                                   /* the little fade at a region's ends that keeps a trim from clicking */
+
+#endif
