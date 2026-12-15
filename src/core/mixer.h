@@ -1,0 +1,44 @@
+/* The audio mixer: pure arithmetic, no device and no threads, so every behaviour is tested by rendering to a buffer. The audio callback (audio_macos.c) calls it with
+ * a snapshot of the tracks and regions; nothing here allocates, locks or touches the Song. See AUDIO_PLAN.md.
+ *
+ * The output is stereo, interleaved, at the engine's rate. A region plays a stretch of a WAV file: where it starts in the engine's frames, how many frames it
+ * plays, which frame of the file it begins at, and (looping) how much of the file repeats. Files at another rate are resampled (linear). */
+#ifndef CORE_MIXER_H
+#define CORE_MIXER_H
+
+#include <stdint.h>
+
+#include "wav.h"
+
+typedef struct {
+    const Wav *wav;
+    int64_t start;           /* the engine frame it begins at */
+    int64_t length;          /* how many engine frames it plays (where it is trimmed) */
+    int64_t offset;          /* the file frame it begins at */
+    int64_t content;         /* looping: the file frames that repeat (0: from offset to the end of the file) */
+    int loop;
+    float gain;              /* linear */
+    int fade;                /* engine frames of fade in and out at its ends, to avoid clicks (0 none) */
+} MixRegion;
+
+typedef struct {
+    const MixRegion *regions;
+    int nregions;
+    float gain;              /* linear, the track's volume */
+    float pan;               /* -1 left .. +1 right */
+    int mute;
+} MixTrack;
+
+/* The 2x2 matrix a source goes through to the two outputs: out_l = ll * s0 + lr * s1, out_r = rl * s0 + rr * s1, with s0 and s1 the source's channels
+ * (a mono source has s1 = 0 and is sent to both sides). Mono uses a constant-power pan law (-3 dB each side at the centre); stereo is a balance (the
+ * far side is turned down, the near side left alone, so the centre is unity). `gain` is folded in. */
+typedef struct { float ll, lr, rl, rr; } PanMatrix;
+PanMatrix pan_matrix(int source_channels, float gain, float pan);
+
+/* Add `frames` frames starting at engine frame `at` of all the tracks into `out` (frames * 2 floats; the caller clears it). `rate` is the engine's. */
+void mix_tracks(const MixTrack *tracks, int ntracks, int rate, int64_t at, int frames, float *out);
+
+/* Add live input (interleaved, 1 or 2 channels) to `out` through a gain and pan: input monitoring. */
+void mix_monitor(const float *in, int channels, int frames, float gain, float pan, float *out);
+
+#endif

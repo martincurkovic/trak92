@@ -462,4 +462,10 @@ appended to the track's TINF (after the output name; 0 is "the Quantize menu's",
   at the bar line; an odd last step is left alone. It replaced quantize-time swing (`quantize_swing`, `app->swing`, the Quantize menu entries), so there
   is one place swing lives and no way to swing twice. Commit Swing (`swing_commit`) flattens the track's parts and applies the same warp to the notes
   (start and end separately) and events once. Old files: a `.mtk` with a swing above 50 and no grid byte swings sixteenths.
+- **Audio tracks, phase 1: the pure core (`wav.c`, `peaks.c`, `mixer.c`; plan in `AUDIO_PLAN.md`).** A WAV is memory-mapped and decoded as it is mixed, so a file costs no RAM and the
+  reader is the only code that sees file bytes (hostile-input safe: every size checked, a data length that is zero or too long runs to the end of the file, so a take cut short by a
+  crash still plays). The mixer is a function of (tracks, engine frame, frame count) to a stereo buffer, with the block size not mattering (tested by rendering a mix in awkward
+  pieces and comparing). Mono sources use a constant-power pan law (-3 dB each side at the centre); stereo sources use a balance (centre is unity). Regions are in *engine frames*
+  here; turning song ticks into frames through the tempo map is the playback phase's job, which keeps the mixer ignorant of the Song. Nothing in it allocates, locks or reads
+  outside what it is given, because the audio callback will call it.
 

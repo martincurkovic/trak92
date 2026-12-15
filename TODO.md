@@ -16,7 +16,7 @@ In progress, in this order:
 2. ~~Track folders~~ (done).
 3. ~~Remappable keyboard shortcuts~~ (done).
 
-In progress: **audio tracks** (any number, mono/stereo, volume, pan, input/output, waveform regions with the MIDI parts' editing, recording and live monitoring); the plan,
+In progress: **audio tracks** (phase 1, the pure core, is done: WAV, peaks, mixer; next is the model and project folders) (any number, mono/stereo, volume, pan, input/output, waveform regions with the MIDI parts' editing, recording and live monitoring); the plan,
 the decisions and the phases are in `AUDIO_PLAN.md`.
 
 Done: the **per-track LFO duck** (Tracks > Track Duck...; the plan and what was decided are in `DUCK_PLAN.md`). The Track Info pane has a Duck row. Still to do for it: a hardware listening session on DIN gear (the loopback test only covers a virtual port), "Bake Duck to Part", an editable curve.
