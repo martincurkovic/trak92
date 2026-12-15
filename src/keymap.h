@@ -49,6 +49,11 @@ void keysets_store(KeySets *s, const Keymap *k);
 /* Remove a custom set (not a built-in one: returns 0). k is moved to Miditrak's if it belonged to it; to the same set if it was another. */
 int  keysets_delete(KeySets *s, Keymap *k, int index);
 
+/* Rename a custom set. The name is trimmed. KEYSET_OK, or why not: a built-in set (or no such one), nothing in it, or the name is another set's
+ * (built-in ones too). Keeping a set's own name is fine. */
+enum { KEYSET_OK = 0, KEYSET_FIXED, KEYSET_EMPTY, KEYSET_TAKEN };
+int  keysets_rename(KeySets *s, int index, const char *name);
+
 /* The command a key press is, or -1. Shift, Cmd and Alt must match exactly; a few keys count as others (keypad + for =, Enter for Return). */
 int  keymap_find(const Keymap *k, int key, int mods);
 /* Give a command a chord. Any other command that had it loses it (its index is returned, or -1). A key of 0 clears the command's shortcut. */

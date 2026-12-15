@@ -69,7 +69,7 @@ leaves a command with none. The drop-down at the top picks the set: **Miditrak**
 Cmd where the book says Control, S solo, Q quantize, Space and Enter to play), **Ableton style** (Cmd+E split, Cmd+D repeat, Cmd+U quantize,
 Cmd+L cycle, F9 arm, 0 mute) and **Logic style** (R arm, C cycle, K click, S solo, M mute, I / O punch, Q quantize, Cmd+R repeat, Cmd+T split),
 and then your own. Those four cannot be changed: changing a key in one makes a copy, "Custom 1", for your changes (*New* makes a copy by hand,
-up to eight, and *Delete Set* removes one of yours). The menus show the keys in force; OK keeps them, and they are remembered. The arrows,
+up to eight, *Rename* types a new name for one of yours, Return to keep it and Esc to leave it, and *Delete Set* removes one). The menus show the keys in force; OK keeps them, and they are remembered. The arrows,
 the cue digits, the numeric keypad and `,` `.` (tempo bend) stay where they are.
 
 **The numeric keypad** (with no editor in front) is the book's transport table: `*` begins a take where the song is

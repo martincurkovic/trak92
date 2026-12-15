@@ -241,3 +241,17 @@ int keysets_delete(KeySets *s, Keymap *k, int index) {
     else if (k->preset > index) k->preset--;
     return 1;
 }
+
+int keysets_rename(KeySets *s, int index, const char *name) {
+    if (index < PRESET_COUNT || index >= PRESET_COUNT + s->n) return KEYSET_FIXED;
+    char trimmed[KM_SET_NAME];
+    while (*name == ' ') name++;
+    snprintf(trimmed, sizeof trimmed, "%s", name);
+    size_t n = strlen(trimmed);
+    while (n && trimmed[n - 1] == ' ') trimmed[--n] = 0;
+    if (!n) return KEYSET_EMPTY;
+    int other = keysets_index_by_name(s, trimmed);
+    if (other >= 0 && other != index) return KEYSET_TAKEN;
+    snprintf(s->set[index - PRESET_COUNT].name, KM_SET_NAME, "%s", trimmed);
+    return KEYSET_OK;
+}

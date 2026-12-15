@@ -4503,6 +4503,14 @@ static __attribute__((noinline)) void test_shortcuts(void) {
     while (keysets_fork(&sets, &other) >= 0) {}
     CHECK(sets.n == KM_MAX_SETS && keysets_fork(&sets, &other) == -1);
 
+    /* renaming: only custom sets; trimmed; not empty; not another set's name (built-in ones too) */
+    CHECK(keysets_rename(&sets, PRESET_LOGIC, "Mine") == KEYSET_FIXED && keysets_rename(&sets, PRESET_COUNT + KM_MAX_SETS, "Mine") == KEYSET_FIXED);
+    CHECK(keysets_rename(&sets, PRESET_COUNT, "   ") == KEYSET_EMPTY && keysets_rename(&sets, PRESET_COUNT, "Logic style") == KEYSET_TAKEN);
+    CHECK(keysets_rename(&sets, PRESET_COUNT, "  Jazz keys ") == KEYSET_OK && strcmp(keysets_name(&sets, PRESET_COUNT), "Jazz keys") == 0);
+    CHECK(keysets_rename(&sets, PRESET_COUNT, "Jazz keys") == KEYSET_OK);                       /* its own name again is fine */
+    CHECK(keysets_rename(&sets, PRESET_COUNT + 1, "Jazz keys") == KEYSET_TAKEN && keysets_index_by_name(&sets, "Jazz keys") == PRESET_COUNT);
+    CHECK(keysets_rename(&sets, PRESET_COUNT, "A name that is much too long to keep") == KEYSET_OK && strlen(keysets_name(&sets, PRESET_COUNT)) == KM_SET_NAME - 1);
+
     /* the app: the menus show what is set, and the keys do it */
     char prefs[400];
     make_files_dir();
@@ -4579,8 +4587,8 @@ static __attribute__((noinline)) void test_shortcuts(void) {
     app_mouse_up(&app, c.x + 400, c.y + 8 + 11);
     keysdialog_keymap(pd, &in_dialog, &sets_in_dialog);
     CHECK(in_dialog.preset == PRESET_CUBASE && sets_in_dialog.n == 1);
-    app_mouse_down(&app, c.x + 320, c.y + 8 + 11);                           /* New */
-    app_mouse_up(&app, c.x + 320, c.y + 8 + 11);
+    app_mouse_down(&app, c.x + 260, c.y + 8 + 11);                           /* New */
+    app_mouse_up(&app, c.x + 260, c.y + 8 + 11);
     keysdialog_keymap(pd, &in_dialog, &sets_in_dialog);
     CHECK(in_dialog.preset == PRESET_COUNT + 1 && sets_in_dialog.n == 2 && strcmp(sets_in_dialog.set[1].name, "Custom 2") == 0);
     CHECK(in_dialog.chord[metro].key == 0);                                  /* Cubase's set has no key for it */
@@ -4594,6 +4602,60 @@ static __attribute__((noinline)) void test_shortcuts(void) {
     CHECK(wm_find(&app.wm, PANEL_KEYS) != NULL);
     app_key(&app, SDLK_ESCAPE, 0);                                           /* Cancel: none of it happened */
     CHECK(wm_find(&app.wm, PANEL_KEYS) == NULL && app.keys.preset == PRESET_COUNT && app.keysets.n == 1 && app.keys.chord[metro].key == SDLK_F5);
+
+    /* renaming: the Rename button turns the field into a text field */
+    app_action(&app, A_KEYS_DIALOG);
+    pd = wm_find(&app.wm, PANEL_KEYS);
+    app_draw(&app, &fb);
+    c = chrome_content(pd->rect);
+    app_mouse_down(&app, c.x + 320, c.y + 8 + 11);
+    app_mouse_up(&app, c.x + 320, c.y + 8 + 11);
+    for (int i = 0; i < 9; i++) app_key(&app, SDLK_BACKSPACE, 0);            /* "Custom 1" is gone */
+    app_key(&app, SDLK_RETURN, 0);                                           /* an empty name is refused; still typing */
+    app_draw(&app, &fb);
+    CHECK(wm_find(&app.wm, PANEL_KEYS) != NULL);
+    for (const char *t = "logic style"; *t; t++) app_key(&app, *t == ' ' ? SDLK_SPACE : *t, 0);
+    app_key(&app, SDLK_RETURN, 0);                                           /* hmm: lower case is another name */
+    keysdialog_keymap(pd, &in_dialog, &sets_in_dialog);
+    CHECK(strcmp(keysets_name(&sets_in_dialog, in_dialog.preset), "logic style") == 0);
+    app_mouse_down(&app, c.x + 320, c.y + 8 + 11);
+    app_mouse_up(&app, c.x + 320, c.y + 8 + 11);
+    for (int i = 0; i < 12; i++) app_key(&app, SDLK_BACKSPACE, 0);
+    for (const char *t = "jazz"; *t; t++) app_key(&app, *t, 0);
+    app_key(&app, SDLK_ESCAPE, 0);                                           /* Esc: leaves the name, and the dialog stays */
+    CHECK(wm_find(&app.wm, PANEL_KEYS) != NULL);
+    keysdialog_keymap(pd, &in_dialog, &sets_in_dialog);
+    CHECK(strcmp(keysets_name(&sets_in_dialog, in_dialog.preset), "logic style") == 0);
+    app_mouse_down(&app, c.x + 320, c.y + 8 + 11);
+    app_mouse_up(&app, c.x + 320, c.y + 8 + 11);
+    for (int i = 0; i < 12; i++) app_key(&app, SDLK_BACKSPACE, 0);
+    for (const char *t = "jazz"; *t; t++) app_key(&app, *t, 0);
+    app_mouse_down(&app, c.x + 40, c.y + 8 + 11 + 100);                      /* a click on the list keeps a good name */
+    app_mouse_up(&app, c.x + 40, c.y + 8 + 11 + 100);
+    keysdialog_keymap(pd, &in_dialog, &sets_in_dialog);
+    CHECK(strcmp(keysets_name(&sets_in_dialog, in_dialog.preset), "jazz") == 0);
+    app_mouse_down(&app, c.x + c.w - 12 - 40, c.y + c.h - 12 - 11);          /* OK */
+    app_mouse_up(&app, c.x + c.w - 12 - 40, c.y + c.h - 12 - 11);
+    CHECK(strcmp(app.keysets.set[0].name, "jazz") == 0 && strcmp(app.prefs.keys_preset, "jazz") == 0 && app.keys.chord[metro].key == SDLK_F5);
+    app_close(&app);
+    CHECK(app_init(&app, &opt));
+    CHECK(app.keys.preset == PRESET_COUNT && strcmp(app.keysets.set[0].name, "jazz") == 0 && app.keys.chord[metro].key == SDLK_F5);
+
+    /* a built-in set's Rename does nothing: the keys typed are not a name */
+    app_action(&app, A_KEYS_DIALOG);
+    pd = wm_find(&app.wm, PANEL_KEYS);
+    app_draw(&app, &fb);
+    c = chrome_content(pd->rect);
+    app_mouse_down(&app, c.x + 100, c.y + 8 + 11);
+    app_mouse_up(&app, c.x + 100, c.y + 8 + 11);
+    app_mouse_down(&app, c.x + 100, c.y + 30 + PRESET_LOGIC * 16 + 8);
+    app_mouse_up(&app, c.x + 100, c.y + 30 + PRESET_LOGIC * 16 + 8);
+    app_mouse_down(&app, c.x + 320, c.y + 8 + 11);
+    app_mouse_up(&app, c.x + 320, c.y + 8 + 11);
+    app_key(&app, SDLK_x, 0);
+    keysdialog_keymap(pd, &in_dialog, &sets_in_dialog);
+    CHECK(in_dialog.preset == PRESET_LOGIC && strcmp(keysets_name(&sets_in_dialog, PRESET_LOGIC), "Logic style") == 0 && strcmp(sets_in_dialog.set[0].name, "jazz") == 0);
+    app_key(&app, SDLK_ESCAPE, 0);
     app_close(&app);
     fb_free(&fb);
     remove(prefs);

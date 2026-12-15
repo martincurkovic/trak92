@@ -18,12 +18,14 @@
 #define BUTTON_W 80
 #define BUTTON_H 22
 
-enum { BTN_NONE = 0, BTN_SETKEY, BTN_CLEAR, BTN_CANCEL, BTN_OK, BTN_NEW, BTN_DELETE };
+enum { BTN_NONE = 0, BTN_SETKEY, BTN_CLEAR, BTN_CANCEL, BTN_OK, BTN_NEW, BTN_DELETE, BTN_RENAME };
 
 typedef struct {
     Keymap km;
     KeySets sets;                    /* the custom sets, edited as a copy too */
     int dropped;                     /* the set drop-down is open */
+    int renaming;                    /* the set's name is being typed (in name) */
+    char name[KM_SET_NAME];
     int sel, first;
     int capturing;                   /* waiting for the key to give the chosen command */
     char note[96];                   /* what the last change did, under the list */
@@ -34,12 +36,13 @@ typedef struct {
 } KeysDialog;
 
 static Rect list_rect(void) { return rect_make(12, LIST_Y, WIDTH - 24 - 14, ROWS * ROW_H); }
-static Rect preset_rect(void) { return rect_make(80, 8, 210, 22); }
+static Rect preset_rect(void) { return rect_make(80, 8, 150, 22); }
 static Rect drop_rect(const KeysDialog *d) { Rect r = preset_rect(); return rect_make(r.x, r.y + r.h - 1, r.w, keysets_total(&d->sets) * ROW_H + 2); }
 static Rect button_rect(int which, int w, int h) {                 /* Set Key, Clear on the left; Cancel, OK on the right */
     int y = h - 12 - BUTTON_H;
     switch (which) {
-    case BTN_NEW: return rect_make(296, 8, 56, BUTTON_H);
+    case BTN_NEW: return rect_make(236, 8, 48, BUTTON_H);
+    case BTN_RENAME: return rect_make(288, 8, 64, BUTTON_H);
     case BTN_DELETE: return rect_make(356, 8, 92, BUTTON_H);
     case BTN_SETKEY: return rect_make(12, y, BUTTON_W + 10, BUTTON_H);
     case BTN_CLEAR: return rect_make(12 + BUTTON_W + 18, y, BUTTON_W - 20, BUTTON_H);
@@ -64,8 +67,15 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
     Rect pr = preset_rect();
     pen_fillr(pen, pr, WHITE);
     pen_frame(pen, pr, BLACK);
-    pen_text(pen, pr.x + 6, pr.y + 7, keysets_name(&d->sets, d->km.preset), BLACK, 1);
-    for (int i = 0; i < 5; i++) pen_fill(pen, pr.x + pr.w - 17 + i, pr.y + 8 + i, 9 - 2 * i, 1, BLACK);          /* the arrow of a pop-up */
+    if (d->renaming) {
+        pen_frame(pen, rect_inflate(pr, -2, -2), BLACK);
+        char shown[KM_SET_NAME + 2];
+        snprintf(shown, sizeof shown, "%s|", d->name);                                   /* the caret */
+        pen_text(pen, pr.x + 6, pr.y + 7, shown, BLACK, 1);
+    } else {
+        pen_text(pen, pr.x + 6, pr.y + 7, keysets_name(&d->sets, d->km.preset), BLACK, 1);
+        for (int i = 0; i < 5; i++) pen_fill(pen, pr.x + pr.w - 17 + i, pr.y + 8 + i, 9 - 2 * i, 1, BLACK);       /* the arrow of a pop-up */
+    }
 
     Rect lr = list_rect();
     pen_fillr(pen, lr, WHITE);
@@ -84,13 +94,13 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
     }
     int n = keymap_count();
     chrome_vscrollbar(pen->fb, rect_make(pen->ox + lr.x + lr.w, pen->oy + lr.y, 14, lr.h), chrome_scroll_fraction(d->first, n, ROWS), n > ROWS ? (double)ROWS / n : 1.0);
-    pen_text(pen, 12, lr.y + lr.h + 8, d->note[0] ? d->note : (d->capturing ? "Press the key or combination you want (Esc to give up)." : "Double-click a command, or choose it and Set Key."), BLACK, 1);
+    pen_text(pen, 12, lr.y + lr.h + 8, d->note[0] ? d->note : (d->renaming ? "Type a name, then Return (Esc leaves it as it was)." : d->capturing ? "Press the key or combination you want (Esc to give up)." : "Double-click a command, or choose it and Set Key."), BLACK, 1);
 
-    for (int b = BTN_SETKEY; b <= BTN_DELETE; b++) {
+    for (int b = BTN_SETKEY; b <= BTN_RENAME; b++) {
         Rect r = button_rect(b, content.w, content.h);
         r.x += pen->ox; r.y += pen->oy;
-        const char *label = b == BTN_SETKEY ? "Set Key..." : b == BTN_CLEAR ? "Clear" : b == BTN_CANCEL ? "Cancel" : b == BTN_NEW ? "New" : b == BTN_DELETE ? "Delete Set" : "OK";
-        int off = b == BTN_DELETE && d->km.preset < PRESET_COUNT;                     /* a built-in set stays */
+        const char *label = b == BTN_SETKEY ? "Set Key..." : b == BTN_CLEAR ? "Clear" : b == BTN_CANCEL ? "Cancel" : b == BTN_NEW ? "New" : b == BTN_DELETE ? "Delete Set" : b == BTN_RENAME ? "Rename" : "OK";
+        int off = (b == BTN_DELETE || b == BTN_RENAME) && d->km.preset < PRESET_COUNT;                     /* a built-in set stays */
         chrome_button(pen->fb, r, label, b == BTN_OK, d->pressed == b && d->inside && !off, off);
     }
     if (d->dropped) {                                                                  /* over everything else */
@@ -107,11 +117,20 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
 
 static int button_at(const Panel *p, int x, int y) {
     Rect c = chrome_content(p->rect);
-    for (int b = BTN_SETKEY; b <= BTN_DELETE; b++) if (rect_contains(button_rect(b, c.w, c.h), x, y)) return b;
+    for (int b = BTN_SETKEY; b <= BTN_RENAME; b++) if (rect_contains(button_rect(b, c.w, c.h), x, y)) return b;
     return BTN_NONE;
 }
 
 static void begin_capture(KeysDialog *d) { d->capturing = 1; d->note[0] = 0; }
+
+/* Keep the typed name if it will do (1), else say why in the note (0). */
+static int finish_rename(KeysDialog *d) {
+    int r = keysets_rename(&d->sets, d->km.preset, d->name);
+    if (r == KEYSET_OK) snprintf(d->note, sizeof d->note, "Renamed to %s.", keysets_name(&d->sets, d->km.preset));
+    else if (r == KEYSET_EMPTY) snprintf(d->note, sizeof d->note, "A set needs a name.");
+    else if (r == KEYSET_TAKEN) snprintf(d->note, sizeof d->note, "There is a set called %s already.", d->name);
+    return r == KEYSET_OK;
+}
 
 /* Before a key changes: a built-in set is copied into a custom one, which the change then goes to. 0 if there is no room for the copy, 2 if it
  * was copied (and the note says so), else 1. */
@@ -145,6 +164,7 @@ static int mouse_down(Panel *p, void *app, int x, int y) {
     (void)app;
     KeysDialog *d = p->data;
     d->capturing = 0;
+    if (d->renaming) { d->renaming = 0; finish_rename(d); }          /* a click elsewhere keeps the name if it is good, else drops it */
     if (d->dropped) {                                              /* the drop-down takes the click, wherever it lands */
         Rect dr = drop_rect(d);
         d->dropped = 0;
@@ -195,6 +215,13 @@ static void mouse_up(Panel *p, void *app, int x, int y) {
         if (keysets_fork(&d->sets, &d->km) < 0) snprintf(d->note, sizeof d->note, "There are %d custom sets already; delete one first.", KM_MAX_SETS);
         else snprintf(d->note, sizeof d->note, "%s: a copy to change as you like.", keysets_name(&d->sets, d->km.preset));
         break;
+    case BTN_RENAME:
+        if (d->km.preset >= PRESET_COUNT) {
+            snprintf(d->name, sizeof d->name, "%s", keysets_name(&d->sets, d->km.preset));
+            d->renaming = 1;
+            d->note[0] = 0;
+        }
+        break;
     case BTN_DELETE:
         if (keysets_delete(&d->sets, &d->km, d->km.preset)) snprintf(d->note, sizeof d->note, "Deleted. Back to %s.", keysets_name(&d->sets, d->km.preset));
         break;
@@ -216,6 +243,18 @@ static void wheel(Panel *p, void *app, int x, int y, int dx, int dy) {
 static int key_down(Panel *p, void *app, int key, int mods) {
     (void)app;
     KeysDialog *d = p->data;
+    if (d->renaming) {
+        size_t n = strlen(d->name);
+        if (mods & MOD_CMD) return 1;
+        if (key == SDLK_ESCAPE) { d->renaming = 0; d->note[0] = 0; }
+        else if (key == SDLK_RETURN || key == SDLK_KP_ENTER) { if (finish_rename(d)) d->renaming = 0; }     /* a bad name stays up for another try */
+        else if (key == SDLK_BACKSPACE || key == SDLK_DELETE) { if (n) d->name[n - 1] = 0; }
+        else {
+            int ch = dialog_typed_char(key, mods);
+            if (ch && n < KM_SET_NAME - 1) { d->name[n] = (char)ch; d->name[n + 1] = 0; }
+        }
+        return 1;
+    }
     if (d->dropped) { if (key == SDLK_ESCAPE) d->dropped = 0; return 1; }
     if (d->capturing) {
         Chord chord = {key, mods & (KM_CMD | KM_SHIFT | KM_ALT)};
