@@ -1,4 +1,4 @@
-/* The Preferences dialog: five switches, the auto-save interval, and the audio output (the metronome's beep and the audio tracks: a device and a buffer size, both drop-downs).
+/* The Preferences dialog: five switches, the auto-save interval, and the audio (the metronome's beep and the audio tracks: an output device, an input device and a buffer size, drop-downs).
  * Like the other dialogs it only records an answer; the app reads it with prefsdialog_values and applies it. A checkbox is a small box
  * and its label, which is also a click target; Tab moves between the controls and Space flips a switch or opens a list. */
 #include <SDL_keycode.h>
@@ -12,7 +12,7 @@
 #include "menu.h"
 
 #define WIDTH 420
-#define HEIGHT 358                   /* tall enough for an open list to show under the last row */
+#define HEIGHT 366                   /* tall enough for an open list to show under the last row */
 #define BUTTON_W 76
 #define BUTTON_H 22
 #define BOX 11
@@ -20,7 +20,8 @@
 #define FIELD_H 18
 #define SWITCHES 5
 #define NUMBERS 2                    /* controls SWITCHES .. SWITCHES + NUMBERS - 1 are number fields */
-#define DROPS 2                      /* then the two drop-downs: the audio output (SWITCHES + NUMBERS) and its buffer size */
+#define DROPS 3                      /* then the three drop-downs: the audio output (SWITCHES + NUMBERS), the audio input and the buffer size */
+enum { DROP_OUT = 0, DROP_IN, DROP_BUF };
 #define LIST_ROW 16
 #define LIST_ROWS 6
 
@@ -38,11 +39,14 @@ typedef struct {
     int on[SWITCHES];                /* hover help, remember zoom, reverse scroll, play from last start, play from selection */
     char buf[NUMBERS][8];            /* the number fields, as typed */
     int fresh[NUMBERS];              /* as offered: the first digit replaces it */
-    int focus;                       /* 0-4 the switches, 5 minutes, 6 the recording offset, 7 the audio output, 8 its buffer size */
+    int focus;                       /* 0-4 the switches, 5 minutes, 6 the recording offset, 7 the audio output, 8 the audio input, 9 the buffer size */
     int audio_available;
     int ndevices;
     char devices[PREFS_DEVICES_MAX + 1][128];   /* the names offered (and the one in the preferences, if it is not among them) */
     int device_choice;               /* 0: the system's default, else devices[choice - 1] */
+    int ninputs;
+    char inputs[PREFS_DEVICES_MAX + 1][128];
+    int input_choice;                /* 0: the output's own inputs, else inputs[choice - 1] */
     int frame_choice;                /* into FRAMES */
     int open, first;                 /* the list showing (0 none, 1 device, 2 buffer size) and its first visible row */
     int result;                      /* 0 open, 1 OK, -1 cancelled */
@@ -58,24 +62,25 @@ static const char *const SWITCH_LABEL[SWITCHES] = {
 static const int FRAMES[] = {32, 64, 128, 256, 512, 1024, 2048, 4096};
 #define NFRAMES ((int)(sizeof FRAMES / sizeof *FRAMES))
 
-static int row_y(int which) { return 22 + which * 24; }
+static int row_y(int which) { return 22 + which * 22; }
 static Rect box_rect(int which) { return rect_make(12, row_y(which) + 1, BOX, BOX); }
 static Rect row_rect(int which) { return rect_make(12, row_y(which), 340, 15); }
 static Rect number_rect(int n) { return rect_make(12 + text_width(NUMBER[n].label, 1) + 8, row_y(SWITCHES + n) - 2, FIELD_W, FIELD_H); }
+static const char *const DROP_LABEL[DROPS] = {"Audio output", "Audio input", "Buffer size"};
 static Rect drop_rect(int which) {                             /* the field of a drop-down: its label, then a box */
-    static const char *const label[DROPS] = {"Audio output", "Buffer size"};
     int x = 12 + text_width("Audio output", 1) + 10;
-    (void)label;
-    return rect_make(x, row_y(SWITCHES + NUMBERS + which) - 2, which == 0 ? 250 : 190, FIELD_H + 2);
+    return rect_make(x, row_y(SWITCHES + NUMBERS + which) - 2, which == DROP_BUF ? 190 : 250, FIELD_H + 2);
 }
-static int list_count(const PrefsDialog *pr, int which) { return which == 0 ? 1 + pr->ndevices : NFRAMES; }
+static int *choice_of(PrefsDialog *pr, int which) { return which == DROP_OUT ? &pr->device_choice : which == DROP_IN ? &pr->input_choice : &pr->frame_choice; }
+static int list_count(const PrefsDialog *pr, int which) { return which == DROP_OUT ? 1 + pr->ndevices : which == DROP_IN ? 1 + pr->ninputs : NFRAMES; }
 static Rect list_rect(const PrefsDialog *pr, int which) {
     int n = list_count(pr, which), rows = n < LIST_ROWS ? n : LIST_ROWS;
     Rect f = drop_rect(which);
     return rect_make(f.x, f.y + f.h - 1, f.w, rows * LIST_ROW + 2);
 }
 static void list_text(const PrefsDialog *pr, int which, int i, char *out, size_t size) {
-    if (which == 0) snprintf(out, size, "%s", i == 0 ? "System Default" : pr->devices[i - 1]);
+    if (which == DROP_OUT) snprintf(out, size, "%s", i == 0 ? "System Default" : pr->devices[i - 1]);
+    else if (which == DROP_IN) snprintf(out, size, "%s", i == 0 ? "Same as Output" : pr->inputs[i - 1]);
     else snprintf(out, size, "%d frames (%.1f ms)", FRAMES[i], 1000.0 * FRAMES[i] / 44100.0);
 }
 static Rect ok_rect(int w, int h) { return rect_make(w - 12 - BUTTON_W, h - 12 - BUTTON_H, BUTTON_W, BUTTON_H); }
@@ -110,7 +115,7 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
         pen_text(pen, rect_right(f) + 8, y + 4, NUMBER[n].unit, BLACK, 1);
     }
     for (int d = 0; d < DROPS; d++) {
-        static const char *const label[DROPS] = {"Audio output", "Buffer size"};
+        const char *const *label = DROP_LABEL;
         int focused = pr->focus == SWITCHES + NUMBERS + d;
         Rect f = drop_rect(d);
         if (pr->audio_available) pen_text(pen, 12, f.y + 5, label[d], BLACK, 1);
@@ -119,7 +124,7 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
         pen_frame(pen, f, BLACK);
         if (focused && pr->audio_available) pen_frame(pen, rect_inflate(f, -2, -2), BLACK);
         char text[160];
-        if (pr->audio_available) list_text(pr, d, d == 0 ? pr->device_choice : pr->frame_choice, text, sizeof text);
+        if (pr->audio_available) list_text(pr, d, *choice_of(pr, d), text, sizeof text);
         else snprintf(text, sizeof text, "%s", d == 0 ? "No audio device" : "");
         int fit = text_fit(text, f.w - 24);
         text[fit] = 0;
@@ -134,7 +139,7 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
     if (pr->open) {                                                                 /* the list, over everything else */
         int which = pr->open - 1, n = list_count(pr, which), rows = n < LIST_ROWS ? n : LIST_ROWS;
         Rect lr = list_rect(pr, which);
-        int chosen = which == 0 ? pr->device_choice : pr->frame_choice;
+        int chosen = *choice_of(pr, which);
         pen_fillr(pen, lr, WHITE);
         pen_frame(pen, lr, BLACK);
         int bar = n > rows ? LIST_BAR_W + 1 : 0;                                    /* a scroll bar says there are more entries than show */
@@ -158,7 +163,7 @@ static int button_at(const Panel *p, int x, int y) {
 }
 
 static void keep_in_view(PrefsDialog *pr) {
-    int which = pr->open - 1, n = list_count(pr, which), chosen = which == 0 ? pr->device_choice : pr->frame_choice;
+    int which = pr->open - 1, n = list_count(pr, which), chosen = *choice_of(pr, which);
     if (chosen < pr->first) pr->first = chosen;
     if (chosen >= pr->first + LIST_ROWS) pr->first = chosen - LIST_ROWS + 1;
     if (pr->first > n - LIST_ROWS) pr->first = n - LIST_ROWS;
@@ -176,7 +181,7 @@ static int mouse_down(Panel *p, void *app, int x, int y) {
         pr->open = 0;
         if (rect_contains(lr, x, y)) {
             int i = pr->first + (y - lr.y - 1) / LIST_ROW;
-            if (i >= 0 && i < list_count(pr, which)) { if (which == 0) pr->device_choice = i; else pr->frame_choice = i; }
+            if (i >= 0 && i < list_count(pr, which)) *choice_of(pr, which) = i;
         }
         return 1;
     }
@@ -224,14 +229,14 @@ static int key_down(Panel *p, void *app, int key, int mods) {
     int drop = pr->focus >= SWITCHES + NUMBERS ? pr->focus - SWITCHES - NUMBERS : -1;
     if (pr->open) {                                          /* a list is showing: it has the keys */
         int which = pr->open - 1, n = list_count(pr, which);
-        int *choice = which == 0 ? &pr->device_choice : &pr->frame_choice;
+        int *choice = choice_of(pr, which);
         if (key == SDLK_ESCAPE || key == SDLK_RETURN || key == SDLK_KP_ENTER) pr->open = 0;
         else if (key == SDLK_UP && *choice > 0) { (*choice)--; keep_in_view(pr); }
         else if (key == SDLK_DOWN && *choice < n - 1) { (*choice)++; keep_in_view(pr); }
         return 1;
     }
     if (drop >= 0 && (key == SDLK_UP || key == SDLK_DOWN)) {            /* on a drop-down, the arrows change the choice (Tab moves on) */
-        int *choice = drop == 0 ? &pr->device_choice : &pr->frame_choice, n = list_count(pr, drop), c = *choice + (key == SDLK_UP ? -1 : 1);
+        int *choice = choice_of(pr, drop), n = list_count(pr, drop), c = *choice + (key == SDLK_UP ? -1 : 1);
         if (c >= 0 && c < n) *choice = c;
         return 1;
     }
@@ -294,6 +299,15 @@ Panel *prefsdialog_new(int canvas_w, int canvas_h, const PrefsValues *v) {
             pr->device_choice = ++pr->ndevices;
         }
     }
+    pr->ninputs = v->ninputs < 0 ? 0 : v->ninputs > PREFS_DEVICES_MAX ? PREFS_DEVICES_MAX : v->ninputs;
+    for (int i = 0; i < pr->ninputs; i++) snprintf(pr->inputs[i], sizeof pr->inputs[i], "%s", v->inputs[i]);
+    if (v->audio_input[0]) {
+        for (int i = 0; i < pr->ninputs; i++) if (strcmp(pr->inputs[i], v->audio_input) == 0) pr->input_choice = i + 1;
+        if (!pr->input_choice) {                                      /* not connected now: kept in the list, like the output */
+            snprintf(pr->inputs[pr->ninputs], sizeof pr->inputs[0], "%s", v->audio_input);
+            pr->input_choice = ++pr->ninputs;
+        }
+    }
     pr->frame_choice = 3;                                             /* 256, the usual */
     for (int i = 0; i < NFRAMES; i++) if (FRAMES[i] == v->audio_frames) pr->frame_choice = i;
     int w = WIDTH < canvas_w - 8 ? WIDTH : canvas_w - 8, h = HEIGHT;
@@ -335,5 +349,7 @@ void prefsdialog_values(const Panel *p, PrefsValues *out) {
     out->audio_available = pr->audio_available;
     out->audio_device[0] = 0;
     if (pr->device_choice > 0) snprintf(out->audio_device, sizeof out->audio_device, "%s", pr->devices[pr->device_choice - 1]);
+    out->audio_input[0] = 0;
+    if (pr->input_choice > 0) snprintf(out->audio_input, sizeof out->audio_input, "%s", pr->inputs[pr->input_choice - 1]);
     out->audio_frames = FRAMES[pr->frame_choice] == 256 ? 0 : FRAMES[pr->frame_choice];
 }

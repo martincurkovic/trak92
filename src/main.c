@@ -47,14 +47,16 @@ static int key_repeats(int sym) {
 static void beep_pitches(void *ud, int accent_hz, int normal_hz) { beep_set_pitches(ud, accent_hz, normal_hz); }
 static int audio_count(void *ud) { (void)ud; return beep_device_count(); }
 static const char *audio_name(void *ud, int index) { (void)ud; return beep_device_name(index); }
+static int audio_in_count(void *ud) { (void)ud; return audiodev_input_count(); }
+static const char *audio_in_name(void *ud, int index) { static char name[AUDIODEV_NAME]; (void)ud; return audiodev_input_name(index, name, sizeof name) ? name : NULL; }
 /* The beep and the audio tracks' device are both opened from the same two preferences and moved together (until the beep is folded into the audio engine). */
 typedef struct { Beep *beep; AudioDev *dev; App *app; } AudioCtx;
 static AudioCtx g_audio;
 
-static void audio_open_device(AudioCtx *c, const char *device, int frames) {
+static void audio_open_device(AudioCtx *c, const char *device, const char *input, int frames) {
     app_set_audio_engine(c->app, NULL);                          /* lets go of the engine (and its plan) before the device goes */
     audiodev_close(c->dev);
-    c->dev = audiodev_open(device, frames);
+    c->dev = audiodev_open(device, input, frames);
     app_set_audio_engine(c->app, c->dev ? audiodev_engine(c->dev) : NULL);
     app_set_audio_inputs(c->app, c->dev ? audiodev_input_channels(c->dev) : 0);
     app_set_audio_latency(c->app, c->dev ? audiodev_latency_frames(c->dev) + audiodev_input_latency_frames(c->dev) : 0);
@@ -73,15 +75,17 @@ static void audio_watchdog(AudioCtx *c, const Prefs *prefs) {
     } else if (now - last_try < 2.0) return;
     last_try = now;
     fprintf(stderr, "the audio device %s: opening it again\n", c->dev ? "has stopped" : "is not open");
-    audio_open_device(c, prefs->audio_device, prefs->audio_frames);
+    audio_open_device(c, prefs->audio_device, prefs->audio_input, prefs->audio_frames);
     seen = c->dev ? audiodev_callbacks(c->dev) : 0;
     last_progress = now;
 }
 
-static int audio_configure(void *ud, const char *device, int frames) {
+static int audio_configure(void *ud, const char *device, const char *input, int frames) {
     AudioCtx *c = ud;
-    audio_open_device(c, device, frames);
-    return beep_reopen(c->beep, device, frames);
+    audio_open_device(c, device, input, frames);
+    int r = beep_reopen(c->beep, device, frames);
+    if (r == 1 && c->dev && !audiodev_input_as_asked(c->dev)) return 2;               /* (the output is as asked; the input is not) */
+    return r;
 }
 
 static void redraw(void *ud, Fb *fb) { app_draw(ud, fb); }
@@ -114,7 +118,7 @@ static int save_bmp(const Fb *fb, const char *path) {
 /* (the screenshot of Preferences pretends there are audio outputs, so that the lists can be seen) */
 static int shot_audio_count(void *ud) { (void)ud; return 9; }
 static const char *shot_audio_name(void *ud, int i) { static char n[40]; (void)ud; snprintf(n, sizeof n, i == 0 ? "Built-in Output" : "Audio Output %d", i + 1); return n; }
-static int shot_audio_configure(void *ud, const char *d, int f) { (void)ud; (void)d; (void)f; return 1; }
+static int shot_audio_configure(void *ud, const char *d, const char *i, int f) { (void)ud; (void)d; (void)i; (void)f; return 1; }
 
 static int shot(const char *file, const char *path, int w, int h, int menu, unsigned long long editors, int hover_x, int hover_y) {
     App app;
@@ -181,7 +185,7 @@ static int shot(const char *file, const char *path, int w, int h, int menu, unsi
         app.arrange.auto_sel_track = app.song.ntracks - 1; app.arrange.auto_sel_tick = 960;
     }
     if (editors & 8589934592ull) app.player.playhead = app.song.ppqn * 9;                    /* playhead: the song position off the left edge, to see the playhead's handle */
-    if (editors & 4294967296ull) { app_set_audio(&app, shot_audio_count, shot_audio_name, shot_audio_configure, NULL); app_action(&app, A_PREFS); app_draw(&app, &fb); for (int i = 0; i < 8; i++) app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_SPACE, 0); }    /* prefsbuffer: Preferences with the buffer size list open */
+    if (editors & 4294967296ull) { app_set_audio(&app, shot_audio_count, shot_audio_name, shot_audio_configure, NULL); app_action(&app, A_PREFS); app_draw(&app, &fb); for (int i = 0; i < 9; i++) app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_SPACE, 0); }    /* prefsbuffer: Preferences with the buffer size list open */
     if (editors & 1073741824) { app_action(&app, A_TRACK_DUCK); app_draw(&app, &fb); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_SPACE, 0); }    /* duckshape: the Track Duck dialog with the Shape list open */
     if (editors & 536870912) { app_action(&app, A_TRACK_DUCK); app_draw(&app, &fb); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_SPACE, 0); }    /* duck: the Track Duck dialog, with the Follow list open */
     if (editors & 268435456) { app_action(&app, A_KEYS_DIALOG); app_draw(&app, &fb); app_key(&app, SDLK_DOWN, 0); app_key(&app, SDLK_RETURN, 0); app_key(&app, SDLK_F5, 0); }    /* keys: the shortcuts dialog, with one key changed */
@@ -375,13 +379,15 @@ int main(int argc, char **argv) {
         g_audio.beep = beep;
         g_audio.app = &app;
         app_set_audio(&app, audio_count, audio_name, audio_configure, &g_audio);
+        app_set_audio_input_devices(&app, audio_in_count, audio_in_name);
         if (app.prefs.audio_device[0] && strcmp(beep_device(beep), app.prefs.audio_device) != 0)
             fprintf(stderr, "audio output \"%s\" is not available: the system default is in use\n", app.prefs.audio_device);
     }
     g_audio.app = &app;
-    g_audio.dev = audiodev_open(app.prefs.audio_device, app.prefs.audio_frames);        /* where the audio tracks play */
+    g_audio.dev = audiodev_open(app.prefs.audio_device, app.prefs.audio_input, app.prefs.audio_frames);        /* where the audio tracks play */
     if (g_audio.dev) { app_set_audio_engine(&app, audiodev_engine(g_audio.dev)); app_set_audio_inputs(&app, audiodev_input_channels(g_audio.dev)); app_set_audio_latency(&app, audiodev_latency_frames(g_audio.dev) + audiodev_input_latency_frames(g_audio.dev)); }
     else fprintf(stderr, "no audio output for the audio tracks\n");
+    if (g_audio.dev && !audiodev_input_as_asked(g_audio.dev)) fprintf(stderr, "audio input \"%s\" is not available: the output's own inputs are in use\n", app.prefs.audio_input);
     if (!beep) {
         fprintf(stderr, "no audio output (%s): the beep is unavailable, the click is sent as a MIDI note\n", SDL_GetError());
         app_beep_failed(&app);

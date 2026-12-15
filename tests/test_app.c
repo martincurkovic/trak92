@@ -6198,18 +6198,22 @@ static void prefs_beep(void *ud, const uint8_t *msg, int len) { (void)ud; (void)
 static char g_audio_device[128];
 static int fake_audio_count(void *ud) { (void)ud; return 3; }
 static const char *fake_audio_name(void *ud, int i) { static const char *const names[] = {"Built-in Output", "USB DAC", "HDMI"}; (void)ud; return i >= 0 && i < 3 ? names[i] : NULL; }
-static int fake_audio_configure(void *ud, const char *device, int frames) {
+static char g_audio_input[128];
+static int fake_audio_in_count(void *ud) { (void)ud; return 2; }
+static const char *fake_audio_in_name(void *ud, int i) { static const char *const names[] = {"USB DAC Input", "Built-in Mic"}; (void)ud; return i >= 0 && i < 2 ? names[i] : NULL; }
+static int fake_audio_configure(void *ud, const char *device, const char *input, int frames) {
     (void)ud;
     g_audio_calls++;
     snprintf(g_audio_device, sizeof g_audio_device, "%s", device ? device : "");
+    snprintf(g_audio_input, sizeof g_audio_input, "%s", input ? input : "");
     g_audio_frames = frames;
     return g_audio_result;
 }
 
 static Rect prefs_drop(const Panel *pd, int which) {                      /* the drop-down fields, as the dialog lays them out (content coordinates made absolute) */
     Rect c = chrome_content(pd->rect);
-    int x = c.x + 12 + text_width("Audio output", 1) + 10, y = c.y + 22 + (7 + which) * 24 - 2;
-    return rect_make(x, y, which == 0 ? 250 : 190, 20);
+    int x = c.x + 12 + text_width("Audio output", 1) + 10, y = c.y + 22 + (7 + which) * 22 - 2;
+    return rect_make(x, y, which == 2 ? 190 : 250, 20);
 }
 
 static __attribute__((noinline)) void test_audio_prefs(void) {
@@ -6261,7 +6265,7 @@ static __attribute__((noinline)) void test_audio_prefs(void) {
     app_draw(&app, &small);
     app_action(&app, A_PREFS);
     pd = wm_find(&app.wm, PANEL_PREFS);
-    app_mouse_down(&app, prefs_drop(pd, 1).x + 20, prefs_drop(pd, 1).y + 8);
+    app_mouse_down(&app, prefs_drop(pd, 2).x + 20, prefs_drop(pd, 2).y + 8);
     app_draw(&app, &small);
     CHECK(rect_bottom(pd->rect) <= small.h);
     app_key(&app, SDLK_ESCAPE, 0);                                          /* closes the list only */
@@ -6275,7 +6279,7 @@ static __attribute__((noinline)) void test_audio_prefs(void) {
     app_action(&app, A_PREFS);
     pd = wm_find(&app.wm, PANEL_PREFS);
     app_draw(&app, &fb);
-    Rect bf = prefs_drop(pd, 1);
+    Rect bf = prefs_drop(pd, 2);
     app_mouse_down(&app, bf.x + 20, bf.y + 8);
     app_mouse_up(&app, bf.x + 20, bf.y + 8);
     app_draw(&app, &fb);
@@ -6320,7 +6324,7 @@ static __attribute__((noinline)) void test_audio_prefs(void) {
     app_draw(&app, &fb);
     app_mouse_down(&app, f.x + 20, f.y + 19 + 16 * 2 + 8);                  /* System Default, Built-in Output, USB DAC */
     app_mouse_up(&app, f.x + 20, f.y + 19 + 16 * 2 + 8);
-    f = prefs_drop(pd, 1);
+    f = prefs_drop(pd, 2);
     app_mouse_down(&app, f.x + 20, f.y + 8);
     app_mouse_up(&app, f.x + 20, f.y + 8);
     app_draw(&app, &fb);
@@ -6360,6 +6364,7 @@ static __attribute__((noinline)) void test_audio_prefs(void) {
     pd = wm_find(&app.wm, PANEL_PREFS);
     for (int i = 0; i < 7; i++) app_key(&app, SDLK_TAB, 0);
     for (int i = 0; i < 4; i++) app_key(&app, SDLK_UP, 0);
+    app_key(&app, SDLK_TAB, 0);                                             /* (the input, which stays) */
     app_key(&app, SDLK_TAB, 0);
     app_key(&app, SDLK_DOWN, 0);                                            /* 128 -> 256, the usual */
     prefsdialog_values(pd, &v);
@@ -6394,6 +6399,41 @@ static __attribute__((noinline)) void test_audio_prefs(void) {
     CHECK(strcmp(v.audio_device, "Old Interface") == 0);
     app_key(&app, SDLK_RETURN, 0);
     CHECK(g_audio_calls == 4);
+
+    /* the input: "Same as Output" first, then the inputs there are; chosen with the keys, it goes to the device with the output and the buffer, and is remembered and saved even
+     * if it cannot be used (an input that is plugged in later is then picked up); the answer 2 says so */
+    app.prefs.audio_device[0] = 0;
+    app_set_audio_input_devices(&app, fake_audio_in_count, fake_audio_in_name);
+    app_action(&app, A_PREFS);
+    pd = wm_find(&app.wm, PANEL_PREFS);
+    prefsdialog_values(pd, &v);
+    CHECK(v.audio_input[0] == 0);
+    for (int i = 0; i < 8; i++) app_key(&app, SDLK_TAB, 0);                 /* the input drop-down */
+    app_key(&app, SDLK_DOWN, 0);
+    app_key(&app, SDLK_DOWN, 0);
+    prefsdialog_values(pd, &v);
+    CHECK(strcmp(v.audio_input, "Built-in Mic") == 0 && v.audio_device[0] == 0);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(g_audio_calls == 5 && strcmp(g_audio_input, "Built-in Mic") == 0 && strcmp(app.prefs.audio_input, "Built-in Mic") == 0 && modal_kind(&app) == 0);
+    CHECK(prefs_load(&back, prefs) && strcmp(back.audio_input, "Built-in Mic") == 0);
+    g_audio_result = 2;
+    app_action(&app, A_PREFS);
+    pd = wm_find(&app.wm, PANEL_PREFS);
+    for (int i = 0; i < 8; i++) app_key(&app, SDLK_TAB, 0);
+    app_key(&app, SDLK_UP, 0);                                              /* USB DAC Input */
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(g_audio_calls == 6 && strcmp(g_audio_input, "USB DAC Input") == 0 && modal_kind(&app) == PANEL_ALERT && strcmp(app.prefs.audio_input, "USB DAC Input") == 0);
+    answer_alert(&app, 0);
+    g_audio_result = 1;
+    app_action(&app, A_PREFS);                                              /* back to the output's own inputs */
+    pd = wm_find(&app.wm, PANEL_PREFS);
+    for (int i = 0; i < 8; i++) app_key(&app, SDLK_TAB, 0);
+    app_key(&app, SDLK_UP, 0);
+    app_key(&app, SDLK_UP, 0);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(g_audio_calls == 7 && g_audio_input[0] == 0 && app.prefs.audio_input[0] == 0);
+    prefs_init(&back);
+    CHECK(prefs_load(&back, prefs) && back.audio_input[0] == 0);
     fb_free(&fb);
     app_close(&app);
     remove(prefs);

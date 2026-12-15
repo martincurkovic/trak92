@@ -879,11 +879,16 @@ void app_set_beep(App *app, SinkFn sink, void (*set_pitches)(void *ud, int accen
     apply_click(app);
 }
 
-void app_set_audio(App *app, int (*count)(void *ud), const char *(*name)(void *ud, int index), int (*configure)(void *ud, const char *device, int frames), void *ud) {
+void app_set_audio(App *app, int (*count)(void *ud), const char *(*name)(void *ud, int index), int (*configure)(void *ud, const char *device, const char *input, int frames), void *ud) {
     app->audio_count = count;
     app->audio_name = name;
     app->audio_configure = configure;
     app->audio_ud = ud;
+}
+
+void app_set_audio_input_devices(App *app, int (*count)(void *ud), const char *(*name)(void *ud, int index)) {
+    app->audio_in_count = count;
+    app->audio_in_name = name;
 }
 
 void app_beep_failed(App *app) {
@@ -2720,6 +2725,7 @@ static void preferences_dialog(App *app) {
     now.autosave_minutes = app->prefs.autosave_minutes;
     now.rec_offset_ms = app->prefs.rec_offset_ms;
     snprintf(now.audio_device, sizeof now.audio_device, "%s", app->prefs.audio_device);
+    snprintf(now.audio_input, sizeof now.audio_input, "%s", app->prefs.audio_input);
     now.audio_frames = app->prefs.audio_frames;
     now.audio_available = app->audio_configure != NULL && !app->beep_failed;
     if (now.audio_available && app->audio_count && app->audio_name) {
@@ -2727,6 +2733,13 @@ static void preferences_dialog(App *app) {
         for (int i = 0; i < n && now.ndevices < PREFS_DEVICES_MAX; i++) {
             const char *name = app->audio_name(app->audio_ud, i);
             if (name && name[0]) snprintf(now.devices[now.ndevices++], sizeof now.devices[0], "%s", name);
+        }
+    }
+    if (now.audio_available && app->audio_in_count && app->audio_in_name) {
+        int n = app->audio_in_count(app->audio_ud);
+        for (int i = 0; i < n && now.ninputs < PREFS_DEVICES_MAX; i++) {
+            const char *name = app->audio_in_name(app->audio_ud, i);
+            if (name && name[0]) snprintf(now.inputs[now.ninputs++], sizeof now.inputs[0], "%s", name);
         }
     }
     wm_add(&app->wm, prefsdialog_new(app->canvas_w, app->canvas_h, &now));
@@ -3973,13 +3986,16 @@ static void pump(App *app) {
             app->prefs.rec_offset_ms = got.rec_offset_ms;
             app->last_autosave = clock_now();               /* a fresh interval for a new setting */
             if (got.audio_available && app->audio_configure &&
-                (strcmp(got.audio_device, app->prefs.audio_device) != 0 || got.audio_frames != app->prefs.audio_frames)) {
-                int r = app->audio_configure(app->audio_ud, got.audio_device, got.audio_frames);
-                if (r == 1) {                                /* as asked: remembered */
+                (strcmp(got.audio_device, app->prefs.audio_device) != 0 || strcmp(got.audio_input, app->prefs.audio_input) != 0 || got.audio_frames != app->prefs.audio_frames)) {
+                int r = app->audio_configure(app->audio_ud, got.audio_device, got.audio_input, got.audio_frames);
+                if (r == 1 || r == 2) {                      /* as asked (or the input not): remembered, so that an input that is plugged in later is used */
                     snprintf(app->prefs.audio_device, sizeof app->prefs.audio_device, "%s", got.audio_device);
+                    snprintf(app->prefs.audio_input, sizeof app->prefs.audio_input, "%s", got.audio_input);
                     app->prefs.audio_frames = got.audio_frames;
+                    if (r == 2) tell(app, "That audio input could not be used, so the output's own inputs are in use instead.");
                 } else if (r == 0) {                         /* that output would not open: the default is in use, and is what is remembered */
                     app->prefs.audio_device[0] = 0;
+                    snprintf(app->prefs.audio_input, sizeof app->prefs.audio_input, "%s", got.audio_input);
                     app->prefs.audio_frames = got.audio_frames;
                     tell(app, "That audio output could not be opened. The system default is being used instead.");
                 } else {

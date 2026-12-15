@@ -47,8 +47,8 @@ int    picker_selected(const Panel *p);             /* the row chosen (or highli
 
 /* -- Preferences ------------------------------------------------------------- */
 
-/* The settings the dialog edits: 1/0 for the five switches, 0-30 minutes of auto save (0 off), and the audio output of the metronome's beep: a device by
- * name ("" the system's default) and a buffer size in frames (0 the usual). audio_available is 0 when the beep has no device (the two rows are then
+/* The settings the dialog edits: 1/0 for the five switches, 0-30 minutes of auto save (0 off), and the audio output (the metronome's beep and the audio tracks): a device by
+ * name ("" the system's default), the device to record from (by name, "" the output's own) and a buffer size in frames (0 the usual). audio_available is 0 when the beep has no device (the two rows are then
  * dimmed); devices are the names to choose from, copied when the dialog opens. */
 #define PREFS_DEVICES_MAX 16
 typedef struct {
@@ -56,10 +56,13 @@ typedef struct {
     int autosave_minutes;
     int rec_offset_ms;               /* audio recording: milliseconds more (or fewer, negative) than the device's own latency to move a take earlier by, -500 to 500 */
     char audio_device[128];
+    char audio_input[128];           /* the input device by name ("" the output's own) */
     int audio_frames;
     int audio_available;
     int ndevices;
     char devices[PREFS_DEVICES_MAX][128];
+    int ninputs;
+    char inputs[PREFS_DEVICES_MAX][128];
 } PrefsValues;
 
 Panel *prefsdialog_new(int canvas_w, int canvas_h, const PrefsValues *current);

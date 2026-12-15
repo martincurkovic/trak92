@@ -142,7 +142,7 @@ the Logical Editor and the MIDI Mixer (sections below), and the non-code decisio
   - [ ] The play parameters as part of the Track Info pane beside the track list, as in the book (the pane has the track's name, input,
     output, channel, swing and delay), and a mark in Arrange on tracks and parts that have parameters. **S** / **M**
 - [ ] **Merge File with audio tracks** copies the files into this project (today the regions arrive with names that point nowhere).
-- [x] **Audio output and buffer size** in Preferences (device by name, 32-4096 frames). Still to do: if an audio track is built, it shares this device.
+- [x] **Audio output and buffer size** in Preferences (device by name, 32-4096 frames). The audio tracks share the output, and **Audio input** picks another device to record from (joined to the output as a private aggregate with drift correction). Still to do: more than one input device at once; the joined device is checked without streaming but not yet with a real second interface.
 - [x] **Track type** changed from the type column of the track list (click it) or the Track Info pane (Type drop-down), as well as Tracks > Drum Track; going back to MIDI asks which notes to keep.
 - [x] **Signature lane** under the tempo lane (tags, drag to move, Delete, double-click to edit or add), replacing the marks in the tempo lane; the View item is now Global Lanes.
 - [x] **Tempo ramps**: a tempo change can glide to the next (a per-change flag, set in the tempo box or by clicking the corner handle in the lane);

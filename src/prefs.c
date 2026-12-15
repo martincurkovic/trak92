@@ -43,6 +43,7 @@ int prefs_load(Prefs *p, const char *path) {
         else if (strcmp(line, "pane_collapsed") == 0) p->pane_collapsed = atoi(v) != 0;
         else if (strcmp(line, "tempo_lane") == 0) p->tempo_lane = atoi(v) != 0;
         else if (strcmp(line, "audio_device") == 0) snprintf(p->audio_device, sizeof p->audio_device, "%s", v);
+        else if (strcmp(line, "audio_input") == 0) snprintf(p->audio_input, sizeof p->audio_input, "%s", v);
         else if (strcmp(line, "export_normalise") == 0) p->export_normalise = atoi(v) != 0;
         else if (strcmp(line, "rec_offset_ms") == 0) { int m = atoi(v); p->rec_offset_ms = m < -500 ? -500 : m > 500 ? 500 : m; }
         else if (strcmp(line, "audio_frames") == 0) { int f = atoi(v); p->audio_frames = f >= 32 && f <= 4096 && (f & (f - 1)) == 0 ? f : 0; }
@@ -100,6 +101,7 @@ int prefs_save(const Prefs *p, const char *path) {
     fprintf(f, "tempo_collapsed %d\n", p->tempo_collapsed ? 1 : 0);
     fprintf(f, "sig_collapsed %d\n", p->sig_collapsed ? 1 : 0);
     if (p->audio_device[0]) fprintf(f, "audio_device %s\n", p->audio_device);
+    if (p->audio_input[0]) fprintf(f, "audio_input %s\n", p->audio_input);
     if (p->export_normalise) fprintf(f, "export_normalise 1\n");
     if (p->rec_offset_ms) fprintf(f, "rec_offset_ms %d\n", p->rec_offset_ms < -500 ? -500 : p->rec_offset_ms > 500 ? 500 : p->rec_offset_ms);
     if (p->audio_frames >= 32 && p->audio_frames <= 4096 && (p->audio_frames & (p->audio_frames - 1)) == 0) fprintf(f, "audio_frames %d\n", p->audio_frames);

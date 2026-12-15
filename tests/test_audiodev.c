@@ -21,12 +21,17 @@ int main(void) {
     CHECK(!audiodev_output_name(-1, name, sizeof name) && name[0] == 0 && !audiodev_output_name(count, name, sizeof name) && !audiodev_output_name(0, name, 0));
     for (int i = 0; i < count; i++) CHECK(audiodev_output_name(i, name, sizeof name) && name[0]);
 
-    AudioDev *d = audiodev_open("", 256);
+    int inputs = audiodev_input_count();                                     /* the devices with inputs are listed the same way */
+    CHECK(inputs >= 0 && inputs <= 64);
+    CHECK(!audiodev_input_name(-1, name, sizeof name) && name[0] == 0 && !audiodev_input_name(inputs, name, sizeof name) && !audiodev_input_name(0, name, 0));
+    for (int i = 0; i < inputs; i++) CHECK(audiodev_input_name(i, name, sizeof name) && name[0] && strcmp(name, "Miditrak Input + Output") != 0);    /* (never our own joined device) */
+
+    AudioDev *d = audiodev_open("", "", 256);
     if (!d) { printf("  (no audio output device: skipped)\n"); return finish(); }
     CHECK(audiodev_engine(d) && audiodev_rate(d) >= 8000 && audiodev_rate(d) <= 384000 && audiodev_as_asked(d));
     CHECK(audio_engine_rate(audiodev_engine(d)) == audiodev_rate(d));
     CHECK(audiodev_frames(d) >= AUDIODEV_FRAMES_MIN && audiodev_frames(d) <= 16384 && audiodev_latency_frames(d) >= audiodev_frames(d));
-    CHECK(audiodev_name(d)[0] != 0);
+    CHECK(audiodev_name(d)[0] != 0 && audiodev_input_as_asked(d));           /* no separate input asked for: nothing to go wrong */
     CHECK(audiodev_input_channels(d) >= 0 && audiodev_input_channels(d) <= AUDIO_INPUTS && audio_engine_inputs(audiodev_engine(d)) == audiodev_input_channels(d));      /* the engine knows how many inputs came with the device */
 
     /* it runs: buffers are rendered, the transport sits still until told to play, then moves at the sample rate */
@@ -60,12 +65,16 @@ int main(void) {
     audio_engine_stop(e);
 
     /* a name that is not there: the default is used, and it says so */
-    AudioDev *other = audiodev_open("No Such Interface 9000", 512);
+    AudioDev *other = audiodev_open("No Such Interface 9000", "", 512);
     CHECK(other && !audiodev_as_asked(other));
+    audiodev_close(other);
+    /* an input that is not there: the output is as asked, the input is not, and the output's own inputs are in use (never a separate device, so nothing is joined and no microphone is opened) */
+    other = audiodev_open("", "No Such Microphone 9000", 256);
+    CHECK(other && audiodev_as_asked(other) && !audiodev_input_as_asked(other));
     audiodev_close(other);
     if (count > 0) {
         audiodev_output_name(0, name, sizeof name);
-        other = audiodev_open(name, 128);
+        other = audiodev_open(name, "", 128);
         CHECK(other && audiodev_as_asked(other) && strcmp(audiodev_name(other), name) == 0);
         audiodev_close(other);
     }
@@ -75,9 +84,9 @@ int main(void) {
         int silent = 0;
         for (int i = 0; i < 10; i++) {
             audiodev_close(d);
-            d = audiodev_open("", sizes[i]);
+            d = audiodev_open("", "", sizes[i]);
             CHECK(d != NULL);
-            if (!d) { d = audiodev_open("", 256); break; }
+            if (!d) { d = audiodev_open("", "", 256); break; }
             unsigned long start = audiodev_callbacks(d);
             for (int k = 0; k < 200 && audiodev_callbacks(d) < start + 5; k++) usleep(5000);
             if (audiodev_callbacks(d) < start + 5) silent++;

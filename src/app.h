@@ -153,7 +153,9 @@ typedef struct App {
     int beep_failed;            /* the platform tried and could not open an audio device */
     int (*audio_count)(void *ud);                                   /* the audio outputs there are (the platform's; set by app_set_audio), and how to move the beep to one */
     const char *(*audio_name)(void *ud, int index);
-    int (*audio_configure)(void *ud, const char *device, int frames);   /* 1 as asked, 0 the default is in use instead, -1 nothing opens */
+    int (*audio_in_count)(void *ud);                                /* the audio inputs there are, the same way */
+    const char *(*audio_in_name)(void *ud, int index);
+    int (*audio_configure)(void *ud, const char *device, const char *input, int frames);   /* 1 as asked, 0 the default output is in use instead, -1 nothing opens, 2 the output is as asked but the input could not be used */
     void *audio_ud;
     Tips tips;                  /* hover help: regions are registered as things are drawn */
     int canvas_w, canvas_h;     /* last drawn size, so new windows open where they fit */
@@ -305,7 +307,9 @@ void app_set_beep(App *app, SinkFn sink, void (*set_pitches)(void *ud, int accen
 void app_beep_failed(App *app);
 /* Where the platform lets the beep's audio output be chosen (Preferences): the number of outputs and their names, and a call that moves the beep to
  * a device (NULL or "" the default) with a buffer of `frames` (0 the usual). It returns 1 if it did as asked, 0 if it had to use the default, -1 if nothing opens. */
-void app_set_audio(App *app, int (*count)(void *ud), const char *(*name)(void *ud, int index), int (*configure)(void *ud, const char *device, int frames), void *ud);
+void app_set_audio(App *app, int (*count)(void *ud), const char *(*name)(void *ud, int index), int (*configure)(void *ud, const char *device, const char *input, int frames), void *ud);
+/* The audio inputs there are (for the Audio input list in Preferences); without them the list has only "Same as Output". */
+void app_set_audio_input_devices(App *app, int (*count)(void *ud), const char *(*name)(void *ud, int index));
 
 /* 1 while the MIDI Out / In lamp in the transport bar is lit (a message went out / came in a moment ago). */
 int  app_midi_out_lit(const App *app);
