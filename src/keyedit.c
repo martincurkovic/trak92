@@ -991,7 +991,7 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
     /* A dotted column reads on top of both black notes and the white grid. */
     int x = KEY_W + (int)floor(((int)app->player.playhead - part->start - k->first_tick) * ppt(k));
     if (x >= KEY_W && x < grid_w)
-        for (int y = KEY_TOP; y < grid_h; y += 2) pen_pixel(pen, x, y, BLACK);
+        for (int y = KEY_TOP; y < grid_h; y += 2) { pen_pixel(pen, x, y, BLACK); pen_pixel(pen, x + 1, y, BLACK); }       /* two wide, so it is not lost among the dotted grid lines */
 
     if (pen->tips) {                                           /* hover help: the general regions first, the fields on top */
         pen_tip(pen, rect_make(KEY_W, KEY_TOP, grid_w - KEY_W, grid_h - KEY_TOP),

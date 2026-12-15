@@ -4393,6 +4393,24 @@ static __attribute__((noinline)) void test_drum_selection(void) {
     app_close(&app);
 }
 
+/* The playhead is two pixels wide with white either side, and the track list's column rules run down to the transport bar. */
+static __attribute__((noinline)) void test_playhead_and_list(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app.player.playhead = 3000;
+    app_draw(&app, &fb);
+    Rect c = app.arrange.content;
+    int px = c.x + 170 + (int)floor((3000 - app.arrange.scroll_tick) * app.arrange.px_per_tick), y = row_py(&app, 8);
+    CHECK(fb.px[y * fb.w + px] == BLACK && fb.px[y * fb.w + px + 1] == BLACK);
+    CHECK(fb.px[y * fb.w + px - 1] == WHITE && fb.px[y * fb.w + px + 2] == WHITE);
+    int strip = c.y + c.h - 52 - 8;                                        /* the scroll bar's strip, just above the transport bar */
+    CHECK(fb.px[strip * fb.w + c.x + 138] == BLACK && fb.px[strip * fb.w + c.x + 170] == BLACK);
+    CHECK(fb.px[strip * fb.w + c.x + 100] == WHITE);                       /* and between the rules, paper */
+    fb_free(&fb);
+    app_close(&app);
+}
+
 /* -- Key Edit: controller lanes ------------------------------------------------------------------- */
 
 static int lane_count(const Part *part, Lane lane) {
@@ -9612,6 +9630,7 @@ int main(int argc, char **argv) {
     if (WANT("about")) test_about();
     if (WANT("typing")) test_musical_typing();
     if (WANT("lanes")) test_controller_lanes();
+    if (WANT("playhead")) test_playhead_and_list();
     if (WANT("drumsel")) test_drum_selection();
     if (WANT("trackinfo")) test_track_info();
     if (WANT("sync")) test_sync_clock();

@@ -299,7 +299,7 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
     int current = (int)app->player.playhead / d->step_ticks;
     if (current < steps) {
         int x = DRUM_LABEL_W + current * sw;
-        for (int y = DRUM_HEADER_H; y < h; y += 2) pen_pixel(pen, x, y, BLACK);
+        for (int y = DRUM_HEADER_H; y < h; y += 2) { pen_pixel(pen, x, y, BLACK); pen_pixel(pen, x + 1, y, BLACK); }
     }
 }
 

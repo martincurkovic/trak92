@@ -758,7 +758,7 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
 
     /* Column rules run the full height of the list; rows themselves are not ruled. */
     static const int rules[] = {COL_M, COL_C, COL_NAME - 3, COL_CHN, NAME_W};
-    for (int i = 0; i < 5; i++) p_vline(p, rules[i], l.header.y, rect_bottom(l.rows) - l.header.y, BLACK);
+    for (int i = 0; i < 5; i++) p_vline(p, rules[i], l.header.y, rect_bottom(l.hbar) - l.header.y, BLACK);          /* down to the bar below, past the scroll bar's strip */
 
     if (p->tips) {                                       /* hover help: the general regions first, so parts sit on top of them */
         int rows_bottom = rect_bottom(l.rows), list_h = rows_bottom - l.header.y;
@@ -990,7 +990,12 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
 
     /* The playhead. */
     int px = x_of(a, (int)v->playhead);
-    if (px >= NAME_W && px < view_w) p_vline(p, px, l.header.y + 1, rect_bottom(l.rows) - l.header.y - 1, BLACK);
+    if (px >= NAME_W && px < view_w) {                                          /* two pixels wide, with a white pixel either side, so a bar line under it does not hide it */
+        int top = l.header.y + 1, len = rect_bottom(l.rows) - l.header.y - 1;
+        if (px - 1 > NAME_W) p_vline(p, px - 1, top, len, WHITE);
+        p_vline(p, px, top, len, BLACK);
+        if (px + 1 < view_w) { p_vline(p, px + 1, top, len, BLACK); if (px + 2 < view_w) p_vline(p, px + 2, top, len, WHITE); }
+    }
 
     /* Scroll bars. */
     double visible_tracks = song->ntracks > visible ? (double)visible / song->ntracks : 1.0;
