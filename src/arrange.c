@@ -592,6 +592,7 @@ void arrange_init(Arrange *a) {
     a->last_click_track = a->last_click_part = -1;
     a->last_name_track = -1;
     a->selected_part = -1;
+    a->meter_for = -1;
     a->pressed = -1;
     a->tempo_lane = 1;
     a->tempo_sel = -1;
@@ -926,7 +927,62 @@ static void knob_disc(Pen *p, int cx, int cy, int r) {
     }
 }
 
-static void draw_audio_pane(Arrange *a, Pen *p, Rect r, const Track *t, int x, int y, int fw) {
+/* -- the level meter beside the fader ----------------------------------------------------------------------------------------- */
+
+#define METER_FLOOR -60.0f
+#define METER_FALL 30.0f              /* dB a second the bar falls at */
+#define METER_HOLD_S 1.2              /* how long a peak is held before it falls too */
+#define METER_CLIP_S 3.0              /* how long the clip lamp stays lit after a sample at or past full scale */
+
+static float to_db(float peak) { return peak > 1e-6f ? 20.0f * log10f(peak) : -120.0f; }
+
+/* Bring the meter's state up to the peaks since the last draw. A different track starts it over. */
+static void meter_update(Arrange *a, const ArrangeView *v, int track) {
+    a->meter_seen = 1;
+    double now = clock_now();
+    float dt = a->meter_last > 0 ? (float)(now - a->meter_last) : 0.0f;
+    if (dt > 0.25f) dt = 0.25f;
+    a->meter_last = now;
+    if (a->meter_for != track) {
+        a->meter_for = track;
+        for (int c = 0; c < 2; c++) { a->meter_db[c] = a->meter_hold[c] = -120.0f; a->meter_hold_at[c] = a->meter_clip_at[c] = 0; }
+        return;                                                                   /* (what the engine had saved up for it is not shown) */
+    }
+    float peak[2] = {v->meter_track == track ? v->meter_l : 0.0f, v->meter_track == track ? v->meter_r : 0.0f};
+    for (int c = 0; c < 2; c++) {
+        float db = to_db(peak[c]);
+        a->meter_db[c] = db > a->meter_db[c] ? db : a->meter_db[c] - METER_FALL * dt;
+        if (a->meter_db[c] < -120.0f) a->meter_db[c] = -120.0f;
+        if (db >= a->meter_hold[c]) { a->meter_hold[c] = db; a->meter_hold_at[c] = now; }
+        else if (now - a->meter_hold_at[c] > METER_HOLD_S) {
+            a->meter_hold[c] -= METER_FALL * dt;
+            if (a->meter_hold[c] < a->meter_db[c]) a->meter_hold[c] = a->meter_db[c];
+        }
+        if (peak[c] >= 1.0f) a->meter_clip_at[c] = now;
+    }
+}
+
+int arrange_meter_moving(const Arrange *a) {
+    return a->meter_for >= 0 && (a->meter_db[0] > METER_FLOOR || a->meter_db[1] > METER_FLOOR || a->meter_hold[0] > METER_FLOOR || a->meter_hold[1] > METER_FLOOR ||
+                                 (a->meter_clip_at[0] > 0 && clock_now() - a->meter_clip_at[0] < METER_CLIP_S) || (a->meter_clip_at[1] > 0 && clock_now() - a->meter_clip_at[1] < METER_CLIP_S));
+}
+
+/* One bar of the meter, as a ladder of little blocks from the bottom of the fader up: the ones below the level are black, a block at the held peak too; a lamp above it for a clip. */
+static void meter_bar(Pen *p, int x, int w, int top, int bottom, float db, float hold, int clipped) {
+    int level_y = fader_y(top, bottom, db <= METER_FLOOR ? VOL_MIN : (int)lroundf(db * 10.0f));
+    int hold_y = fader_y(top, bottom, hold <= METER_FLOOR ? VOL_MIN : (int)lroundf(hold * 10.0f));
+    for (int sy = bottom; sy >= top; sy -= 4) {
+        Rect seg = rect_make(x, sy - 2, w, 3);
+        int lit = db > METER_FLOOR && level_y <= sy, held = hold > METER_FLOOR && abs(hold_y - sy) <= 1;
+        p_fillr(p, seg, lit || held ? BLACK : WHITE);
+        if (!lit && !held) p_frame(p, seg, BLACK);
+    }
+    Rect lamp = rect_make(x, top - 7, w, 4);
+    p_fillr(p, lamp, clipped ? BLACK : WHITE);
+    p_frame(p, lamp, BLACK);
+}
+
+static void draw_audio_pane(Arrange *a, const ArrangeView *v, Pen *p, Rect r, const Track *t, int x, int y, int fw) {
     int lw = text_width("Delay", 1) + 8, bx = x + lw;
     p_text(p, x, y + 3, "In", BLACK, 1);                                         /* where it records from and plays to: the default, or nowhere (the device's channels come with recording) */
     pane_box(p, rect_make(bx, y, fw - lw, 17), strcmp(t->input, PORT_NONE) == 0 ? "None" : "Default", PANE_INPUT, a, 1);
@@ -979,6 +1035,19 @@ static void draw_audio_pane(Arrange *a, Pen *p, Rect r, const Track *t, int x, i
         int ty = fader_y(top, bottom, tick);
         p_hline(p, cx - (tick == 0 ? 14 : 9), ty, tick == 0 ? 7 : 4, BLACK);
     }
+    {                                                                            /* the meter, to the right of the fader on the same scale: one bar for a mono track, two (left and right) for a stereo one */
+        pen_tip(p, rect_make(cx + 10, top - 8, 18, bottom - top + 9), tip_text(TIP_PANE_METER));
+        meter_update(a, v, a->selected);
+        double now = clock_now();
+        int clip0 = a->meter_clip_at[0] > 0 && now - a->meter_clip_at[0] < METER_CLIP_S, clip1 = a->meter_clip_at[1] > 0 && now - a->meter_clip_at[1] < METER_CLIP_S;
+        if (t->audio_mono) {
+            float db = a->meter_db[0] > a->meter_db[1] ? a->meter_db[0] : a->meter_db[1], hold = a->meter_hold[0] > a->meter_hold[1] ? a->meter_hold[0] : a->meter_hold[1];
+            meter_bar(p, cx + 15, 7, top, bottom, db, hold, clip0 || clip1);
+        } else {
+            meter_bar(p, cx + 12, 6, top, bottom, a->meter_db[0], a->meter_hold[0], clip0);
+            meter_bar(p, cx + 19, 6, top, bottom, a->meter_db[1], a->meter_hold[1], clip1);
+        }
+    }
     int ty = fader_y(top, bottom, t->volume);
     Rect thumb = rect_make(cx - THUMB_W / 2 + 1, ty - THUMB_H / 2, THUMB_W, THUMB_H);
     p_fillr(p, thumb, WHITE);
@@ -1024,7 +1093,7 @@ static void draw_pane(Arrange *a, const ArrangeView *v, Fb *fb, Rect r, int coll
         return;
     }
     y += 17 + 8;
-    if (t->audio) { draw_audio_pane(a, p, r, t, x, y, fw); return; }
+    if (t->audio) { draw_audio_pane(a, v, p, r, t, x, y, fw); return; }
     p_text(p, x, y, "Input", BLACK, 1);
     y += 12;
     pane_box(p, rect_make(x, y, fw, 17), strcmp(t->input, PORT_NONE) == 0 ? "None" : t->input[0] ? t->input : "Default input", PANE_INPUT, a, 1);
@@ -1078,7 +1147,9 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
     a->full = whole;
     a->pane = rect_make(whole.x, whole.y, pw, whole.h - TRANSPORT_H);                          /* it stops at the transport bar, which runs under it */
     fb_set_clip(fb, a->pane);
+    a->meter_seen = 0;
     draw_pane(a, v, fb, a->pane, tab_only);
+    if (!a->meter_seen) a->meter_for = -1;                                      /* not on show (another kind of track, or the pane is folded): nothing to keep falling */
     Rect c = rect_make(whole.x + pw, whole.y, whole.w - pw, whole.h);           /* everything else is drawn beside it, as a window of its own */
     a->content = c;
     fb_set_clip(fb, c);

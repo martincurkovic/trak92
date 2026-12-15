@@ -18,6 +18,7 @@ AudioPlan *audioplan_build(const Song *song, AudioFiles *files, int rate);
 void       audioplan_free(AudioPlan *p);                  /* NULL is fine */
 
 const MixTrack *audioplan_tracks(const AudioPlan *p, int *n);
+const int  *audioplan_ids(const AudioPlan *p);            /* for each of those tracks, the index of the song track it came from (for the meters) */
 int         audioplan_rate(const AudioPlan *p);
 int64_t     audioplan_end(const AudioPlan *p);            /* the frame the last region ends at (0 if there is none) */
 int         audioplan_regions(const AudioPlan *p);

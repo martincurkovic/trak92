@@ -925,7 +925,7 @@ static void poll_midi(App *app) {
 int app_midi_out_lit(const App *app) { return clock_now() < app->midi_out_until; }
 int app_midi_in_lit(const App *app) { return clock_now() < app->midi_in_until; }
 
-int app_animating(const App *app) { return app->player.playing || app_midi_out_lit(app) || app_midi_in_lit(app); }
+int app_animating(const App *app) { return app->player.playing || app_midi_out_lit(app) || app_midi_in_lit(app) || arrange_meter_moving(&app->arrange); }
 int app_waiting_for_tip(const App *app) { return tips_waiting(&app->tips, clock_now()); }
 
 static int selection_start(const App *app);
@@ -1107,12 +1107,16 @@ void app_draw(App *app, Fb *fb) {
         .punch_in = app->punch_in, .punch_out = app->punch_out,
         .punch_wait = app->recording && app->record_exact && app->player.playhead < app->record_start,
         .typing_text = app->typing ? typing_text : NULL, .sync_text = sync_text, .sync_bpm = app->sync_following ? clocksync_bpm(&app->clk) : 0, .time_text = time_text, .midi_in_lit = app_midi_in_lit(app), .midi_out_lit = app_midi_out_lit(app),
-        .left = app->left_loc, .right = app->right_loc, .snap_ticks = app_grid_for_zoom(app, app->arrange.px_per_tick), .snap_off = app->snap_off, .audio = app->audio, .drop_tick = -1, .drop_track = -1,
+        .left = app->left_loc, .right = app->right_loc, .snap_ticks = app_grid_for_zoom(app, app->arrange.px_per_tick), .snap_off = app->snap_off, .meter_track = -1, .audio = app->audio, .drop_tick = -1, .drop_track = -1,
         .cue = app->cue, .ncue = CUE_POINTS, .markers = app->markers, .nmarkers = app->nmarkers, .tips = &app->tips,
         .tempo_edit = app->editing_tempo ? app->tempo_buf : NULL,
         .capture = app->capture, .ncapture = app->ncapture,
         .active = app->wm.n == 0,
     };
+    if (app->engine && app->arrange.selected >= 0 && app->arrange.selected < app->song.ntracks && app->song.tracks[app->arrange.selected].audio) {
+        audio_engine_meter(app->engine, app->arrange.selected, &view.meter_l, &view.meter_r);               /* what the selected audio track has put out since the last draw */
+        view.meter_track = app->arrange.selected;
+    }
     if (app->drop_hover && !wm_covers(&app->wm, app->drop_x, app->drop_y)) {         /* a file on its way in: where it would start, and on which track */
         int track, tick;
         if (arrange_drop_at(&app->arrange, &app->song, app->drop_x, app->drop_y, &track, &tick) && tick >= 0) {

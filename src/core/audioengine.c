@@ -9,6 +9,7 @@
 struct AudioEngine {
     int rate;
     _Atomic(AudioPlan *) plan;
+    atomic_uint meter[AUDIO_METERS][2];    /* per song track, the peak since it was last read, in millionths (so that it can be kept with an atomic max) */
     atomic_int busy;                       /* 1 while a callback is running (so a plan being replaced is not freed under it) */
 
     /* a request from the UI thread, in a seqlock: req_seq is odd while it is being written, and the callback takes the request only if it reads the same even
@@ -48,6 +49,19 @@ void audio_engine_free(AudioEngine *e) {
     if (!e) return;
     audio_engine_set_plan(e, NULL);
     free(e);
+}
+
+static void peak_max(atomic_uint *a, float v) {
+    unsigned want = v >= 4000.0f ? 4000000000u : (unsigned)(v * 1e6f);
+    unsigned have = atomic_load(a);
+    while (want > have && !atomic_compare_exchange_weak(a, &have, want)) {}
+}
+
+void audio_engine_meter(AudioEngine *e, int track, float *left, float *right) {
+    *left = *right = 0;
+    if (track < 0 || track >= AUDIO_METERS) return;
+    *left = (float)atomic_exchange(&e->meter[track][0], 0) / 1e6f;
+    *right = (float)atomic_exchange(&e->meter[track][1], 0) / 1e6f;
 }
 
 void audio_engine_play(AudioEngine *e, int64_t from, double at_time, int loop, int64_t loop_start, int64_t loop_end) {
@@ -106,11 +120,16 @@ void audio_engine_render(AudioEngine *e, float *out, int frames, double buffer_t
         int64_t cursor = atomic_load(&e->cursor);
         int ntracks;
         const MixTrack *tracks = audioplan_tracks(plan, &ntracks);
+        const int *ids = audioplan_ids(plan);
+        float peaks[2 * AUDIO_METERS];
         while (n > 0) {
             int chunk = n;
             if (e->loop && cursor >= e->loop_end) cursor = e->loop_start;                /* (a start past the loop end goes round at once) */
             if (e->loop && cursor + chunk > e->loop_end) chunk = (int)(e->loop_end - cursor);
-            mix_tracks(tracks, ntracks, e->rate, cursor, chunk, out + (size_t)done * 2);
+            int metered = ntracks <= AUDIO_METERS;
+            mix_tracks_peaks(tracks, ntracks, e->rate, cursor, chunk, out + (size_t)done * 2, metered ? peaks : NULL);
+            for (int i = 0; metered && i < ntracks; i++)
+                if (ids[i] >= 0 && ids[i] < AUDIO_METERS) { peak_max(&e->meter[ids[i]][0], peaks[2 * i]); peak_max(&e->meter[ids[i]][1], peaks[2 * i + 1]); }
             cursor += chunk;
             done += chunk;
             n -= chunk;

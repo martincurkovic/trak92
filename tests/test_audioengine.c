@@ -183,6 +183,28 @@ static void test_engine_basics(void) {
     audio_engine_render(e, out, 64, 1.0);
     CHECK(!audio_engine_playing(e) && out[0] == 0.0f && audio_engine_position(e) == 356);
 
+    /* the meter: the loudest sample each side since the last look; looking resets it; a track that is not playing has none */
+    audio_engine_play(e, 0, 0.0, 0, 0, 0);
+    audio_engine_render(e, out, 256, 1.5);
+    float ml = -1, mr = -1;
+    audio_engine_meter(e, 0, &ml, &mr);
+    CHECK(near_f(ml, 1.0, 1e-5) && mr == 0.0f);                                      /* the constant-1 file, hard left */
+    audio_engine_meter(e, 0, &ml, &mr);
+    CHECK(ml == 0.0f && mr == 0.0f);
+    audio_engine_meter(e, 1, &ml, &mr);
+    CHECK(ml == 0.0f && mr == 0.0f);
+    audio_engine_meter(e, -1, &ml, &mr);
+    audio_engine_meter(e, AUDIO_METERS, &ml, &mr);
+    CHECK(ml == 0.0f && mr == 0.0f);
+    audio_engine_render(e, out, 100, 1.6);
+    audio_engine_render(e, out, 100, 1.7);                                           /* two buffers: the meter has the loudest of both */
+    audio_engine_meter(e, 0, &ml, &mr);
+    CHECK(near_f(ml, 1.0, 1e-5));
+    audio_engine_stop(e);
+    audio_engine_render(e, out, 64, 1.8);
+    audio_engine_meter(e, 0, &ml, &mr);
+    CHECK(ml == 0.0f && mr == 0.0f);
+
     /* from the middle: the cursor starts where it was told */
     audio_engine_play(e, 10000, 0.0, 0, 0, 0);
     audio_engine_render(e, out, 64, 2.0);

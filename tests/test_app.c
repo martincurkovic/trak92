@@ -5100,6 +5100,36 @@ static __attribute__((noinline)) void test_audio_pane(void) {
     app.player.playhead = 0;
     app_key(&app, SDLK_SPACE, 0);
     CHECK(render_some(e, 6, 256) > 0.05f);
+    app_draw(&app, &fb);                                                                /* (the first draw for a track only starts its meter) */
+
+    /* the meter beside the fader: the track's loudest sample each side since the last draw, held and falling; one bar for a mono track, two for a stereo one */
+    CHECK(app.arrange.meter_for == base && app.arrange.meter_db[0] <= -100.0f);
+    render_some(e, 6, 256);
+    app_draw(&app, &fb);
+    CHECK(app.song.tracks[base].pan == 100 && app.arrange.meter_db[0] < -60.0f);                                                         /* (this track is panned hard right, from the controls above: nothing on the left) */
+    CHECK(app.arrange.meter_db[1] > -14.0f && app.arrange.meter_db[1] < -8.0f && app.arrange.meter_hold[1] >= app.arrange.meter_db[1]);       /* a 0.3 sine all on the right is -10.5 dB */
+    CHECK(arrange_meter_moving(&app.arrange) && app_animating(&app));
+    {
+        Rect fld = app.arrange.pane_field[PANE_VOLUME];
+        int mx = fld.x + fld.w / 2 + 12, black = 0, bot = app.arrange.fader_bottom;
+        for (int y = app.arrange.fader_top; y <= bot; y++) for (int x = mx; x < mx + 14; x++) black += fb.px[y * fb.w + x] == BLACK;
+        CHECK(black > 100);                                                             /* lit blocks and the outlines of the rest */
+        int dark = 0;                                                                   /* the left bar of a stereo track is at the left, the right at the right */
+        app.song.tracks[base].audio_mono = 0;
+        app_draw(&app, &fb);
+        for (int y = app.arrange.fader_top; y <= bot; y++) for (int x = mx - 1; x < mx + 14; x++) dark += fb.px[y * fb.w + x] == BLACK;
+        CHECK(dark > 100);
+        app.song.tracks[base].audio_mono = 1;
+    }
+    app_key(&app, SDLK_SPACE, 0);
+    app.arrange.selected = 0;                                                           /* a MIDI track: no meter, and nothing left falling that would keep the screen redrawing */
+    app_draw(&app, &fb);
+    CHECK(app.arrange.meter_for == -1 && !arrange_meter_moving(&app.arrange));
+    app.arrange.selected = base;
+    app_draw(&app, &fb);
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    render_some(e, 4, 256);
     app_draw(&app, &fb);
     fader = app.arrange.pane_field[PANE_VOLUME];
     fx = fader.x + fader.w / 2;

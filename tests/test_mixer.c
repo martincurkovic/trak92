@@ -278,7 +278,49 @@ static void test_mono_track(void) {
     free(bs);
 }
 
+/* Peaks: each track's loudest sample on each side after its gain and pan, and the mix itself is what mix_tracks makes. */
+static void test_peaks(void) {
+    float mono[3000], stereo[6000];
+    for (int i = 0; i < 3000; i++) { mono[i] = i == 1500 ? 0.8f : 0.25f; stereo[2 * i] = 0.5f; stereo[2 * i + 1] = i == 1500 ? -0.9f : 0.1f; }
+    size_t sm, ss;
+    uint8_t *bm = make(&sm, 1, 44100, 3000, mono), *bs = make(&ss, 2, 44100, 3000, stereo);
+    Wav *wm = wav_open_memory(bm, sm, NULL), *ws = wav_open_memory(bs, ss, NULL);
+    MixRegion rm = region(wm, 0, 3000), rs = region(ws, 100, 2000);
+    MixTrack tr[3] = {{&rm, 1, 1.0f, -1.0f, 0, 0}, {&rs, 1, 0.5f, 0.0f, 0, 0}, {&rm, 1, 1.0f, 0.0f, 1, 0}};         /* a mono one hard left; a stereo one at half; a muted one */
+    static float out[2 * 3000], plain[2 * 3000];
+    float peaks[6];
+    memset(out, 0, sizeof out);
+    mix_tracks_peaks(tr, 3, 44100, 0, 3000, out, peaks);
+    CHECK(near_f(peaks[0], 0.8f, 1e-6f) && near_f(peaks[1], 0.0f, 1e-6f));                                   /* hard left: all of it on the left, the loudest sample is 0.8 */
+    CHECK(near_f(peaks[2], 0.25f, 1e-6f) && near_f(peaks[3], 0.45f, 1e-6f));                                 /* stereo at half: 0.5 * 0.5 left, 0.9 * 0.5 right */
+    CHECK(peaks[4] == 0.0f && peaks[5] == 0.0f);                                                             /* muted */
+    memset(plain, 0, sizeof plain);
+    mix_tracks(tr, 3, 44100, 0, 3000, plain);
+    int same = 1;
+    for (int i = 0; i < 2 * 3000; i++) if (!near_f(out[i], plain[i], 1e-6f)) same = 0;
+    CHECK(same);
+
+    /* in odd blocks the peaks of the blocks are the peaks of the whole, and a block with nothing in it reports 0 */
+    float best[2] = {0, 0};
+    for (int at = 0, n = 333; at < 3000; at += n) {
+        int frames = at + n > 3000 ? 3000 - at : n;
+        static float blk[2 * 1000];
+        memset(blk, 0, sizeof blk);
+        float pk[6];
+        mix_tracks_peaks(tr, 3, 44100, at, frames, blk, pk);
+        if (pk[0] > best[0]) best[0] = pk[0];
+        if (pk[3] > best[1]) best[1] = pk[3];
+    }
+    CHECK(near_f(best[0], 0.8f, 1e-6f) && near_f(best[1], 0.45f, 1e-6f));
+    float quiet[6] = {9, 9, 9, 9, 9, 9};
+    memset(out, 0, sizeof out);
+    mix_tracks_peaks(tr, 3, 44100, 5000, 100, out, quiet);                                                   /* after everything has ended */
+    CHECK(quiet[0] == 0.0f && quiet[1] == 0.0f && quiet[2] == 0.0f && quiet[3] == 0.0f);
+    wav_close(wm); wav_close(ws); free(bm); free(bs);
+}
+
 int main(void) {
+    test_peaks();
     test_mono_track();
     test_pan();
     test_basics();

@@ -23,6 +23,10 @@ void         audio_engine_set_plan(AudioEngine *e, AudioPlan *plan);
 void         audio_engine_play(AudioEngine *e, int64_t from, double at_time, int loop, int64_t loop_start, int64_t loop_end);
 void         audio_engine_stop(AudioEngine *e);
 int          audio_engine_playing(const AudioEngine *e);
+/* A song track's meter: the loudest sample it has put on each side since the last time this was asked (0 and 0 if it has made no sound, or is not in the plan). The UI thread's call;
+ * asking is what resets it. Track indices from 0 to AUDIO_METERS - 1. */
+#define AUDIO_METERS 256
+void         audio_engine_meter(AudioEngine *e, int track, float *left, float *right);
 int64_t      audio_engine_position(const AudioEngine *e);  /* where the cursor is, as of the last callback */
 
 /* The audio thread's call: fill `out` (frames * 2 interleaved floats, overwritten) for the buffer whose first frame sounds at `buffer_time`. */

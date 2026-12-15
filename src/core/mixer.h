@@ -39,6 +39,10 @@ PanMatrix pan_matrix(int source_channels, float gain, float pan);
 /* Add `frames` frames starting at engine frame `at` of all the tracks into `out` (frames * 2 floats; the caller clears it). `rate` is the engine's. */
 void mix_tracks(const MixTrack *tracks, int ntracks, int rate, int64_t at, int frames, float *out);
 
+/* The same, and for each track the loudest sample it put on each side in this call (peaks: 2 floats a track, left then right, absolute values, after its gain and pan; written for every track,
+ * 0 for a silent or muted one). Each track is mixed on its own and then added, which is all that differs from mix_tracks (up to the last bit of a float). */
+void mix_tracks_peaks(const MixTrack *tracks, int ntracks, int rate, int64_t at, int frames, float *out, float *peaks);
+
 /* Add live input (interleaved, 1 or 2 channels) to `out` through a gain and pan: input monitoring. */
 void mix_monitor(const float *in, int channels, int frames, float gain, float pan, float *out);
 

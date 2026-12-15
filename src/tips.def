@@ -38,6 +38,7 @@ TIP(TIP_PANE_SWING,     "How far the swung steps are pushed, 50-74%\n50 is strai
 TIP(TIP_PANE_MONO,      "Mono or stereo: what this track records, and how\na stereo file is mixed on a mono one. Click to change")
 TIP(TIP_PANE_PAN,       "Pan: drag up and down. Mono pans at constant power,\nstereo as a balance. Double-click for the centre")
 TIP(TIP_PANE_VOLUME,    "Volume: drag the fader, -inf to +6 dB\nDouble-click to put it back to 0 dB")
+TIP(TIP_PANE_METER,     "Level: what this track puts out, after its fader\nand pan. A lit lamp at the top: it clipped")
 TIP(TIP_PANE_DELAY,     "How late this track's gear sounds, 0-500 ms\nEvery other track is held back to match")
 TIP(TIP_TEMPO_LANE,     "Tempo over time\nClick to add, drag to move, double-click to type, Delete")
 TIP(TIP_LANE_ARROW,     "Fold this global track away, or bring it back")

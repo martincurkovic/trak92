@@ -74,21 +74,45 @@ static void mix_region(const MixRegion *r, const PanMatrix *m, int rate, int64_t
     }
 }
 
-void mix_tracks(const MixTrack *tracks, int ntracks, int rate, int64_t at, int frames, float *out) {
+#define METER_BLOCK 512
+
+void mix_tracks_peaks(const MixTrack *tracks, int ntracks, int rate, int64_t at, int frames, float *out, float *peaks) {
+    float own[METER_BLOCK * 2];
     for (int t = 0; t < ntracks; t++) {
         const MixTrack *tr = &tracks[t];
-        if (tr->mute) continue;
-        for (int i = 0; i < tr->nregions; i++) {
-            const MixRegion *r = &tr->regions[i];
-            if (!r->wav || r->length <= 0) continue;
-            int64_t from = r->start > at ? r->start : at, to = r->start + r->length < at + frames ? r->start + r->length : at + frames;
-            if (to <= from) continue;
-            int c = wav_channels(r->wav);
-            PanMatrix m = pan_matrix(tr->mono ? 1 : c, tr->gain * r->gain, tr->pan);
-            if (tr->mono && c > 1) { m.lr = m.ll = m.ll * 0.5f; m.rr = m.rl = m.rl * 0.5f; }          /* the stereo file's two channels, averaged into the mono pan */
-            mix_region(r, &m, rate, at, from, to, out);
-        }
+        float pl = 0, pr = 0;
+        if (!tr->mute)
+            for (int off = 0; off < frames; off += METER_BLOCK) {                    /* the track on its own, a block at a time, then added to the mix */
+                int n = frames - off < METER_BLOCK ? frames - off : METER_BLOCK;
+                int64_t base = at + off;
+                memset(own, 0, (size_t)n * 2 * sizeof *own);
+                int any = 0;
+                for (int i = 0; i < tr->nregions; i++) {
+                    const MixRegion *r = &tr->regions[i];
+                    if (!r->wav || r->length <= 0) continue;
+                    int64_t from = r->start > base ? r->start : base, to = r->start + r->length < base + n ? r->start + r->length : base + n;
+                    if (to <= from) continue;
+                    int c = wav_channels(r->wav);
+                    PanMatrix m = pan_matrix(tr->mono ? 1 : c, tr->gain * r->gain, tr->pan);
+                    if (tr->mono && c > 1) { m.lr = m.ll = m.ll * 0.5f; m.rr = m.rl = m.rl * 0.5f; }          /* the stereo file's two channels, averaged into the mono pan */
+                    mix_region(r, &m, rate, base, from, to, own);
+                    any = 1;
+                }
+                if (!any) continue;
+                for (int i = 0; i < n; i++) {
+                    float l = own[2 * i], r = own[2 * i + 1];
+                    out[(off + i) * 2] += l;
+                    out[(off + i) * 2 + 1] += r;
+                    if (fabsf(l) > pl) pl = fabsf(l);
+                    if (fabsf(r) > pr) pr = fabsf(r);
+                }
+            }
+        if (peaks) { peaks[2 * t] = pl; peaks[2 * t + 1] = pr; }
     }
+}
+
+void mix_tracks(const MixTrack *tracks, int ntracks, int rate, int64_t at, int frames, float *out) {
+    mix_tracks_peaks(tracks, ntracks, rate, at, frames, out, NULL);
 }
 
 void mix_monitor(const float *in, int channels, int frames, float gain, float pan, float *out) {

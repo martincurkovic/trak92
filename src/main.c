@@ -141,6 +141,13 @@ static int shot(const char *file, const char *path, int w, int h, int menu, unsi
     if (editors & 34359738368ull) { app_draw(&app, &fb); app_drop_hover(&app, 1, app.arrange.content.x + 189 + 200, app.arrange.content.y + 15 + 16 + 4 * app.arrange.row_h + 6); app_draw(&app, &fb); }    /* dropline: a file being dragged over the window, above the fifth track (with audio, which is one) */
     if (editors & 68719476736ull) app.arrange.tempo_collapsed = 1;                                 /* tempofold: the Tempo lane folded to its strip */
     if (editors & 137438953472ull) app.arrange.sig_collapsed = 1;                                  /* sigfold: the Signature lane folded */
+    if (editors & 274877906944ull) {                                                              /* meter: the audio pane's level meter with something on it (a stereo track at -12 and -3 dB, the right clipping) */
+        app_draw(&app, &fb);
+        app.song.tracks[app.arrange.selected].audio_mono = 0;
+        app.arrange.meter_for = app.arrange.selected;
+        app.arrange.meter_db[0] = -12; app.arrange.meter_db[1] = -3; app.arrange.meter_hold[0] = -8; app.arrange.meter_hold[1] = -1.5f;
+        app.arrange.meter_clip_at[1] = clock_now(); app.arrange.meter_last = clock_now();
+    }
     if (editors & 8589934592ull) app.player.playhead = app.song.ppqn * 9;                    /* playhead: the song position off the left edge, to see the playhead's handle */
     if (editors & 4294967296ull) { app_set_audio(&app, shot_audio_count, shot_audio_name, shot_audio_configure, NULL); app_action(&app, A_PREFS); app_draw(&app, &fb); for (int i = 0; i < 7; i++) app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_SPACE, 0); }    /* prefsbuffer: Preferences with the buffer size list open */
     if (editors & 1073741824) { app_action(&app, A_TRACK_DUCK); app_draw(&app, &fb); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_SPACE, 0); }    /* duckshape: the Track Duck dialog with the Shape list open */
@@ -271,6 +278,7 @@ int main(int argc, char **argv) {
                 else if (strcmp(argv[j], "playhead") == 0) editors |= 8589934592ull;
                 else if (strcmp(argv[j], "audio") == 0) editors |= 17179869184ull;
                 else if (strcmp(argv[j], "dropline") == 0) editors |= 34359738368ull;
+                else if (strcmp(argv[j], "meter") == 0) editors |= 274877906944ull;
                 else if (strcmp(argv[j], "tempofold") == 0) editors |= 68719476736ull;
                 else if (strcmp(argv[j], "sigfold") == 0) editors |= 137438953472ull;
                 else if (strcmp(argv[j], "master") == 0) editors |= 2048;

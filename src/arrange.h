@@ -55,6 +55,8 @@ typedef struct {
     int ncapture;
     int active;             /* the front window: drawn with the ruled title bar */
     int drop_tick, drop_track;  /* a file is being dragged over the window: where a WAV would start (-1: nothing is) and the audio track it would go on (-1: a new one) */
+    float meter_l, meter_r;     /* the selected audio track's peak on each side since the last draw (1.0 is full scale), from the engine; meter_track is which track (-1: none) */
+    int meter_track;
     struct AudioFiles *audio;   /* the song's audio files, for the waveforms in audio regions (or NULL: none are drawn) */
 } ArrangeView;
 
@@ -160,6 +162,9 @@ typedef struct {
     Rect marker_rect[MARKER_MAX];     /* the marker tags as last drawn (content-relative), so a press on one can find it */
     int marker_tick[MARKER_MAX];      /* and where each is */
     int nmarker_rects;
+    float meter_db[2], meter_hold[2];  /* the pane's level meter as drawn: the level and the peak hold, in dB (-120: nothing) */
+    double meter_hold_at[2], meter_clip_at[2], meter_last;   /* when the hold was set, when it last clipped (0: not lately), and the last draw */
+    int meter_for, meter_seen;        /* the track the meter state is for (-1: none yet); meter_seen: this draw showed it (if none does, it is forgotten) */
     int tempo_collapsed, sig_collapsed;   /* the global lanes folded to a strip (their arrows); remembered in the preferences */
     Rect lane_toggle[2];              /* the arrow cells, as last drawn (content-relative, like pane_field): w == 0 where the lane is not shown */
     int fader_top, fader_bottom;      /* the Track Info pane's fader: the y of its thumb at the top and at the bottom, as the field is */
@@ -187,6 +192,7 @@ typedef struct {
 } Arrange;
 
 void arrange_init(Arrange *a);
+int  arrange_meter_moving(const Arrange *a);       /* the level meter is not at rest: keep redrawing so that it falls back */
 void arrange_free(Arrange *a);
 /* Work out which tracks have a row: all of them, except those inside a collapsed folder. Called by every function here that is given the song. */
 void arrange_refresh(Arrange *a, const Song *song);

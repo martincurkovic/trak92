@@ -527,4 +527,8 @@ appended to the track's TINF (after the output name; 0 is "the Quantize menu's",
 - **Folding the global lanes.** `tempo_collapsed` / `sig_collapsed` (kept in the preferences, and across New/Open like the pane's state) make `layout` give each lane `LANE_STRIP_H` (14 px) instead of its height; `draw_tempo_lane` / `draw_sig_lane` draw
   only the strip (an arrow from `disclosure`, the name, and the tempo where the song is, for Tempo), set `lane_toggle[i]` for the arrow cell, and the mouse code skips the lane's grip, points and tags while it is folded. The click comes back as `AR_LANE_TOGGLE`
   so the app can save the preferences, as for the pane's tab.
+- **Level meters.** `mix_tracks_peaks` mixes each track on its own in 512-frame blocks and then adds it to the mix (the same sum, per sample, whatever the block size) and reports each track's peak per side; the engine keeps, per song track
+  (the plan's `ids`), the loudest peak since last read as an atomic fixed-point max (`audio_engine_meter` reads and resets it: the UI thread's call). The app reads the selected audio track's once per draw and hands it to Arrange
+  (`meter_l/r`), which keeps the displayed level in dB with a fall of 30 dB/s, a hold of 1.2 s and a clip lamp of 3 s, forgets all of it when the meter is not on show (so nothing keeps the screen redrawing), and asks to be redrawn
+  while it is not at rest (`arrange_meter_moving`, part of `app_animating`). Playback only so far: input monitoring will feed the same meter.
 
