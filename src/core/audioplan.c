@@ -27,7 +27,11 @@ double audio_tick_at_frame(const Song *song, int rate, int64_t frame) {
 }
 
 int audio_part_max_length(const Song *song, AudioFiles *files, const Part *part) {
-    if (!part->file[0] || part_is_looped(part) || !files) return INT_MAX;
+    return part_is_looped(part) ? INT_MAX : audio_part_file_ticks(song, files, part);
+}
+
+int audio_part_file_ticks(const Song *song, AudioFiles *files, const Part *part) {
+    if (!part->file[0] || !files) return INT_MAX;
     const Wav *w = af_get(files, part->file);
     if (!w) return INT_MAX;
     double left = (double)wav_frames(w) / (double)wav_rate(w) - (double)part->file_offset_us / 1e6;

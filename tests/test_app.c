@@ -5191,6 +5191,137 @@ static __attribute__((noinline)) void test_no_input_or_output(void) {
     app_close(&app);
 }
 
+/* A looped region: its start trims the pattern, the seam between the original and the repeats is a handle of its own (dragging it further out only makes the loop longer), and the end
+ * of the whole region is the loop handle at either corner, which stops at the end of the original. */
+static __attribute__((noinline)) void test_loop_edges(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    const Part *p = &app.song.tracks[0].parts[0];
+    int start = p->start, length = p->length, depth = app.history.npast;
+    int right = part_px(&app, start + length) - 3, upper = row_py(&app, 0) - 4, lower = row_py(&app, 0) + 3, mid = row_py(&app, 0);
+    CHECK(start == 0 && length * 0.04 > 40 && !part_is_looped(p));
+
+    /* the upper corner makes the loop, as it always did: what the part was is the pattern */
+    app_mouse_down(&app, right, upper);
+    CHECK(app.arrange.drag == DRAG_LOOP);
+    app_mouse_move(&app, right + 40, upper);
+    app_mouse_move(&app, right + 100, upper);
+    app_mouse_up(&app, right + 100, upper);
+    p = &app.song.tracks[0].parts[0];
+    CHECK(part_is_looped(p) && p->loop_len == length && p->length > length + 2000 && app.history.npast == depth + 1);
+    int whole = p->length;
+    app_draw(&app, &fb);
+
+    /* the cursors: the loop cursor at both corners of the end, the trim cursor at the seam and at the start */
+    int end_x = part_px(&app, start + whole) - 3, seam_x = part_px(&app, start + length);
+    Rect c = app.arrange.content;
+    CHECK(arrange_cursor(&app.arrange, &app.song, end_x, upper) == ARR_CURSOR_LOOP && arrange_cursor(&app.arrange, &app.song, end_x, lower) == ARR_CURSOR_LOOP);
+    CHECK(arrange_cursor(&app.arrange, &app.song, seam_x, mid) == ARR_CURSOR_TRIM && arrange_cursor(&app.arrange, &app.song, seam_x + 2, lower) == ARR_CURSOR_TRIM);
+    CHECK(arrange_cursor(&app.arrange, &app.song, part_px(&app, start) + 2, mid) == ARR_CURSOR_TRIM && arrange_cursor(&app.arrange, &app.song, seam_x + 14, mid) == ARR_CURSOR_ARROW);
+    (void)c;
+
+    /* the lower corner of a loop is the loop handle too: it stops where the original ends (and there the loop is gone) */
+    app_mouse_down(&app, end_x, lower);
+    CHECK(app.arrange.drag == DRAG_LOOP);
+    app_mouse_move(&app, end_x - 40, lower);
+    app_mouse_move(&app, end_x - 400, lower);
+    app_draw(&app, &fb);
+    CHECK(app.arrange.drag_dlength == length - whole);
+    app_mouse_up(&app, end_x - 400, lower);
+    CHECK(app.song.tracks[0].parts[0].length == length && !part_is_looped(&app.song.tracks[0].parts[0]));
+    app_action(&app, A_UNDO);
+    app_draw(&app, &fb);
+    CHECK(part_is_looped(&app.song.tracks[0].parts[0]) && app.song.tracks[0].parts[0].length == whole);
+
+    /* the seam: dragged out the pattern is longer and the end does not move; dragged further than the end, the end goes with it and it is still a loop */
+    depth = app.history.npast;
+    app_mouse_down(&app, seam_x, mid);
+    CHECK(app.arrange.drag == DRAG_SEAM);
+    app_mouse_move(&app, seam_x + 3, mid);
+    app_mouse_move(&app, seam_x + 30, mid);
+    app_draw(&app, &fb);
+    CHECK(app.arrange.drag_dlength > 600 && app.arrange.drag_dlength < 900);                      /* 30 pixels: 750 ticks, to the grid */
+    app_mouse_up(&app, seam_x + 30, mid);
+    p = &app.song.tracks[0].parts[0];
+    CHECK(p->loop_len > length + 600 && p->loop_len < length + 900 && p->length == whole && p->start == start && app.history.npast == depth + 1);
+    int loop2 = p->loop_len;
+    app_draw(&app, &fb);
+    int seam2 = part_px(&app, start + loop2);
+    app_mouse_down(&app, seam2, mid);
+    app_mouse_move(&app, seam2 + 50, mid);
+    app_mouse_move(&app, seam2 + 600, mid);
+    app_mouse_up(&app, seam2 + 600, mid);
+    p = &app.song.tracks[0].parts[0];
+    CHECK(part_is_looped(p) && p->loop_len > whole && p->length == p->loop_len + 1);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[0].parts[0].loop_len == loop2);
+
+    /* shortened, the seam stops a step from nothing; a click on it changes nothing */
+    app_draw(&app, &fb);
+    seam2 = part_px(&app, start + loop2);
+    depth = app.history.npast;
+    app_mouse_down(&app, seam2, mid);
+    app_mouse_up(&app, seam2, mid);
+    CHECK(app.history.npast == depth);
+    app_mouse_down(&app, seam2, mid);
+    app_mouse_move(&app, seam2 - 40, mid);
+    app_mouse_move(&app, seam2 - 1000, mid);
+    app_mouse_up(&app, seam2 - 1000, mid);
+    p = &app.song.tracks[0].parts[0];
+    CHECK(part_is_looped(p) && p->loop_len > 0 && p->loop_len <= app_snap_ticks(&app) && p->length == whole);
+    app_action(&app, A_UNDO);
+
+    /* the start trims the pattern: later by some, the pattern is that much shorter, the end of the whole part stays, and it is still a loop */
+    app_draw(&app, &fb);
+    int pattern = app.song.tracks[0].parts[0].loop_len, left = part_px(&app, start) + 2;
+    app_mouse_down(&app, left, mid);
+    CHECK(app.arrange.drag == DRAG_TRIMSTART);
+    app_mouse_move(&app, left + 20, mid);
+    app_mouse_move(&app, left + 40, mid);
+    app_mouse_up(&app, left + 40, mid);
+    p = &app.song.tracks[0].parts[0];
+    CHECK(part_is_looped(p) && p->start > 800 && p->loop_len == pattern - p->start && part_end(p) == start + whole);
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* Dragging a MIDI part's start in cuts nothing for good: dragging it back out brings the notes again. */
+static __attribute__((noinline)) void test_start_trim_keeps_notes(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    const Part *p = &app.song.tracks[1].parts[0];
+    int start = p->start, length = p->length, n0 = p->nnotes;
+    long sum_before = 0;
+    for (int i = 0; i < p->nnotes; i++) sum_before += p->notes[i].tick * 7L + p->notes[i].length * 3L + p->notes[i].pitch;
+    int row = row_py(&app, 1), left = part_px(&app, start) + 2;
+    CHECK(n0 > 4 && length * 0.04 > 40);
+
+    app_mouse_down(&app, left, row);
+    CHECK(app.arrange.drag == DRAG_TRIMSTART);
+    app_mouse_move(&app, left + 20, row);
+    app_mouse_move(&app, left + 45, row);
+    app_mouse_up(&app, left + 45, row);
+    p = &app.song.tracks[1].parts[0];
+    CHECK(p->start > start + 900 && p->nnotes < n0 && p->nhead_notes > 0);                        /* some notes are before the start now */
+    int moved = p->start;
+    app_draw(&app, &fb);
+    left = part_px(&app, moved) + 2;
+    app_mouse_down(&app, left, row);
+    app_mouse_move(&app, left - 20, row);
+    app_mouse_move(&app, left - 400, row);
+    app_mouse_up(&app, left - 400, row);
+    p = &app.song.tracks[1].parts[0];
+    long sum_after = 0;
+    for (int i = 0; i < p->nnotes; i++) sum_after += p->notes[i].tick * 7L + p->notes[i].length * 3L + p->notes[i].pitch;
+    CHECK(p->start == start && p->length == length && p->nnotes == n0 && sum_after == sum_before && p->nhead_notes == 0);                /* the same notes, where they were */
+    fb_free(&fb);
+    app_close(&app);
+}
+
 /* Snap > Off, and Shift: a drag that goes where the pointer does, to the tick. */
 static __attribute__((noinline)) void test_free_drag(void) {
     App app;
@@ -11713,6 +11844,7 @@ int main(int argc, char **argv) {
     if (WANT("audiopane")) test_audio_pane();
     if (WANT("audiolimits")) test_audio_region_limits();
     if (WANT("freedrag")) test_free_drag();
+    if (WANT("loopedges")) { test_loop_edges(); test_start_trim_keeps_notes(); }
     if (WANT("noneports")) test_no_input_or_output();
     if (WANT("duck")) test_track_duck();
     if (WANT("folders")) test_folders_ui();

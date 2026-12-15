@@ -138,6 +138,28 @@ static void write_part(Buf *b, const Part *p) {
         }
         end(b, at);
     }
+    if (p->nhead_notes) {                                          /* what a start trim cut off, kept so that dragging the start back brings it again (ticks before the start: negative) */
+        at = begin(b, "PHDN");
+        for (int i = 0; i < p->nhead_notes; i++) {
+            const Note *n = &p->head_notes[i];
+            put_i32(b, n->tick);
+            put_i32(b, n->length);
+            put8(b, n->pitch);
+            put8(b, n->velocity);
+            put8(b, n->channel);
+        }
+        end(b, at);
+    }
+    if (p->nhead_events) {
+        at = begin(b, "PHDE");
+        for (int i = 0; i < p->nhead_events; i++) {
+            const Event *e = &p->head_events[i];
+            put_i32(b, e->tick);
+            put8(b, e->len);
+            put(b, e->b, 3);
+        }
+        end(b, at);
+    }
     end(b, part);
 }
 
@@ -360,6 +382,24 @@ static int read_part(Span in, Track *track, int ppqn, int *parts_left, const cha
                 if (!in_ticks(e.tick) || (e.len != 2 && e.len != 3)) FAIL("an event is out of range");
                 if (e.b[0] < 0x80 || e.b[0] > 0xEF || e.b[1] > 127 || e.b[2] > 127) FAIL("an event is out of range");
                 if (!part_add_event(part, e)) FAIL("out of memory");
+            }
+        } else if (is(tag, "PHDN")) {
+            if (body.n % NOTE_BYTES) FAIL("a head note list is the wrong size");
+            for (size_t i = 0; i < body.n; i += NOTE_BYTES) {
+                const uint8_t *r = body.p + i;
+                Note n = {rd_i32(r), rd_i32(r + 4), r[8], r[9], r[10]};
+                if (n.tick >= 0 || n.tick < -TICK_LIMIT || n.length < 1 || n.length > TICK_LIMIT) FAIL("a note is out of range");
+                if (n.pitch > 127 || n.velocity > 127 || (n.channel & ~(0x0F | HEAD_SPLIT))) FAIL("a note is out of range");
+                if (!part_add_head_note(part, n)) FAIL("out of memory");
+            }
+        } else if (is(tag, "PHDE")) {
+            if (body.n % EVENT_BYTES) FAIL("a head event list is the wrong size");
+            for (size_t i = 0; i < body.n; i += EVENT_BYTES) {
+                const uint8_t *r = body.p + i;
+                Event e = {rd_i32(r), r[4], {r[5], r[6], r[7]}};
+                if (e.tick >= 0 || e.tick < -TICK_LIMIT || (e.len != 2 && e.len != 3)) FAIL("an event is out of range");
+                if (e.b[0] < 0x80 || e.b[0] > 0xEF || e.b[1] > 127 || e.b[2] > 127) FAIL("an event is out of range");
+                if (!part_add_head_event(part, e)) FAIL("out of memory");
             }
         }                                                  /* anything else: from a newer program, skipped */
     }

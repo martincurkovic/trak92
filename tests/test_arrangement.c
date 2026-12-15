@@ -561,6 +561,80 @@ static void test_mute_parts(void) {
 }
 
 /* Trimming a part's start: the end and what the part holds stay where they are in the song. */
+static int has_note(const Part *p, int tick, int length, int pitch) {
+    for (int i = 0; i < p->nnotes; i++) if (p->notes[i].tick == tick && p->notes[i].length == length && p->notes[i].pitch == pitch) return 1;
+    return 0;
+}
+static int has_event(const Part *p, int tick) {
+    for (int i = 0; i < p->nevents; i++) if (p->events[i].tick == tick) return 1;
+    return 0;
+}
+
+/* Trimming the start does not throw away what it cuts: it is kept at the part's head, and dragging the start back out brings it again, a note that was cut across whole. */
+static void test_trim_keeps_head(void) {
+    Song s;
+    song_init(&s, 480);
+    Track *t = song_add_track(&s, "T", 0);
+    Part *p = track_add_part(t, 1000, 2000, "p");
+    part_add_note(p, (Note){100, 200, 60, 90, 0});
+    part_add_note(p, (Note){600, 400, 62, 91, 3});
+    part_add_note(p, (Note){1800, 100, 64, 92, 0});
+    part_add_event(p, (Event){50, 3, {0xB0, 7, 100}});
+    part_add_event(p, (Event){700, 3, {0xB0, 7, 90}});
+    PartRef r = {0, 0};
+
+    /* in by 800 (past the first note, across the second), and back out the same: as it was, the second note whole again */
+    CHECK(arr_trim_parts(&s, &r, 1, 800) == 1);
+    p = &s.tracks[0].parts[0];
+    CHECK(p->start == 1800 && p->nnotes == 2 && has_note(p, 0, 200, 62) && has_note(p, 1000, 100, 64) && p->nhead_notes == 2 && p->nhead_events == 2);
+    CHECK(arr_trim_parts(&s, &r, 1, -800) == 1);
+    p = &s.tracks[0].parts[0];
+    CHECK(p->start == 1000 && p->nnotes == 3 && has_note(p, 100, 200, 60) && has_note(p, 600, 400, 62) && has_note(p, 1800, 100, 64) && p->nhead_notes == 0 && p->nhead_events == 0);
+    CHECK(has_event(p, 50) && has_event(p, 700));
+    for (int i = 0; i < p->nnotes; i++) if (p->notes[i].pitch == 62) CHECK(p->notes[i].velocity == 91 && p->notes[i].channel == 3);       /* (not a flagged channel, not a second note) */
+
+    /* in twice and out in steps: each bit of the cut comes back as the start reaches it; a note across the new start shows its tail until it is whole */
+    CHECK(arr_trim_parts(&s, &r, 1, 650) == 1 && arr_trim_parts(&s, &r, 1, 100) == 1);                  /* start 1750 */
+    p = &s.tracks[0].parts[0];
+    CHECK(p->nnotes == 2 && has_note(p, 0, 250, 62) && p->nhead_notes == 2);
+    CHECK(arr_trim_parts(&s, &r, 1, -100) == 1 && arr_trim_parts(&s, &r, 1, -300) == 1);               /* start 1350: the second note (song 1600-2000) is whole again, the first (1100-1300) is still before it */
+    p = &s.tracks[0].parts[0];
+    CHECK(p->start == 1350 && p->nnotes == 2 && has_note(p, 250, 400, 62) && has_note(p, 1450, 100, 64) && p->nhead_notes == 1);
+    CHECK(arr_trim_parts(&s, &r, 1, -100000) == 1 && s.tracks[0].parts[0].nhead_notes == 0 && s.tracks[0].parts[0].nnotes == 3 && s.tracks[0].parts[0].start == 0);
+
+    /* a tail that was changed in the meantime is not overwritten: only what was before the cut comes back */
+    song_free(&s);
+    song_init(&s, 480);
+    t = song_add_track(&s, "T", 0);
+    p = track_add_part(t, 0, 2000, "q");
+    part_add_note(p, (Note){600, 400, 62, 91, 3});
+    CHECK(arr_trim_parts(&s, &r, 1, 800) == 1);
+    p = &s.tracks[0].parts[0];
+    CHECK(p->nnotes == 1 && has_note(p, 0, 200, 62));
+    p->notes[0].pitch = 70;                                                                               /* the tail edited */
+    CHECK(arr_trim_parts(&s, &r, 1, -100000) == 1);
+    p = &s.tracks[0].parts[0];
+    CHECK(p->nnotes == 2 && has_note(p, 800, 200, 70) && has_note(p, 600, 200, 62));                      /* the front of the old note back as it was, the edited tail left alone */
+
+    /* a looped part keeps its head too, a clone carries it, a split gives the right half none */
+    song_free(&s);
+    song_init(&s, 480);
+    t = song_add_track(&s, "T", 0);
+    p = track_add_part(t, 0, 1200, "l");
+    part_add_note(p, (Note){0, 100, 60, 90, 0});
+    part_add_note(p, (Note){300, 100, 62, 90, 0});
+    p->loop_len = 600;
+    CHECK(arr_trim_parts(&s, &r, 1, 200) == 1);
+    p = &s.tracks[0].parts[0];
+    CHECK(part_is_looped(p) && p->loop_len == 400 && p->nhead_notes == 1 && p->start == 200);
+    Part copy;
+    CHECK(part_clone(&copy, p) && copy.nhead_notes == 1 && copy.head_notes != p->head_notes && copy.head_notes[0].tick == p->head_notes[0].tick);
+    part_free(&copy);
+    CHECK(arr_split_parts(&s, &r, 1, 600) == 1);
+    CHECK(s.tracks[0].parts[0].nhead_notes == 1 && s.tracks[0].parts[1].nhead_notes == 0 && s.tracks[0].parts[1].nhead_events == 0);
+    song_free(&s);
+}
+
 static void test_trim_start(void) {
     Song s;
     song_init(&s, 480);
@@ -581,7 +655,8 @@ static void test_trim_start(void) {
     CHECK(p->nevents == 1 && p->events[0].tick == 600);                                   /* the one before the start is gone */
     CHECK(arr_trim_parts(&s, &r, 1, -100) == 1 && s.tracks[0].parts[0].start == 1000);    /* and back: empty at the front */
     p = &s.tracks[0].parts[0];
-    CHECK(p->length == 2000 && p->notes[0].tick == 100 && p->notes[1].tick == 600 && p->nevents == 1 && p->events[0].tick == 700);
+    CHECK(p->length == 2000 && p->nnotes == 3 && p->nevents == 2);                        /* what the trim cut off is back: nothing was lost */
+    CHECK(has_note(p, 100, 200, 60) && has_note(p, 600, 400, 62) && has_note(p, 1800, 100, 64) && has_event(p, 50) && has_event(p, 700));
 
     /* a note across the new start is shortened, one wholly before it is dropped */
     CHECK(arr_trim_parts(&s, &r, 1, 650) == 1);                     /* start 1650: the note at 1600-2000 keeps 1650-2000 */
@@ -596,16 +671,34 @@ static void test_trim_start(void) {
     PartRef bad = {9, 9};
     CHECK(arr_trim_parts(&s, &bad, 1, 10) == 0);
 
-    /* a looped part is made real first, so the repeats are where they were */
+    /* a looped part keeps its loop: its start is the pattern's, so the pattern is that much shorter (or longer) and the end of the whole part stays where it was */
     song_free(&s);
     song_init(&s, 480);
     t = song_add_track(&s, "T", 0);
     p = track_add_part(t, 0, 1000, "l");
     part_add_note(p, (Note){0, 100, 60, 90, 0});
+    part_add_note(p, (Note){200, 100, 62, 90, 0});
+    part_add_note(p, (Note){500, 100, 64, 90, 0});                  /* (beyond the pattern: hidden, but kept) */
     p->loop_len = 400;
-    CHECK(arr_trim_parts(&s, &r, 1, 500) == 1);
+    CHECK(arr_trim_parts(&s, &r, 1, 50) == 1);
     p = &s.tracks[0].parts[0];
-    CHECK(p->loop_len == 0 && p->start == 500 && p->length == 500 && p->nnotes == 1 && p->notes[0].tick == 300);   /* the repeat at 800 */
+    CHECK(p->start == 50 && p->length == 950 && part_end(p) == 1000 && p->loop_len == 350 && part_is_looped(p));
+    CHECK(p->nnotes == 3 && p->notes[0].tick == 0 && p->notes[0].length == 50 && p->notes[1].tick == 150 && p->notes[2].tick == 450);     /* the first note keeps what is after the cut */
+    CHECK(arr_trim_parts(&s, &r, 1, -50) == 1 && s.tracks[0].parts[0].start == 0 && s.tracks[0].parts[0].loop_len == 400 && s.tracks[0].parts[0].length == 1000);
+    CHECK(arr_trim_parts(&s, &r, 1, 100000) == 1 && s.tracks[0].parts[0].loop_len == 1 && part_is_looped(&s.tracks[0].parts[0]) && part_end(&s.tracks[0].parts[0]) == 1000);   /* the pattern keeps a tick */
+
+    /* the seam: the pattern is longer or shorter and the end stays; pushed past the end, the end goes on with it and it is still a loop; a part that does not loop is left alone */
+    p = &s.tracks[0].parts[0];
+    p->loop_len = 400; p->start = 0; p->length = 1000;
+    CHECK(arr_set_loop_len(&s, &r, 1, 100) == 1 && s.tracks[0].parts[0].loop_len == 500 && s.tracks[0].parts[0].length == 1000);
+    CHECK(arr_set_loop_len(&s, &r, 1, -450) == 1 && s.tracks[0].parts[0].loop_len == 50 && s.tracks[0].parts[0].length == 1000);
+    CHECK(arr_set_loop_len(&s, &r, 1, -5000) == 1 && s.tracks[0].parts[0].loop_len == 1);                               /* never under a tick */
+    CHECK(arr_set_loop_len(&s, &r, 1, 1599) == 1 && s.tracks[0].parts[0].loop_len == 1600 && s.tracks[0].parts[0].length == 1601 && part_is_looped(&s.tracks[0].parts[0]));
+    CHECK(arr_set_loop_len(&s, &r, 1, 0) == 0);
+    s.tracks[0].parts[0].loop_len = 0;
+    CHECK(arr_set_loop_len(&s, &r, 1, 100) == 0 && s.tracks[0].parts[0].loop_len == 0);
+    PartRef nowhere = {7, 7};
+    CHECK(arr_set_loop_len(&s, &nowhere, 1, 100) == 0);
     song_free(&s);
 }
 
@@ -768,12 +861,18 @@ static void test_audio_regions(void) {
     CHECK(arr_trim_parts(&s, &rr, 1, 240) == 1);
     CHECK(fabs((double)s.tracks[0].parts[1].file_offset_us - (1000000.0 + (song_seconds_at(&s, s.tracks[0].parts[1].start) - before) * 1e6)) < 1.0 && s.tracks[0].parts[1].file_offset_us != 1000000);
 
-    /* looped audio is left alone, and audio regions are not glued */
+    /* looped audio: the start moves through the file and shortens the pattern, the end stays; it cannot go before the file's start; it is not split, and audio regions are not glued */
     Part *l = &s.tracks[0].parts[0];
     l->loop_len = 480;
     PartRef lp = {0, 0};
-    long off = l->file_offset_us;
-    CHECK(arr_split_parts(&s, &lp, 1, l->start + 960) == 0 && arr_trim_parts(&s, &lp, 1, 100) == 0 && l->file_offset_us == off && s.tracks[0].nparts == 2);
+    int lend = part_end(l);
+    CHECK(arr_split_parts(&s, &lp, 1, l->start + 960) == 0 && s.tracks[0].nparts == 2);
+    CHECK(arr_trim_parts(&s, &lp, 1, 100) == 1 && l->start == 2020 && part_end(l) == lend && l->loop_len == 380);
+    CHECK(fabs((double)l->file_offset_us - (song_seconds_at(&s, 2020) - song_seconds_at(&s, 1920)) * 1e6) < 1.0 && l->file_offset_us > 0);          /* (through the tempo map: it is slower after tick 2000) */
+    CHECK(arr_trim_parts(&s, &lp, 1, -100) == 1 && l->start == 1920 && l->loop_len == 480 && l->file_offset_us == 0);
+    CHECK(arr_trim_parts(&s, &lp, 1, -100) == 0);                                                        /* the start of the file */
+    CHECK(arr_set_loop_len(&s, &lp, 1, 240) == 1 && l->loop_len == 720 && part_end(l) == lend);
+    l->loop_len = 480;
     l->loop_len = 0;
     PartRef both[2] = {{0, 0}, {0, 1}};
     CHECK(arr_glue_parts(&s, both, 2) == 0 && s.tracks[0].nparts == 2);
@@ -877,6 +976,7 @@ int main(void) {
     test_parts_and_folders();
     test_folders();
     test_trim_start();
+    test_trim_keeps_head();
     test_tracks();
     test_delete_and_new();
     test_move_and_copy();

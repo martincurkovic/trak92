@@ -77,13 +77,16 @@ int  arr_resize_parts(Song *s, const PartRef *refs, int n, int dlength);
 /* Change each part's start by `dstart` ticks (positive: later, so shorter; negative: earlier, so longer) with the end and what
  * the part holds staying where they are in the song, so the notes move within the part. Clamped so that a part never starts
  * before tick 0 and is never shorter than a tick. What the part held before its new start is cut (a note across it is
- * shortened); a looped part is made real first (part_flatten). Returns how many parts changed. */
+ * shortened). A looped part keeps its loop: its start is the pattern's, so the pattern (loop_len) is that much shorter or longer too, and the repeats follow. Returns how many parts changed. */
 int  arr_trim_parts(Song *s, const PartRef *refs, int n, int dstart);
 /* The same, but lengthening repeats the part: what the part was becomes the pattern (loop_len), played again
  * until the new end. Dragging a looped part's end changes how many repeats there are. Shortening stops at the
  * pattern (a looped part's loop_len, else the part's own length); going shorter than that is what arr_resize_parts, the
  * lower handle, is for. Returns how many parts changed length. */
 int  arr_loop_parts(Song *s, const PartRef *refs, int n, int dlength);
+/* The seam of a looped part (where its pattern ends and the first repeat begins) moves by `dloop` ticks: the pattern is that much longer or shorter (never under a tick), and the part's
+ * end stays where it is unless the seam would pass it, when the end goes on with it (a tick beyond) so that the part is still a loop. Parts that do not loop are left alone. Returns how many changed. */
+int  arr_set_loop_len(Song *s, const PartRef *refs, int n, int dloop);
 /* Turn loops into real notes and events (as part_flatten); parts that are not looped are left alone. Returns how
  * many were unlooped, or -1 on out-of-memory (some may have been). */
 int  arr_unloop_parts(Song *s, const PartRef *refs, int n);

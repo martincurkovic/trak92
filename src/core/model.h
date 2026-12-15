@@ -70,7 +70,13 @@ typedef struct {
     int64_t file_offset_us;      /* ...and where in that file it begins, in microseconds (whatever the file's sample rate): trimming its start moves it */
     Event *events; int nevents, cevents;
     Note *notes; int nnotes, cnotes;
+    /* What trimming the start has cut off, kept so that dragging the start back brings it again: notes and events with ticks before the part's start (negative, relative to the
+     * start as it is now), never played, shown or edited. A note that was across the cut is kept whole here, flagged HEAD_SPLIT in its channel byte, its tail being what the part
+     * still holds. Only arr_trim_parts reads and writes these (and the file, in its own chunks). */
+    Note *head_notes; int nhead_notes, chead_notes;
+    Event *head_events; int nhead_events, chead_events;
 } Part;
+#define HEAD_SPLIT 0x80          /* in a head note's channel: it was cut across, and the part holds the rest of it */
 
 /* A track's duck (see duck.h and DUCK_PLAN.md): its level dips at each trigger and recovers, sent as a controller while playing. Every field is
  * zero for "off" or the default, so a zeroed set does nothing. */
@@ -148,6 +154,8 @@ void song_free(Song *s);
 int  song_clone(Song *dst, const Song *src);
 void part_free(Part *p);                    /* releases its arrays and zeroes it */
 void track_free(Track *t);                  /* releases the track's parts */
+int  part_add_head_note(Part *p, Note n);
+int  part_add_head_event(Part *p, Event e);
 int  part_clone(Part *dst, const Part *src);   /* a deep copy; 0 on out-of-memory (dst is then empty) */
 /* Is the part really repeating: looped, and longer than the pattern. */
 static inline int part_is_looped(const Part *p) { return p->loop_len > 0 && p->loop_len < p->length; }

@@ -41,6 +41,8 @@ int song_init(Song *s, int ppqn) {
 void part_free(Part *p) {
     free(p->events);
     free(p->notes);
+    free(p->head_events);
+    free(p->head_notes);
     memset(p, 0, sizeof *p);
 }
 
@@ -57,10 +59,24 @@ void song_free(Song *s) {
     memset(s, 0, sizeof *s);
 }
 
+int part_add_head_note(Part *p, Note n) {
+    if (!grow((void **)&p->head_notes, &p->chead_notes, p->nhead_notes + 1, sizeof *p->head_notes)) return 0;
+    p->head_notes[p->nhead_notes++] = n;
+    return 1;
+}
+
+int part_add_head_event(Part *p, Event e) {
+    if (!grow((void **)&p->head_events, &p->chead_events, p->nhead_events + 1, sizeof *p->head_events)) return 0;
+    p->head_events[p->nhead_events++] = e;
+    return 1;
+}
+
 int part_clone(Part *dst, const Part *src) {
     *dst = *src;
     dst->events = NULL; dst->cevents = dst->nevents = 0;
     dst->notes = NULL;  dst->cnotes = dst->nnotes = 0;
+    dst->head_events = NULL; dst->chead_events = dst->nhead_events = 0;
+    dst->head_notes = NULL;  dst->chead_notes = dst->nhead_notes = 0;
     if (src->nevents) {
         dst->events = malloc((size_t)src->nevents * sizeof *dst->events);
         if (!dst->events) return 0;
@@ -72,6 +88,18 @@ int part_clone(Part *dst, const Part *src) {
         if (!dst->notes) { free(dst->events); dst->events = NULL; return 0; }
         memcpy(dst->notes, src->notes, (size_t)src->nnotes * sizeof *dst->notes);
         dst->nnotes = dst->cnotes = src->nnotes;
+    }
+    if (src->nhead_events) {
+        dst->head_events = malloc((size_t)src->nhead_events * sizeof *dst->head_events);
+        if (!dst->head_events) { part_free(dst); return 0; }
+        memcpy(dst->head_events, src->head_events, (size_t)src->nhead_events * sizeof *dst->head_events);
+        dst->nhead_events = dst->chead_events = src->nhead_events;
+    }
+    if (src->nhead_notes) {
+        dst->head_notes = malloc((size_t)src->nhead_notes * sizeof *dst->head_notes);
+        if (!dst->head_notes) { part_free(dst); return 0; }
+        memcpy(dst->head_notes, src->head_notes, (size_t)src->nhead_notes * sizeof *dst->head_notes);
+        dst->nhead_notes = dst->chead_notes = src->nhead_notes;
     }
     return 1;
 }

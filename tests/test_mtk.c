@@ -97,6 +97,9 @@ static int same_song(const Song *a, const Song *b) {
             if (p->loop_len != q->loop_len || p->mute != q->mute || memcmp(&p->play, &q->play, sizeof p->play) || memcmp(&p->filter, &q->filter, sizeof p->filter)) return 0;
             if (p->nnotes != q->nnotes || p->nevents != q->nevents) return 0;
             if (p->nnotes && memcmp(p->notes, q->notes, (size_t)p->nnotes * sizeof *p->notes)) return 0;
+            if (p->nhead_notes != q->nhead_notes || p->nhead_events != q->nhead_events) return 0;
+            if (p->nhead_notes && memcmp(p->head_notes, q->head_notes, (size_t)p->nhead_notes * sizeof *p->head_notes)) return 0;
+            if (p->nhead_events && memcmp(p->head_events, q->head_events, (size_t)p->nhead_events * sizeof *p->head_events)) return 0;
             for (int k = 0; k < p->nevents; k++) {
                 const Event *e = &p->events[k], *f = &q->events[k];
                 if (e->tick != f->tick || e->len != f->len || memcmp(e->b, f->b, e->len)) return 0;
@@ -901,6 +904,43 @@ static void test_duck_file(void) {
 }
 
 /* Audio regions are saved by their file's name, which must stay inside the project: a file that says otherwise is refused, not followed. */
+/* What a start trim cut off (the part's head: notes and events before its start) is saved with the song, and a head that is out of range is refused. */
+static void test_head(void) {
+    Song s;
+    song_init(&s, 480);
+    Track *t = song_add_track(&s, "T", 0);
+    Part *p = track_add_part(t, 960, 1000, "p");
+    part_add_note(p, (Note){10, 100, 60, 90, 0});
+    part_add_head_note(p, (Note){-300, 100, 62, 80, 1});
+    part_add_head_note(p, (Note){-50, 200, 64, 70, 2 | HEAD_SPLIT});
+    part_add_head_event(p, (Event){-120, 3, {0xB0, 7, 99}});
+    size_t size;
+    uint8_t *data = mtk_write(&s, NULL, &size);
+    Song back;
+    const char *err = NULL;
+    CHECK(data && reads(data, size, &back, &err) && same_song(&s, &back));
+    CHECK(back.tracks[0].parts[0].nhead_notes == 2 && back.tracks[0].parts[0].head_notes[1].tick == -50 && (back.tracks[0].parts[0].head_notes[1].channel & HEAD_SPLIT));
+    CHECK(back.tracks[0].parts[0].nhead_events == 1 && back.tracks[0].parts[0].head_events[0].tick == -120);
+    song_free(&back);
+    /* a head tick that is not before the start, or a channel out of range, is refused */
+    size_t at = 0;
+    const uint8_t first[8] = {0xFF, 0xFF, 0xFE, 0xD4, 0, 0, 0, 100};         /* -300 and 100, big-endian */
+    for (size_t i = 0; i + sizeof first < size && !at; i++) if (memcmp(data + i, first, sizeof first) == 0) at = i;
+    CHECK(at > 0);
+    if (at) {
+        uint8_t *copy = malloc(size);
+        memcpy(copy, data, size);
+        memset(copy + at, 0, 4);                                              /* tick 0: not before the start */
+        CHECK(!reads(copy, size, &back, &err));
+        memcpy(copy, data, size);
+        copy[at + 10] = 0x40;                                                 /* a channel byte with a bit that is neither a channel nor the flag */
+        CHECK(!reads(copy, size, &back, &err));
+        free(copy);
+    }
+    free(data);
+    song_free(&s);
+}
+
 /* A track with no input and no output (PORT_NONE) keeps it. */
 static void test_no_port(void) {
     Song s;
@@ -1021,6 +1061,7 @@ static void test_swing_file(void) {
 int main(void) {
     test_audio_file();
     test_no_port();
+    test_head();
     test_swing_file();
     test_duck_file();
     test_roundtrip();

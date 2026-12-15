@@ -164,6 +164,14 @@ static Rect part_rect(const Arrange *a, const Layout *l, const Part *part, int t
 /* Which end handle of a part a point is on: 0 none, 1 loop (upper right), 2 resize (lower right), 3 the start (the left edge). */
 static int handle_w(Rect block) { return imax(HANDLE_W, block.h * 2 / 3); }     /* taller tracks, bigger handles */
 
+/* A looped part's seam, where its pattern ends and the first repeat begins: a drag from there changes the loop's length. It is a line a few pixels either side, the part's whole height. */
+#define SEAM_GRAB 3
+static int seam_at(const Arrange *a, const Part *part, Rect block, int x, int y) {
+    if (!part_is_looped(part) || y < block.y || y >= rect_bottom(block)) return 0;
+    int sx = x_of(a, part->start + part->loop_len);
+    return sx > block.x + 4 && sx < rect_right(block) - 2 && abs(x - sx) <= SEAM_GRAB;
+}
+
 static int handle_at(Rect block, int x, int y) {
     if (block.w < HANDLE_MIN_PART || !rect_contains(block, x, y)) return 0;
     if (x < block.x + START_EDGE_W) return 3;
@@ -1389,8 +1397,13 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
                 if (block.w >= HANDLE_MIN_PART) {                                     /* later regions sit on top of earlier ones */
                     int hw = handle_w(block);
                     pen_tip(p, rect_clip(rect_make(block.x, block.y, START_EDGE_W, block.h), area), tip_text(TIP_ARR_START));
-                    pen_tip(p, rect_clip(rect_make(rect_right(block) - hw, block.y, hw, block.h / 2), area), tip_text(TIP_ARR_LOOP));
-                    pen_tip(p, rect_clip(rect_make(rect_right(block) - hw, block.y + block.h / 2, hw, block.h - block.h / 2), area), tip_text(TIP_ARR_SIZE));
+                    if (part_is_looped(part)) {                                       /* a loop: both corners of its end are the loop handle, and the seam has its own */
+                        pen_tip(p, rect_clip(rect_make(rect_right(block) - hw, block.y, hw, block.h), area), tip_text(TIP_ARR_LOOP));
+                        pen_tip(p, rect_clip(rect_make(x_of(a, part->start + part->loop_len) - SEAM_GRAB, block.y, 2 * SEAM_GRAB + 1, block.h), area), tip_text(TIP_ARR_SEAM));
+                    } else {
+                        pen_tip(p, rect_clip(rect_make(rect_right(block) - hw, block.y, hw, block.h / 2), area), tip_text(TIP_ARR_LOOP));
+                        pen_tip(p, rect_clip(rect_make(rect_right(block) - hw, block.y + block.h / 2, hw, block.h - block.h / 2), area), tip_text(TIP_ARR_SIZE));
+                    }
                 }
             }
         }
@@ -1438,6 +1451,24 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
             if (g.y < l.rows.y || g.y >= rect_bottom(l.rows)) continue;
             p_dither(p, g);
             p_frame(p, g, BLACK);
+        }
+        fb_set_clip(fb, c);
+    }
+
+    /* A loop's seam being dragged: where it would be, on each selected looped part. */
+    if (a->drag == DRAG_SEAM && a->drag_moved) {
+        PartRef refs[ARR_MAX_SEL + 1];
+        int n = arrange_selection(a, song, refs, ARR_MAX_SEL + 1);
+        fb_set_clip(fb, parts_area);
+        for (int k = 0; k < n; k++) {
+            const Part *q = &song->tracks[refs[k].track].parts[refs[k].part];
+            if (!part_is_looped(q)) continue;
+            Rect block = part_rect(a, &l, q, refs[k].track);
+            if (block.y < l.rows.y || block.y >= rect_bottom(l.rows)) continue;
+            int from = x_of(a, q->start + q->loop_len), to = x_of(a, q->start + q->loop_len + a->drag_dlength);
+            p_dither(p, rect_make(imin(from, to), block.y, abs(to - from) + 1, block.h));
+            p_vline(p, to, block.y, block.h, BLACK);
+            p_vline(p, to + 1, block.y, block.h, BLACK);
         }
         fb_set_clip(fb, c);
     }
@@ -1588,6 +1619,24 @@ static void update_end_drag(Arrange *a, const Song *song, int lx) {
     note_reach(a, song);
 }
 
+/* How much longer (or shorter) the loops' patterns would be: the seam follows the tick under the pointer, snapped; no pattern under a step (or a tick), and an audio pattern no longer than what is left of its file. */
+static void update_seam_drag(Arrange *a, const Song *song, int lx) {
+    if (a->selected >= song->ntracks || a->selected_part < 0 || a->selected_part >= song->tracks[a->selected].nparts) return;
+    const Part *main = &song->tracks[a->selected].parts[a->selected_part];
+    int snap = snap_of(a, song), seam = main->start + main->loop_len;
+    int d = snap_to(seam + tick_of(a, lx) - a->press_tick, snap) - seam;
+    PartRef refs[ARR_MAX_SEL + 1];
+    int n = arrange_selection(a, song, refs, ARR_MAX_SEL + 1);
+    for (int i = 0; i < n; i++) {
+        const Part *q = &song->tracks[refs[i].track].parts[refs[i].part];
+        if (!part_is_looped(q)) continue;
+        d = imax(d, imin(snap, q->loop_len) - q->loop_len);
+        int room = audio_part_file_ticks(song, a->audio, q);
+        if (room != INT_MAX) d = imin(d, imax(room, 1) - q->loop_len);
+    }
+    a->drag_dlength = d;
+}
+
 /* How much later (or earlier) the starts would be: the start of the part grabbed follows the pointer, snapped, and the whole
  * selection takes the same step, held so that none starts before 0 or is left under a grid step. */
 static void update_start_drag(Arrange *a, const Song *song, int lx) {
@@ -1600,8 +1649,9 @@ static void update_start_drag(Arrange *a, const Song *song, int lx) {
     for (int i = 0; i < n; i++) {
         const Part *q = &song->tracks[refs[i].track].parts[refs[i].part];
         d = imax(d, -q->start);
-        d = imin(d, q->length - imin(snap, q->length));
-        if (q->file[0] && !part_is_looped(q) && q->file_offset_us < INT64_MAX / 2) {                 /* an audio region's start cannot go back past the start of its file */
+        int span = part_is_looped(q) ? q->loop_len : q->length;                                   /* (a loop's pattern is what is trimmed) */
+        d = imin(d, span - imin(snap, span));
+        if (q->file[0] && q->file_offset_us < INT64_MAX / 2) {                 /* an audio region's start cannot go back past the start of its file */
             double base = song_seconds_at(song, q->start);
             long lowest = (long)ceil(song_tick_at(song, base - (double)q->file_offset_us / 1e6) - 1e-9) - q->start;
             if (d < lowest) d = (int)lowest;
@@ -1659,7 +1709,7 @@ int arrange_autoscroll(Arrange *a, const Song *song, int x, int y) {
         a->track_to = arrange_track_of_row(a, imax(0, imin(row_at(a, &l, ly), a->nvis - 1)));
         return 1;
     }
-    if (a->drag != DRAG_PARTS && a->drag != DRAG_RESIZE && a->drag != DRAG_LOOP && a->drag != DRAG_TRIMSTART && a->drag != DRAG_BAND) return 0;
+    if (a->drag != DRAG_PARTS && a->drag != DRAG_RESIZE && a->drag != DRAG_LOOP && a->drag != DRAG_SEAM && a->drag != DRAG_TRIMSTART && a->drag != DRAG_BAND) return 0;
     Layout l = layout(a, a->content.w, a->content.h);
     int lx = x - a->content.x, ly = y - a->content.y;
     if (!edge_scroll(a, song, &l, lx, ly)) return 0;
@@ -1667,6 +1717,7 @@ int arrange_autoscroll(Arrange *a, const Song *song, int x, int y) {
     case DRAG_PARTS: update_parts_drag(a, song, &l, lx, ly); break;
     case DRAG_RESIZE: case DRAG_LOOP: update_end_drag(a, song, lx); break;
     case DRAG_TRIMSTART: update_start_drag(a, song, lx); break;
+    case DRAG_SEAM: update_seam_drag(a, song, lx); break;
     case DRAG_BAND: update_band(a, song, &l, x, y); break;
     default: break;
     }
@@ -1916,9 +1967,12 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
                 else demote_primary(a);
                 a->selected = i;
                 a->selected_part = j;
-                int handle = handle_at(part_rect(a, &l, &song->tracks[i].parts[j], i), lx, ly);
-                if (handle) {                                /* an end of the part: drag to loop, or trim either end */
-                    a->drag = handle == 1 ? DRAG_LOOP : handle == 3 ? DRAG_TRIMSTART : DRAG_RESIZE;
+                Rect block = part_rect(a, &l, &song->tracks[i].parts[j], i);
+                int handle = handle_at(block, lx, ly);
+                if (handle == 2 && part_is_looped(&song->tracks[i].parts[j])) handle = 1;        /* a loop's end is the loop handle, at either corner */
+                int seam = !handle && seam_at(a, &song->tracks[i].parts[j], block, lx, ly);
+                if (handle || seam) {                        /* an end of the part: drag to loop, or trim either end; or the seam of a loop */
+                    a->drag = seam ? DRAG_SEAM : handle == 1 ? DRAG_LOOP : handle == 3 ? DRAG_TRIMSTART : DRAG_RESIZE;
                     a->press_x = x;
                     a->press_tick = tick_of(a, lx);
                     a->drag_dlength = 0;
@@ -1985,7 +2039,7 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
 
 int arrange_cursor(const Arrange *a, const Song *song, int x, int y) {
     if (a->drag == DRAG_LOOP) return ARR_CURSOR_LOOP;
-    if (a->drag == DRAG_RESIZE || a->drag == DRAG_TRIMSTART) return ARR_CURSOR_TRIM;
+    if (a->drag == DRAG_RESIZE || a->drag == DRAG_TRIMSTART || a->drag == DRAG_SEAM) return ARR_CURSOR_TRIM;
     if (a->drag == DRAG_TLANE) return ARR_CURSOR_VSIZE;
     if (a->drag != DRAG_NONE) return ARR_CURSOR_ARROW;
     Rect c = a->content;
@@ -2000,6 +2054,8 @@ int arrange_cursor(const Arrange *a, const Song *song, int x, int y) {
             Rect block = part_rect(a, &l, &song->tracks[i].parts[j], i);
             if (!rect_contains(block, lx, ly)) continue;                 /* the first part under the pointer, as a click finds it */
             int handle = handle_at(block, lx, ly);
+            if (handle == 2 && part_is_looped(&song->tracks[i].parts[j])) handle = 1;          /* a loop's end is the loop handle, at either corner */
+            if (!handle && seam_at(a, &song->tracks[i].parts[j], block, lx, ly)) return ARR_CURSOR_TRIM;
             return handle == 1 ? ARR_CURSOR_LOOP : handle ? ARR_CURSOR_TRIM : ARR_CURSOR_ARROW;
         }
     }
@@ -2103,10 +2159,12 @@ ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y) {
     }
     case DRAG_RESIZE:
     case DRAG_LOOP:
+    case DRAG_SEAM:
     case DRAG_TRIMSTART: {
         if (!a->drag_moved && abs(x - a->press_x) < DRAG_SLOP) return none_event();
         a->drag_moved = 1;
         if (a->drag == DRAG_TRIMSTART) update_start_drag(a, song, lx);
+        else if (a->drag == DRAG_SEAM) update_seam_drag(a, song, lx);
         else update_end_drag(a, song, lx);
         return none_event();
     }
@@ -2187,6 +2245,7 @@ ArrangeEvent arrange_mouse_up(Arrange *a, int mods) {
         e = (ArrangeEvent){AR_TRIM_PARTS, 0, 0, a->drag_dlength, 0};
     if (a->drag == DRAG_TRACK && a->drag_moved && a->track_to != a->track_from)
         e = (ArrangeEvent){AR_MOVE_TRACK, a->track_from, 0, a->track_to, (mods & ARR_MOD_ALT) ? 1 : 0};
+    if (a->drag == DRAG_SEAM && a->drag_moved && a->drag_dlength) e = (ArrangeEvent){AR_LOOP_SEAM, 0, 0, a->drag_dlength, 0};
     if ((a->drag == DRAG_RESIZE || a->drag == DRAG_LOOP) && a->drag_moved && a->drag_dlength)
         e = (ArrangeEvent){a->drag == DRAG_LOOP ? AR_LOOP_PARTS : AR_RESIZE_PARTS, 0, 0, a->drag_dlength, 0};
     if (a->drag == DRAG_BAND && !a->drag_moved && a->empty_press_track && a->empty_double) {   /* the second click of a double */

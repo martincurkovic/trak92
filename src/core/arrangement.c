@@ -447,6 +447,117 @@ int arr_resize_parts(Song *s, const PartRef *refs, int n, int dlength) {
     return changed;
 }
 
+/* What is before a part's new start is not thrown away: it moves to the part's head (ticks before the start, negative), and dragging the start back out brings it again.
+ * `cut` ticks later (positive) or earlier (negative). 0 on out-of-memory, the part untouched. */
+static int note_end_of(const Note *n) { return n->tick + n->length; }
+
+static int trim_content(Part *p, int cut) {
+    if (cut > 0) {
+        /* Build the new head and content first, then swap, so that running out of memory leaves the part as it was. */
+        Note *notes = malloc((size_t)(p->nnotes > 0 ? p->nnotes : 1) * sizeof *notes);
+        Event *events = malloc((size_t)(p->nevents > 0 ? p->nevents : 1) * sizeof *events);
+        Part grown = *p;                                                          /* (its head arrays are copied up front, then added to) */
+        grown.head_notes = grown.nhead_notes ? malloc((size_t)p->nhead_notes * sizeof *grown.head_notes) : NULL;
+        grown.head_events = grown.nhead_events ? malloc((size_t)p->nhead_events * sizeof *grown.head_events) : NULL;
+        if (!notes || !events || (p->nhead_notes && !grown.head_notes) || (p->nhead_events && !grown.head_events)) goto fail;
+        if (p->nhead_notes) memcpy(grown.head_notes, p->head_notes, (size_t)p->nhead_notes * sizeof *grown.head_notes);
+        if (p->nhead_events) memcpy(grown.head_events, p->head_events, (size_t)p->nhead_events * sizeof *grown.head_events);
+        grown.chead_notes = grown.nhead_notes; grown.chead_events = grown.nhead_events;
+        for (int j = 0; j < grown.nhead_notes; j++) grown.head_notes[j].tick -= cut;           /* what was cut before is further back now */
+        for (int j = 0; j < grown.nhead_events; j++) grown.head_events[j].tick -= cut;
+        int k = 0;
+        for (int j = 0; j < p->nnotes; j++) {
+            Note nt = p->notes[j];
+            if (note_end_of(&nt) <= cut) {                                        /* wholly before the new start: kept at the head */
+                nt.tick -= cut;
+                if (!part_add_head_note(&grown, nt)) goto fail;
+                continue;
+            }
+            if (nt.tick < cut) {                                                  /* across it: what is left of it stays, and the whole of it is kept at the head, to be put back */
+                Note whole = nt;
+                whole.tick -= cut;
+                whole.channel |= HEAD_SPLIT;
+                int known = 0;                                                    /* (already kept whole from an earlier cut: this was only its tail) */
+                for (int m = 0; m < grown.nhead_notes && !known; m++) {
+                    const Note *h = &grown.head_notes[m];
+                    known = (h->channel & HEAD_SPLIT) && h->pitch == whole.pitch && (h->channel & 0x0F) == (whole.channel & 0x0F) && h->tick + h->length == whole.tick + whole.length && h->tick <= whole.tick;
+                }
+                if (!known && !part_add_head_note(&grown, whole)) goto fail;
+                nt.length -= cut - nt.tick;
+                nt.tick = 0;
+            } else nt.tick -= cut;
+            notes[k++] = nt;
+        }
+        int ke = 0;
+        for (int j = 0; j < p->nevents; j++) {
+            Event e = p->events[j];
+            if (e.tick < cut) { e.tick -= cut; if (!part_add_head_event(&grown, e)) goto fail; continue; }
+            e.tick -= cut;
+            events[ke++] = e;
+        }
+        free(p->notes); free(p->events); free(p->head_notes); free(p->head_events);
+        p->cnotes = p->nnotes > 0 ? p->nnotes : 1;                                  /* (the room they were made with) */
+        p->cevents = p->nevents > 0 ? p->nevents : 1;
+        p->notes = notes; p->nnotes = k;
+        p->events = events; p->nevents = ke;
+        p->head_notes = grown.head_notes; p->nhead_notes = grown.nhead_notes; p->chead_notes = grown.chead_notes;
+        p->head_events = grown.head_events; p->nhead_events = grown.nhead_events; p->chead_events = grown.chead_events;
+        return 1;
+    fail:
+        free(notes); free(events); free(grown.head_notes); free(grown.head_events);
+        return 0;
+    }
+    /* Earlier: what is held shifts later, and the head comes back into view as far as the new start reaches. */
+    int e = -cut;
+    for (int j = 0; j < p->nnotes; j++) p->notes[j].tick += e;
+    for (int j = 0; j < p->nevents; j++) p->events[j].tick += e;
+    int keep = 0;
+    for (int j = 0; j < p->nhead_notes; j++) {
+        Note h = p->head_notes[j];
+        h.tick += e;                                                              /* where it is in the part now */
+        int split = (h.channel & HEAD_SPLIT) != 0;
+        h.channel &= 0x0F;
+        int tail = -1;                                                            /* the visible rest of a note that was cut across: same end, same pitch and channel, starting after it */
+        if (split)
+            for (int m = 0; m < p->nnotes; m++) {
+                const Note *v = &p->notes[m];
+                if (v->pitch == h.pitch && v->channel == h.channel && note_end_of(v) == note_end_of(&h) && v->tick > h.tick) { tail = m; break; }
+            }
+        if (h.tick >= 0) {                                                        /* the whole of it is back in view */
+            if (tail >= 0) {                                                      /* put the original back where its tail was (keeping the velocity it has now) */
+                Note put = h;
+                put.velocity = p->notes[tail].velocity;
+                p->notes[tail] = put;
+            } else {
+                Note put = h;
+                if (split && note_end_of(&h) > e) put.length = e - put.tick;       /* its tail was changed or is gone: only what was before the old start comes back */
+                if (put.length > 0 && !part_add_note(p, put)) return 0;
+            }
+            continue;
+        }
+        if (note_end_of(&h) > 0) {                                                /* across the new start: the part of it in view */
+            if (tail >= 0) {
+                p->notes[tail].length = note_end_of(&p->notes[tail]);
+                p->notes[tail].tick = 0;
+            } else if (!part_add_note(p, (Note){0, note_end_of(&h), h.pitch, h.velocity, h.channel})) return 0;
+            h.channel |= HEAD_SPLIT;                                              /* and the whole of it stays at the head */
+            p->head_notes[keep++] = h;
+            continue;
+        }
+        p->head_notes[keep++] = h;                                                /* still wholly before the start */
+    }
+    p->nhead_notes = keep;
+    keep = 0;
+    for (int j = 0; j < p->nhead_events; j++) {
+        Event ev = p->head_events[j];
+        ev.tick += e;
+        if (ev.tick >= 0) { if (!part_add_event(p, ev)) return 0; continue; }
+        p->head_events[keep++] = ev;
+    }
+    p->nhead_events = keep;
+    return 1;
+}
+
 int arr_trim_parts(Song *s, const PartRef *refs, int n, int dstart) {
     int count, changed = 0;
     PartRef *list = valid_desc(s, refs, n, &count);
@@ -455,9 +566,9 @@ int arr_trim_parts(Song *s, const PartRef *refs, int n, int dstart) {
         Part *p = &s->tracks[list[i].track].parts[list[i].part];
         long d = dstart;
         if (d < -p->start) d = -p->start;
-        if (d > p->length - 1) d = p->length - 1;
-        if (s->tracks[list[i].track].audio) {                          /* an audio region: its start moves through the file, and cannot go before the file's own start */
-            if (part_is_looped(p)) continue;
+        int looped = part_is_looped(p);
+        if (d > (looped ? p->loop_len : p->length) - 1) d = (looped ? p->loop_len : p->length) - 1;      /* a loop's pattern keeps at least a tick */
+        if (s->tracks[list[i].track].audio) {                          /* an audio region: its start moves through the file, and cannot go before the file's own start; a loop's start is the pattern's, which shortens or grows with it */
             double base = song_seconds_at(s, p->start);
             if (p->file_offset_us + (song_seconds_at(s, p->start + (int)d) - base) * 1e6 < 0) {
                 long lowest = (long)ceil(song_tick_at(s, base - (double)p->file_offset_us / 1e6) - 1e-9);
@@ -468,31 +579,36 @@ int arr_trim_parts(Song *s, const PartRef *refs, int n, int dstart) {
             p->file_offset_us = us < 0 ? 0 : (int64_t)llround(us);
             p->start += (int)d;
             p->length -= (int)d;
+            if (looped) p->loop_len -= (int)d;
             changed++;
             continue;
         }
         if (d == 0) continue;
-        if (part_is_looped(p) && !part_flatten(p)) continue;
-        if (!part_is_looped(p)) p->loop_len = 0;
-        int cut = (int)d, k = 0;
-        for (int j = 0; j < p->nnotes; j++) {
-            Note nt = p->notes[j];
-            if (cut > 0 && note_end(&nt) <= cut) continue;                        /* wholly before the new start */
-            if (nt.tick < cut) { nt.length -= cut - nt.tick; nt.tick = 0; }       /* across it: what is left of it */
-            else nt.tick -= cut;
-            p->notes[k++] = nt;
-        }
-        p->nnotes = k;
-        k = 0;
-        for (int j = 0; j < p->nevents; j++) {
-            Event e = p->events[j];
-            if (e.tick < cut) continue;
-            e.tick -= cut;
-            p->events[k++] = e;
-        }
-        p->nevents = k;
+        if (!looped) p->loop_len = 0;                                           /* (a looped part keeps its loop: the pattern is trimmed with its start) */
+        int cut = (int)d;
+        if (!trim_content(p, cut)) continue;                                      /* (out of memory: the part is as it was) */
         p->start += cut;
         p->length -= cut;
+        if (looped) p->loop_len -= cut;
+        changed++;
+    }
+    free(list);
+    return changed;
+}
+
+int arr_set_loop_len(Song *s, const PartRef *refs, int n, int dloop) {
+    int count, changed = 0;
+    PartRef *list = valid_desc(s, refs, n, &count);
+    if (!list) return 0;
+    for (int i = 0; i < count; i++) {
+        Part *p = &s->tracks[list[i].track].parts[list[i].part];
+        if (!part_is_looped(p)) continue;                                      /* only a loop has a seam */
+        long loop = (long)p->loop_len + dloop;
+        if (loop < 1) loop = 1;
+        if (loop > INT_MAX / 4) loop = INT_MAX / 4;
+        if (loop == p->loop_len) continue;
+        p->loop_len = (int)loop;
+        if (p->length <= loop) p->length = (int)loop + 1;                      /* pushed past the end, the end goes on with it: it is still a loop */
         changed++;
     }
     free(list);

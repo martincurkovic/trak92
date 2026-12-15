@@ -2331,6 +2331,22 @@ static void glue_parts(App *app) {
 }
 
 /* Drop of a drag on a part's end: change the length of the selected parts, or loop them. */
+/* The seam of the selected loops dragged: their patterns are that much longer or shorter (an audio pattern stops at the end of its file). */
+static void loop_seam_selected(App *app, int dloop) {
+    PartRef refs[ARR_MAX_SEL + 1];
+    int n = selected_parts(app, refs, ARR_MAX_SEL + 1);
+    if (n == 0) return;
+    for (int i = 0; i < n; i++) {
+        const Part *q = &app->song.tracks[refs[i].track].parts[refs[i].part];
+        int room = part_is_looped(q) ? audio_part_file_ticks(&app->song, app->audio, q) : INT_MAX;
+        if (room != INT_MAX && dloop > room - q->loop_len) dloop = room - q->loop_len;
+    }
+    if (!begin_edit(app)) return;
+    int changed = arr_set_loop_len(&app->song, refs, n, dloop);
+    end_edit(app, changed > 0);
+    audio_refresh(app);
+}
+
 static void resize_selected_parts(App *app, int dlength, int loop) {
     PartRef refs[ARR_MAX_SEL + 1];
     int n = selected_parts(app, refs, ARR_MAX_SEL + 1);
@@ -4078,6 +4094,7 @@ void app_mouse_up(App *app, int x, int y) {
     if (e.kind == AR_MOVE_TRACK) { if (e.tick2) copy_track_to(app, e.index, e.tick); else move_track_to(app, e.index, e.tick); }
     if (e.kind == AR_NEW_PART_AT) new_part_at(app, e.index, e.tick);
     if (e.kind == AR_RESIZE_PARTS || e.kind == AR_LOOP_PARTS) resize_selected_parts(app, e.tick, e.kind == AR_LOOP_PARTS);
+    if (e.kind == AR_LOOP_SEAM) loop_seam_selected(app, e.tick);
     wm_mouse_up(&app->wm, app, x, y);
     pump(app);
 }

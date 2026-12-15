@@ -61,6 +61,7 @@ TIP(TIP_ARR_VSCROLL,    "Scroll the tracks")
 TIP(TIP_ARR_HSCROLL,    "Scroll the song")
 TIP(TIP_ARR_PART,       "Double-click to edit it. Drag to move, Alt-drag to copy")   /* under the part's name */
 TIP(TIP_ARR_LOOP,       "Drag to make the part longer by repeating it\nIt repeats; Unloop Parts (Structure menu) makes real copies")
+TIP(TIP_ARR_SEAM,       "Where the loop starts over: drag to change its length\nThe end of the whole part stays where it is")
 TIP(TIP_ARR_START,      "Drag to change where the part starts\nWhat is before the new start is cut off")
 TIP(TIP_ARR_SIZE,       "Drag to change the part's length\nWhat is cut off is only hidden: lengthen it again to get it back")
 

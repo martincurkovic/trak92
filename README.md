@@ -258,7 +258,7 @@ only hidden, and comes back if you lengthen it again. Over the **upper** half it
 makes the part longer by *repeating* it: what it held becomes the pattern, played over and over until the new end. The
 first pass is drawn as the part itself and the repeats in grey, with a line where the pattern starts over. The cursor
 stays as it is for the whole drag, and is the ordinary arrow over menus, windows and dialogs. Dragging a looped part's end changes how many repeats
-there are (the upper handle stops at the first pass: it never cuts into the part itself, which the lower handle is for); editing the part in Key or Drum Edit shows and edits one pass of the pattern, and every repeat follows.
+there are (at either corner: the loop cursor shows, and the drag stops at the end of the first pass, where the loop is gone); **the line where the pattern starts over is a handle of its own** (the trim cursor over it): drag it to make the loop longer or shorter, the end of the whole part staying put, or further than the end, which pushes the end along (it is still a loop; notes cut off by shortening the loop are only hidden, and come back when you drag it out again; an audio loop can be no longer than its file). **Trimming the start of any MIDI part keeps what it cuts off** (the notes and controller events before the new start are held at the part's head, unheard and unseen, and come back when you drag the start out again; a note that was cut across comes back whole; the head is saved with the song, and is dropped from the right half when a part is split). **Trimming the start of a looped part trims the pattern** (the loop gets that much shorter or longer, and every repeat follows; an audio loop moves through its file); editing the part in Key or Drum Edit shows and edits one pass of the pattern, and every repeat follows.
 The end snaps to the Snap grid, and all selected parts change together. Split and Glue turn a loop into real notes
 first (so does **Unloop Parts**). A song (.mtk) keeps loops as they are; an exported MIDI file has none, so they are
 written out there as the notes they play.
@@ -510,7 +510,7 @@ plays).
   The white stretch is the region that plays; a flag marks its start and another its end, and past the end the ruler
   goes grey. For a looped part the editor shows one pass of the pattern, so the white stretch ends at the loop point,
   marked with a repeat sign (a double bar with two dots). **Drag the start flag** to trim the part (what is before the new start is
-  cut; the notes keep their place in the song) or **the end flag** to set its length (what is past it is only hidden), both snapped
+  kept out of sight, and comes back if you drag the flag out again; the notes keep their place in the song) or **the end flag** to set its length (what is past it is only hidden), both snapped
   to the Snap value, with a dotted line showing where the flag will land. Each is one undo step and the editor stays open. Anywhere
   else the ruler only shows time.
 - **Velocity lane:** under the grid, one bar per note at its start, as tall as its velocity (grey in an outline when the note is
