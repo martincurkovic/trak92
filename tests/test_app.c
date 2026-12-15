@@ -368,11 +368,11 @@ static __attribute__((noinline)) void test_files(void) {
     AppOptions junk = {junk_path, NULL, NULL, 0, NULL, NULL};
     CHECK(!app_init(&app, &junk));
 
-    /* the File menu: only Revert is dimmed, and only because there is nothing saved to go back to */
+    /* the File menu: only Revert is dimmed, and only because there is nothing saved to go back to (and the two audio exports, because there is no audio) */
     fresh_in_files(&app, &fb, NULL);
     CHECK(strcmp(app.menubar.menus[0].title, "File") == 0);
     for (int i = 0; i < app.menubar.menus[0].n; i++)
-        CHECK(app.menubar.menus[0].items[i].disabled == (app.menubar.menus[0].items[i].action == A_REVERT));
+        CHECK(app.menubar.menus[0].items[i].disabled == (app.menubar.menus[0].items[i].action == A_REVERT || app.menubar.menus[0].items[i].action == A_EXPORT_AUDIO || app.menubar.menus[0].items[i].action == A_EXPORT_AUDIO_LOCATORS));
     CHECK(app.path[0] == 0 && strcmp(app.title, "Untitled") == 0 && !app_dirty(&app));
 
     /* Save on an unsaved song asks where: a Save As dialog, modal, which Cmd+Q cannot dodge */
@@ -843,7 +843,7 @@ static __attribute__((noinline)) void test_merge_and_revert(void) {
     App app;
     Fb fb = {0};
     fresh_in_files(&app, &fb, "one.mtk");
-    CHECK(strcmp(app.menubar.menus[0].items[7].label, "Import MIDI File...") == 0 && strcmp(app.menubar.menus[0].items[8].label, "Import Audio...") == 0 && strcmp(app.menubar.menus[0].items[9].label, "Revert") == 0);
+    CHECK(strcmp(app.menubar.menus[0].items[9].label, "Import MIDI File...") == 0 && strcmp(app.menubar.menus[0].items[10].label, "Import Audio...") == 0 && strcmp(app.menubar.menus[0].items[11].label, "Revert") == 0);
 
     /* Merge File: choose a file, its tracks are added below; the document keeps its name; one undo step */
     int depth = app.history.npast;
@@ -902,13 +902,13 @@ static __attribute__((noinline)) void test_merge_and_revert(void) {
     /* Revert: off when there is nothing to go back to; on once the saved document has been changed */
     fresh_in_files(&app, &fb, "one.mtk");
     app_draw(&app, &fb);
-    CHECK(app.menubar.menus[0].items[9].disabled);
+    CHECK(app.menubar.menus[0].items[11].disabled);
     app_action(&app, A_REVERT);
     CHECK(modal_kind(&app) == 0);
     edit_something(&app);
     app_open_key_edit(&app, 0, 0);
     app_draw(&app, &fb);
-    CHECK(!app.menubar.menus[0].items[9].disabled);
+    CHECK(!app.menubar.menus[0].items[11].disabled);
     app_action(&app, A_REVERT);
     CHECK(modal_kind(&app) == PANEL_ALERT);
     app_key(&app, SDLK_RETURN, 0);                                     /* the default is Cancel */
@@ -919,13 +919,13 @@ static __attribute__((noinline)) void test_merge_and_revert(void) {
     CHECK(modal_kind(&app) == 0 && !app.song.tracks[0].mute && !app_dirty(&app) && !history_can_undo(&app.history));
     CHECK(strcmp(app.title, "one.mtk") == 0 && count_kind(&app, PANEL_KEY) == 0 && app.song.ntracks == 4);
     app_draw(&app, &fb);
-    CHECK(app.menubar.menus[0].items[9].disabled);
+    CHECK(app.menubar.menus[0].items[11].disabled);
 
     /* an untitled song has nothing to revert to */
     app_action(&app, A_NEW);
     edit_something(&app);
     app_draw(&app, &fb);
-    CHECK(app.menubar.menus[0].items[9].disabled);
+    CHECK(app.menubar.menus[0].items[11].disabled);
     app_action(&app, A_REVERT);
     CHECK(modal_kind(&app) == 0);
     app_close(&app);
@@ -5387,6 +5387,95 @@ static __attribute__((noinline)) void test_audio_recording(void) {
     remove_files_dir();
 }
 
+/* File > Export Audio Mix...: the audio tracks as one WAV, the whole song or between the locators; dimmed with no audio; told about MIDI once, and about a mix that is too loud. */
+static __attribute__((noinline)) void test_export_audio(void) {
+    make_files_dir();
+    write_test_wav("tone.wav", 4 * 44100, 1);                                    /* four seconds: 3840 ticks at 120 bpm */
+    App app;
+    Fb fb = {0};
+    fresh_in_files(&app, &fb, NULL);
+    app_draw(&app, &fb);
+    CHECK(menu_item(&app, A_EXPORT_AUDIO)->disabled && menu_item(&app, A_EXPORT_AUDIO_LOCATORS)->disabled);       /* no audio yet */
+    app_action(&app, A_EXPORT_AUDIO);
+    CHECK(modal_kind(&app) == 0);
+    app_action(&app, A_IMPORT_AUDIO);
+    type(&app, "t");
+    app_key(&app, SDLK_RETURN, 0);
+    app_draw(&app, &fb);
+    CHECK(!menu_item(&app, A_EXPORT_AUDIO)->disabled && !menu_item(&app, A_EXPORT_AUDIO_LOCATORS)->disabled && app.right_loc > app.left_loc);
+
+    /* the whole song: a dialog named for it, in WAV mode; the file is the length of the region */
+    app_action(&app, A_EXPORT_AUDIO);
+    CHECK(modal_kind(&app) == PANEL_FILE);
+    Panel *dialog = wm_find(&app.wm, PANEL_FILE);
+    CHECK(strcmp(filedialog_name(dialog), "Untitled.wav") == 0 || strstr(filedialog_name(dialog), ".wav") != NULL);
+    for (int i = 0; i < 40; i++) app_key(&app, SDLK_BACKSPACE, 0);
+    type(&app, "mix");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == PANEL_ALERT);                                      /* the song has MIDI in it: the file has not, and you are told once */
+    answer_alert(&app, 0);
+    CHECK(file_exists("mix.wav"));
+    char path[400];
+    in_dir(path, sizeof path, "mix.wav");
+    Wav *w = wav_open(path, NULL);
+    CHECK(w && wav_channels(w) == 2 && wav_frames(w) > 44100 * 4 - 10 && wav_frames(w) < 44100 * 4 + 10);
+    if (w) { float f[2]; wav_read(w, 20000, 1, f); CHECK(f[0] > -0.4f && fabsf(f[0]) < 0.35f && fabsf(f[0] - f[1]) < 1e-6f); wav_close(w); }       /* the sine at the centre of a mono pan, 0.3 * 0.7071 at most */
+
+    /* again, to the same name: it asks before replacing, and Cancel goes back to the dialog; this time no word about MIDI */
+    app_action(&app, A_EXPORT_AUDIO);
+    for (int i = 0; i < 40; i++) app_key(&app, SDLK_BACKSPACE, 0);
+    type(&app, "mix");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == PANEL_ALERT);
+    app_draw(&app, &fb);
+    answer_alert(&app, 0);                                                       /* Cancel */
+    CHECK(modal_kind(&app) == PANEL_FILE);
+    app_key(&app, SDLK_RETURN, 0);
+    app_draw(&app, &fb);
+    answer_alert(&app, 1);                                                       /* Replace */
+    CHECK(modal_kind(&app) == 0 && file_exists("mix.wav"));
+
+    /* between the locators: bar 2 to bar 3 is two seconds at 120 bpm (the locators are in ticks) */
+    app.left_loc = 1920; app.right_loc = 3840;
+    app_action(&app, A_EXPORT_AUDIO_LOCATORS);
+    dialog = wm_find(&app.wm, PANEL_FILE);
+    CHECK(dialog && strstr(filedialog_name(dialog), "(locators)") != NULL);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == 0);
+    in_dir(path, sizeof path, "Untitled (locators).wav");
+    w = wav_open(path, NULL);
+    CHECK(w && wav_frames(w) == 2 * 44100);
+    if (w) wav_close(w);
+    app.right_loc = app.left_loc;                                                /* no stretch between them: that one is dimmed */
+    app_draw(&app, &fb);
+    CHECK(menu_item(&app, A_EXPORT_AUDIO_LOCATORS)->disabled && !menu_item(&app, A_EXPORT_AUDIO)->disabled);
+    app.right_loc = 3840;
+
+    /* too loud: cut off, and you are told how much */
+    app.song.tracks[app.song.ntracks - 1].volume = 60;
+    app.song.tracks[app.song.ntracks - 1].parts[0].file_offset_us = 0;
+    app.song.tracks[app.song.ntracks - 1].pan = -100;                           /* all on the left: 0.3 * 2 (+6 dB) is 0.6, and twice that is over */
+    app.song.tracks[app.song.ntracks - 1].audio_mono = 1;
+    snprintf(app.song.tracks[app.song.ntracks - 1].name, NAME_MAX_LEN, "Loud");
+    Track *two = song_add_track(&app.song, "Loud2", 5);                           /* a second copy on top: the sum goes over */
+    two->audio = 1; two->audio_mono = 1; two->volume = 60; two->pan = -100;
+    Part *cp = track_add_part(two, 0, 3840, "again");
+    snprintf(cp->file, sizeof cp->file, "%s", app.song.tracks[app.song.ntracks - 2].parts[0].file);
+    app_action(&app, A_EXPORT_AUDIO);
+    for (int i = 0; i < 40; i++) app_key(&app, SDLK_BACKSPACE, 0);
+    type(&app, "loud");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == PANEL_ALERT);
+    answer_alert(&app, 0);
+    CHECK(file_exists("loud.wav"));
+
+    /* a song that is not in a project folder keeps its place: nothing about the export changed the document's name */
+    CHECK(strcmp(app.title, "Untitled") == 0 && app.path[0] == 0);
+    app_close(&app);
+    fb_free(&fb);
+    remove_files_dir();
+}
+
 static uint8_t g_sent[64][3];                                          /* (the capture sink is defined further down, with the preview test) */
 static int g_sent_len[64], g_nsent;
 static void capture_sink(void *ud, const uint8_t *msg, int len);
@@ -5677,6 +5766,13 @@ static __attribute__((noinline)) void test_free_drag(void) {
     app_action(&app, A_SNAP_DIV0 + 2);
     app_draw(&app, &fb);
     CHECK(!app.snap_off && app_snap_for_zoom(&app, app.arrange.px_per_tick) == app.song.ppqn);
+
+    /* Snap > Off has an action number of its own: choosing the first Quantize value (1/1) must not touch it */
+    app.snap_off = 0;
+    app_action(&app, A_QUANT_DIV0);
+    CHECK(!app.snap_off && app.quant.division == 1);
+    CHECK(A_SNAP_OFF != A_QUANT_DIV0 && A_SNAP_OFF != A_QUANT_TRIPLET && A_SNAP_OFF != A_OVER_QUANTIZE && A_SNAP_OFF != A_STRENGTH_50 && A_SNAP_OFF != A_CUT);
+    app.quant.division = 16;
 
     /* with Snap on, Shift held during the drag frees it; without, it snaps */
     app_action(&app, A_SNAP_DIV0 + 4);                                              /* 1/16 */
@@ -12190,6 +12286,7 @@ int main(int argc, char **argv) {
     if (WANT("noneports")) test_no_input_or_output();
     if (WANT("monitoring")) test_input_monitoring();
     if (WANT("audiorecord")) test_audio_recording();
+    if (WANT("exportaudio")) test_export_audio();
     if (WANT("duck")) test_track_duck();
     if (WANT("folders")) test_folders_ui();
     if (WANT("gap")) test_play_from_gap();

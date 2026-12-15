@@ -25,7 +25,7 @@
 
 enum {
     A_NONE = 0,
-    A_NEW, A_OPEN, A_SAVE, A_SAVE_AS, A_EXPORT0, A_EXPORT_MIDI, A_MERGE, A_REVERT, A_QUIT,
+    A_NEW, A_OPEN, A_SAVE, A_SAVE_AS, A_EXPORT0, A_EXPORT_MIDI, A_EXPORT_AUDIO, A_EXPORT_AUDIO_LOCATORS, A_MERGE, A_REVERT, A_QUIT,
     A_UNDO, A_REDO,
     A_KEY_EDIT, A_DRUM_EDIT, A_LIST_EDIT,
     A_MODE_NEW, A_MODE_MERGE, A_MODE_REPLACE,
@@ -37,11 +37,12 @@ enum {
 
 /* Snap and Quantize: a division is A_*_DIV0 + the index into NOTE_DIVISIONS. */
 enum {
-    A_SNAP_DIV0 = 100, A_SNAP_TRIPLET = 107, A_SNAP_DOTTED, A_SNAP_AUTO, A_SNAP_OFF,
+    A_SNAP_DIV0 = 100, A_SNAP_TRIPLET = 107, A_SNAP_DOTTED, A_SNAP_AUTO,
     A_QUANT_DIV0 = 110, A_QUANT_TRIPLET = 117, A_QUANT_DOTTED,
     A_OVER_QUANTIZE = 120, A_NOTE_ON_QUANTIZE, A_ITERATIVE_QUANTIZE, A_DELETE_DOUBLES,
     A_QUANTIZE_LENGTHS, A_FIXED_LENGTH, A_UNDO_QUANTIZE,
     A_STRENGTH_50 = 131, A_STRENGTH_100 = 133, A_EDIT_QUANTIZE,
+    A_SNAP_OFF = 136,                                    /* (it belongs with the Snap items, but 110 was taken by the first Quantize value: the numbers are the menu's identity) */
 };
 
 /* Arrange: tracks, parts and the clipboard. */
@@ -96,7 +97,7 @@ enum { MOD_CMD = 1, MOD_SHIFT = 2, MOD_ALT = 4 };
 
 #define MIDITRAK_VERSION "0.1.0"     /* shown in About; tools/make_app.sh reads it for the bundle */
 #define CUE_POINTS 9
-enum { EXPORT_NONE = 0, EXPORT_FORMAT1, EXPORT_FORMAT0 };
+enum { EXPORT_NONE = 0, EXPORT_FORMAT1, EXPORT_FORMAT0, EXPORT_WAV, EXPORT_WAV_LOCATORS };
 
 typedef struct {
     const char *file;           /* a song (.mtk) or MIDI file to open, or NULL for the demo song */
@@ -199,7 +200,8 @@ typedef struct App {
     int ask;                    /* which question the alert on screen is asking (ASK_*) */
     int then;                   /* what to do once that is settled: new, open or quit (THEN_*) */
     int file_mode;              /* FILE_OPEN or FILE_SAVE, for the dialog on screen */
-    int exporting;              /* the Export dialog on screen is for a MIDI file: EXPORT_FORMAT1 or EXPORT_FORMAT0; a copy, not the document */
+    int told_midi_export;        /* the note that an audio export has no MIDI in it was shown this session */
+    int exporting;              /* the Export dialog on screen is for a MIDI file (EXPORT_FORMAT1 or EXPORT_FORMAT0) or the audio mix (EXPORT_WAV, EXPORT_WAV_LOCATORS); a copy, not the document */
     int merging;                /* the Open dialog on screen is for Merge File: add its tracks, do not replace */
     char open_path[1024];       /* the file waiting to be opened */
     char save_path[1024];       /* the file waiting for permission to be replaced */

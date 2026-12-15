@@ -16,6 +16,7 @@
 #include "core/swing.h"
 #include "core/audiofiles.h"
 #include "core/audioengine.h"
+#include "core/audioexport.h"
 #include "core/drummap.h"
 #include "core/drums.h"
 #include "core/editing.h"
@@ -93,7 +94,7 @@ static void set_title(App *app, const char *path) {
     snprintf(app->title, sizeof app->title, "%s", slash ? slash + 1 : path);
 }
 
-#define FILE_FIXED 10        /* the File menu up to and including the rule after Revert; see sync_recent_menu */
+#define FILE_FIXED 12        /* the File menu up to and including the rule after Revert; see sync_recent_menu */
 
 /* The File menu's recent files, from the preferences (newest first), with Quit at the end. Rebuilt rather
  * than fixed slots, so the menu never shows empty rows. */
@@ -441,6 +442,8 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(file, "Save As...", "Shift Cmd S", A_SAVE_AS);
     menu_add(file, "Export MIDI File...", "", A_EXPORT_MIDI);
     menu_add(file, "Export MIDI File (One Track)...", "", A_EXPORT0);
+    menu_add(file, "Export Audio Mix...", "", A_EXPORT_AUDIO);
+    menu_add(file, "Export Audio Mix Between Locators...", "", A_EXPORT_AUDIO_LOCATORS);
     menu_add(file, "Import MIDI File...", "", A_MERGE);
     menu_add(file, "Import Audio...", "", A_IMPORT_AUDIO);
     menu_add(file, "Revert", "", A_REVERT);
@@ -683,6 +686,7 @@ static void typing_release_all(App *app);
 static void audio_drop(App *app);
 static void audio_refresh(App *app);
 static void audio_sync(App *app);
+static int song_has_audio_regions(const Song *s);
 static void audio_record_finish(App *app);
 static void end_edit(App *app, int changed);
 
@@ -1053,6 +1057,8 @@ static void sync_menus(App *app) {
     menubar_set_disabled(mb, A_TRACK_OUTPUT, tracks == 0 || app->recording);
     menubar_set_disabled(mb, A_TRACK_SWING, tracks == 0 || app->recording);
     menubar_set_disabled(mb, A_IMPORT_AUDIO, app->recording);
+    menubar_set_disabled(mb, A_EXPORT_AUDIO, app->recording || !song_has_audio_regions(&app->song));
+    menubar_set_disabled(mb, A_EXPORT_AUDIO_LOCATORS, app->recording || !song_has_audio_regions(&app->song) || app->right_loc <= app->left_loc);
     menubar_set_disabled(mb, A_COMMIT_SWING, tracks == 0 || app->recording || app->arrange.selected < 0 || app->arrange.selected >= tracks || !swing_active(&app->song.tracks[app->arrange.selected]));
     menubar_set_disabled(mb, A_TRACK_DELAY, tracks == 0 || app->recording);
     menubar_set_disabled(mb, A_TRACK_DUCK, tracks == 0 || app->recording || (app->arrange.selected >= 0 && app->arrange.selected < tracks && app->song.tracks[app->arrange.selected].folder));
@@ -1253,6 +1259,11 @@ void app_set_audio_engine(App *app, AudioEngine *engine) {
 }
 void app_set_audio_latency(App *app, int round_trip_frames) { app->audio_rt_frames = round_trip_frames < 0 ? 0 : round_trip_frames; }
 void app_set_audio_inputs(App *app, int channels) { app->audio_inputs = channels < 0 ? 0 : channels; }
+
+static int song_has_audio_regions(const Song *s) {                   /* an audio region exists (a track alone makes no sound) */
+    for (int t = 0; t < s->ntracks; t++) if (s->tracks[t].audio) for (int j = 0; j < s->tracks[t].nparts; j++) if (s->tracks[t].parts[j].file[0]) return 1;
+    return 0;
+}
 
 static int song_has_audio(const Song *s) {
     for (int t = 0; t < s->ntracks; t++) if (s->tracks[t].audio) return 1;
@@ -3628,8 +3639,30 @@ static void request(App *app, int then, const char *path) {
 
 /* A copy as a MIDI file (format 1, or format 0 in one track). Loops are written as the notes they play and a part's
  * mute is dropped, which a MIDI file cannot hold. The document, its name and whether it is "changed" are untouched. */
+/* The audio tracks as one stereo WAV: the whole song, or between the locators. Rendered at once with the same mixer as playback, at the audio device's rate (44.1 kHz with none); the MIDI tracks are not in it. */
+static int export_audio(App *app, const char *path, int locators) {
+    int rate = app->engine ? audio_engine_rate(app->engine) : 44100;
+    const char *err = NULL;
+    AudioExportResult r;
+    if (!audio_export(&app->song, app->audio, rate, locators ? app->left_loc : 0, locators ? app->right_loc : 0, path, &r, &err, NULL, NULL)) { notice(app, "export", path, err); return 0; }
+    char message[300] = "";
+    if (r.clipped > 0) snprintf(message, sizeof message, "The mix is louder than full scale in places (up to %.1f dB over), and was cut off there in the file. Lower the faders and export again.", 20.0 * log10(r.peak));
+    else if (!app->told_midi_export) {
+        for (int t = 0; t < app->song.ntracks && !message[0]; t++)
+            if (!app->song.tracks[t].audio) for (int j = 0; j < app->song.tracks[t].nparts; j++) if (app->song.tracks[t].parts[j].nnotes) { snprintf(message, sizeof message, "The file has the audio tracks only: the MIDI tracks are played by your instruments, so they are not in it."); break; }
+        if (message[0]) app->told_midi_export = 1;
+    }
+    if (message[0]) tell(app, message);
+    return 1;
+}
+
 static int export_to(App *app, const char *path) {
     const char *err = NULL;
+    if (app->exporting == EXPORT_WAV || app->exporting == EXPORT_WAV_LOCATORS) {
+        int locators = app->exporting == EXPORT_WAV_LOCATORS;
+        app->exporting = EXPORT_NONE;
+        return export_audio(app, path, locators);
+    }
     int format0 = app->exporting == EXPORT_FORMAT0;
     app->exporting = EXPORT_NONE;
     int ok = format0 ? smf_save_format0(&app->song, path, &err) : smf_save(&app->song, path, &err);
@@ -3641,8 +3674,9 @@ static void show_export(App *app, int kind) {
     char dir[1024], name[300];
     default_dir(app, dir, sizeof dir);
     stem_of(app, name, sizeof name - 16);
-    strcat(name, kind == EXPORT_FORMAT0 ? " (format 0).mid" : ".mid");
-    show_file_dialog(app, FILE_EXPORT, dir, name);
+    int wav = kind == EXPORT_WAV || kind == EXPORT_WAV_LOCATORS;
+    strcat(name, wav ? (kind == EXPORT_WAV_LOCATORS ? " (locators).wav" : ".wav") : kind == EXPORT_FORMAT0 ? " (format 0).mid" : ".mid");
+    show_file_dialog(app, wav ? FILE_EXPORT_WAV : FILE_EXPORT, dir, name);
     app->exporting = kind;                                    /* after show_file_dialog: it does not reset it */
 }
 
@@ -3743,7 +3777,7 @@ static void answered(App *app, int kind, int button) {
             char dir[1024];
             dir_of(app->save_path, dir, sizeof dir);
             if (!app->exporting && in_project(app->save_path)) dir_of(dir, dir, sizeof dir);                      /* (the dialog was in the folder the project would be made in) */
-            show_file_dialog(app, app->exporting ? FILE_EXPORT : FILE_SAVE, dir, base_name(app->save_path));
+            show_file_dialog(app, app->exporting == EXPORT_WAV || app->exporting == EXPORT_WAV_LOCATORS ? FILE_EXPORT_WAV : app->exporting ? FILE_EXPORT : FILE_SAVE, dir, base_name(app->save_path));
         }
         break;
     default: break;
@@ -3918,6 +3952,8 @@ void app_action(App *app, int action) {
         break;
     case A_EXPORT0: show_export(app, EXPORT_FORMAT0); break;
     case A_EXPORT_MIDI: show_export(app, EXPORT_FORMAT1); break;
+    case A_EXPORT_AUDIO: if (!app->recording && song_has_audio_regions(&app->song)) show_export(app, EXPORT_WAV); break;
+    case A_EXPORT_AUDIO_LOCATORS: if (!app->recording && song_has_audio_regions(&app->song) && app->right_loc > app->left_loc) show_export(app, EXPORT_WAV_LOCATORS); break;
     case A_KEY_EDIT: { int t, p; selected_part(app, &t, &p); app_open_key_edit(app, t, p); break; }
     case A_DRUM_EDIT: { int t, p; selected_part(app, &t, &p); app_open_drum_edit(app, t, p); break; }
     case A_LIST_EDIT: app_open_list_edit(app); break;

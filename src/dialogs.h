@@ -88,7 +88,7 @@ Rect   alert_button_rect(const Panel *p, int index);   /* on the screen, as it i
 /* -- File dialog -------------------------------------------------------------- */
 
 /* Open lists songs (.mtk) and MIDI files; Save As lists songs and adds .mtk; Export lists MIDI files and adds .mid. */
-enum { FILE_OPEN = 0, FILE_SAVE, FILE_EXPORT, FILE_AUDIO };        /* FILE_AUDIO: choose a WAV file to bring into the song (it opens like FILE_OPEN) */
+enum { FILE_OPEN = 0, FILE_SAVE, FILE_EXPORT, FILE_AUDIO, FILE_EXPORT_WAV };        /* FILE_AUDIO: choose a WAV file to bring into the song (it opens like FILE_OPEN); FILE_EXPORT_WAV: name a WAV file for the mix (it saves like FILE_EXPORT) */
 
 /* Lists folders and the files the mode calls for in `dir` (falls back to "/" if unreadable).
  * `name` is the suggested file name when saving. */
