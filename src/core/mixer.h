@@ -27,6 +27,7 @@ typedef struct {
     float gain;              /* linear, the track's volume */
     float pan;               /* -1 left .. +1 right */
     int mute;
+    int mono;                /* a mono track: a stereo file is mixed down to one channel (the two halved and added) and panned as a mono source is */
 } MixTrack;
 
 /* The 2x2 matrix a source goes through to the two outputs: out_l = ll * s0 + lr * s1, out_r = rl * s0 + rr * s1, with s0 and s1 the source's channels

@@ -9,6 +9,8 @@
  *                                           windows opened first (editors, file dialogs, the unsaved-changes alert)
  *   miditrak --bench                       time drawing, presenting and live-resize steps */
 #include <stdio.h>
+#include <unistd.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -21,6 +23,7 @@
 #include "cursorart.h"
 #include "core/arrangement.h"
 #include "core/audiodev.h"
+#include "core/wav.h"
 #include "core/scheduler.h"
 #include "editors.h"
 #include "screen.h"
@@ -119,6 +122,23 @@ static int shot(const char *file, const char *path, int w, int h, int menu, unsi
     if (editors & 256) app_action(&app, A_METRONOME_DIALOG);
     if (editors & 1024) app_action(&app, A_PREFS);
     if (editors & 2147483648u) { app_action(&app, A_SIG_ADD); app_draw(&app, &fb); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_SPACE, 0); }    /* sig: the Time Signature dialog with the Note Value list open */
+    if (editors & 17179869184ull) {                                                        /* audio: a track with a synthesised four-second WAV (a drum-like decaying burst each half second), to see the waveform */
+        char wav[1024];
+        snprintf(wav, sizeof wav, "%s/miditrak-shot-%d.wav", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp", (int)getpid());
+        WavWriter *w = wavw_open(wav, 1, 44100, NULL);
+        if (w) {
+            float buf[4410];
+            for (int blk = 0; blk < 40; blk++) {
+                for (int i = 0; i < 4410; i++) { int n = blk * 4410 + i, in_beat = n % 22050; buf[i] = (float)(0.9 * exp(-in_beat / 5000.0) * sin(in_beat * (0.05 + 0.01 * ((n / 22050) % 4)))); }
+                wavw_write(w, buf, 4410);
+            }
+            wavw_close(w);
+            app_drop_file(&app, wav, 0, 0);
+            app_draw(&app, &fb);
+            remove(wav);
+        }
+    }
+    if (editors & 34359738368ull) { app_draw(&app, &fb); app_drop_hover(&app, 1, app.arrange.content.x + 189 + 200, app.arrange.content.y + 15 + 16 + 4 * app.arrange.row_h + 6); app_draw(&app, &fb); }    /* dropline: a file being dragged over the window, above the fifth track (with audio, which is one) */
     if (editors & 8589934592ull) app.player.playhead = app.song.ppqn * 9;                    /* playhead: the song position off the left edge, to see the playhead's handle */
     if (editors & 4294967296ull) { app_set_audio(&app, shot_audio_count, shot_audio_name, shot_audio_configure, NULL); app_action(&app, A_PREFS); app_draw(&app, &fb); for (int i = 0; i < 7; i++) app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_SPACE, 0); }    /* prefsbuffer: Preferences with the buffer size list open */
     if (editors & 1073741824) { app_action(&app, A_TRACK_DUCK); app_draw(&app, &fb); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_SPACE, 0); }    /* duckshape: the Track Duck dialog with the Shape list open */
@@ -247,6 +267,8 @@ int main(int argc, char **argv) {
                 else if (strcmp(argv[j], "sig") == 0) editors |= 2147483648u;
                 else if (strcmp(argv[j], "prefsbuffer") == 0) editors |= 4294967296ull;
                 else if (strcmp(argv[j], "playhead") == 0) editors |= 8589934592ull;
+                else if (strcmp(argv[j], "audio") == 0) editors |= 17179869184ull;
+                else if (strcmp(argv[j], "dropline") == 0) editors |= 34359738368ull;
                 else if (strcmp(argv[j], "master") == 0) editors |= 2048;
                 else if (strcmp(argv[j], "punch") == 0) editors |= 4096;
                 else if (strcmp(argv[j], "inspector") == 0) editors |= 8192;
@@ -338,6 +360,7 @@ int main(int argc, char **argv) {
          * scroll at an edge, so wake fairly often; otherwise twice a second keeps the clock honest. */
         int wait = app_animating(&app) ? 16 : (app_waiting_for_tip(&app) || app.mouse_down) ? 60 : 500;
         if ((app.midi || app.midi_in) && wait > 40) wait = 40;       /* so the MIDI lamps come on when a message does */
+        if (!SDL_GetKeyboardFocus() && wait > 40) wait = 40;         /* while another program is in front, look for a file being dragged in */
         if (!SDL_WaitEventTimeout(&e, wait)) dirty = clock_now() - last_draw >= 0.5;
         else do {
             dirty = 1;
@@ -357,6 +380,7 @@ int main(int argc, char **argv) {
                 app_key_up(&app, e.key.keysym.sym);
                 break;
             case SDL_MOUSEMOTION:
+                app_set_mods(&app, modifier_bits(SDL_GetModState()));      /* (Shift held while dragging: no snapping) */
                 screen_to_logical(&screen, e.motion.x, e.motion.y, &lx, &ly);
                 app_mouse_move(&app, lx, ly);
                 break;
@@ -379,7 +403,13 @@ int main(int argc, char **argv) {
                 }
                 break;
             case SDL_DROPFILE:
-                app_open_file(&app, e.drop.file);
+                {
+                    int gx, gy, wx, wy, dx, dy;                                      /* where the pointer is over the window (SDL does not say where a drop was) */
+                    SDL_GetGlobalMouseState(&gx, &gy);
+                    SDL_GetWindowPosition(screen.win, &wx, &wy);
+                    screen_to_logical(&screen, gx - wx, gy - wy, &dx, &dy);
+                    app_drop_file(&app, e.drop.file, dx, dy);
+                }
                 SDL_free(e.drop.file);
                 break;
             case SDL_MOUSEBUTTONUP:
@@ -392,6 +422,17 @@ int main(int argc, char **argv) {
             }
         } while (SDL_PollEvent(&e));
 
+        {                                                            /* a file dragged in from outside: SDL says nothing until it is dropped, so the pointer is watched instead */
+            int over = 0, hx = 0, hy = 0;
+            if (!SDL_GetKeyboardFocus()) {
+                int gx, gy, wx, wy, ww, wh;
+                Uint32 buttons = SDL_GetGlobalMouseState(&gx, &gy);
+                SDL_GetWindowPosition(screen.win, &wx, &wy);
+                SDL_GetWindowSize(screen.win, &ww, &wh);
+                if ((buttons & SDL_BUTTON_LMASK) && gx >= wx && gx < wx + ww && gy >= wy && gy < wy + wh) { over = 1; screen_to_logical(&screen, gx - wx, gy - wy, &hx, &hy); }
+            }
+            if (app_drop_hover(&app, over, hx, hy)) dirty = 1;
+        }
         int cursor = app_cursor(&app);
         if (cursor != cursor_shown) { SDL_SetCursor(cursors[cursor]); cursor_shown = cursor; }
 

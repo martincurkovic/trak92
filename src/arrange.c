@@ -1,4 +1,7 @@
 #include "arrange.h"
+#include "core/audiofiles.h"
+#include "core/audioplan.h"
+#include <limits.h>
 
 #include "chrome.h"
 #include "core/bars.h"
@@ -108,6 +111,8 @@ static int tick_of(const Arrange *a, int lx) {
     return t < 0 ? 0 : (int)t;
 }
 static int snap_to(int tick, int grid) { return grid > 0 ? (tick + grid / 2) / grid * grid : tick; }
+/* What a drag snaps to: nothing (a tick) while Snap is Off or Shift is held, else the Snap setting's grid. */
+static int snap_of(const Arrange *a, const Song *song) { return a->snap_off || a->snap_shift ? 1 : a->snap_ticks > 0 ? a->snap_ticks : song->ppqn / 4; }
 
 static const int ROW_HEIGHTS[] = {16, 24, 32, 48, 64};
 #define NROW_HEIGHTS ((int)(sizeof ROW_HEIGHTS / sizeof *ROW_HEIGHTS))
@@ -631,6 +636,39 @@ static void draw_part_notes(Pen *p, const Arrange *a, const Part *part, Rect blo
     }
 }
 
+/* An audio region's waveform: for each pixel column, the lowest and highest sample of the file under it (the channels merged), as a line about the middle of the
+ * block; a thin line even where it is silent, so the region's extent is clear. Time goes through the tempo map, so a region drawn across a tempo change is true;
+ * a looped region draws its pattern again for each repeat. Returns 1 if there was a file to draw. */
+static int draw_part_wave(Pen *p, const Arrange *a, const Song *song, AudioFiles *files, const Part *part, Rect block, int view_w, uint32_t ink) {
+    if (!files || !part->file[0]) return 0;
+    const Wav *w = af_get(files, part->file);
+    const Peaks *pk = af_peaks(files, part->file);
+    if (!w || !pk) return 0;
+    int x_lo = imax(block.x + 2, NAME_W + 1), x_hi = imin(rect_right(block) - 2, view_w - 1);
+    int tall = block.h >= NOTES_MIN_BLOCK_H;                          /* a tall block keeps its top line for the name; a short one is all waveform, with the name on a tab */
+    int area_top = tall ? block.y + 11 : block.y + 2, area_h = tall ? block.h - 11 - 3 : block.h - 4;
+    int mid = area_top + area_h / 2, half = imax(1, (area_h - 1) / 2);
+    double rate = (double)wav_rate(w), start_s = song_seconds_at(song, part->start);
+    double off = (double)part->file_offset_us / 1e6;
+    double loop_s = part_is_looped(part) ? song_seconds_at(song, part->start + part->loop_len) - start_s : 0;
+    double end_s = song_seconds_at(song, part_end(part)) - start_s;
+    for (int x = x_lo; x <= x_hi; x++) {
+        double s0 = song_seconds_at(song, a->scroll_tick + (x - NAME_W) / PX_PER_TICK) - start_s;
+        double s1 = song_seconds_at(song, a->scroll_tick + (x + 1 - NAME_W) / PX_PER_TICK) - start_s;
+        if (s1 <= 0 || s0 >= end_s) continue;
+        if (s0 < 0) s0 = 0;
+        if (s1 > end_s) s1 = end_s;
+        double span = s1 - s0;
+        if (loop_s > 0) { s0 = fmod(s0, loop_s); s1 = s0 + span; }
+        float mn = 0, mx = 0;
+        peaks_columns(pk, w, (int64_t)llround((off + s0) * rate), span * rate > 1 ? span * rate : 1, 1, &mn, &mx);
+        int top = mid - (int)lroundf(mx * (float)half), bottom = mid - (int)lroundf(mn * (float)half);
+        if (bottom < top) bottom = top;
+        p_vline(p, x, top, bottom - top + 1, ink);
+    }
+    return 1;
+}
+
 /* -- the tempo lane ---------------------------------------------------------------------------------------------------------- */
 
 /* The tempo range the lane spans: 60 to 200 unless the song goes outside that, in steps of ten, never past what a tempo can be. */
@@ -818,6 +856,123 @@ static void pane_box(Pen *p, Rect r, const char *text, int field_id, Arrange *a,
     a->pane_field[field_id] = rect_make(p->ox + r.x, p->oy + r.y, r.w, r.h);
 }
 
+/* -- the audio track's pane: a pan knob above a volume fader ------------------------------------------------------------------ */
+
+#define VOL_MIN -600                  /* tenths of a dB; the bottom of the fader is "off" */
+#define VOL_MAX 60
+#define KNOB_R 13
+#define THUMB_W 17
+#define THUMB_H 7
+
+static int fader_y(int top, int bottom, int tenths) {              /* the centre of the thumb, for a volume */
+    if (tenths < VOL_MIN) tenths = VOL_MIN;
+    if (tenths > VOL_MAX) tenths = VOL_MAX;
+    return top + (int)lround((double)(VOL_MAX - tenths) / (VOL_MAX - VOL_MIN) * (bottom - top));
+}
+static int fader_value(int top, int bottom, int y) {               /* and the volume for a thumb centre */
+    if (bottom <= top) return 0;
+    double f = (double)(y - top) / (bottom - top);
+    int v = VOL_MAX - (int)lround(f * (VOL_MAX - VOL_MIN));
+    return v < VOL_MIN ? VOL_MIN : v > VOL_MAX ? VOL_MAX : v;
+}
+
+static void volume_text(int tenths, char *out, size_t size) {
+    if (tenths <= VOL_MIN) snprintf(out, size, "-inf dB");
+    else snprintf(out, size, "%+.1f dB", tenths / 10.0);
+}
+
+static void pan_text(int pan, char *out, size_t size) {
+    if (pan == 0) snprintf(out, size, "C");
+    else snprintf(out, size, "%c%d", pan < 0 ? 'L' : 'R', pan < 0 ? -pan : pan);
+}
+
+/* A circle outline of radius r (midpoint algorithm) filled white inside. */
+static void knob_disc(Pen *p, int cx, int cy, int r) {
+    for (int dy = -r; dy <= r; dy++) {
+        int dx = (int)lround(sqrt((double)(r * r - dy * dy)));
+        p_hline(p, cx - dx, cy + dy, 2 * dx + 1, WHITE);
+    }
+    int x = r, y = 0, err = 1 - r;
+    while (x >= y) {
+        static const int sx[8] = {1, 1, -1, -1, 1, 1, -1, -1}, sy[8] = {1, -1, 1, -1, 1, -1, 1, -1};
+        for (int k = 0; k < 8; k++) {
+            int ox = k < 4 ? x : y, oy = k < 4 ? y : x;
+            pen_pixel(p, cx + sx[k] * ox, cy + sy[k] * oy, BLACK);
+        }
+        y++;
+        if (err < 0) err += 2 * y + 1;
+        else { x--; err += 2 * (y - x) + 1; }
+    }
+}
+
+static void draw_audio_pane(Arrange *a, Pen *p, Rect r, const Track *t, int x, int y, int fw) {
+    int lw = text_width("Delay", 1) + 8, bx = x + lw;
+    p_text(p, x, y + 3, "In", BLACK, 1);                                         /* where it records from and plays to: the default, or nowhere (the device's channels come with recording) */
+    pane_box(p, rect_make(bx, y, fw - lw, 17), strcmp(t->input, PORT_NONE) == 0 ? "None" : "Default", PANE_INPUT, a, 1);
+    pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_INPUT));
+    y += 17 + 5;
+    p_text(p, x, y + 3, "Out", BLACK, 1);
+    pane_box(p, rect_make(bx, y, fw - lw, 17), strcmp(t->port, PORT_NONE) == 0 ? "None" : "Default", PANE_OUTPUT, a, 1);
+    pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_OUTPUT));
+    y += 17 + 5;
+    p_text(p, x, y + 3, "Type", BLACK, 1);
+    pane_box(p, rect_make(bx, y, fw - lw, 17), "Audio", PANE_TYPE, a, 1);
+    pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_TYPE));
+    y += 17 + 5;
+    p_text(p, x, y + 3, "Chan", BLACK, 1);
+    pane_box(p, rect_make(bx, y, fw - lw, 17), t->audio_mono ? "Mono" : "Stereo", PANE_MONO, a, 0);
+    pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_MONO));
+    y += 17 + 8;
+
+    /* The knob and the fader hang from the bottom of the pane, the volume's reading at the very bottom; the fader takes what room there is between them and the rows above (36-120 px). */
+    char text[32];
+    int cx = r.w / 2;
+    int read_y = r.h - 17;                                                       /* the volume's reading */
+    int knob_block = 2 * KNOB_R + 5 + 5 + 14;                                    /* the knob, its reading, and a gap */
+    int track_h = read_y - 3 - (y + knob_block + 4);
+    track_h = track_h < 36 ? 36 : track_h > 120 ? 120 : track_h;
+    int lane_y = read_y - 3 - track_h;                                           /* the top of the fader's lane */
+    int cy = lane_y - 14 - KNOB_R - 5;                                           /* the knob's centre */
+    knob_disc(p, cx, cy, KNOB_R);
+    double angle = (double)t->pan / 100.0 * (135.0 * M_PI / 180.0);              /* a pointer from the middle, 135 degrees either way from straight up */
+    int len = KNOB_R - 3;
+    for (int k = 0; k <= len; k++) {
+        pen_pixel(p, cx + (int)lround(sin(angle) * k), cy - (int)lround(cos(angle) * k), BLACK);
+        pen_pixel(p, cx + (int)lround(sin(angle) * k) + 1, cy - (int)lround(cos(angle) * k), BLACK);
+    }
+    for (int k = -1; k <= 1; k++) {                                              /* the stops and the centre, outside the circle */
+        double ta = k * 135.0 * M_PI / 180.0;
+        pen_pixel(p, cx + (int)lround(sin(ta) * (KNOB_R + 3)), cy - (int)lround(cos(ta) * (KNOB_R + 3)), BLACK);
+    }
+    Rect knob = rect_make(cx - KNOB_R - 2, cy - KNOB_R - 2, 2 * KNOB_R + 5, 2 * KNOB_R + 5);
+    a->pane_field[PANE_PAN] = rect_make(p->ox + knob.x, p->oy + knob.y, knob.w, knob.h);
+    pen_tip(p, knob, tip_text(TIP_PANE_PAN));
+    y = cy + KNOB_R + 5;
+    pan_text(t->pan, text, sizeof text);
+    p_text(p, cx - text_width(text, 1) / 2, y, text, BLACK, 1);
+    y = lane_y;
+    int top = y + THUMB_H / 2 + 1, bottom = y + track_h - THUMB_H / 2 - 1;
+    p_vline(p, cx, top, bottom - top + 1, BLACK);                                /* the groove */
+    p_vline(p, cx + 1, top, bottom - top + 1, BLACK);
+    for (int tick = -600; tick <= 60; tick += 60) {                              /* dB marks every 6 dB, a longer one at 0 */
+        int ty = fader_y(top, bottom, tick);
+        p_hline(p, cx - (tick == 0 ? 14 : 9), ty, tick == 0 ? 7 : 4, BLACK);
+    }
+    int ty = fader_y(top, bottom, t->volume);
+    Rect thumb = rect_make(cx - THUMB_W / 2 + 1, ty - THUMB_H / 2, THUMB_W, THUMB_H);
+    p_fillr(p, thumb, WHITE);
+    p_frame(p, thumb, BLACK);
+    p_hline(p, thumb.x + 2, ty, THUMB_W - 4, BLACK);
+    Rect lane = rect_make(cx - THUMB_W / 2 - 14, y, THUMB_W + 28, track_h);
+    a->pane_field[PANE_VOLUME] = rect_make(p->ox + lane.x, p->oy + lane.y, lane.w, lane.h);
+    a->fader_top = p->oy + top;                                                   /* (in the same coordinates as the field) */
+    a->fader_bottom = p->oy + bottom;
+    pen_tip(p, lane, tip_text(TIP_PANE_VOLUME));
+    y = read_y;
+    volume_text(t->volume, text, sizeof text);
+    p_text(p, cx - text_width(text, 1) / 2, y, text, BLACK, 1);
+}
+
 /* The Track Info pane for the selected track: its name, where it records from and plays to, its channel, swing and delay. */
 static void draw_pane(Arrange *a, const ArrangeView *v, Fb *fb, Rect r, int collapsed) {
     Pen pen = {fb, r.x, r.y, v->tips}, *p = &pen;
@@ -848,14 +1003,15 @@ static void draw_pane(Arrange *a, const ArrangeView *v, Fb *fb, Rect r, int coll
         return;
     }
     y += 17 + 8;
+    if (t->audio) { draw_audio_pane(a, p, r, t, x, y, fw); return; }
     p_text(p, x, y, "Input", BLACK, 1);
     y += 12;
-    pane_box(p, rect_make(x, y, fw, 17), t->input[0] ? t->input : "Default input", PANE_INPUT, a, 1);
+    pane_box(p, rect_make(x, y, fw, 17), strcmp(t->input, PORT_NONE) == 0 ? "None" : t->input[0] ? t->input : "Default input", PANE_INPUT, a, 1);
     pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_INPUT));
     y += 17 + 7;
     p_text(p, x, y, "Output", BLACK, 1);
     y += 12;
-    pane_box(p, rect_make(x, y, fw, 17), t->port[0] ? t->port : "Default output", PANE_OUTPUT, a, 1);
+    pane_box(p, rect_make(x, y, fw, 17), strcmp(t->port, PORT_NONE) == 0 ? "None" : t->port[0] ? t->port : "Default output", PANE_OUTPUT, a, 1);
     pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_OUTPUT));
     y += 17 + 9;
     int lw = text_width("Delay", 1) + 8, bx = x + lw;                          /* the small ones: a label, and a box beside it */
@@ -913,8 +1069,10 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
     a->loc_left = v->left;
     a->loc_right = v->right;
     a->playhead_tick = v->playhead;
+    a->audio = v->audio;
     a->view_ticks = imax(1, (int)((view_w - NAME_W) / PX_PER_TICK));
     a->snap_ticks = v->snap_ticks;
+    a->snap_off = v->snap_off;
     if (a->selected >= song->ntracks) a->selected = song->ntracks ? song->ntracks - 1 : 0;
     /* Follow the song: while it plays, keep the playhead in view. */
     if (v->playing && a->drag != DRAG_HTHUMB && (v->playhead < a->scroll_tick || v->playhead >= a->scroll_tick + a->view_ticks))
@@ -1077,7 +1235,8 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
             if (!tr->port[0] && !swing_active(tr) && !tr->latency_ms) continue;
             char tip[TIP_TEXT], more[80] = "";
             size_t at = 0;
-            if (tr->port[0]) at += (size_t)snprintf(more + at, sizeof more - at, "Plays to %.40s", tr->port);
+            if (strcmp(tr->port, PORT_NONE) == 0) at += (size_t)snprintf(more + at, sizeof more - at, "No output");
+            else if (tr->port[0]) at += (size_t)snprintf(more + at, sizeof more - at, "Plays to %.40s", tr->port);
             if (swing_active(tr)) at += (size_t)snprintf(more + at, sizeof more - at, "%sSwing %s %d%%", at ? "; " : "", swing_grid_name(tr->swing_grid), tr->swing);
             if (tr->latency_ms) snprintf(more + at, sizeof more - at, "%sDelay %d ms", at ? "; " : "", tr->latency_ms);
             snprintf(tip, sizeof tip, "%.30s\n%s", tr->name, more);
@@ -1162,7 +1321,7 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         if (t->folder) disclosure(p, COL_NAME + indent, y + (rh - 9) / 2, !t->collapsed, ink);
         int taller = t->port[0] && rh >= 24;                                 /* a track with an output of its own names it under its name, when there is room */
         p_text(p, nx, taller ? y + 3 : y + (rh - 8) / 2, label, ink, 1);
-        if (taller) pen_text_small(p, nx + 2, y + rh - 11, t->port, ink);
+        if (taller) pen_text_small(p, nx + 2, y + rh - 11, strcmp(t->port, PORT_NONE) == 0 ? "No output" : t->port, ink);
         fb_set_clip(fb, c);
         if (!t->folder) {
             channel_label(t, chn, sizeof chn);
@@ -1197,6 +1356,7 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
                 if (rx < block.x + 1) rx = block.x + 1;
                 if (rect_right(block) - 1 > rx) p_fill(p, rx, block.y + 1, rect_right(block) - 1 - rx, block.h - 2, FACE);
             }
+            int waved = part->file[0] && draw_part_wave(p, a, song, v->audio, part, block, view_w, ink);
             draw_part_notes(p, a, part, block, view_w, ink);
             if (silent) {                                                 /* muted, or not soloed while another is */
                 Rect in = rect_inflate(block, -1, -1);
@@ -1209,8 +1369,9 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
             p_vline(p, rect_right(block), block.y + 1, block.h, BLACK);                          /* a one-pixel shadow, right and below: */
             p_hline(p, block.x + 1, rect_bottom(block), block.w, BLACK);                          /* the part stands out from the grid */
             fb_set_clip(fb, rect_clip(parts_area, rect_make(p->ox + block.x + 2, p->oy + block.y + 2, block.w - 4, block.h - 4)));   /* a long name stops at the part's frame */
-            if (selected && silent) p_fill(p, block.x + 3, block.y + 2, text_width_small(part->name) + 3, 8, WHITE);
-            pen_text_small(p, block.x + 4, block.y + 2, part->name, ink);    /* the small face: a part is only 14 px tall */
+            int tabbed = (selected && silent) || (waved && block.h < NOTES_MIN_BLOCK_H);                /* (a name over a waveform, on a short block, is on a white tab) */
+            if (tabbed) p_fill(p, block.x + 3, block.y + 2, imin(text_width_small(part->name) + 3, 60), 8, WHITE);
+            pen_text_small(p, block.x + 4, block.y + 2, part->name, waved && !(selected && silent) && block.h < NOTES_MIN_BLOCK_H ? BLACK : ink);    /* the small face: a part is only 14 px tall */
             fb_set_clip(fb, parts_area);
             if (part_is_looped(part) && part->loop_len * PX_PER_TICK >= 4) {      /* where the pattern starts over */
                 int k = a->scroll_tick > part->start ? (a->scroll_tick - part->start) / part->loop_len : 1;
@@ -1315,6 +1476,23 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
 
     if (l.lane.h > 0) { fb_set_clip(fb, c); draw_tempo_lane(a, v, p, &l, view_w); fb_set_clip(fb, c); draw_sig_lane(a, v, p, &l, view_w); fb_set_clip(fb, c); }
 
+    /* A file on its way in from outside: a dotted line where it would start, and the audio track it would go on framed (none framed: it would be a new track). */
+    if (v->drop_tick >= 0) {
+        int dx = x_of(a, v->drop_tick);
+        if (dx >= NAME_W && dx < view_w) {
+            int top = l.header.y + 1, bottom = rect_bottom(l.rows);
+            for (int y = top; y < bottom; y += 2) { p_hline(p, dx, y, 2, BLACK); }
+            fb_triangle_v(fb, p->ox + dx - 3, p->oy + top, 8, 4, 1, BLACK);
+        }
+        if (v->drop_track >= 0) {
+            int row = arrange_row_of_track(a, v->drop_track) - a->first_track;
+            if (row >= 0 && row < a->visible_rows) {
+                Rect lane = rect_make(NAME_W + 1, l.rows.y + row * row_h(a), l.rows.w - NAME_W - 1, row_h(a));
+                p_frame(p, lane, BLACK);
+            }
+        }
+    }
+
     /* The playhead. */
     int px = x_of(a, (int)v->playhead);
     if (px >= NAME_W && px < view_w) {                                          /* two pixels wide, with a white pixel either side, so a bar line under it does not hide it */
@@ -1369,7 +1547,7 @@ static int row_at(const Arrange *a, const Layout *l, int ly) {
  * under it. Then the same limits arr_move_parts applies: nothing before tick 0, nothing above the first
  * track, and no further below the last than one new track. */
 static void update_parts_drag(Arrange *a, const Song *song, const Layout *l, int lx, int ly) {
-    int snap = a->snap_ticks > 0 ? a->snap_ticks : song->ppqn / 4;
+    int snap = snap_of(a, song);
     a->drag_dtick = (int)lround((double)(tick_of(a, lx) - a->press_tick) / snap) * snap;
     a->drag_dtrack = row_at(a, l, ly) - a->press_row;                          /* in rows of the list as shown */
     PartRef refs[ARR_MAX_SEL + 1];
@@ -1393,11 +1571,20 @@ static void update_parts_drag(Arrange *a, const Song *song, const Layout *l, int
 static void update_end_drag(Arrange *a, const Song *song, int lx) {
     if (a->selected >= song->ntracks || a->selected_part < 0 || a->selected_part >= song->tracks[a->selected].nparts) return;
     const Part *main = &song->tracks[a->selected].parts[a->selected_part];
-    int snap = a->snap_ticks > 0 ? a->snap_ticks : song->ppqn / 4, end = part_end(main);
+    int snap = snap_of(a, song), end = part_end(main);
     int target = snap_to(end + tick_of(a, lx) - a->press_tick, snap);
     int least = imin(snap, main->length);
     if (a->drag == DRAG_LOOP) least = part_pattern_len(main);                 /* the loop handle stops at the pattern */
     a->drag_dlength = imax(target - end, least - main->length);
+    if (a->drag != DRAG_LOOP) {                                                /* an audio region stops at the end of its file, whatever else is selected with it */
+        PartRef refs[ARR_MAX_SEL + 1];
+        int n = arrange_selection(a, song, refs, ARR_MAX_SEL + 1);
+        for (int i = 0; i < n; i++) {
+            const Part *q = &song->tracks[refs[i].track].parts[refs[i].part];
+            int room = audio_part_max_length(song, a->audio, q);
+            if (room != INT_MAX && a->drag_dlength > room - q->length) a->drag_dlength = imax(room - q->length, least - main->length);
+        }
+    }
     note_reach(a, song);
 }
 
@@ -1406,7 +1593,7 @@ static void update_end_drag(Arrange *a, const Song *song, int lx) {
 static void update_start_drag(Arrange *a, const Song *song, int lx) {
     if (a->selected >= song->ntracks || a->selected_part < 0 || a->selected_part >= song->tracks[a->selected].nparts) return;
     const Part *main = &song->tracks[a->selected].parts[a->selected_part];
-    int snap = a->snap_ticks > 0 ? a->snap_ticks : song->ppqn / 4;
+    int snap = snap_of(a, song);
     int d = snap_to(main->start + tick_of(a, lx) - a->press_tick, snap) - main->start;
     PartRef refs[ARR_MAX_SEL + 1];
     int n = arrange_selection(a, song, refs, ARR_MAX_SEL + 1);
@@ -1414,6 +1601,11 @@ static void update_start_drag(Arrange *a, const Song *song, int lx) {
         const Part *q = &song->tracks[refs[i].track].parts[refs[i].part];
         d = imax(d, -q->start);
         d = imin(d, q->length - imin(snap, q->length));
+        if (q->file[0] && !part_is_looped(q) && q->file_offset_us < INT64_MAX / 2) {                 /* an audio region's start cannot go back past the start of its file */
+            double base = song_seconds_at(song, q->start);
+            long lowest = (long)ceil(song_tick_at(song, base - (double)q->file_offset_us / 1e6) - 1e-9) - q->start;
+            if (d < lowest) d = (int)lowest;
+        }
     }
     a->drag_dlength = d;
 }
@@ -1511,10 +1703,43 @@ static void scroll_bar_press(Arrange *a, const Song *song, const Layout *l, int 
     clamp_scroll(a, song);
 }
 
+/* A press on the pane's knob or fader: a double-click puts the value back (pan centre, volume 0 dB); otherwise it takes hold of it, the fader jumping to the pointer if the press
+ * was not on its thumb. */
+static ArrangeEvent gain_press(Arrange *a, const Song *song, int field, int y) {
+    int t = a->selected;
+    if (t < 0 || t >= song->ntracks || !song->tracks[t].audio) return none_event();
+    int pan = field == PANE_PAN, value = pan ? song->tracks[t].pan : song->tracks[t].volume;
+    double now = clock_now();
+    int again = a->last_gain_field == field + 1 && now - a->last_gain_time < 0.4;
+    a->last_gain_field = field + 1;
+    a->last_gain_time = now;
+    if (again) {
+        a->last_gain_time = 0;
+        return (ArrangeEvent){AR_TRACK_GAIN, t, pan, 0, 1};
+    }
+    a->drag = pan ? DRAG_PAN : DRAG_VOLUME;
+    a->gain_start = a->gain_cur = value;
+    a->gain_press_y = y;
+    a->gain_pushed = 0;
+    a->gain_grab = 0;
+    if (!pan) {
+        int ty = fader_y(a->fader_top, a->fader_bottom, value);
+        if (abs(y - ty) <= THUMB_H / 2 + 1) a->gain_grab = ty - y;
+        else {
+            int v = fader_value(a->fader_top, a->fader_bottom, y);
+            a->gain_cur = v;
+            a->gain_pushed = 1;
+            return (ArrangeEvent){AR_TRACK_GAIN, t, 0, v, 1};
+        }
+    }
+    return none_event();
+}
+
 ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int mods) {
     ArrangeEvent none = none_event();
     for (int i = 0; i < PANE_FIELDS; i++)
         if (a->pane_field[i].w > 0 && rect_contains(a->pane_field[i], x, y)) {
+            if (i == PANE_PAN || i == PANE_VOLUME) return gain_press(a, song, i, y);
             if (i == PANE_TOGGLE) a->pane_collapsed = !a->pane_collapsed;
             return (ArrangeEvent){AR_PANE, i, 0, 0, 0};
         }
@@ -1671,12 +1896,20 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
             if (rect_contains(part_rect(a, &l, &song->tracks[i].parts[j], i), lx, ly)) {
                 double now = clock_now();
                 int again = a->last_click_track == i && a->last_click_part == j && now - a->last_click_time < 0.4;
-                if (mods & ARR_MOD_SHIFT) {                  /* add to / remove from the selection */
+                int shifted = (mods & ARR_MOD_SHIFT) != 0;
+                a->shift_unselect_track = 0;
+                if (shifted) {                               /* add to the selection, and drag it (without snapping: Shift is held); one that was in is taken out when let go, if it was only clicked */
                     demote_primary(a);
-                    if (arrange_is_selected(a, i, j)) sel_remove(a, i, j);
+                    if (arrange_is_selected(a, i, j)) { a->shift_unselect_track = i + 1; a->shift_unselect_part = j; }
                     else sel_add(a, i, j);
                     a->selected = i;
                     a->last_click_track = a->last_click_part = -1;
+                    a->drag = DRAG_PARTS;
+                    a->press_x = x;
+                    a->press_y = y;
+                    a->press_tick = tick_of(a, lx);
+                    a->press_row = row_at(a, &l, ly);
+                    a->drag_dtick = a->drag_dtrack = 0;
                     return none;
                 }
                 if (!arrange_is_selected(a, i, j)) arrange_select_none(a);   /* a plain click on one of several keeps them, to drag */
@@ -1789,10 +2022,23 @@ ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y) {
     case DRAG_MARKER: {
         if (!a->marker_moved && abs(lx - a->press_x) < DRAG_SLOP) return none_event();
         a->marker_moved = 1;
-        int to = imax(0, snap_to(tick_of(a, lx) - a->press_tick, a->snap_ticks > 0 ? a->snap_ticks : song->ppqn / 4));      /* to the Snap setting, as parts do */
+        int to = imax(0, snap_to(tick_of(a, lx) - a->press_tick, snap_of(a, song)));      /* to the Snap setting, as parts do */
         if (to == a->marker_cur) return none_event();
         ArrangeEvent e = {AR_MARKER_MOVE, 0, 0, a->marker_cur, to};
         a->marker_cur = to;
+        return e;
+    }
+    case DRAG_PAN:
+    case DRAG_VOLUME: {
+        int t = a->selected;
+        if (t < 0 || t >= song->ntracks) return none_event();
+        int pan = a->drag == DRAG_PAN;
+        int v = pan ? a->gain_start + (a->gain_press_y - y) * 2 : fader_value(a->fader_top, a->fader_bottom, y + a->gain_grab);
+        if (pan) v = v < -100 ? -100 : v > 100 ? 100 : v;
+        if (v == a->gain_cur) return none_event();
+        a->gain_cur = v;
+        ArrangeEvent e = {AR_TRACK_GAIN, t, pan, v, a->gain_pushed ? 0 : 1};
+        a->gain_pushed = 1;
         return e;
     }
     case DRAG_PLAYHEAD:
@@ -1895,6 +2141,23 @@ ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y) {
     }
 }
 
+int arrange_drop_at(const Arrange *a, const Song *song, int x, int y, int *track, int *tick) {
+    Rect c = a->content;
+    Layout l = layout(a, c.w, c.h);
+    int lx = x - c.x, ly = y - c.y;
+    if (lx < 0 || ly < 0 || lx >= c.w || ly >= c.h) return 0;
+    *track = -1;
+    *tick = -1;
+    if (lx >= NAME_W && lx < l.rows.w) {
+        *tick = imax(0, snap_to(tick_of(a, lx), snap_of(a, song)));
+        if (rect_contains(l.rows, lx, ly)) {
+            int row = a->first_track + (ly - l.rows.y) / row_h(a);
+            if (row >= 0 && row < a->nvis) *track = arrange_track_of_row(a, row);
+        }
+    }
+    return 1;
+}
+
 int arrange_ruler_at(const Arrange *a, const Song *song, int x, int y, int *tick) {
     Rect c = a->content;
     Layout l = layout(a, c.w, c.h);
@@ -1902,12 +2165,14 @@ int arrange_ruler_at(const Arrange *a, const Song *song, int x, int y, int *tick
     if (lx < NAME_W || !rect_contains(l.header, lx, ly)) return 0;
     for (int i = 0; i < a->nmarker_rects; i++)
         if (rect_contains(a->marker_rect[i], lx, ly)) { *tick = a->marker_tick[i]; return 1; }
-    *tick = imax(0, snap_to(tick_of(a, lx), a->snap_ticks > 0 ? a->snap_ticks : song->ppqn / 4));       /* (a marker goes where the Snap setting puts it) */
+    *tick = imax(0, snap_to(tick_of(a, lx), snap_of(a, song)));       /* (a marker goes where the Snap setting puts it) */
     return 1;
 }
 
 ArrangeEvent arrange_mouse_up(Arrange *a, int mods) {
     ArrangeEvent e = none_event();
+    if (a->drag == DRAG_PARTS && !a->drag_moved && a->shift_unselect_track > 0) sel_remove(a, a->shift_unselect_track - 1, a->shift_unselect_part);      /* a Shift-click on a selected part: out of the selection */
+    a->shift_unselect_track = 0;
     if (a->drag == DRAG_MARKER && !a->marker_moved) e = (ArrangeEvent){AR_SEEK, 0, 0, a->marker_cur, 0};       /* a click on a tag goes to it */
     if (a->drag == DRAG_TLANE && a->drag_moved) e = (ArrangeEvent){AR_LANE_SIZE, 0, 0, a->tl_h, 0};
     if (a->drag == DRAG_SIG && a->drag_moved && a->sig_drag_bar != a->sig_drag_from) e = (ArrangeEvent){AR_SIG_MOVE, a->sig_drag_index, 0, a->sig_drag_bar, 0};

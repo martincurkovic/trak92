@@ -393,10 +393,14 @@ Save As from inside a project proposes a place beside it, not inside it). Audio 
 untitled song keeps its audio in a temporary folder that Save As moves into the new project (and that is removed when you quit without saving). An older song saved on its
 own, outside a project folder, opens and saves as before, until it has audio: Save then becomes Save As, to give it a project folder.
 
-**File > Import Audio...** (the selected track must be an audio track: set a track's type in the type column of the track list or in the Track Info pane) lists WAV files
-(16, 24 and 32-bit and float, mono or stereo, any sample rate), copies the chosen one into the project's Audio folder and puts it on the track as a region at the song
-position, as long as the file is in ticks at the tempo there. The first file on a track makes the track mono or stereo to match. It is one undo step. The audio plays with the song, through the audio output chosen in Preferences, started on the same instant as the MIDI (Play, Stop, a start in the middle, Cycle, mute and solo all
-work; a count-in is waited through). Not yet: waveforms drawn in the regions, volume and pan controls, recording, and the metronome beep through the same stream. (Merge File does not
+**File > Import Audio...** lists WAV files (16, 24 and 32-bit and float, mono or stereo, any sample rate), copies the chosen one into the project's Audio folder and puts it on a
+new audio track of its own (named after the file, mono or stereo to match it), as a region at the song position, as long as the file is in ticks at the tempo there. It is one undo
+step. An audio region cannot be dragged out past the end of its file, nor its start back before the file's start (a looped one can repeat for as long as you like). **Drag a WAV from Finder onto the window** to do the same where you let go: dropped on an audio track's row it goes on that track at the time under the pointer (to the Snap
+setting), anywhere else on a new track. While you drag, a dotted line in the timeline shows where it would start and the audio track it would go on is framed (no frame: a new track); SDL cannot say how long the file is until it lands, so the outline of the clip itself comes only when you let go. (A dropped song or MIDI file opens as before.) Regions draw their waveform (the quietest to the loudest sample under each pixel column); on a
+short row it is the whole block with the name on a tab, and with View > Taller Tracks the name has its own line above it. The audio plays with the song, through the audio output chosen in Preferences, started on the same instant as the MIDI (Play, Stop, a start in the middle, Cycle, mute and solo all
+work; a count-in is waited through). The Track Info pane of an audio track shows its Type, **Chan** (Mono or Stereo: click to change; a stereo file on a mono track is mixed down to one channel), a **pan knob** (drag up and down, two
+steps a pixel; double-click for the centre; mono sources pan at constant power, stereo ones as a balance) and a **volume fader** (-inf to +6 dB; drag the thumb, or click anywhere on the
+fader to bring it there; double-click for 0 dB), each change one undo step and heard at once. Its In and Out rows choose Default or None (no input: nothing records on it; no output: it is silent); the device's own channels come with recording. A MIDI track's Input and Output lists have a **None** too: with no input nothing played or typed reaches it, with no output what it plays goes nowhere. Not yet: recording, and the metronome beep through the same stream. (Merge File does not
 bring audio over yet.)
 
 **Export MIDI File...** saves a copy as a Standard MIDI File (format 1: a tempo track and a track per song track) and
@@ -437,7 +441,7 @@ Edit's - / +, and Drum Edit's columns (kept between an eighth of a beat and two 
 scales with the file's resolution (ppqn). **Snap > Auto (Follows Zoom)** replaces the value with the finest division
 (from a whole note down to a 32nd) that is still at least 12 pixels wide in the view you are using, so zooming in gives finer
 snapping and zooming out coarser; Arrange and each Key Edit follow their own zoom, and Drum Edit's columns and List Edit's nudge
-keep the Snap value. Picking a value, Triplet or Dotted turns Auto off. Whatever the snap is, Arrange draws its divisions in the
+keep the Snap value. Picking a value, Triplet or Dotted turns Auto off. **Snap > Off** stops everything snapping (the grid is still drawn from the value chosen, and a new note is that long); **hold Shift while you drag** parts, notes or markers to move them without snapping, whatever the setting (a Shift-press on a part or note still adds it to the selection, and a Shift-click that does not move it takes a selected one back out). Whatever the snap is, Arrange draws its divisions in the
 grid as faint dots once they are 8 pixels apart, so zooming in shows more of them. **Quantize** (the Quantize menu) moves notes to the Quantize
 value; it works on the selected notes in Key Edit (or the whole part if none is selected), the part in
 Drum Edit, or otherwise the selected part in Arrange (every part of the track if none is):

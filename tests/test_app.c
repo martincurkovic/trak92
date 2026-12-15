@@ -4306,7 +4306,10 @@ static __attribute__((noinline)) void test_track_info(void) {
     app.arrange.pane_collapsed = 0;                                        /* (the shared fixture folds it away) */
     app_draw(&app, &fb);
     CHECK(app.arrange.pane.w == PANE_W && app.arrange.content.x == app.arrange.pane.x + PANE_W);
-    for (int i = 0; i < PANE_FIELDS; i++) CHECK(app.arrange.pane_field[i].w > 0 && rect_right(app.arrange.pane_field[i]) <= rect_right(app.arrange.pane));
+    for (int i = 0; i < PANE_FIELDS; i++) {
+        if (i == PANE_MONO || i == PANE_PAN || i == PANE_VOLUME) { CHECK(app.arrange.pane_field[i].w == 0); continue; }      /* (an audio track's) */
+        CHECK(app.arrange.pane_field[i].w > 0 && rect_right(app.arrange.pane_field[i]) <= rect_right(app.arrange.pane));
+    }
 
     /* it stops at the transport bar, which runs under it across the whole window and is centred in that, wherever the pane is open or not */
     CHECK(rect_bottom(app.arrange.pane) <= app.arrange.button[BTN_PLAY].y && app.arrange.full.w == app.arrange.pane.w + app.arrange.content.w);
@@ -4780,19 +4783,13 @@ static __attribute__((noinline)) void test_project_and_import(void) {
     fresh_in_files(&app, &fb, NULL);
     app_draw(&app, &fb);
 
-    /* Import needs an audio track to put the region on, and says so */
+    /* Import Audio makes a track of its own for the file, whatever is selected */
     int base_tracks = app.song.ntracks;
     app.arrange.selected = 0;
-    app_action(&app, A_IMPORT_AUDIO);
-    CHECK(modal_kind(&app) == PANEL_ALERT && wm_find(&app.wm, PANEL_FILE) == NULL);
-    answer_alert(&app, 0);
-    Track *vox = song_add_track(&app.song, "Vox", 5);
-    vox->audio = 1;
-    app.arrange.selected = base_tracks;
-    app_draw(&app, &fb);
+    int midi_parts = app.song.tracks[0].nparts;
     CHECK(!menu_item(&app, A_IMPORT_AUDIO)->disabled);
 
-    /* the dialog lists WAV files and folders only; choosing one copies it in (a temporary session folder, there being no project yet) and makes a region */
+    /* the dialog lists WAV files and folders only; choosing one copies it in (a temporary session folder, there being no project yet) and makes a track and a region */
     app_action(&app, A_IMPORT_AUDIO);
     Panel *dialog = wm_find(&app.wm, PANEL_FILE);
     CHECK(dialog && strcmp(filedialog_dir(dialog), g_dir) == 0);
@@ -4807,24 +4804,27 @@ static __attribute__((noinline)) void test_project_and_import(void) {
     int depth = app.history.npast;
     type(&app, "l");
     app_key(&app, SDLK_RETURN, 0);
-    CHECK(modal_kind(&app) == 0 && app.history.npast == depth + 1);
+    CHECK(modal_kind(&app) == 0 && app.history.npast == depth + 1 && app.song.ntracks == base_tracks + 1 && app.song.tracks[0].nparts == midi_parts);
     Track *t = &app.song.tracks[base_tracks];
+    CHECK(t->audio && strcmp(t->name, "loop") == 0 && app.arrange.selected == base_tracks);
     CHECK(t->nparts == 1 && strcmp(t->parts[0].file, "Audio/loop-001.wav") == 0 && t->parts[0].file_offset_us == 0 && t->parts[0].start == 0 && t->parts[0].length == 1920);
     CHECK(strcmp(t->parts[0].name, "loop") == 0 && t->audio_mono && arrange_is_selected(&app.arrange, base_tracks, 0));
     CHECK(af_in_session(app.audio) && af_get(app.audio, t->parts[0].file) != NULL && wav_frames(af_get(app.audio, t->parts[0].file)) == 88200);
     char session[1100];
     snprintf(session, sizeof session, "%s", af_base(app.audio));
 
-    /* a second file at the song position, in tempo: at bar 3 (3840 ticks), and a stereo file on a mono track stays on it */
+    /* a second file goes on a track of its own at the song position, in tempo (bar 3 is 3840 ticks); a stereo file makes a stereo track */
     app.player.playhead = 3840;
     app_action(&app, A_IMPORT_AUDIO);
     type(&app, "p");
     app_key(&app, SDLK_RETURN, 0);
-    CHECK(t->nparts == 2 && t->parts[1].start == 3840 && t->parts[1].length == 960 && t->audio_mono);
+    CHECK(app.song.ntracks == base_tracks + 2);
+    t = &app.song.tracks[base_tracks + 1];
+    CHECK(t->audio && strcmp(t->name, "pad") == 0 && !t->audio_mono && t->nparts == 1 && t->parts[0].start == 3840 && t->parts[0].length == 960);
     app_action(&app, A_UNDO);
-    CHECK(app.song.tracks[base_tracks].nparts == 1);                         /* (undo replaced the song: no pointer kept across it) */
+    CHECK(app.song.ntracks == base_tracks + 1);                              /* (undo replaced the song: no pointer kept across it) */
     app_action(&app, A_REDO);
-    CHECK(app.song.tracks[base_tracks].nparts == 2);
+    CHECK(app.song.ntracks == base_tracks + 2);
     app.player.playhead = 0;
 
     /* the tempo changes how long a file is in ticks: at 60 bpm the two seconds are 960 ticks */
@@ -4833,9 +4833,35 @@ static __attribute__((noinline)) void test_project_and_import(void) {
     app_action(&app, A_IMPORT_AUDIO);
     type(&app, "l");
     app_key(&app, SDLK_RETURN, 0);
-    CHECK(app.song.tracks[base_tracks].nparts == 3 && app.song.tracks[base_tracks].parts[2].length == 960);
+    CHECK(app.song.ntracks == base_tracks + 3 && app.song.tracks[base_tracks + 2].parts[0].length == 960);
     song_set_tempo(&app.song, 0, 120.0);
     app.player.playhead = 0;
+
+    /* a WAV dropped on the window: on the audio track under the pointer at the time under it, else on a new track; other files open as ever */
+    app_draw(&app, &fb);
+    {
+        char wav[400];
+        in_dir(wav, sizeof wav, "pad.wav");
+        int rh = app.arrange.row_h, first = app.arrange.first_track;
+        int rows_y = app.arrange.content.y + 15 + 16;
+        int dx = app.arrange.content.x + NAME_W + (int)(1920 * app.arrange.px_per_tick) + 2;
+        int row = base_tracks - first;
+        CHECK(row >= 0 && row * rh < app.arrange.content.h - 200);                          /* (the row is on screen) */
+        {
+            int dy = rows_y + row * rh + rh / 2;
+            app_drop_file(&app, wav, dx, dy);                                              /* on the "loop" track (mono: the file goes on it as it is) */
+            CHECK(app.song.ntracks == base_tracks + 3 && app.song.tracks[base_tracks].nparts == 2 && app.song.tracks[base_tracks].parts[1].start >= 1800);
+            app_action(&app, A_UNDO);
+            CHECK(app.song.tracks[base_tracks].nparts == 1);
+        }
+        app_drop_file(&app, wav, app.arrange.content.x + 10, app.arrange.content.y + 5);        /* on the track list or the strip above it: a new track at the song position */
+        CHECK(app.song.ntracks == base_tracks + 4 && app.song.tracks[base_tracks + 3].audio);
+        app_action(&app, A_UNDO);
+        CHECK(app.song.ntracks == base_tracks + 3);
+        app_drop_file(&app, wav, app.arrange.content.x + NAME_W + 100, rows_y + 2);                 /* on a MIDI track's row: not converted, a new track */
+        CHECK(app.song.ntracks == base_tracks + 4 && app.song.tracks[0].nparts == midi_parts);
+        app_action(&app, A_UNDO);
+    }
 
     /* Save As makes the project folder and moves the audio into it; the session folder is gone */
     CHECK(file_exists("loop.wav"));
@@ -4852,7 +4878,7 @@ static __attribute__((noinline)) void test_project_and_import(void) {
     /* what was saved opens again with its audio found beside it */
     app_close(&app);
     fresh_in_files(&app, &fb, "proj/proj.mtk");
-    CHECK(app.song.ntracks == base_tracks + 1 && app.song.tracks[base_tracks].audio && app.song.tracks[base_tracks].nparts == 3);
+    CHECK(app.song.ntracks == base_tracks + 3 && app.song.tracks[base_tracks].audio && app.song.tracks[base_tracks].nparts == 1 && app.song.tracks[base_tracks + 2].nparts == 1);
     CHECK(strcmp(af_base(app.audio), project) == 0 && af_get(app.audio, app.song.tracks[base_tracks].parts[0].file) != NULL);
 
     /* Save As again: the dialog starts beside the project (not inside it) and a second project gets its own copy of the audio, the first keeping its own */
@@ -4916,14 +4942,10 @@ static __attribute__((noinline)) void test_audio_transport(void) {
     Fb fb = {0};
     fresh_in_files(&app, &fb, NULL);
     int base = app.song.ntracks;
-    Track *t = song_add_track(&app.song, "Tone", 5);
-    t->audio = 1;
-    app.arrange.selected = base;
-    app_draw(&app, &fb);
     app_action(&app, A_IMPORT_AUDIO);
     type(&app, "t");
     app_key(&app, SDLK_RETURN, 0);
-    CHECK(app.song.tracks[base].nparts == 1);
+    CHECK(app.song.ntracks == base + 1 && app.song.tracks[base].nparts == 1);
     AudioEngine *e = audio_engine_new(44100);
     app_set_audio_engine(&app, e);
 
@@ -4978,6 +5000,357 @@ static __attribute__((noinline)) void test_audio_transport(void) {
     app_key(&app, SDLK_SPACE, 0);
     app_close(&app);                                                           /* (the engine outlives the app, and is empty of plan by now) */
     CHECK(render_some(e, 2, 256) == 0.0f);
+    audio_engine_free(e);
+    fb_free(&fb);
+}
+
+/* -- the Track Info pane of an audio track: mono/stereo, a pan knob, a volume fader --------------------------------------------------- */
+
+static __attribute__((noinline)) void test_audio_pane(void) {
+    make_files_dir();
+    write_test_wav("tone.wav", 4 * 44100, 1);
+    App app;
+    Fb fb = {0};
+    CHECK(app_init(&app, &(AppOptions){NULL, NULL, NULL, 0, NULL, NULL}));
+    app.arrange.pane_collapsed = 0;
+    app.arrange.tempo_lane = 0;
+    fb_resize(&fb, 1000, 700);
+    app_draw(&app, &fb);
+    int base = app.song.ntracks;
+    app_action(&app, A_IMPORT_AUDIO);
+    type(&app, "t");
+    app_key(&app, SDLK_RETURN, 0);
+    app_draw(&app, &fb);
+    CHECK(app.song.ntracks == base + 1 && app.arrange.selected == base);
+    Rect knob = app.arrange.pane_field[PANE_PAN], fader = app.arrange.pane_field[PANE_VOLUME], mono = app.arrange.pane_field[PANE_MONO];
+    CHECK(knob.w > 0 && fader.w > 0 && mono.w > 0 && app.arrange.pane_field[PANE_INPUT].w > 0 && app.arrange.pane_field[PANE_OUTPUT].w > 0 && app.arrange.pane_field[PANE_SWING].w == 0 && app.arrange.pane_field[PANE_DELAY].w == 0);      /* in and out, but no swing or delay */
+    CHECK(app.song.tracks[base].volume == 0 && app.song.tracks[base].pan == 0 && app.song.tracks[base].audio_mono);
+
+    /* the knob: dragging up turns it right, two steps a pixel; the whole drag is one undo step; a double-click puts it in the centre */
+    int depth = app.history.npast, kx = knob.x + knob.w / 2, ky = knob.y + knob.h / 2;
+    app_mouse_down(&app, kx, ky);
+    CHECK(app.arrange.drag == DRAG_PAN && app.history.npast == depth);
+    app_mouse_move(&app, kx, ky - 10);
+    CHECK(app.song.tracks[base].pan == 20);
+    app_mouse_move(&app, kx, ky - 30);
+    CHECK(app.song.tracks[base].pan == 60);
+    app_mouse_move(&app, kx, ky - 400);
+    CHECK(app.song.tracks[base].pan == 100);                                           /* held to the end */
+    app_mouse_up(&app, kx, ky - 400);
+    CHECK(app.history.npast == depth + 1 && app.arrange.drag == DRAG_NONE);
+    app_draw(&app, &fb);
+    app_mouse_down(&app, kx, ky);                                                       /* the second press of a double-click */
+    app_mouse_up(&app, kx, ky);
+    app_mouse_down(&app, kx, ky);
+    app_mouse_up(&app, kx, ky);
+    CHECK(app.song.tracks[base].pan == 0 && app.history.npast == depth + 2);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[base].pan == 100);
+
+    /* the fader: a press on the thumb takes it where it is, moving down turns the volume down; the top is +6 dB, the bottom is off */
+    app_draw(&app, &fb);
+    fader = app.arrange.pane_field[PANE_VOLUME];
+    int fx = fader.x + fader.w / 2, top = app.arrange.fader_top, bottom = app.arrange.fader_bottom;
+    int zero_y = top + (int)lround(60.0 / 660.0 * (bottom - top));
+    depth = app.history.npast;
+    app_mouse_down(&app, fx, zero_y);
+    CHECK(app.arrange.drag == DRAG_VOLUME && app.song.tracks[base].volume == 0);        /* on the thumb: no jump */
+    app_mouse_move(&app, fx, zero_y + 20);
+    int v = app.song.tracks[base].volume;
+    CHECK(v < 0 && v > -600);
+    app_mouse_move(&app, fx, bottom + 50);
+    CHECK(app.song.tracks[base].volume == -600);                                        /* off */
+    app_mouse_move(&app, fx, top - 50);
+    CHECK(app.song.tracks[base].volume == 60);                                          /* +6 dB, held there */
+    app_mouse_up(&app, fx, top - 50);
+    CHECK(app.history.npast == depth + 1);
+    app_draw(&app, &fb);
+    int mid_y = (top + bottom) / 2;                                                     /* a press away from the thumb jumps the thumb to the pointer */
+    app.arrange.last_gain_time = 0;                                                     /* (not the second click of a double-click: the test is quicker than a person) */
+    app_mouse_down(&app, fx, mid_y);
+    CHECK(app.song.tracks[base].volume < -200 && app.song.tracks[base].volume > -400 && app.history.npast == depth + 2);
+    app_mouse_up(&app, fx, mid_y);
+    app_draw(&app, &fb);
+    app.arrange.last_gain_time = 0;
+    app_mouse_down(&app, fx, fader.y + 2);                                              /* a double-click: 0 dB */
+    app_mouse_up(&app, fx, fader.y + 2);
+    app_mouse_down(&app, fx, fader.y + 2);
+    app_mouse_up(&app, fx, fader.y + 2);
+    CHECK(app.song.tracks[base].volume == 0);
+
+    /* Mono / Stereo is a click, and one undo step */
+    app_draw(&app, &fb);
+    mono = app.arrange.pane_field[PANE_MONO];
+    depth = app.history.npast;
+    app_mouse_down(&app, mono.x + 4, mono.y + 4);
+    app_mouse_up(&app, mono.x + 4, mono.y + 4);
+    CHECK(!app.song.tracks[base].audio_mono && app.history.npast == depth + 1);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[base].audio_mono);
+
+    /* a MIDI track keeps its own pane: no knob, no fader */
+    app.arrange.selected = 0;
+    app_draw(&app, &fb);
+    CHECK(app.arrange.pane_field[PANE_PAN].w == 0 && app.arrange.pane_field[PANE_VOLUME].w == 0 && app.arrange.pane_field[PANE_SWING].w > 0);
+
+    /* what is heard follows: a track pulled to -inf is silent in the engine, a pan of hard left leaves the right empty */
+    AudioEngine *e = audio_engine_new(44100);
+    app_set_audio_engine(&app, e);
+    app.arrange.selected = base;
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(render_some(e, 6, 256) > 0.05f);
+    app_draw(&app, &fb);
+    fader = app.arrange.pane_field[PANE_VOLUME];
+    fx = fader.x + fader.w / 2;
+    top = app.arrange.fader_top; bottom = app.arrange.fader_bottom;
+    app.arrange.last_gain_time = 0;
+    app_mouse_down(&app, fx, bottom);
+    app_mouse_up(&app, fx, bottom);
+    CHECK(app.song.tracks[base].volume == -600);
+    render_some(e, 2, 256);                                                             /* the plan swaps at once; a buffer or two for it to be heard */
+    CHECK(render_some(e, 4, 256) == 0.0f && audio_engine_playing(e));
+    app_key(&app, SDLK_SPACE, 0);
+    app_close(&app);
+    audio_engine_free(e);
+    fb_free(&fb);
+}
+
+static uint8_t g_sent[64][3];                                          /* (the capture sink is defined further down, with the preview test) */
+static int g_sent_len[64], g_nsent;
+static void capture_sink(void *ud, const uint8_t *msg, int len);
+
+/* A track's input and output can be set to None: nothing is recorded from it, nothing is played to it. */
+static __attribute__((noinline)) void test_no_input_or_output(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app.arrange.pane_collapsed = 0;
+    app.player.sink = capture_sink;
+    app.arrange.selected = 1;
+    app_draw(&app, &fb);
+
+    /* the lists have it: Default, None, then the system's ports */
+    click_abs(&app, app.arrange.pane_field[PANE_OUTPUT]);
+    int combo = menubar_find(&app.menubar, "Combo");
+    CHECK(app.menubar.open == combo && app.menubar.menus[combo].n >= 2);
+    CHECK(strcmp(app.menubar.menus[combo].items[0].label, "Default output") == 0 && strcmp(app.menubar.menus[combo].items[1].label, "None") == 0);
+    app_action(&app, A_COMBO0 + 1);
+    app.menubar.open = -1;                                                              /* (a click on the item would have closed it) */
+    CHECK(strcmp(app.song.tracks[1].port, PORT_NONE) == 0);
+    app_draw(&app, &fb);
+    click_abs(&app, app.arrange.pane_field[PANE_OUTPUT]);
+    CHECK(app.menubar.menus[combo].items[1].checked && !app.menubar.menus[combo].items[0].checked);              /* shown as chosen */
+    app_key(&app, SDLK_ESCAPE, 0);
+
+    /* no output: a note previewed on it is heard nowhere; on the default it goes to the output */
+    g_nsent = 0;
+    app_preview_note(&app, 1, 0, 60);
+    app_preview_stop(&app);
+    CHECK(g_nsent == 0);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[1].port[0] == 0);
+    app_preview_note(&app, 1, 0, 60);
+    app_preview_stop(&app);
+    CHECK(g_nsent > 0);
+
+    /* no input: what is played is not entered, where the default input enters it */
+    app_set_track_input(&app, 1, PORT_NONE);
+    app_draw(&app, &fb);
+    CHECK(strcmp(app.song.tracks[1].input, PORT_NONE) == 0 && app.ninports == 0);       /* (it is not a port to open) */
+    app.arrange.selected = 1;
+    arrange_select(&app.arrange, &(PartRef){1, 0}, 1);
+    app_action(&app, A_STEP_INPUT);
+    Part *part = &app.song.tracks[1].parts[0];
+    int notes0 = part->nnotes;
+    app.player.playhead = part->start;
+    push_midi(&app, 0x90, 60, 100);
+    push_midi(&app, 0x80, 60, 0);
+    CHECK(app.song.tracks[1].parts[0].nnotes == notes0 && app.player.playhead == part->start);
+    app_set_track_input(&app, 1, "");
+    push_midi(&app, 0x90, 60, 100);
+    push_midi(&app, 0x80, 60, 0);
+    CHECK(app.song.tracks[1].parts[0].nnotes == notes0 + 1);
+
+    /* an audio track has the same two choices, Default and None: with no output it is not in the plan, so it is not heard */
+    int base = app.song.ntracks;
+    Track *t = song_add_track(&app.song, "Tone", 5);
+    t->audio = 1;
+    app.arrange.selected = base;
+    app_draw(&app, &fb);
+    click_abs(&app, app.arrange.pane_field[PANE_INPUT]);
+    CHECK(app.menubar.menus[combo].n == 2 && strcmp(app.menubar.menus[combo].items[0].label, "Default") == 0 && strcmp(app.menubar.menus[combo].items[1].label, "None") == 0);
+    app_action(&app, A_COMBO0 + 1);
+    app.menubar.open = -1;
+    CHECK(strcmp(app.song.tracks[base].input, PORT_NONE) == 0);
+    app_draw(&app, &fb);
+    click_abs(&app, app.arrange.pane_field[PANE_OUTPUT]);
+    app_action(&app, A_COMBO0 + 1);
+    CHECK(strcmp(app.song.tracks[base].port, PORT_NONE) == 0);
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* Snap > Off, and Shift: a drag that goes where the pointer does, to the tick. */
+static __attribute__((noinline)) void test_free_drag(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    int grid = app_grid_for_zoom(&app, app.arrange.px_per_tick);
+    CHECK(grid > 1 && app_snap_for_zoom(&app, app.arrange.px_per_tick) == grid && !app.snap_off);
+    Part *p0 = &app.song.tracks[0].parts[0];
+    int bx = part_px(&app, p0->start + p0->length / 2), by = row_py(&app, 0);
+
+    /* the menu: Off is checked and shown, nothing snaps, the grid stays what it was; choosing a division puts snapping back */
+    app_action(&app, A_SNAP_OFF);
+    app_draw(&app, &fb);
+    CHECK(app.snap_off && menu_item(&app, A_SNAP_OFF)->checked && app_snap_for_zoom(&app, app.arrange.px_per_tick) == 1 && app_grid_for_zoom(&app, app.arrange.px_per_tick) == grid);
+    int orig_start = p0->start;
+    app_mouse_down(&app, bx, by);
+    CHECK(app.arrange.drag == DRAG_PARTS);
+    app_mouse_move(&app, bx + 6, by);
+    app_mouse_move(&app, bx + 13, by);
+    CHECK(app.arrange.drag_dtick > 300 && app.arrange.drag_dtick < 340 && app.arrange.drag_dtick % grid != 0);     /* 13 pixels: 325 ticks, not a multiple of the grid */
+    app_mouse_up(&app, bx + 13, by);
+    CHECK(app.song.tracks[0].parts[0].start - orig_start > 300 && app.song.tracks[0].parts[0].start - orig_start < 340 && (app.song.tracks[0].parts[0].start - orig_start) % grid != 0);      /* it went there, to the tick */
+    app_action(&app, A_UNDO);
+    app_action(&app, A_SNAP_DIV0 + 2);
+    app_draw(&app, &fb);
+    CHECK(!app.snap_off && app_snap_for_zoom(&app, app.arrange.px_per_tick) == app.song.ppqn);
+
+    /* with Snap on, Shift held during the drag frees it; without, it snaps */
+    app_action(&app, A_SNAP_DIV0 + 4);                                              /* 1/16 */
+    app_draw(&app, &fb);
+    app_mouse_down(&app, bx, by);
+    app_mouse_move(&app, bx + 13, by);
+    CHECK(app.arrange.drag_dtick % grid == 0);
+    app.mods = MOD_SHIFT;
+    app_mouse_move(&app, bx + 14, by);
+    CHECK(app.arrange.drag_dtick > 330 && app.arrange.drag_dtick % grid != 0);
+    app.mods = 0;
+    app_mouse_move(&app, bx + 14, by);
+    CHECK(app.arrange.drag_dtick % grid == 0);
+    app_mouse_up(&app, bx + 14, by);
+    app_action(&app, A_UNDO);
+
+    /* a Shift-press on a part adds it to the selection and drags (a click that does not move it takes a selected one back out) */
+    app_draw(&app, &fb);
+    int start0 = app.song.tracks[0].parts[0].start, start1 = app.song.tracks[1].parts[0].start;
+    int cx = part_px(&app, start1 + app.song.tracks[1].parts[0].length / 2), cy = row_py(&app, 1);
+    app_mouse_down(&app, bx, by);                                                   /* a plain click: the first part is the selection */
+    app_mouse_up(&app, bx, by);
+    CHECK(arrange_is_selected(&app.arrange, 0, 0) && !arrange_is_selected(&app.arrange, 1, 0));
+    app.mods = MOD_SHIFT;
+    app_mouse_down(&app, cx, cy);
+    CHECK(app.arrange.drag == DRAG_PARTS && arrange_is_selected(&app.arrange, 0, 0) && arrange_is_selected(&app.arrange, 1, 0));
+    app_mouse_move(&app, cx + 13, cy);
+    CHECK(app.arrange.drag_dtick > 300 && app.arrange.drag_dtick % grid != 0);       /* both move, freely */
+    app_mouse_up(&app, cx + 13, cy);
+    app.mods = 0;
+    CHECK(app.song.tracks[0].parts[0].start > start0 && app.song.tracks[1].parts[0].start > start1);
+    app_action(&app, A_UNDO);
+    app_draw(&app, &fb);
+    app.mods = 0;
+    app_mouse_down(&app, bx, by);
+    app_mouse_up(&app, bx, by);
+    app.mods = MOD_SHIFT;
+    app_mouse_down(&app, cx, cy);                                                   /* a Shift-click that adds one... */
+    app_mouse_up(&app, cx, cy);
+    CHECK(arrange_is_selected(&app.arrange, 0, 0) && arrange_is_selected(&app.arrange, 1, 0));
+    app_mouse_down(&app, cx, cy);                                                   /* ...and one on a selected part, not moved, takes it out */
+    app_mouse_up(&app, cx, cy);
+    app.mods = 0;
+    CHECK(arrange_is_selected(&app.arrange, 0, 0) && !arrange_is_selected(&app.arrange, 1, 0));
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* An audio region cannot be dragged out past the end of its file, nor its start back before the start of the file; the song running out stops the audio too. */
+static __attribute__((noinline)) void test_audio_region_limits(void) {
+    make_files_dir();
+    write_test_wav("tone.wav", 4 * 44100, 1);                                 /* four seconds: 3840 ticks at 120 bpm */
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    int base = app.song.ntracks;
+    app_action(&app, A_IMPORT_AUDIO);
+    type(&app, "t");
+    app_key(&app, SDLK_RETURN, 0);
+    app_draw(&app, &fb);
+    CHECK(app.song.ntracks == base + 1 && app.song.tracks[base].parts[0].length == 3840);
+    int right = part_px(&app, 3840) - 3, lower = row_py(&app, base) + 3, depth = app.history.npast;
+
+    /* dragged out further than the file: nothing changes, and no undo step is left */
+    app_mouse_down(&app, right, lower);
+    CHECK(app.arrange.drag == DRAG_RESIZE);
+    app_mouse_move(&app, right + 60, lower);
+    app_mouse_move(&app, right + 200, lower);
+    app_draw(&app, &fb);
+    CHECK(app.arrange.drag_dlength == 0);                                            /* (the ghost does not go past the file either) */
+    app_mouse_up(&app, right + 200, lower);
+    CHECK(app.song.tracks[base].parts[0].length == 3840 && app.history.npast == depth);
+
+    /* shortened, then dragged out again: it stops where the file does */
+    right = part_px(&app, 3840) - 3;
+    app_mouse_down(&app, right, lower);
+    app_mouse_move(&app, right - 40, lower);
+    app_mouse_move(&app, right - 100, lower);
+    app_mouse_up(&app, right - 100, lower);
+    int shorter = app.song.tracks[base].parts[0].length;
+    CHECK(shorter < 3840 && shorter > 1000 && app.history.npast == depth + 1);
+    app_draw(&app, &fb);
+    right = part_px(&app, shorter) - 3;
+    app_mouse_down(&app, right, lower);
+    app_mouse_move(&app, right + 50, lower);
+    app_mouse_move(&app, right + 400, lower);
+    app_mouse_up(&app, right + 400, lower);
+    CHECK(app.song.tracks[base].parts[0].length == 3840);
+
+    /* the start: trimmed in, then dragged back out, it cannot go before the start of the file (nor before the region's old start) */
+    app_draw(&app, &fb);
+    int left = part_px(&app, 0) + 2;
+    app_mouse_down(&app, left, lower);
+    CHECK(app.arrange.drag == DRAG_TRIMSTART);
+    app_mouse_move(&app, left + 20, lower);
+    app_mouse_move(&app, left + 60, lower);
+    app_mouse_up(&app, left + 60, lower);
+    const Part *p = &app.song.tracks[base].parts[0];
+    CHECK(p->start > 1000 && p->file_offset_us > 1000000 && p->start + p->length == 3840);
+    int trimmed = p->start;
+    app_draw(&app, &fb);
+    left = part_px(&app, trimmed) + 2;
+    app_mouse_down(&app, left, lower);
+    app_mouse_move(&app, left - 40, lower);
+    app_mouse_move(&app, left - 400, lower);
+    app_draw(&app, &fb);
+    CHECK(app.arrange.drag_dlength == -trimmed);                                     /* back to where the file begins, no further */
+    app_mouse_up(&app, left - 400, lower);
+    p = &app.song.tracks[base].parts[0];
+    CHECK(p->start == 0 && p->file_offset_us == 0 && p->length == 3840);
+    fb_free(&fb);
+    app_close(&app);
+
+    /* the song running out stops the audio with it: an audio-only song whose last region is cut short while it plays ends, and the engine falls silent */
+    fresh_in_files(&app, &fb, NULL);
+    song_free(&app.song);
+    song_init(&app.song, 480);
+    app_action(&app, A_IMPORT_AUDIO);
+    type(&app, "t");
+    app_key(&app, SDLK_RETURN, 0);
+    AudioEngine *e = audio_engine_new(44100);
+    app_set_audio_engine(&app, e);
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.player.playing && render_some(e, 6, 256) > 0.05f);
+    usleep(150000);
+    app.song.tracks[0].parts[0].length = 24;                                        /* what the drag leaves: the region ends behind the position */
+    app.live_dirty = 1;
+    app_update(&app);
+    CHECK(!app.player.playing);
+    render_some(e, 2, 256);
+    CHECK(!audio_engine_playing(e) && render_some(e, 4, 256) == 0.0f);
+    app_close(&app);
     audio_engine_free(e);
     fb_free(&fb);
 }
@@ -11337,6 +11710,10 @@ int main(int argc, char **argv) {
     if (WANT("audioprefs")) test_audio_prefs();
     if (WANT("project")) test_project_and_import();
     if (WANT("audiotransport")) test_audio_transport();
+    if (WANT("audiopane")) test_audio_pane();
+    if (WANT("audiolimits")) test_audio_region_limits();
+    if (WANT("freedrag")) test_free_drag();
+    if (WANT("noneports")) test_no_input_or_output();
     if (WANT("duck")) test_track_duck();
     if (WANT("folders")) test_folders_ui();
     if (WANT("gap")) test_play_from_gap();

@@ -1,3 +1,4 @@
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -64,6 +65,12 @@ static void test_plan(void) {
     CHECK(tr[1].regions[1].start == 2 * RATE && tr[1].regions[1].loop && tr[1].regions[1].content == 11025);              /* 0.5 s of the file repeats */
     CHECK(audioplan_end(p) == 4 * RATE);
     audioplan_free(p);
+    a->audio_mono = 1;                                                               /* the track's Mono setting reaches the mixer */
+    p = audioplan_build(&s, af, RATE);
+    tr = audioplan_tracks(p, &n);
+    CHECK(tr[0].mono == 1 && tr[1].mono == 0);
+    audioplan_free(p);
+    a->audio_mono = 0;
 
     /* the tempo map decides frames: at 60 bpm from the start, a tick is twice as long; and frames convert back */
     song_set_tempo(&s, 0, 60.0);
@@ -102,6 +109,36 @@ static void test_plan(void) {
     CHECK(audioplan_tracks(p, &n) && n == 1 && audioplan_regions(p) == 1);
     audioplan_free(p);
     s.tracks[0].solo = 0;
+
+    /* how long a region may be made: to the end of its file, through the tempo map (loud is one second: 960 ticks at 120 bpm), unlimited when it loops or the file is missing */
+    {
+        Part *rr = &s.tracks[0].parts[0];                                            /* "loud", from tick 960, 1920 long */
+        CHECK(audio_part_max_length(&s, af, rr) == 960);
+        rr->file_offset_us = 250000;
+        CHECK(audio_part_max_length(&s, af, rr) == 720);                             /* a quarter of a second into the file */
+        rr->file_offset_us = 2000000;
+        CHECK(audio_part_max_length(&s, af, rr) == 1);                               /* already past the end: the least there is */
+        rr->file_offset_us = 0;
+        song_set_tempo(&s, 0, 60.0);
+        CHECK(audio_part_max_length(&s, af, rr) == 480);                             /* slower: the same second is fewer ticks */
+        song_set_tempo(&s, 0, 120.0);
+        rr->loop_len = 480;
+        CHECK(audio_part_max_length(&s, af, rr) == INT_MAX);                         /* a loop repeats, so it can be any length */
+        rr->loop_len = 0;
+        char keep[AUDIO_FILE_MAX];
+        snprintf(keep, sizeof keep, "%s", rr->file);
+        snprintf(rr->file, sizeof rr->file, "Audio/not-there.wav");
+        CHECK(audio_part_max_length(&s, af, rr) == INT_MAX);
+        snprintf(rr->file, sizeof rr->file, "%s", keep);
+    }
+
+    /* no output: the track is not in the plan (it plays nowhere) */
+    snprintf(s.tracks[0].port, NAME_MAX_LEN, "%s", PORT_NONE);
+    p = audioplan_build(&s, af, RATE);
+    audioplan_tracks(p, &n);
+    CHECK(n == 1 && audioplan_regions(p) == 2);
+    audioplan_free(p);
+    s.tracks[0].port[0] = 0;
 
     /* the volume scale */
     CHECK(audio_gain_of(0) == 1.0f && near_f(audio_gain_of(-60), 0.5011872, 1e-5) && near_f(audio_gain_of(60), 1.9952623, 1e-5) && audio_gain_of(-600) == 0.0f && audio_gain_of(-1000) == 0.0f && near_f(audio_gain_of(500), 1.9952623, 1e-5));

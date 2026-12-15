@@ -3,6 +3,7 @@
 #include <SDL_keycode.h>
 #include <math.h>
 #include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -239,6 +240,7 @@ static MidiOut *port_cached(const App *app, const char *name) {          /* only
 /* What source id a track's input has in the inbox: 0 for the default input (a track with none of its own, or one that names it), the number of
  * its own port otherwise (1 and up), and SRC_NOTHING when it names an input that is not known, which then records nothing. */
 #define SRC_NOTHING 254
+#define SRC_NONE 253                    /* the track has no input at all: not even the computer's keys reach it */
 static int inport_index(const App *app, const char *name) {
     for (int i = 0; i < app->ninports; i++) if (strcmp(app->inports[i].name, name) == 0) return i;
     return -1;
@@ -247,6 +249,7 @@ static int inport_index(const App *app, const char *name) {
 static int track_source(const App *app, int track) {
     if (track < 0 || track >= app->song.ntracks) return 0;
     const char *name = app->song.tracks[track].input;
+    if (strcmp(name, PORT_NONE) == 0) return SRC_NONE;
     if (!name[0] || (app->in_name[0] && strcmp(name, app->in_name) == 0)) return 0;
     int i = inport_index(app, name);
     return i >= 0 ? i + 1 : SRC_NOTHING;
@@ -258,7 +261,7 @@ static void inports_sync(App *app, int force) {
     double now = clock_now();
     for (int t = 0; t < app->song.ntracks; t++) {
         const char *name = app->song.tracks[t].input;
-        if (!name[0] || (app->in_name[0] && strcmp(name, app->in_name) == 0) || inport_index(app, name) >= 0) continue;
+        if (!name[0] || strcmp(name, PORT_NONE) == 0 || (app->in_name[0] && strcmp(name, app->in_name) == 0) || inport_index(app, name) >= 0) continue;
         if (app->ninports >= MAX_PORTS) break;
         snprintf(app->inports[app->ninports].name, MIDI_NAME_MAX, "%s", name);
         app->inports[app->ninports].in = NULL;
@@ -281,6 +284,7 @@ static void build_routes(App *app) {
     for (int t = 0; t < n; t++) {
         const char *name = app->song.tracks[t].port;
         if (!name[0]) continue;                                         /* the default output */
+        if (strcmp(name, PORT_NONE) == 0) { routes[t] = (SinkRoute){null_sink, NULL}; continue; }       /* no output: nowhere */
         MidiOut *m = port_for(app, name);
         routes[t] = m ? (SinkRoute){midiout_sink, m} : (SinkRoute){null_sink, NULL};
     }
@@ -300,6 +304,7 @@ static void build_latencies(App *app) {
 
 /* Send one message as a track would: to its own output if it has one, else the default. */
 static void send_on_track(App *app, int track, const uint8_t *msg, int len) {
+    if (track >= 0 && track < app->song.ntracks && strcmp(app->song.tracks[track].port, PORT_NONE) == 0) return;      /* no output */
     if (track >= 0 && track < app->song.ntracks && app->song.tracks[track].port[0]) {
         MidiOut *m = port_for(app, app->song.tracks[track].port);
         if (m) midiout_send(m, msg, len);
@@ -318,7 +323,8 @@ static void thru_send(void *ud, const uint8_t *msg, int len) {
 static void update_thru(App *app) {
     MidiOut *to = app->midi;
     int t = app->arrange.selected;
-    if (t >= 0 && t < app->song.ntracks && app->song.tracks[t].port[0]) to = port_cached(app, app->song.tracks[t].port);
+    if (t >= 0 && t < app->song.ntracks && strcmp(app->song.tracks[t].port, PORT_NONE) == 0) to = NULL;          /* no output: what is played is not heard through it */
+    else if (t >= 0 && t < app->song.ntracks && app->song.tracks[t].port[0]) to = port_cached(app, app->song.tracks[t].port);
     atomic_store(&app->thru_out, to);
     int from = track_source(app, t);                                   /* only the input the selected track records from is heard through */
     if (app->midi_in) midiin_set_thru(app->midi_in, from == 0 ? thru_send : NULL, &app->thru_out);
@@ -526,6 +532,8 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(snap, "Dotted", "", A_SNAP_DOTTED);
     menu_add_separator(snap);
     menu_add(snap, "Auto (Follows Zoom)", "", A_SNAP_AUTO);
+    menu_add_separator(snap);
+    menu_add(snap, "Off (Shift: Free Drag)", "", A_SNAP_OFF);
 
     Menu *quant = menubar_add(mb, "Quantize");
     menu_add(quant, "Over Quantize", "Q", A_OVER_QUANTIZE);
@@ -815,7 +823,7 @@ static void drain_input(App *app) {
     InMsg m;
     int want = track_source(app, app->arrange.selected);                  /* a track takes what comes from its own input, and the computer's keys */
     while (inbox_pop(&app->inbox, &m)) {
-        if (m.src != SRC_KEYBOARD && m.src != want) continue;
+        if (want == SRC_NONE || (m.src != SRC_KEYBOARD && m.src != want)) continue;           /* (a track with no input takes nothing) */
         if (!app->recording) {
             if (app->step_input && !app->player.playing) step_message(app, &m);
             continue;
@@ -874,6 +882,7 @@ void app_update(App *app) {
     /* While recording, keep going past the end of the song: that is how an empty
      * song gets its first part. */
     player_update(&app->player, &app->song, app->recording);
+    if (app->engine && !app->player.playing && audio_engine_playing(app->engine)) audio_engine_stop(app->engine);       /* the song ran out by itself (the player stopped, not the app): so does the audio */
     bend_follow(app);
     live_sync(app);
     /* A take that ends by itself (Punch Out) ends when the song reaches its end; the song carries on. */
@@ -961,6 +970,7 @@ static void sync_menus(App *app) {
     menubar_set_checked(mb, A_SNAP_TRIPLET, app->snap.triplet);
     menubar_set_checked(mb, A_SNAP_DOTTED, app->snap.dotted);
     menubar_set_checked(mb, A_SNAP_AUTO, app->snap_auto);
+    menubar_set_checked(mb, A_SNAP_OFF, app->snap_off);
     menubar_set_checked(mb, A_TYPING, app->typing);
     menubar_set_checked(mb, A_STEP_INPUT, app->step_input);
     menubar_set_checked(mb, A_CLOCK_OUT, app->prefs.clock_out);
@@ -1036,7 +1046,7 @@ static void sync_menus(App *app) {
     menubar_set_disabled(mb, A_TRACK_CHANNEL, tracks == 0);
     menubar_set_disabled(mb, A_TRACK_OUTPUT, tracks == 0 || app->recording);
     menubar_set_disabled(mb, A_TRACK_SWING, tracks == 0 || app->recording);
-    menubar_set_disabled(mb, A_IMPORT_AUDIO, tracks == 0 || app->recording);
+    menubar_set_disabled(mb, A_IMPORT_AUDIO, app->recording);
     menubar_set_disabled(mb, A_COMMIT_SWING, tracks == 0 || app->recording || app->arrange.selected < 0 || app->arrange.selected >= tracks || !swing_active(&app->song.tracks[app->arrange.selected]));
     menubar_set_disabled(mb, A_TRACK_DELAY, tracks == 0 || app->recording);
     menubar_set_disabled(mb, A_TRACK_DUCK, tracks == 0 || app->recording || (app->arrange.selected >= 0 && app->arrange.selected < tracks && app->song.tracks[app->arrange.selected].folder));
@@ -1082,7 +1092,8 @@ void app_draw(App *app, Fb *fb) {
     char time_text[16];
     app_smpte_text(app, app->player.playhead, time_text, sizeof time_text);
     char snap_label[12], quant_label[12];
-    if (app->snap_auto) snprintf(snap_label, sizeof snap_label, "Auto");
+    if (app->snap_off) snprintf(snap_label, sizeof snap_label, "Off");
+    else if (app->snap_auto) snprintf(snap_label, sizeof snap_label, "Auto");
     else note_value_name(app->snap, snap_label, sizeof snap_label);
     note_value_name(app->quant, quant_label, sizeof quant_label);
     ArrangeView view = {
@@ -1094,12 +1105,19 @@ void app_draw(App *app, Fb *fb) {
         .punch_in = app->punch_in, .punch_out = app->punch_out,
         .punch_wait = app->recording && app->record_exact && app->player.playhead < app->record_start,
         .typing_text = app->typing ? typing_text : NULL, .sync_text = sync_text, .sync_bpm = app->sync_following ? clocksync_bpm(&app->clk) : 0, .time_text = time_text, .midi_in_lit = app_midi_in_lit(app), .midi_out_lit = app_midi_out_lit(app),
-        .left = app->left_loc, .right = app->right_loc, .snap_ticks = app_snap_for_zoom(app, app->arrange.px_per_tick),
+        .left = app->left_loc, .right = app->right_loc, .snap_ticks = app_grid_for_zoom(app, app->arrange.px_per_tick), .snap_off = app->snap_off, .audio = app->audio, .drop_tick = -1, .drop_track = -1,
         .cue = app->cue, .ncue = CUE_POINTS, .markers = app->markers, .nmarkers = app->nmarkers, .tips = &app->tips,
         .tempo_edit = app->editing_tempo ? app->tempo_buf : NULL,
         .capture = app->capture, .ncapture = app->ncapture,
         .active = app->wm.n == 0,
     };
+    if (app->drop_hover && !wm_covers(&app->wm, app->drop_x, app->drop_y)) {         /* a file on its way in: where it would start, and on which track */
+        int track, tick;
+        if (arrange_drop_at(&app->arrange, &app->song, app->drop_x, app->drop_y, &track, &tick) && tick >= 0) {
+            view.drop_tick = tick;
+            view.drop_track = track >= 0 && track < app->song.ntracks && app->song.tracks[track].audio ? track : -1;
+        }
+    }
     Rect screen = rect_make(0, MENU_BAR_H, fb->w, fb->h - MENU_BAR_H);
     arrange_draw(&app->arrange, fb, screen, &view, app->mouse_x);
     wm_draw(&app->wm, app, fb, screen);
@@ -1350,7 +1368,7 @@ static int port_edit_fn(Song *s, const void *arg) {
 int app_set_track_port(App *app, int track, const char *name) {
     PortEdit e = {track, ""};
     snprintf(e.name, sizeof e.name, "%.*s", NAME_MAX_LEN - 1, name ? name : "");
-    if (e.name[0]) port_for(app, e.name);                      /* open it now, so a wrong name is known before the first note */
+    if (e.name[0] && strcmp(e.name, PORT_NONE) != 0) port_for(app, e.name);          /* open it now, so a wrong name is known before the first note */
     return edit_map(app, port_edit_fn, &e);
 }
 
@@ -1423,8 +1441,15 @@ static int port_rows(App *app, int kind, int track, const char **labels, int *se
     const char *own = is_in ? "Miditrak" : "Miditrak in";          /* what we made ourselves is not a place to send to */
     int n = 0, selected = 0;
     const char *current = kind == PICK_OUTPUT ? app->out_name : kind == PICK_INPUT ? app->in_name : kind == PICK_SYNC ? app->sync_name : kind == PICK_TRACK_IN ? app->song.tracks[track].input : app->song.tracks[track].port;
+    int track_kind = kind == PICK_TRACK || kind == PICK_TRACK_IN;
     app->pick_name[n][0] = 0;
     labels[n++] = kind == PICK_INPUT ? "Miditrak in (virtual port)" : kind == PICK_SYNC ? "Miditrak sync (virtual port)" : kind == PICK_TRACK_IN ? "Default input" : kind == PICK_OUTPUT ? "Miditrak (virtual port)" : "Default output";
+    if (track_kind) {                                                            /* and the one that goes nowhere */
+        snprintf(app->pick_name[n], MIDI_NAME_MAX, "%s", PORT_NONE);
+        labels[n] = "None";
+        if (strcmp(current, PORT_NONE) == 0) selected = n;
+        n++;
+    }
     for (int i = 0; i < total && n < MAX_PORTS * 4; i++) {
         if (strcmp(names[i], own) == 0 || !names[i][0]) continue;
         snprintf(app->pick_name[n], MIDI_NAME_MAX, "%s", names[i]);
@@ -1432,7 +1457,7 @@ static int port_rows(App *app, int kind, int track, const char **labels, int *se
         if (current[0] && strcmp(current, names[i]) == 0) selected = n;
         n++;
     }
-    if (current[0] && selected == 0 && n < MAX_PORTS * 4) {                     /* the one asked for is not there now: still shown, so it can be kept */
+    if (current[0] && selected == 0 && strcmp(current, PORT_NONE) != 0 && n < MAX_PORTS * 4) {                     /* the one asked for is not there now: still shown, so it can be kept */
         snprintf(app->pick_name[n], MIDI_NAME_MAX, "%s", current);
         static char missing[MAX_PORTS * 4 + 1][MIDI_NAME_MAX + 16];
         snprintf(missing[n], sizeof missing[n], "%s (not connected)", current);
@@ -1488,6 +1513,14 @@ static void open_combo(App *app, int kind, int track, Rect field) {
         n = SWING_GRIDS;
         for (int i = 0; i < n; i++) { snprintf(label[i], sizeof label[i], "%s", i == SWING_OFF ? "No swing" : swing_grid_name(i)); labels[i] = label[i]; }
         selected = app->song.tracks[track].swing_grid;
+    } else if ((kind == PICK_TRACK || kind == PICK_TRACK_IN) && app->song.tracks[track].audio) {      /* an audio track: the default, or none (the device's channels come with recording) */
+        n = 2;
+        const char *now = kind == PICK_TRACK ? app->song.tracks[track].port : app->song.tracks[track].input;
+        snprintf(label[0], sizeof label[0], "Default"); snprintf(label[1], sizeof label[1], "None");
+        labels[0] = label[0]; labels[1] = label[1];
+        app->pick_name[0][0] = 0;
+        snprintf(app->pick_name[1], MIDI_NAME_MAX, "%s", PORT_NONE);
+        selected = strcmp(now, PORT_NONE) == 0;
     } else {
         n = port_rows(app, kind, track, labels, &selected);
         if (n > 39) n = 39;
@@ -1928,6 +1961,11 @@ int app_snap_ticks(const App *app) { return note_value_ticks(app->snap, app->son
 
 #define AUTO_SNAP_MIN_PX 12            /* auto snap never goes finer than this many pixels between steps */
 int app_snap_for_zoom(const App *app, double px_per_tick) {
+    if (app->snap_off || (app->mods & MOD_SHIFT)) return 1;
+    return app_grid_for_zoom(app, px_per_tick);
+}
+
+int app_grid_for_zoom(const App *app, double px_per_tick) {
     if (!app->snap_auto) return app_snap_ticks(app);
     int ppqn = app->song.ppqn, best = ppqn * 4;                   /* a whole note, however far out the view is */
     for (int d = ppqn * 4; d >= 1 && d >= ppqn / 8 && d * px_per_tick >= AUTO_SNAP_MIN_PX; d /= 2) best = d;
@@ -2152,18 +2190,17 @@ static void new_part(App *app) {
 
 /* File > Import Audio: a WAV file becomes a region on the selected audio track at the song position, copied into the project's Audio folder (the song's own temporary
  * one if it has no project yet). Its length is the file's, in ticks by the tempo map there. One undo step. */
-static void import_audio_file(App *app, const char *path) {
-    int track = app->arrange.selected;
-    if (app->recording || track < 0 || track >= app->song.ntracks || !app->song.tracks[track].audio) {
-        tell(app, "Choose an audio track first: a track's type is changed in its type column in the track list, or in the Track Info pane.");
-        return;
-    }
+/* Put a WAV file in the song as a region: on `track` if that is an audio track (tick < 0: at the song position), else on a new audio track at the end of the list,
+ * named after the file. One undo step. */
+static void import_audio_at(App *app, const char *path, int track, int tick) {
+    if (app->recording) return;
     char name[AUDIO_FILE_MAX];
     const char *err = NULL;
     if (!af_import(app->audio, path, name, sizeof name, &err)) { notice(app, "import", path, err); return; }
     const Wav *w = af_get(app->audio, name);
     if (!w) { notice(app, "import", path, "the file could not be read"); return; }
-    int start = (int)song_position(app);
+    if (track >= 0 && (track >= app->song.ntracks || !app->song.tracks[track].audio)) track = -1;
+    int start = tick >= 0 ? tick : (int)song_position(app);
     double seconds = (double)wav_frames(w) / (double)wav_rate(w);
     int length = (int)ceil(song_tick_at(&app->song, song_seconds_at(&app->song, start) + seconds) - 1e-9) - start;
     if (length < 1) length = 1;
@@ -2172,15 +2209,50 @@ static void import_audio_file(App *app, const char *path) {
     char *dot = strrchr(stem, '.');
     if (dot) *dot = 0;
     if (!begin_edit(app)) return;
-    Track *t = &app->song.tracks[track];
-    if (t->nparts == 0) t->audio_mono = wav_channels(w) == 1;           /* the first file on a track sets whether it is mono or stereo */
-    int made = arr_new_part(t, start, length, stem);
-    if (made >= 0) {
-        snprintf(t->parts[made].file, sizeof t->parts[made].file, "%s", name);
-        t->parts[made].file_offset_us = 0;
-        arrange_select(&app->arrange, &(PartRef){track, made}, 1);
+    int ok = 1;
+    if (track < 0) {                                                       /* a track of its own */
+        ok = arr_ensure_tracks(&app->song, app->song.ntracks + 1);
+        if (ok) {
+            track = app->song.ntracks - 1;
+            Track *nt = &app->song.tracks[track];
+            nt->audio = 1;
+            snprintf(nt->name, sizeof nt->name, "%s", stem);
+        }
+    }
+    int made = -1;
+    if (ok) {
+        Track *t = &app->song.tracks[track];
+        if (t->nparts == 0) t->audio_mono = wav_channels(w) == 1;           /* the first file on a track sets whether it is mono or stereo */
+        made = arr_new_part(t, start, length, stem);
+        if (made >= 0) {
+            snprintf(t->parts[made].file, sizeof t->parts[made].file, "%s", name);
+            t->parts[made].file_offset_us = 0;
+            select_track(app, track);
+            arrange_select(&app->arrange, &(PartRef){track, made}, 1);
+        }
     }
     end_edit(app, made >= 0);
+}
+
+static void import_audio_file(App *app, const char *path) { import_audio_at(app, path, -1, -1); }
+
+int app_drop_hover(App *app, int active, int x, int y) {
+    if (wm_modal(&app->wm) || app->recording) active = 0;
+    int changed = active != app->drop_hover || (active && (x != app->drop_x || y != app->drop_y));
+    app->drop_hover = active;
+    app->drop_x = x;
+    app->drop_y = y;
+    return changed;
+}
+
+void app_drop_file(App *app, const char *path, int x, int y) {
+    app->drop_hover = 0;
+    if (wm_modal(&app->wm) || !path || !path[0]) return;
+    if (!filedialog_is_wav_name(path)) { app_open_file(app, path); return; }
+    int track = -1, tick = -1;
+    if (!wm_covers(&app->wm, x, y) && !arrange_drop_at(&app->arrange, &app->song, x, y, &track, &tick)) { track = -1; tick = -1; }
+    if (wm_covers(&app->wm, x, y)) { track = -1; tick = -1; }
+    import_audio_at(app, path, track, tick);
 }
 
 /* A double-click on empty space in a track: a blank part of one bar, starting on the bar line the click is in, but never over
@@ -2262,7 +2334,14 @@ static void glue_parts(App *app) {
 static void resize_selected_parts(App *app, int dlength, int loop) {
     PartRef refs[ARR_MAX_SEL + 1];
     int n = selected_parts(app, refs, ARR_MAX_SEL + 1);
-    if (n == 0 || !begin_edit(app)) return;
+    if (n == 0) return;
+    if (!loop)                                                       /* an audio region cannot be made longer than its file */
+        for (int i = 0; i < n; i++) {
+            const Part *q = &app->song.tracks[refs[i].track].parts[refs[i].part];
+            int room = audio_part_max_length(&app->song, app->audio, q);
+            if (room != INT_MAX && dlength > room - q->length) dlength = room - q->length;
+        }
+    if (!begin_edit(app)) return;
     int changed = loop ? arr_loop_parts(&app->song, refs, n, dlength) : arr_resize_parts(&app->song, refs, n, dlength);
     end_edit(app, changed > 0);
 }
@@ -2919,6 +2998,12 @@ static void apply_part_position(App *app, const char text[PROMPT_MAX_FIELDS][PRO
     int start = ticks_of(&app->song, atoi(text[0]), atoi(text[2]), atoi(text[4]));
     int end = ticks_of(&app->song, atoi(text[1]), atoi(text[3]), atoi(text[5]));
     if (end <= start) { tell(app, "A part must end after it starts."); return; }
+    if (app->prompt_track >= 0 && app->prompt_track < app->song.ntracks && app->prompt_part >= 0 && app->prompt_part < app->song.tracks[app->prompt_track].nparts) {
+        Part moved = app->song.tracks[app->prompt_track].parts[app->prompt_part];          /* an audio region ends where its file does, if it is moved to start here */
+        moved.start = start;
+        int room = audio_part_max_length(&app->song, app->audio, &moved);
+        if (room != INT_MAX && end - start > room) end = start + room;
+    }
     edit_map(app, position_edit_fn, &(PositionEdit){app->prompt_track, app->prompt_part, start, end - start});
 }
 
@@ -2992,6 +3077,17 @@ static void tempo_key(App *app, int key) {
         app_commit_tempo(app, app->tempo_buf);
         app->editing_tempo = 0;
     } else if (key == SDLK_ESCAPE) app->editing_tempo = 0;
+}
+
+/* The pane's fader or knob: set an audio track's volume (which 0, tenths of a dB) or pan (1). The first change of a drag is the undo step; what is heard follows at once. */
+static void set_track_gain(App *app, int track, int which, int value, int first) {
+    if (track < 0 || track >= app->song.ntracks || !app->song.tracks[track].audio || app->recording) return;
+    Track *t = &app->song.tracks[track];
+    int *field = which ? &t->pan : &t->volume;
+    if (*field == value) return;
+    if (first && !history_push(&app->history, &app->song)) return;
+    *field = value;
+    audio_refresh(app);                                       /* (only the audio plan: the MIDI is left alone) */
 }
 
 static void toggle_mute(App *app, int track) {
@@ -3611,11 +3707,11 @@ void app_action(App *app, int action) {
     case A_SAVE: save(app); break;
     case A_SAVE_AS: show_save_as(app); break;
     case A_IMPORT_AUDIO:
-        if (app->arrange.selected >= 0 && app->arrange.selected < app->song.ntracks && app->song.tracks[app->arrange.selected].audio && !app->recording) {
+        if (!app->recording) {
             char dir[1024];
             default_dir(app, dir, sizeof dir);
             show_file_dialog(app, FILE_AUDIO, dir, NULL);
-        } else tell(app, "Choose an audio track first: a track's type is changed in its type column in the track list, or in the Track Info pane.");
+        }
         break;
     case A_EXPORT0: show_export(app, EXPORT_FORMAT0); break;
     case A_EXPORT_MIDI: show_export(app, EXPORT_FORMAT1); break;
@@ -3815,7 +3911,8 @@ void app_action(App *app, int action) {
         break;
     case A_SNAP_TRIPLET: app->snap_auto = 0; toggle_modifier(&app->snap, 1); break;
     case A_SNAP_DOTTED: app->snap_auto = 0; toggle_modifier(&app->snap, 0); break;
-    case A_SNAP_AUTO: app->snap_auto = !app->snap_auto; break;
+    case A_SNAP_AUTO: app->snap_auto = !app->snap_auto; app->snap_off = 0; break;
+    case A_SNAP_OFF: app->snap_off = !app->snap_off; break;
     case A_FPS24: case A_FPS25: case A_FPS30: app->prefs.frame_rate = action == A_FPS24 ? 24 : action == A_FPS30 ? 30 : 25; app_save_prefs(app); break;
     case A_QUANT_TRIPLET: toggle_modifier(&app->quant, 1); break;
     case A_QUANT_DOTTED: toggle_modifier(&app->quant, 0); break;
@@ -3843,7 +3940,7 @@ void app_action(App *app, int action) {
         if (action >= A_RECENT0 && action < A_RECENT0 + PREFS_MAX_RECENT) {
             int i = action - A_RECENT0;
             if (i < app->prefs.nrecent) request(app, THEN_OPEN, app->prefs.recent[i]);
-        } else if (action >= A_SNAP_DIV0 && action < A_SNAP_DIV0 + NOTE_VALUE_COUNT) { app->snap.division = NOTE_DIVISIONS[action - A_SNAP_DIV0]; app->snap_auto = 0; }
+        } else if (action >= A_SNAP_DIV0 && action < A_SNAP_DIV0 + NOTE_VALUE_COUNT) { app->snap.division = NOTE_DIVISIONS[action - A_SNAP_DIV0]; app->snap_auto = 0; app->snap_off = 0; }
         else if (action >= A_QUANT_DIV0 && action < A_QUANT_DIV0 + NOTE_VALUE_COUNT) app->quant.division = NOTE_DIVISIONS[action - A_QUANT_DIV0];
         else if (action >= A_COMBO0 && action <= A_COMBO_LAST) apply_combo(app, action - A_COMBO0);
         else if (action >= A_LIST_SHOW0 && action <= A_LIST_SHOW_LAST) listedit_toggle_kind(wm_find(&app->wm, PANEL_LIST), 1 << (action - A_LIST_SHOW0));
@@ -3900,6 +3997,7 @@ static void handle_mouse_down(App *app, int x, int y) {
     if (e.kind != AR_EDIT_TEMPO) app->editing_tempo = 0;     /* clicking away abandons the edit */
     switch (e.kind) {
     case AR_TOGGLE_MUTE: toggle_mute(app, e.index); break;
+    case AR_TRACK_GAIN: set_track_gain(app, e.index, e.part, e.tick, e.tick2); break;
     case AR_TOGGLE_FOLDER: toggle_folder(app, e.index); break;
     case AR_BUTTON: button(app, e.index); break;
     case AR_BEND: app_bend(app, e.index); break;
@@ -3923,6 +4021,9 @@ static void handle_mouse_down(App *app, int x, int y) {
         case PANE_INPUT: open_combo(app, PICK_TRACK_IN, t, app->arrange.pane_field[PANE_INPUT]); break;
         case PANE_OUTPUT: open_combo(app, PICK_TRACK, t, app->arrange.pane_field[PANE_OUTPUT]); break;
         case PANE_TYPE: open_combo(app, PICK_TRACK_TYPE, t, app->arrange.pane_field[PANE_TYPE]); break;
+        case PANE_MONO:
+            if (app->song.tracks[t].audio && begin_edit(app)) { app->song.tracks[t].audio_mono = !app->song.tracks[t].audio_mono; end_edit(app, 1); audio_refresh(app); }
+            break;
         case PANE_CHANNEL: open_combo(app, PICK_CHANNEL, t, app->arrange.pane_field[PANE_CHANNEL]); break;
         case PANE_SWING_GRID: open_combo(app, PICK_SWING_GRID, t, app->arrange.pane_field[PANE_SWING_GRID]); break;
         case PANE_SWING: app_action(app, A_TRACK_SWING); break;
@@ -4005,9 +4106,11 @@ void app_mouse_move(App *app, int x, int y) {
     menubar_motion(&app->menubar, x, y);
     wm_mouse_move(&app->wm, app, x, y);
     if (!wm_modal(&app->wm)) {
+        app->arrange.snap_shift = (app->mods & MOD_SHIFT) != 0;                /* Shift held: parts and markers move without snapping */
         ArrangeEvent e = arrange_mouse_move(&app->arrange, &app->song, x, y);
         if (e.kind == AR_LOCATORS) set_locators(app, e.tick, e.tick2);
         else if (e.kind == AR_MARKER_MOVE) marker_move(app, e.tick, e.tick2);
+        else if (e.kind == AR_TRACK_GAIN) set_track_gain(app, e.index, e.part, e.tick, e.tick2);
         else if (e.kind == AR_SEEK && !app->recording) seek(app, e.tick);               /* dragging the playhead */
     }
 }

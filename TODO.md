@@ -262,3 +262,5 @@ Chosen not to build, because they do not fit a MIDI-only, no-notation, simple to
   README). The app retries for 2 s and then carries on silently with a message.
 - [ ] Untested on the original target hardware (old ThinkPads / Linux): there is no
   Linux MIDI backend.
+- [ ] **Drag preview for files from Finder**: show the clip's outline in the timeline while a WAV is dragged over the window, before the drop. SDL2 only reports a drop on release, so this needs a small Objective-C drag destination on the window (draggingEntered/Updated reading the file URL and its length) feeding the app.
+- [ ] **Audio track Input and Output as the device's channel pairs, and Monitor, in the Track Info pane** (with recording, phase 5; today they are Default or None), a per-track audio delay, and level meters.

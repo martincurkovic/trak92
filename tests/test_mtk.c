@@ -901,6 +901,23 @@ static void test_duck_file(void) {
 }
 
 /* Audio regions are saved by their file's name, which must stay inside the project: a file that says otherwise is refused, not followed. */
+/* A track with no input and no output (PORT_NONE) keeps it. */
+static void test_no_port(void) {
+    Song s;
+    song_init(&s, 480);
+    Track *t = song_add_track(&s, "Mute", 3);
+    snprintf(t->port, sizeof t->port, "%s", PORT_NONE);
+    snprintf(t->input, sizeof t->input, "%s", PORT_NONE);
+    size_t size;
+    uint8_t *data = mtk_write(&s, NULL, &size);
+    Song back;
+    const char *err = NULL;
+    CHECK(data && reads(data, size, &back, &err) && strcmp(back.tracks[0].port, PORT_NONE) == 0 && strcmp(back.tracks[0].input, PORT_NONE) == 0);
+    song_free(&back);
+    free(data);
+    song_free(&s);
+}
+
 static void test_audio_file(void) {
     Song s;
     song_init(&s, 480);
@@ -1003,6 +1020,7 @@ static void test_swing_file(void) {
 
 int main(void) {
     test_audio_file();
+    test_no_port();
     test_swing_file();
     test_duck_file();
     test_roundtrip();

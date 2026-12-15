@@ -499,7 +499,7 @@ static void ctrl_band(KeyEdit *k, const Part *part, int x) {
 
 /* Freehand: every snap step the pointer crossed since it last moved gets the value under the line it travelled. */
 static void ctrl_pencil(App *app, KeyEdit *k, int h, int x, int y) {
-    int snap = imax(1, app_snap_for_zoom(app, ppt(k)));
+    int snap = imax(1, app_grid_for_zoom(app, ppt(k)));
     int ta = tick_at(k, k->pen_x), tb = tick_at(k, x), lo = imin(ta, tb), hi = imax(ta, tb);
     int cap = (hi - lo) / snap + 2, n = 0;
     int *ticks = malloc((size_t)cap * sizeof *ticks), *vals = malloc((size_t)cap * sizeof *vals);
@@ -529,7 +529,7 @@ static void ctrl_slope(App *app, KeyEdit *k, int h, int x, int y) {
     part->nevents = 0;
     for (int i = 0; i < k->nctrl_orig; i++) part_add_event(part, k->ctrl_orig[i]);
     ev_clear(k);
-    int snap = imax(1, app_snap_for_zoom(app, ppt(k)));
+    int snap = imax(1, app_grid_for_zoom(app, ppt(k)));
     int t0 = imax(0, editing_snap(tick_at(k, k->press_x), snap)), t1 = imax(0, editing_snap(tick_at(k, x), snap));
     lane_ramp(part, k->lane, ctrl_channel(app, k), t0, ctrl_at(k, h, k->press_y), t1, ctrl_at(k, h, y), snap);
 }
@@ -537,7 +537,7 @@ static void ctrl_slope(App *app, KeyEdit *k, int h, int x, int y) {
 static void ctrl_press(App *app, KeyEdit *k, int h, int x, int y) {
     Part *part = part_of(app, k);
     if (!part) return;
-    int snap = imax(1, app_snap_for_zoom(app, ppt(k)));
+    int snap = imax(1, app_grid_for_zoom(app, ppt(k)));
     if (app->mods & MOD_ALT) {                                           /* Alt: the pencil; Alt and Shift: the slope */
         k->press_x = k->pen_x = x;
         k->press_y = k->pen_y = y;
@@ -960,7 +960,7 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
     }
     pen_vline(pen, KEY_W, KEY_TOP, grid_h - KEY_TOP, BLACK);
 
-    int grid_w = w - KEY_SCROLL, snap_ticks = app_snap_for_zoom(app, ppt(k));
+    int grid_w = w - KEY_SCROLL, snap_ticks = app_grid_for_zoom(app, ppt(k));
     if ((int)(snap_ticks * ppt(k)) >= 4)                     /* the snap grid, dotted, when it is wide enough to read */
         for (int tick = k->first_tick / snap_ticks * snap_ticks;; tick += snap_ticks) {
             int x = KEY_W + (int)floor((tick - k->first_tick) * ppt(k));
@@ -1176,13 +1176,12 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
     k->double_click = 0;
     int hit = note_under(k, part, x, y), shift = (app->mods & MOD_SHIFT) != 0;
     if (hit >= 0) {
-        if (shift) {                                          /* add to / take from the selection */
-            if (is_selected(k, hit)) set_selected(k, hit, 0);
+        k->shift_unselect = 0;
+        if (shift) {                                          /* add to the selection, and drag it (freely: Shift is held); one that was already in is taken out when let go, if it was only clicked */
+            if (is_selected(k, hit)) k->shift_unselect = hit + 1;
             else set_selected(k, hit, 1);
-            return 1;
-        }
-        if (!is_selected(k, hit)) clear_selection(k);         /* a plain click on one of several keeps them, to drag */
-        else if (k->selected != hit && k->selected >= 0) set_selected(k, k->selected, 1);   /* the old primary joins the flags */
+        } else if (!is_selected(k, hit)) clear_selection(k);  /* a plain click on one of several keeps them, to drag */
+        if (k->selected != hit && k->selected >= 0 && is_selected(k, hit)) set_selected(k, k->selected, 1);   /* the old primary joins the flags */
         k->selected = hit;
         int edge = edge_at(k, part, hit, x);
         k->double_click = near && previous_note == hit;                 /* on an end too: a drag there moves, a second click deletes */
@@ -1264,7 +1263,7 @@ static void mouse_up(Panel *p, void *vapp, int x, int y) {
     Part *part = part_of(app, k);
     if (k->drag == KD_PENDING && part) {                      /* an ordinary click on empty grid */
         if (k->double_click) {                                /* the second of two: draw a note */
-            int snap = app_snap_for_zoom(app, ppt(k));
+            int snap = app_grid_for_zoom(app, ppt(k));
             int tick = editing_snap(tick_at(k, x), snap), pitch = pitch_at(k, y);
             if (app_push_undo(app)) {
                 part = part_of(app, k);
@@ -1275,6 +1274,9 @@ static void mouse_up(Panel *p, void *vapp, int x, int y) {
         } else {                                              /* the first: it only deselected (at the press); remember it */
             k->click_time = clock_now(); k->click_x = x; k->click_y = y; k->click_note = -1;
         }
+    } else if ((k->drag == KD_MOVE || k->drag == KD_RESIZE || k->drag == KD_TRIMSTART) && !k->drag_pushed && part && k->shift_unselect > 0) {
+        set_selected(k, k->shift_unselect - 1, 0);            /* a Shift-click on a selected note: it was only clicked, so it comes out of the selection */
+        k->shift_unselect = 0;
     } else if ((k->drag == KD_MOVE || k->drag == KD_RESIZE || k->drag == KD_TRIMSTART) && !k->drag_pushed && part) {   /* a click on a note that changed nothing */
         if (k->double_click && k->grab_note >= 0 && k->grab_note < part->nnotes) {   /* the second of two: delete it */
             if (app_push_undo(app)) {
@@ -1431,7 +1433,7 @@ static int key_down(Panel *p, void *vapp, int key, int mods) {
         break;
     case SDLK_LEFT:
     case SDLK_RIGHT:
-        EDIT(app, editing_nudge(part_of(app, k), key == SDLK_RIGHT ? app_snap_for_zoom(app, ppt(k)) : -app_snap_for_zoom(app, ppt(k)), idx, n));
+        EDIT(app, editing_nudge(part_of(app, k), key == SDLK_RIGHT ? app_grid_for_zoom(app, ppt(k)) : -app_grid_for_zoom(app, ppt(k)), idx, n));
         break;
     case SDLK_ESCAPE:
         clear_selection(k);

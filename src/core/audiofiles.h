@@ -7,6 +7,7 @@
 
 #include <stddef.h>
 
+#include "peaks.h"
 #include "wav.h"
 
 typedef struct AudioFiles AudioFiles;
@@ -26,6 +27,7 @@ int         af_name_ok(const char *name);
 const Wav  *af_get(AudioFiles *af, const char *name);
 /* Whether the file for a name exists on disk (its contents are not checked). */
 int         af_exists(const AudioFiles *af, const char *name);
+const Peaks *af_peaks(AudioFiles *af, const char *name);   /* the waveform summary of an open file, built the first time it is asked for and kept until the file is closed; NULL if the file is not there */
 void        af_forget(AudioFiles *af);                  /* close everything (the next af_get opens again): a file was replaced or has turned up */
 
 /* A new, unused name in the Audio folder made from `stem` ("Audio/Vocal-003.wav"), with the full path to write it at. The folder is made (and the session folder, if

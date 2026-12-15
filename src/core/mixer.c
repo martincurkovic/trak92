@@ -83,7 +83,9 @@ void mix_tracks(const MixTrack *tracks, int ntracks, int rate, int64_t at, int f
             if (!r->wav || r->length <= 0) continue;
             int64_t from = r->start > at ? r->start : at, to = r->start + r->length < at + frames ? r->start + r->length : at + frames;
             if (to <= from) continue;
-            PanMatrix m = pan_matrix(wav_channels(r->wav), tr->gain * r->gain, tr->pan);
+            int c = wav_channels(r->wav);
+            PanMatrix m = pan_matrix(tr->mono ? 1 : c, tr->gain * r->gain, tr->pan);
+            if (tr->mono && c > 1) { m.lr = m.ll = m.ll * 0.5f; m.rr = m.rl = m.rl * 0.5f; }          /* the stereo file's two channels, averaged into the mono pan */
             mix_region(r, &m, rate, at, from, to, out);
         }
     }

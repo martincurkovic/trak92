@@ -59,7 +59,7 @@ static void test_basics(void) {
 
     /* a region plays only between its start and its length, and the track's gain and pan apply */
     MixRegion r = region(wm, 10, 20);
-    MixTrack t = {&r, 1, 0.5f, 0.0f, 0};
+    MixTrack t = {&r, 1, 0.5f, 0.0f, 0, 0};
     float out[2 * 60];
     memset(out, 0, sizeof out);
     mix_tracks(&t, 1, 44100, 0, 60, out);
@@ -77,15 +77,15 @@ static void test_basics(void) {
     mix_tracks(&t, 1, 44100, 0, 60, out);
     CHECK(out[2 * 10] == 0.0f);
     MixRegion none[3] = {{NULL, 0, 50, 0, 0, 0, 1, 0}, region(wm, 0, 0), region(wm, 0, -5)};
-    MixTrack tn = {none, 3, 1.0f, 0.0f, 0};
-    MixTrack empty = {NULL, 0, 1.0f, 0.0f, 0};
+    MixTrack tn = {none, 3, 1.0f, 0.0f, 0, 0};
+    MixTrack empty = {NULL, 0, 1.0f, 0.0f, 0, 0};
     MixTrack both[2] = {tn, empty};
     mix_tracks(both, 2, 44100, 0, 60, out);
     CHECK(out[0] == 0.0f && out[2 * 10] == 0.0f);
 
     /* a stereo file keeps its sides (and a balance turns the far one down), and the start of a render may fall inside a region */
     MixRegion rs = region(ws, 0, 100);
-    MixTrack ts = {&rs, 1, 1.0f, 0.0f, 0};
+    MixTrack ts = {&rs, 1, 1.0f, 0.0f, 0, 0};
     memset(out, 0, sizeof out);
     mix_tracks(&ts, 1, 44100, 40, 10, out);
     CHECK(near_f(out[0], 1.0f, 1e-7f) && near_f(out[1], -0.5f, 1e-7f) && near_f(out[18], 1.0f, 1e-7f));
@@ -97,7 +97,7 @@ static void test_basics(void) {
     /* the region's own gain multiplies the track's; two tracks sum */
     MixRegion loud = region(wm, 0, 100);
     loud.gain = 2.0f;
-    MixTrack pair[2] = {{&loud, 1, 0.5f, -1.0f, 0}, {&loud, 1, 1.0f, -1.0f, 0}};
+    MixTrack pair[2] = {{&loud, 1, 0.5f, -1.0f, 0, 0}, {&loud, 1, 1.0f, -1.0f, 0, 0}};
     memset(out, 0, sizeof out);
     mix_tracks(pair, 2, 44100, 0, 4, out);
     CHECK(near_f(out[0], 0.5f * 2.0f * 0.5f + 1.0f * 2.0f * 0.5f, 1e-6f));                                  /* track gain * region gain * sample, summed: 0.5 + 1.0 */
@@ -115,7 +115,7 @@ static void test_offsets_loops_fades(void) {
     /* offset: the region begins at file frame 10 */
     MixRegion r = region(w, 5, 20);
     r.offset = 10;
-    MixTrack t = {&r, 1, 1.0f, -1.0f, 0};                                                                  /* hard left: out_l = the sample */
+    MixTrack t = {&r, 1, 1.0f, -1.0f, 0, 0};                                                                  /* hard left: out_l = the sample */
     memset(out, 0, sizeof out);
     mix_tracks(&t, 1, 44100, 0, 40, out);
     CHECK(near_f(out[2 * 5], ramp[10], 1e-7f) && near_f(out[2 * 6], ramp[11], 1e-7f) && near_f(out[2 * 24], ramp[29], 1e-7f) && out[2 * 25] == 0.0f);
@@ -154,7 +154,7 @@ static void test_offsets_loops_fades(void) {
     Wav *w1 = wav_open_memory(b1, size, NULL);
     MixRegion f = region(w1, 10, 40);
     f.fade = 4;
-    MixTrack tf = {&f, 1, 1.0f, -1.0f, 0};
+    MixTrack tf = {&f, 1, 1.0f, -1.0f, 0, 0};
     memset(out, 0, sizeof out);
     mix_tracks(&tf, 1, 44100, 0, 60, out);
     CHECK(near_f(out[2 * 10], 0.25f, 1e-6f) && near_f(out[2 * 11], 0.5f, 1e-6f) && near_f(out[2 * 12], 0.75f, 1e-6f) && near_f(out[2 * 13], 1.0f, 1e-6f) && near_f(out[2 * 30], 1.0f, 1e-6f));
@@ -174,7 +174,7 @@ static void test_resampling(void) {
     uint8_t *b = make(&size, 1, 22050, 100, ramp);
     Wav *w = wav_open_memory(b, size, NULL);
     MixRegion r = region(w, 0, 150);
-    MixTrack t = {&r, 1, 1.0f, -1.0f, 0};
+    MixTrack t = {&r, 1, 1.0f, -1.0f, 0, 0};
     float out[2 * 200];
     memset(out, 0, sizeof out);
     mix_tracks(&t, 1, 44100, 0, 200, out);
@@ -186,7 +186,7 @@ static void test_resampling(void) {
     uint8_t *b2 = make(&size, 1, 48000, 100, ramp);
     Wav *w2 = wav_open_memory(b2, size, NULL);
     MixRegion r2 = region(w2, 0, 80);
-    MixTrack t2 = {&r2, 1, 1.0f, -1.0f, 0};
+    MixTrack t2 = {&r2, 1, 1.0f, -1.0f, 0, 0};
     memset(out, 0, sizeof out);
     mix_tracks(&t2, 1, 44100, 0, 100, out);
     double ratio = 48000.0 / 44100.0;
@@ -217,7 +217,7 @@ static void test_block_independence(void) {
     r1[0].loop = 1; r1[0].content = 123; r1[0].offset = 17; r1[0].fade = 50;
     r1[1].offset = 20; r1[1].fade = 9;
     r2[0].loop = 1; r2[0].content = 300; r2[0].gain = 0.7f; r2[0].fade = 33;
-    MixTrack tracks[2] = {{r1, 2, 0.9f, -0.3f, 0}, {r2, 1, 0.6f, 0.4f, 0}};
+    MixTrack tracks[2] = {{r1, 2, 0.9f, -0.3f, 0, 0}, {r2, 1, 0.6f, 0.4f, 0, 0}};
     enum { N = 2400 };
     static float whole[N * 2], pieces[N * 2];
     mix_tracks(tracks, 2, 44100, 0, N, whole);
@@ -252,7 +252,34 @@ static void test_monitor(void) {
     CHECK(out[0] == 0.0f);
 }
 
+/* A mono track mixes a stereo file down to one channel (the two averaged) and pans it as a mono source; a stereo track keeps the file's two sides. */
+static void test_mono_track(void) {
+    float stereo[200];
+    for (int i = 0; i < 100; i++) { stereo[2 * i] = 1.0f; stereo[2 * i + 1] = 0.0f; }
+    size_t ss;
+    uint8_t *bs = make(&ss, 2, 44100, 100, stereo);
+    Wav *ws = wav_open_memory(bs, ss, NULL);
+    MixRegion r = region(ws, 0, 50);
+    float out[2 * 10], half = 0.5f * 0.70710678f;
+    MixTrack t = {&r, 1, 1.0f, 0.0f, 0, 1};
+    memset(out, 0, sizeof out);
+    mix_tracks(&t, 1, 44100, 0, 10, out);
+    CHECK(near_f(out[0], half, 1e-6f) && near_f(out[1], half, 1e-6f));                                    /* left only in the file, in both ears: half of it, at -3 dB */
+    t.pan = 1.0f;
+    memset(out, 0, sizeof out);
+    mix_tracks(&t, 1, 44100, 0, 10, out);
+    CHECK(near_f(out[0], 0.0f, 1e-6f) && near_f(out[1], 0.5f, 1e-6f));                                    /* hard right: all of it on the right, the two channels averaged */
+    t.mono = 0;
+    t.pan = 0.0f;
+    memset(out, 0, sizeof out);
+    mix_tracks(&t, 1, 44100, 0, 10, out);
+    CHECK(near_f(out[0], 1.0f, 1e-6f) && near_f(out[1], 0.0f, 1e-6f));                                    /* a stereo track: as it is */
+    wav_close(ws);
+    free(bs);
+}
+
 int main(void) {
+    test_mono_track();
     test_pan();
     test_basics();
     test_offsets_loops_fades();

@@ -500,4 +500,19 @@ appended to the track's TINF (after the output name; 0 is "the Quantize menu's",
   change), by more than 10 ms. The plan points into memory-mapped files, so the plan is taken away (`audio_drop`) before anything closes a file: opening or replacing a song, the Save As relocation (which then
   restarts the audio where it was), changing the audio device, and quitting. The engine keeps its own clock (frames), so audio plays at 1x whatever `player_set_rate` says: bend and chase-sync speed changes
   are MIDI only for now. `player_play` counts an audio region as something to play, so an audio-only song starts.
+- **Importing, dropping and waveforms (phase 4a).** `import_audio_at(track, tick)` is the one entry for File > Import Audio (a new track, at the song position) and a dropped WAV (`app_drop_file`: SDL
+  does not say where a drop was, so main asks for the global pointer and the window position; `arrange_drop_at` gives the audio track row and snapped tick under it, else a new track). The waveform is
+  drawn straight from `peaks_columns`, one call per pixel column, with the column's time found through the tempo map so a region across a tempo change is true; a looped region's columns wrap by the
+  loop's seconds. The registry builds a file's peaks the first time Arrange draws it (a whole-file read, 256-frame blocks) and drops them with the file. SDL 2.32 reports a drag only on release, so
+  there is no outline while hovering (see TODO: an Objective-C drag destination).
+- **The audio pane (phase 4b).** `draw_audio_pane` replaces the MIDI rows for an audio track. The knob and fader are Arrange drags (`DRAG_PAN`, `DRAG_VOLUME`) that send `AR_TRACK_GAIN` with the first change of a drag
+  marked, so the app takes one undo step (`history_push`) and then edits the track in place; `audio_refresh` rebuilds only the audio plan, so the MIDI is not resynced for a fader move. A double-click (0.4 s,
+  tracked with the 1-based field so that zero means none) puts the value back. The fader is linear in dB between -60 and +6 with ticks every 6 dB; its height takes what the pane has under the knob (36-120 px).
+  A mono track (`MixTrack.mono`) mixes a stereo file's two channels down by half each and pans it as a mono source. The Input / Output / Monitor rows wait for the input side of the device (phase 5).
+- **None for a track's input and output; free drags (phase 4c).** `PORT_NONE` ("(none)") in `Track.input` / `Track.port` means no input / no output, for MIDI and audio tracks alike, so the file format did not change; every place that
+  names a port or a source (`track_source` returns `SRC_NONE`, `build_routes`, `send_on_track`, `update_thru`, `inports_sync`, the audio plan) checks for it before treating the string as a device. Snap has two values now:
+  `app_grid_for_zoom` is the grid the setting names (what is drawn, what a new note is as long as, lane pencils), `app_snap_for_zoom` is what a drag snaps to, which is 1 tick while Snap is Off or Shift is held (`app->mods`,
+  now refreshed on every mouse move; Arrange gets it as `snap_shift`). A Shift-press on a part or note adds it to the selection and starts the drag; if it was already selected and is let go unmoved it is taken out (`shift_unselect`).
+  An audio region's longest length is `audio_part_max_length` (the file's remaining seconds through the tempo map); Arrange clamps the ghost and the app clamps the edit, and the song running out stops the engine too
+  (`app_update` stops it when the player has stopped itself). While another program is in front and the pointer is over the window with the button down, main treats it as a file being dragged in and Arrange draws the drop line.
 

@@ -26,6 +26,10 @@ int         audioplan_regions(const AudioPlan *p);
 int64_t     audio_frame_at_tick(const Song *song, int rate, double tick);
 double      audio_tick_at_frame(const Song *song, int rate, int64_t frame);
 
+/* How long a region may be made, in ticks: an audio region that does not loop stops at the end of its file (from where in the file it begins, through the tempo map), so it can
+ * be dragged out only that far. Anything else, or a file that is not there, has no limit (INT_MAX). Never less than 1. */
+int         audio_part_max_length(const Song *song, AudioFiles *files, const Part *part);
+
 /* A track's volume as a linear gain: tenths of a dB, -600 and below is off. */
 float       audio_gain_of(int tenths_db);
 

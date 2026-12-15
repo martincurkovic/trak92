@@ -1,5 +1,6 @@
 #include "audioplan.h"
 
+#include <limits.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,6 +26,17 @@ double audio_tick_at_frame(const Song *song, int rate, int64_t frame) {
     return song_tick_at(song, (double)frame / (double)rate);
 }
 
+int audio_part_max_length(const Song *song, AudioFiles *files, const Part *part) {
+    if (!part->file[0] || part_is_looped(part) || !files) return INT_MAX;
+    const Wav *w = af_get(files, part->file);
+    if (!w) return INT_MAX;
+    double left = (double)wav_frames(w) / (double)wav_rate(w) - (double)part->file_offset_us / 1e6;
+    if (left <= 0) return 1;
+    double end = song_tick_at(song, song_seconds_at(song, part->start) + left);
+    long len = (long)floor(end + 1e-6) - part->start;                  /* (whole ticks that fit: the file is not made to end late) */
+    return len < 1 ? 1 : len > INT_MAX / 2 ? INT_MAX : (int)len;
+}
+
 AudioPlan *audioplan_build(const Song *song, AudioFiles *files, int rate) {
     AudioPlan *p = calloc(1, sizeof *p);
     if (!p) return NULL;
@@ -38,10 +50,11 @@ AudioPlan *audioplan_build(const Song *song, AudioFiles *files, int rate) {
     int fade = rate * AUDIO_FADE_MS / 1000;
     for (int t = 0; t < song->ntracks; t++) {
         const Track *tr = &song->tracks[t];
-        if (!tr->audio || !track_audible(song, t)) continue;
+        if (!tr->audio || !track_audible(song, t) || strcmp(tr->port, PORT_NONE) == 0) continue;           /* (no output: it plays nowhere) */
         MixTrack *mt = &p->tracks[p->ntracks++];
         mt->regions = &p->regions[p->nregions];
         mt->gain = audio_gain_of(tr->volume);
+        mt->mono = tr->audio_mono;
         mt->pan = (float)(tr->pan < -100 ? -100 : tr->pan > 100 ? 100 : tr->pan) / 100.0f;
         for (int j = 0; j < tr->nparts; j++) {
             const Part *part = &tr->parts[j];

@@ -22,6 +22,7 @@
 
 /* A named place in the song (Transport > Add Marker): kept with the document like the locators and cue points, not in the song. */
 #define MARKER_MAX 64
+#define PORT_NONE "(none)"       /* a track's input or output set to nothing at all (not a device's name: the default is the empty string) */
 typedef struct { int tick; char name[NAME_MAX_LEN]; } Marker;
 
 /* A raw channel-voice message at a tick: status in b[0], len is 2 or 3. */
@@ -101,8 +102,8 @@ typedef struct {
     int latency_ms;              /* how long this track's hardware takes to sound, 0-500: its MIDI is sent that much early */
     int swing;                   /* how far its swung steps are pushed, 50 (straight) to 74 percent of the way through each pair; 0 is straight too (see swing.h) */
     int swing_grid;              /* the steps it swings: SWING_OFF (0), 1/8, 1/16 or 1/32 */
-    char input[NAME_MAX_LEN];    /* the MIDI input it records from, by the name the system gives it; "" is the default input */
-    char port[NAME_MAX_LEN];     /* the MIDI output it plays to, by the name the system gives it; "" is the default output */
+    char input[NAME_MAX_LEN];    /* the MIDI input it records from, by the name the system gives it; "" is the default input, PORT_NONE is no input at all */
+    char port[NAME_MAX_LEN];     /* the MIDI output it plays to, by the name the system gives it; "" is the default output, PORT_NONE is no output (it plays nowhere). An audio track uses the same two: "" or PORT_NONE */
     PlayParams play;             /* play parameters for every part of the track */
     DuckSettings duck;
     int audio;                   /* an audio track: its parts are regions that play files (Part.file), with no notes; see AUDIO_PLAN.md */

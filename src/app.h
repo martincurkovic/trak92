@@ -37,7 +37,7 @@ enum {
 
 /* Snap and Quantize: a division is A_*_DIV0 + the index into NOTE_DIVISIONS. */
 enum {
-    A_SNAP_DIV0 = 100, A_SNAP_TRIPLET = 107, A_SNAP_DOTTED, A_SNAP_AUTO,
+    A_SNAP_DIV0 = 100, A_SNAP_TRIPLET = 107, A_SNAP_DOTTED, A_SNAP_AUTO, A_SNAP_OFF,
     A_QUANT_DIV0 = 110, A_QUANT_TRIPLET = 117, A_QUANT_DOTTED,
     A_OVER_QUANTIZE = 120, A_NOTE_ON_QUANTIZE, A_ITERATIVE_QUANTIZE, A_DELETE_DOUBLES,
     A_QUANTIZE_LENGTHS, A_FIXED_LENGTH, A_UNDO_QUANTIZE,
@@ -207,6 +207,7 @@ typedef struct App {
     double midi_out_until, midi_in_until;
     double lamp_seconds;        /* how long a lamp stays lit (0: the usual short flash); tests lengthen it so a stalled machine cannot miss one */
     int last_start;             /* where playback last began (ticks), or -1 before the first play */
+    int snap_off;               /* Snap > Off: nothing snaps (the division chosen is still what the grid shows, and what a new note is as long as) */
     int snap_auto;              /* Snap > Auto: instead, the finest division the zoom leaves room for (see app_snap_for_zoom) */
     NoteValue quant;            /* what Q and the other quantize functions move notes to */
     int strength;               /* Iterative Quantize: percent of the way to move */
@@ -224,6 +225,7 @@ typedef struct App {
     char recent_label[PREFS_MAX_RECENT][96];   /* the File menu's recent items point at these */
     int precount;               /* bars of count-in before a recording starts: 0, 1, 2 or 4 */
     int record_loop_end;        /* the loop end if the take being recorded is going round a loop, else 0 */
+    int drop_hover, drop_x, drop_y;   /* a file is being dragged over the window from outside (see app_drop_hover): where the pointer is */
     int marker_ctx;              /* a right-click on the ruler chose this song position for the marker commands to act at (-1: none; they use the song position) */
     int mouse_x, mouse_y;
     int mouse_down;              /* the button is held: the loop wakes to let a drag at an edge scroll, and to follow it */
@@ -268,6 +270,12 @@ int  app_dirty(const App *app);
 /* Open a file, as if chosen in the Open dialog: asks about unsaved changes first.
  * Used for files dropped on the window. Ignored while a dialog is up. */
 void app_open_file(App *app, const char *path);
+/* A file dropped on the window at (x, y): a WAV goes in as an audio region on the audio track under the pointer (or on a new track), at the time under it; anything else
+ * is opened as app_open_file does. */
+void app_drop_file(App *app, const char *path, int x, int y);
+/* A file seems to be being dragged over the window (the main loop sees the button held, over the window, while the window is not the one in front: SDL tells of a drop only when it
+ * happens): while it is, Arrange shows where a WAV would start, a line at the time under the pointer and the audio track it would go on. Returns 1 if that changed what is drawn. */
+int  app_drop_hover(App *app, int active, int x, int y);
 
 /* The two grids, in ticks of this song. */
 /* The platform layer (main.c) owns the audio device and hands the app a way to beep, like set_zoom: `sink`
@@ -288,7 +296,8 @@ int  app_snap_ticks(const App *app);
 /* What the mouse snaps to in a view that shows `px_per_tick`: the Snap value, or with Snap > Auto the finest division (down to a
  * 32nd note, up to a whole note) whose steps are still wide enough on screen to tell apart. Arrange and Key Edit use this, each
  * with its own zoom; Drum Edit's steps and the nudge keys in List Edit use app_snap_ticks, which Auto does not change. */
-int  app_snap_for_zoom(const App *app, double px_per_tick);
+int  app_snap_for_zoom(const App *app, double px_per_tick);   /* what a drag snaps to: 1 tick while Snap is Off or Shift is held, else the grid below */
+int  app_grid_for_zoom(const App *app, double px_per_tick);   /* the grid the Snap setting names (Auto: follows the zoom), whatever Off or Shift say: for drawing it, and for the length of a new note */
 int  app_quantize_ticks(const App *app);
 
 /* Undo support for editors. app_push_undo snapshots the song before an edit; if the

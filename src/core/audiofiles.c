@@ -11,7 +11,7 @@
 
 #include "model.h"        /* AUDIO_FILE_MAX */
 
-typedef struct { char name[AUDIO_FILE_MAX]; Wav *wav; } Entry;
+typedef struct { char name[AUDIO_FILE_MAX]; Wav *wav; Peaks *peaks; } Entry;
 
 struct AudioFiles {
     char base[1024];
@@ -23,7 +23,7 @@ struct AudioFiles {
 AudioFiles *af_new(void) { return calloc(1, sizeof(AudioFiles)); }
 
 static void close_all(AudioFiles *af) {
-    for (int i = 0; i < af->n; i++) wav_close(af->e[i].wav);
+    for (int i = 0; i < af->n; i++) { peaks_free(af->e[i].peaks); wav_close(af->e[i].wav); }
     af->n = 0;
 }
 
@@ -126,11 +126,22 @@ const Wav *af_get(AudioFiles *af, const char *name) {
     }
     snprintf(af->e[af->n].name, sizeof af->e[0].name, "%s", name);
     af->e[af->n].wav = w;
+    af->e[af->n].peaks = NULL;
     af->n++;
     return w;
 }
 
 void af_forget(AudioFiles *af) { close_all(af); }
+
+const Peaks *af_peaks(AudioFiles *af, const char *name) {
+    if (!af_get(af, name)) return NULL;
+    for (int i = 0; i < af->n; i++)
+        if (strcmp(af->e[i].name, name) == 0) {
+            if (!af->e[i].peaks) af->e[i].peaks = peaks_build(af->e[i].wav, 256);          /* once: it reads the file through */
+            return af->e[i].peaks;
+        }
+    return NULL;
+}
 
 static void clean_stem(const char *in, char *out, size_t size) {
     size_t k = 0;

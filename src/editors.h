@@ -66,6 +66,7 @@ typedef struct {
     Event *ctrl_orig; int nctrl_orig;   /* KD_CTRL_SLOPE: the part's events as they were when the stroke began */
     int grab_note, grab_tick, grab_pitch;   /* MOVE / RESIZE: the note held, and where in it */
     int drag_pushed;             /* an undo step was recorded for this drag */
+    int shift_unselect;          /* a Shift-press on a selected note: this note + 1 comes out of the selection when let go, if it was not dragged (0: none) */
     Note *orig; int norig;       /* the part's notes as they were when the drag began */
     int *drag_idx; int ndrag;    /* the notes being moved or resized */
     int press_x, press_y, grab;  /* where the press began; thumb drags: offset into the thumb */
