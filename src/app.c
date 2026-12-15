@@ -288,6 +288,7 @@ int app_init(App *app, const AppOptions *options) {
     }
     app->arrange.pane_collapsed = app->prefs.pane_collapsed;
     app->arrange.tempo_lane = app->prefs.tempo_lane;
+    app->arrange.tl_h = app->prefs.tempo_lane_h;
     keys_from_prefs(app);
     if (options->backup_path) snprintf(app->backup_path, sizeof app->backup_path, "%s", options->backup_path);
     app->canvas_w = 1024;
@@ -2399,8 +2400,8 @@ static void selected_part(const App *app, int *track, int *part) {
 
 /* -- tempo changes -------------------------------------------------------------- */
 
-enum { TE_SEGMENT, TE_ADD, TE_EDIT, TE_DELETE };
-typedef struct { int op, index, tick; double bpm; int ramp; } TempoEdit;          /* ramp: 1 glides to the next change, 0 jumps, -1 leaves it as it is */
+enum { TE_SEGMENT, TE_ADD, TE_EDIT, TE_DELETE, TE_DELETE_SET };
+typedef struct { int op, index, tick; double bpm; int ramp; const int *set; int nset; } TempoEdit;          /* ramp: 1 glides to the next change, 0 jumps, -1 leaves it as it is */
 
 /* The change itself, on a song. 0 if it asks for something that cannot be done, or changes nothing worth an undo step. */
 static int do_tempo_edit(Song *s, const TempoEdit *e) {
@@ -2426,6 +2427,14 @@ static int do_tempo_edit(Song *s, const TempoEdit *e) {
         return 1;
     }
     case TE_DELETE: return song_remove_tempo(s, e->index);
+    case TE_DELETE_SET: {                                      /* several at once, from the last so the indices hold; the first is never taken */
+        int removed = 0;
+        for (int k = 0; k < e->nset; k++) {                      /* (ascending in, so descending out) */
+            int i = e->set[e->nset - 1 - k];
+            if (i >= 1 && i < s->ntempos && song_remove_tempo(s, i)) removed++;
+        }
+        return removed > 0;
+    }
     default: return 0;
     }
 }
@@ -2464,7 +2473,7 @@ int app_commit_tempo(App *app, const char *text) {
     double bpm = strtod(text, &end);
     if (end == text || *end != 0) return 0;                  /* "nonsense", "1.2.3", "" */
     /* The Tempo field shows the tempo where the song is, so what is typed changes that one. */
-    return edit_tempo_map(app, &(TempoEdit){TE_SEGMENT, 0, song_position(app), bpm, -1});
+    return edit_tempo_map(app, &(TempoEdit){TE_SEGMENT, 0, song_position(app), bpm, -1, NULL, 0});
 }
 
 void app_tempo_prompt(App *app, int index) {
@@ -2502,7 +2511,7 @@ static void apply_tempo_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROM
     char *end = NULL;
     double bpm = strtod(tempo_text, &end);
     if (end == tempo_text || *end != 0) return;              /* not a number: nothing changes */
-    if (index == 0) { edit_tempo_map(app, &(TempoEdit){TE_EDIT, 0, 0, bpm, ramp}); return; }
+    if (index == 0) { edit_tempo_map(app, &(TempoEdit){TE_EDIT, 0, 0, bpm, ramp, NULL, 0}); return; }
     int bar = atoi(text[0]), beat = atoi(text[1]);
     if (bar < 1) bar = 1;
     if (bar > 99999) bar = 99999;
@@ -2512,7 +2521,7 @@ static void apply_tempo_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROM
     if (beat > in_bar.num) beat = in_bar.num;                    /* the last beat of that bar */
     int tick = in_bar.bar_start + (beat - 1) * in_bar.beat_ticks;
     if (index > 0 && tick == 0) { tell(app, "The first tempo is the one at the very start: edit that one instead."); return; }
-    edit_tempo_map(app, &(TempoEdit){index < 0 ? TE_ADD : TE_EDIT, index, tick, bpm, ramp});
+    edit_tempo_map(app, &(TempoEdit){index < 0 ? TE_ADD : TE_EDIT, index, tick, bpm, ramp, NULL, 0});
 }
 
 /* A change made in the tempo lane: index -1 adds one at `tick`, otherwise change `index` goes to `tick` and `bpm` (the first stays at the start). */
@@ -2520,12 +2529,17 @@ int app_set_tempo_point(App *app, int index, int tick, double bpm) {
     if (app->recording) return 0;
     if (index < 0 && tick == 0) index = 0;
     if (index == 0) tick = 0;
-    return edit_tempo_map(app, &(TempoEdit){index < 0 ? TE_ADD : TE_EDIT, index, tick, bpm, -1});
+    return edit_tempo_map(app, &(TempoEdit){index < 0 ? TE_ADD : TE_EDIT, index, tick, bpm, -1, NULL, 0});
+}
+
+void app_delete_tempos(App *app, const int *indices, int n) {
+    if (app->recording || n <= 0) return;
+    edit_tempo_map(app, &(TempoEdit){TE_DELETE_SET, 0, 0, 0, -1, indices, n});
 }
 
 void app_delete_tempo(App *app, int index) {
     if (index < 1) return;                                   /* the song always starts with a tempo */
-    edit_tempo_map(app, &(TempoEdit){TE_DELETE, index, 0, 0, -1});
+    edit_tempo_map(app, &(TempoEdit){TE_DELETE, index, 0, 0, -1, NULL, 0});
 }
 
 /* -- play parameters ---------------------------------------------------------------- */
@@ -3030,11 +3044,12 @@ static void replace_song(App *app, Song *song, const char *path, const char *ori
     history_init(&app->history, 0);
     app->saved_edits = app->history.edits;
     double zoom = arrange_zoom_value(&app->arrange);    /* a new document does not change the zoom you work at, nor which of the pane and the tempo lane are shown */
-    int pane_collapsed = app->arrange.pane_collapsed, tempo_lane = app->arrange.tempo_lane;
+    int pane_collapsed = app->arrange.pane_collapsed, tempo_lane = app->arrange.tempo_lane, tl_h = app->arrange.tl_h;
     arrange_free(&app->arrange);
     arrange_init(&app->arrange);
     arrange_restore_zoom(&app->arrange, zoom);
     app->arrange.pane_collapsed = pane_collapsed;
+    app->arrange.tl_h = tl_h;
     app->arrange.tempo_lane = tempo_lane;
     app->editing_tempo = 0;
     app->ncapture = 0;
@@ -3594,6 +3609,10 @@ static void handle_mouse_down(App *app, int x, int y) {
     case AR_BUTTON: button(app, e.index); break;
     case AR_BEND: app_bend(app, e.index); break;
     case AR_TEMPO_EDIT: app_tempo_prompt(app, e.index); break;
+    case AR_TEMPO_GLIDE:                                       /* the corner of a change: glide to the next, or jump again */
+        if (!app->recording && e.index >= 0 && e.index + 1 < app->song.ntempos)
+            edit_tempo_map(app, &(TempoEdit){TE_EDIT, e.index, app->song.tempos[e.index].tick, app->song.tempos[e.index].bpm, !app->song.tempos[e.index].ramp, NULL, 0});
+        break;
     case AR_SIG_EDIT: app_signature_prompt(app, e.index); break;
     case AR_PANE: {                                            /* a field of the Track Info pane: the same commands as the menus and the track list */
         int t = app->arrange.selected;
@@ -3644,6 +3663,7 @@ void app_mouse_up(App *app, int x, int y) {
     if (dragged_loop && app->cycle) carry_on(app);                /* the new loop, once, not on every pixel */
     if (e.kind == AR_BEND) app_bend(app, e.index);
     if (e.kind == AR_TEMPO_POINT) app_set_tempo_point(app, e.index, e.tick, e.tick2 / 100.0);
+    if (e.kind == AR_LANE_SIZE) { app->prefs.tempo_lane_h = app->arrange.tl_h; app_save_prefs(app); }      /* (the lane was resized: remembered) */
     if (e.kind == AR_MOVE_PARTS) move_selected_parts(app, e.tick, e.tick2, e.index);
     if (e.kind == AR_TRIM_PARTS) trim_selected_parts(app, e.tick);
     if (e.kind == AR_MOVE_TRACK) { if (e.tick2) copy_track_to(app, e.index, e.tick); else move_track_to(app, e.index, e.tick); }
@@ -3724,11 +3744,15 @@ static int handle_key(App *app, int key, int mods) {
     }
     /* The front editor sees plain keys first; Cmd shortcuts are always the app's. */
     if (!(mods & MOD_CMD) && wm_key_down(&app->wm, app, key, mods)) return 1;
-    if ((key == SDLK_DELETE || key == SDLK_BACKSPACE) && !(mods & MOD_CMD) && app->arrange.tempo_lane && app->arrange.tempo_sel >= 1 && !app->editing_tempo) {                         /* the tempo change selected in the lane (not the first, which is the song's) */
-        int i = app->arrange.tempo_sel;
-        app->arrange.tempo_sel = -1;
-        app_delete_tempo(app, i);
-        return 1;
+    if ((key == SDLK_DELETE || key == SDLK_BACKSPACE) && !(mods & MOD_CMD) && app->arrange.tempo_lane && app->arrange.ntsel > 0 && !app->editing_tempo) {        /* the tempo changes chosen in the lane (never the first, which is the song's) */
+        int chosen[TEMPO_SEL_MAX];
+        int n = arrange_tempo_selected(&app->arrange, chosen, TEMPO_SEL_MAX), k = 0;
+        for (int i = 0; i < n; i++) if (chosen[i] >= 1) chosen[k++] = chosen[i];
+        if (k > 0) {
+            arrange_tempo_deselect(&app->arrange);
+            app_delete_tempos(app, chosen, k);
+            return 1;
+        }
     }
     int command = keymap_find(&app->keys, key, mods);                          /* the shortcuts, as set in the Keyboard Shortcuts dialog */
     if (command >= 0) { app_action(app, keymap_command(command)->action); return 1; }

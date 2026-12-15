@@ -81,7 +81,9 @@ static Layout layout(const Arrange *a, int w, int h) {
     l.header = rect_make(0, INFO_H, w - SCROLL_W, HEADER_H);
     l.transport = rect_make(0, h - TRANSPORT_H, w, TRANSPORT_H);
     int area_bottom = l.transport.y - SCROLL_W;                           /* the tracks, and the tempo lane under them, end where the scroll bar begins */
-    int lane_h = a->tempo_lane && area_bottom - rect_bottom(l.header) > TEMPO_LANE_H + 3 * ROW_H ? TEMPO_LANE_H : 0;
+    int want = a->tl_h > 0 ? a->tl_h : TEMPO_LANE_H, room = area_bottom - rect_bottom(l.header) - 3 * ROW_H;      /* the lane's own height, held to what the window can spare */
+    if (want > room) want = room;
+    int lane_h = a->tempo_lane && want >= TEMPO_LANE_MIN_H ? want : 0;
     l.rows = rect_make(0, rect_bottom(l.header), w - SCROLL_W, area_bottom - lane_h - rect_bottom(l.header));
     l.lane = rect_make(0, rect_bottom(l.rows), w - SCROLL_W, lane_h);
     l.vbar = rect_make(w - SCROLL_W, l.header.y, SCROLL_W, (lane_h > 0 ? rect_bottom(l.lane) : rect_bottom(l.rows)) - l.header.y);       /* it runs down beside the lane too */
@@ -438,9 +440,36 @@ int arrange_selection(const Arrange *a, const Song *song, PartRef *out, int max)
     return n;
 }
 
+/* -- the tempo changes selected in the lane ----------------------------------------------------------------------------------- */
+
+static int tsel_has(const Arrange *a, int i) {
+    for (int k = 0; k < a->ntsel; k++) if (a->tsel[k] == i) return 1;
+    return 0;
+}
+static void tsel_sync(Arrange *a) { a->tempo_sel = a->ntsel == 1 ? a->tsel[0] : -1; }          /* tempo_sel names the one, when there is one */
+static void tsel_clear(Arrange *a) { a->ntsel = 0; tsel_sync(a); }
+static void tsel_add(Arrange *a, int i) {
+    if (!tsel_has(a, i) && a->ntsel < TEMPO_SEL_MAX) a->tsel[a->ntsel++] = i;
+    tsel_sync(a);
+}
+static void tsel_remove(Arrange *a, int i) {
+    for (int k = 0; k < a->ntsel; k++) if (a->tsel[k] == i) { a->tsel[k] = a->tsel[--a->ntsel]; break; }
+    tsel_sync(a);
+}
+
+void arrange_tempo_deselect(Arrange *a) { tsel_clear(a); }
+
+int arrange_tempo_selected(const Arrange *a, int *out, int max) {
+    int n = 0;
+    for (int k = 0; k < a->ntsel && n < max; k++) out[n++] = a->tsel[k];
+    for (int i = 1; i < n; i++)                                                  /* ascending */
+        for (int j = i; j > 0 && out[j - 1] > out[j]; j--) { int t = out[j]; out[j] = out[j - 1]; out[j - 1] = t; }
+    return n;
+}
+
 void arrange_song_replaced(Arrange *a) {
     arrange_select_none(a);
-    a->tempo_sel = -1;
+    tsel_clear(a);
     a->drag = DRAG_NONE;
 }
 
@@ -647,7 +676,8 @@ static void draw_tempo_lane(Arrange *a, const ArrangeView *v, Pen *p, const Layo
     Rect lane = l->lane;
     lane_range(s, &a->tl_lo, &a->tl_hi);
     double lo = a->tl_lo, hi = a->tl_hi;
-    if (a->tempo_sel >= s->ntempos) a->tempo_sel = -1;
+    for (int k = a->ntsel - 1; k >= 0; k--) if (a->tsel[k] >= s->ntempos) { a->tsel[k] = a->tsel[--a->ntsel]; }       /* a change that is gone */
+    tsel_sync(a);
     p_fill(p, 0, lane.y, view_w, lane.h, WHITE);
     p_fill(p, 0, lane.y, NAME_W, lane.h + SCROLL_W, FACE);                     /* the label runs on down beside the horizontal scroll bar, not the track list's columns */
     p_hline(p, 0, lane.y, view_w, BLACK);
@@ -705,11 +735,11 @@ static void draw_tempo_lane(Arrange *a, const ArrangeView *v, Pen *p, const Layo
     for (int i = 0; i < n; i++) {
         int x = x_of(a, pts[i].tick), y = lane_y(&lane, lo, hi, pts[i].bpm);
         if (x < left - 3 || x > view_w + 3) continue;
-        int chosen = a->drag == DRAG_TEMPO ? pts[i].src == a->tpt_index : pts[i].src == a->tempo_sel;
+        int chosen = a->drag == DRAG_TEMPO ? pts[i].src == a->tpt_index : tsel_has(a, pts[i].src);
         Rect box = rect_make(x - 3, y - 3, 7, 7);
         p_fillr(p, box, chosen ? WHITE : BLACK);
         p_frame(p, box, BLACK);
-        if (chosen) {                                                          /* the tempo of the chosen change, above it */
+        if (chosen && (a->drag == DRAG_TEMPO || a->ntsel == 1)) {              /* the tempo of the chosen change, above it */
             char t[16];
             snprintf(t, sizeof t, "%.2f", pts[i].bpm);
             int tw = text_width(t, 1) + 6, tx = imax(left, imin(x - tw / 2, view_w - tw - 1)), ty = y - 17 < lane.y + 1 ? y + 6 : y - 17;
@@ -718,6 +748,14 @@ static void draw_tempo_lane(Arrange *a, const ArrangeView *v, Pen *p, const Layo
             p_text(p, tx + 3, ty + 2, t, BLACK, 1);
         }
     }
+    for (int i = 0; i + 1 < n; i++) {                                           /* the corner where a line meets the jump to the next change: click it to make it glide (or jump again) */
+        int x = x_of(a, pts[i + 1].tick), y = lane_y(&lane, lo, hi, pts[i].bpm);
+        if (x < left - 3 || x > view_w + 3 || a->drag == DRAG_TEMPO) continue;
+        Rect corner = rect_make(x - 2, y - 2, 5, 5);
+        p_fillr(p, corner, pts[i].ramp ? BLACK : WHITE);
+        p_frame(p, corner, BLACK);
+    }
+    if (a->drag == DRAG_TBAND && a->tband.w > 0 && a->tband.h > 0) p_frame(p, rect_make(a->tband.x, a->tband.y, a->tband.w, a->tband.h), BLACK);
     free(pts);
 }
 
@@ -1439,17 +1477,30 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
     int lx = x - c.x, ly = y - c.y;
     if (rect_contains(l.vbar, lx, ly)) { scroll_bar_press(a, song, &l, 1, lx, ly); return none; }
     if (rect_contains(l.hbar, lx, ly)) { scroll_bar_press(a, song, &l, 0, lx, ly); return none; }
-    a->tempo_sel = -1;
-    if (l.lane.h > 0 && lx > NAME_W && rect_contains(l.lane, lx, ly)) {            /* the tempo lane: a mark, a change, or empty space to make one */
+    if (l.lane.h > 0 && lx >= 0 && lx < l.lane.w && ly >= l.lane.y - 1 && ly < l.lane.y + 3) {           /* the lane's top edge: drag it to resize the lane */
+        a->drag = DRAG_TLANE;
+        a->drag_moved = 0;
+        a->press_y = y;
+        return none;
+    }
+    if (!(l.lane.h > 0 && lx > NAME_W && rect_contains(l.lane, lx, ly))) tsel_clear(a);          /* a click anywhere else lets go of the changes */
+    if (l.lane.h > 0 && lx > NAME_W && rect_contains(l.lane, lx, ly)) {            /* the tempo lane: a mark, a change, its corner, or empty space to make one */
         for (int k = 0; k < a->nsig_rects; k++)
-            if (rect_contains(a->sig_rect[k], x, y)) return (ArrangeEvent){AR_SIG_EDIT, a->sig_index[k], 0, 0, 0};
+            if (rect_contains(a->sig_rect[k], x, y)) { tsel_clear(a); return (ArrangeEvent){AR_SIG_EDIT, a->sig_index[k], 0, 0, 0}; }
         int hit = -1;
         for (int i = 0; i < song->ntempos && hit < 0; i++)
             if (abs(x_of(a, song->tempos[i].tick) - lx) <= 6 && abs(lane_y(&l.lane, a->tl_lo, a->tl_hi, song->tempos[i].bpm) - ly) <= 6) hit = i;
+        if (hit < 0)                                                                /* the corner of a line and the jump after it: a handle for the glide */
+            for (int i = 0; i + 1 < song->ntempos && hit < 0; i++)
+                if (abs(x_of(a, song->tempos[i + 1].tick) - lx) <= 4 && abs(lane_y(&l.lane, a->tl_lo, a->tl_hi, song->tempos[i].bpm) - ly) <= 4) {
+                    a->last_tpt_index = -1;
+                    return (ArrangeEvent){AR_TEMPO_GLIDE, i, 0, 0, 0};
+                }
         double now = clock_now();
         if (hit >= 0 && a->last_tpt_index == hit && now - a->last_tpt_time < 0.4) {
             a->last_tpt_index = -1;
-            a->tempo_sel = hit;
+            tsel_clear(a);
+            tsel_add(a, hit);
             return (ArrangeEvent){AR_TEMPO_EDIT, hit, 0, 0, 0};
         }
         a->last_tpt_index = hit;
@@ -1458,11 +1509,14 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
         a->drag_moved = 0;
         a->press_x = x;
         a->press_y = y;
-        a->tempo_sel = hit;
+        if (hit >= 0) {                                                             /* a change: Shift adds it to (or takes it from) the chosen ones, else it is the one chosen */
+            if (mods & ARR_MOD_SHIFT) { if (tsel_has(a, hit)) tsel_remove(a, hit); else tsel_add(a, hit); }
+            else if (!tsel_has(a, hit) || a->ntsel > 1) { tsel_clear(a); tsel_add(a, hit); }
+        } else if (!(mods & ARR_MOD_SHIFT)) tsel_clear(a);
         a->tpt_index = hit;
         a->tpt_new = hit < 0;
         if (hit >= 0) { a->tpt_tick = song->tempos[hit].tick; a->tpt_bpm = song->tempos[hit].bpm; }
-        else {                                                                      /* a new change, at the beat nearest the click: it is made when the button comes up */
+        else {                                                                      /* a new change, at the beat nearest the click: it is made when the button comes up, unless the press turns into a rubber band */
             a->tpt_tick = imax(0, snap_to(tick_of(a, lx), song->ppqn));
             a->tpt_bpm = lane_bpm(&l.lane, a->tl_lo, a->tl_hi, ly);
             if (a->tpt_tick == 0) a->tpt_index = 0;                                 /* the very start has its tempo already: this changes it */
@@ -1591,10 +1645,12 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
 int arrange_cursor(const Arrange *a, const Song *song, int x, int y) {
     if (a->drag == DRAG_LOOP) return ARR_CURSOR_LOOP;
     if (a->drag == DRAG_RESIZE || a->drag == DRAG_TRIMSTART) return ARR_CURSOR_TRIM;
+    if (a->drag == DRAG_TLANE) return ARR_CURSOR_VSIZE;
     if (a->drag != DRAG_NONE) return ARR_CURSOR_ARROW;
     Rect c = a->content;
     Layout l = layout(a, c.w, c.h);
     int lx = x - c.x, ly = y - c.y;
+    if (l.lane.h > 0 && lx >= 0 && lx < l.lane.w && ly >= l.lane.y - 1 && ly < l.lane.y + 3) return ARR_CURSOR_VSIZE;
     if (lx < NAME_W || !rect_contains(l.rows, lx, ly)) return ARR_CURSOR_ARROW;
     for (int row = 0; row < a->visible_rows; row++) {
         int i = a->first_track + row;
@@ -1630,8 +1686,30 @@ ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y) {
         if (a->drag == DRAG_LOC_LEFT) return (ArrangeEvent){AR_LOCATORS, 0, 0, imin(at, a->loc_right - grid), a->loc_right};
         return (ArrangeEvent){AR_LOCATORS, 0, 0, a->loc_left, imax(at, a->loc_left + grid)};
     }
+    case DRAG_TLANE: {
+        if (!a->drag_moved && abs(y - a->press_y) < DRAG_SLOP) return none_event();
+        a->drag_moved = 1;
+        int bottom = rect_bottom(l.lane), room = bottom - rect_bottom(l.header) - 3 * ROW_H;
+        a->tl_h = imax(TEMPO_LANE_MIN_H, imin(bottom - ly, room));
+        return none_event();
+    }
+    case DRAG_TBAND: {
+        int x0 = imin(a->press_x - c.x, lx), y0 = imin(a->press_y - c.y, ly);
+        a->tband = rect_make(x0, y0, abs(lx - (a->press_x - c.x)), abs(ly - (a->press_y - c.y)));
+        a->drag_moved = 1;
+        tsel_clear(a);                                                              /* the changes inside the band are the chosen ones, as it is drawn */
+        for (int i = 0; i < song->ntempos; i++)
+            if (rect_contains(a->tband, x_of(a, song->tempos[i].tick), lane_y(&l.lane, a->tl_lo, a->tl_hi, song->tempos[i].bpm))) tsel_add(a, i);
+        return none_event();
+    }
     case DRAG_TEMPO: {
         if (!a->drag_moved && abs(x - a->press_x) < DRAG_SLOP && abs(y - a->press_y) < DRAG_SLOP) return none_event();
+        if (a->tpt_new) {                                                           /* a press on empty lane that moves is a rubber band, not a new change */
+            a->drag = DRAG_TBAND;
+            a->tpt_new = 0;
+            a->tband = rect_make(0, 0, 0, 0);
+            return arrange_mouse_move(a, song, x, y);
+        }
         a->drag_moved = 1;
         a->tpt_bpm = lane_bpm(&l.lane, a->tl_lo, a->tl_hi, ly);
         a->tpt_tick = a->tpt_index == 0 ? 0 : imax(1, snap_to(imax(0, tick_of(a, lx)), song->ppqn));        /* the first change stays at the start */
@@ -1692,6 +1770,8 @@ ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y) {
 
 ArrangeEvent arrange_mouse_up(Arrange *a, int mods) {
     ArrangeEvent e = none_event();
+    if (a->drag == DRAG_TLANE && a->drag_moved) e = (ArrangeEvent){AR_LANE_SIZE, 0, 0, a->tl_h, 0};
+    if (a->drag == DRAG_TBAND) a->tband = rect_make(0, 0, 0, 0);                                         /* (the changes inside it were chosen as it was drawn) */
     if (a->drag == DRAG_TEMPO && (a->tpt_new || a->drag_moved)) a->last_tpt_index = -1;                    /* a drag is not the first click of a double-click */
     if (a->drag == DRAG_TEMPO && (a->tpt_new || a->drag_moved))
         e = (ArrangeEvent){AR_TEMPO_POINT, a->tpt_index, 0, a->tpt_tick, (int)lround(a->tpt_bpm * 100)};

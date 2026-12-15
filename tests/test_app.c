@@ -4746,6 +4746,31 @@ static __attribute__((noinline)) void test_track_duck(void) {
     d = &app.song.tracks[0].duck;
     CHECK(d->source == DUCK_TRACK && d->track == 2);
 
+    /* each shape has its own little diagram, in the Shape field and in its list */
+    app_action(&app, A_TRACK_DUCK);
+    pd = wm_find(&app.wm, PANEL_DUCK);
+    app_key(&app, SDLK_TAB, 0);
+    app_key(&app, SDLK_TAB, 0);
+    app_key(&app, SDLK_TAB, 0);                                            /* Amount, Follow, (Note is off for a grid... on for a track), Shape */
+    for (int i = 0; i < DUCK_SHAPES; i++) app_key(&app, SDLK_UP, 0);       /* to the first shape, whatever the track had */
+    app_draw(&app, &fb);
+    c = chrome_content(pd->rect);
+    unsigned hashes[DUCK_SHAPES];
+    for (int shape = 0; shape < DUCK_SHAPES; shape++) {
+        DuckSettings now;
+        if (shape > 0) { app_key(&app, SDLK_DOWN, 0); app_draw(&app, &fb); }
+        duckdialog_values(pd, &now);
+        CHECK(now.shape == shape);
+        unsigned h = 17u;
+        Rect box = rect_make(c.x + 150 + 214 - 17 - 8 - 48, c.y + 12 + 3 * 28 + 4, 48, 13);
+        int ink = 0;
+        for (int y = box.y; y < box.y + box.h; y++) for (int x = box.x; x < box.x + box.w; x++) { h = h * 31u + (unsigned)fb.px[y * fb.w + x]; ink += fb.px[y * fb.w + x] == BLACK; }
+        hashes[shape] = h;
+        CHECK(ink > 20);
+    }
+    for (int a = 0; a < DUCK_SHAPES; a++) for (int b = a + 1; b < DUCK_SHAPES; b++) CHECK(hashes[a] != hashes[b]);
+    app_key(&app, SDLK_ESCAPE, 0);
+
     /* a folder has no duck; with a single track there is nothing to follow */
     app.arrange.selected = 0;
     arr_new_folder(&app.song, 0);
@@ -4808,6 +4833,125 @@ static __attribute__((noinline)) void test_tempo_ramp(void) {
     app_draw(&app, &fb);
     fb_free(&fb);
     app_close(&app);
+}
+
+/* The lane's editing: the corner of a change glides it, a rubber band chooses several changes and Delete takes them all in one step, and the lane's top edge resizes it. */
+static __attribute__((noinline)) void test_tempo_lane_editing(void) {
+    App app;
+    Fb fb = {0};
+    char prefs[400];
+    make_files_dir();
+    in_dir(prefs, sizeof prefs, "lane-preferences");
+    remove(prefs);
+    AppOptions opt = {NULL, NULL, NULL, 0, prefs, NULL};
+    CHECK(app_init(&app, &opt));
+    fb_resize(&fb, 1024, 768);
+    app.arrange.pane_collapsed = 1;
+    app.arrange.tempo_lane = 1;
+    app_draw(&app, &fb);
+    song_set_tempo(&app.song, 0, 100);
+    song_set_tempo(&app.song, 1920, 140);
+    song_set_tempo(&app.song, 3840, 90);
+    song_set_tempo(&app.song, 5760, 160);
+    song_set_tempo(&app.song, 7680, 120);
+    CHECK(app.song.ntempos == 5);
+    app_draw(&app, &fb);
+    int depth = app.history.npast;
+
+    /* the corner of change 0 (where its line meets the jump to the next) glides it; again, and it jumps; the last change has no corner */
+    int cx = tl_x(&app, 1920), cy = tl_y(&app, 100);
+    app_mouse_down(&app, cx, cy);
+    app_mouse_up(&app, cx, cy);
+    CHECK(app.song.tempos[0].ramp == 1 && app.history.npast == depth + 1 && app.song.ntempos == 5);
+    app_draw(&app, &fb);
+    app_mouse_down(&app, cx, cy);
+    app_mouse_up(&app, cx, cy);
+    CHECK(app.song.tempos[0].ramp == 0 && app.history.npast == depth + 2);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tempos[0].ramp == 1);
+    app_action(&app, A_UNDO);
+    depth = app.history.npast;
+    app_draw(&app, &fb);
+    cx = tl_x(&app, 7680); cy = tl_y(&app, 120);
+    app_mouse_down(&app, tl_x(&app, 7680) + 12, cy);                       /* beside the last change: empty lane, not a corner (a click there adds one, below) */
+    app_mouse_up(&app, tl_x(&app, 7680) + 12, cy);
+    CHECK(app.song.tempos[4].ramp == 0);
+    app_action(&app, A_UNDO);
+    depth = app.history.npast;
+    CHECK(app.song.ntempos == 5);
+
+    /* a rubber band over empty lane chooses the changes inside it, and changes nothing else */
+    app_draw(&app, &fb);
+    int bx0 = tl_x(&app, 1500), by0 = tl_y(&app, 178), bx1 = tl_x(&app, 6100), by1 = tl_y(&app, 70);
+    app_mouse_down(&app, bx0, by0);
+    app_mouse_move(&app, bx1, by1);
+    CHECK(app.arrange.drag == DRAG_TBAND);
+    app_draw(&app, &fb);
+    app_mouse_up(&app, bx1, by1);
+    int chosen[TEMPO_SEL_MAX];
+    int n = arrange_tempo_selected(&app.arrange, chosen, TEMPO_SEL_MAX);
+    CHECK(n == 3 && chosen[0] == 1 && chosen[1] == 2 && chosen[2] == 3 && app.arrange.tempo_sel == -1);
+    CHECK(app.song.ntempos == 5 && app.history.npast == depth);              /* the press that became a band did not add a change */
+    app_draw(&app, &fb);
+
+    /* Delete takes them all, in one undo step, never the first */
+    app_key(&app, SDLK_DELETE, 0);
+    CHECK(app.song.ntempos == 2 && app.song.tempos[0].tick == 0 && app.song.tempos[1].tick == 7680 && app.history.npast == depth + 1);
+    CHECK(app.arrange.ntsel == 0);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.ntempos == 5 && app.song.tempos[2].tick == 3840);
+
+    /* a click chooses one; Shift-click adds another or takes it away; a click elsewhere lets go */
+    app_draw(&app, &fb);
+    app_mouse_down(&app, tl_x(&app, 1920), tl_y(&app, 140));
+    app_mouse_up(&app, tl_x(&app, 1920), tl_y(&app, 140));
+    CHECK(app.arrange.ntsel == 1 && app.arrange.tempo_sel == 1);
+    app.mods = MOD_SHIFT;
+    app_mouse_down(&app, tl_x(&app, 3840), tl_y(&app, 90));
+    app_mouse_up(&app, tl_x(&app, 3840), tl_y(&app, 90));
+    CHECK(app.arrange.ntsel == 2 && app.arrange.tempo_sel == -1 && app.song.ntempos == 5);
+    app_mouse_down(&app, tl_x(&app, 1920), tl_y(&app, 140));
+    app_mouse_up(&app, tl_x(&app, 1920), tl_y(&app, 140));
+    app.mods = 0;
+    CHECK(app.arrange.ntsel == 1 && app.arrange.tsel[0] == 2);
+    app_mouse_down(&app, app.arrange.content.x + 300, app.arrange.content.y + 60);       /* in the tracks */
+    app_mouse_up(&app, app.arrange.content.x + 300, app.arrange.content.y + 60);
+    CHECK(app.arrange.ntsel == 0);
+    depth = app.history.npast;
+
+    /* the lane's top edge resizes it, and the height is remembered */
+    app_draw(&app, &fb);
+    int grip_y = tl_y(&app, 200) - 12, gx = tl_x(&app, 100);
+    CHECK(app.arrange.tl_h == 0 && arrange_cursor(&app.arrange, &app.song, gx, grip_y) == ARR_CURSOR_VSIZE);
+    app_mouse_down(&app, gx, grip_y);
+    app_mouse_move(&app, gx, grip_y - 40);
+    CHECK(app.arrange.drag == DRAG_TLANE && arrange_cursor(&app.arrange, &app.song, gx, grip_y - 40) == ARR_CURSOR_VSIZE);
+    app_draw(&app, &fb);
+    app_mouse_up(&app, gx, grip_y - 40);
+    CHECK(app.arrange.tl_h == TEMPO_LANE_H + 40 && app.prefs.tempo_lane_h == TEMPO_LANE_H + 40 && app.history.npast == depth);
+    app_draw(&app, &fb);
+    grip_y -= 40;
+    app_mouse_down(&app, gx, grip_y);                                      /* smaller than it can be is held to the least */
+    app_mouse_move(&app, gx, grip_y + 400);
+    app_mouse_up(&app, gx, grip_y + 400);
+    CHECK(app.arrange.tl_h == TEMPO_LANE_MIN_H);
+    app_draw(&app, &fb);
+    grip_y = rect_bottom(app.arrange.pane) - 16 - TEMPO_LANE_MIN_H;
+    app_mouse_down(&app, gx, grip_y);                                      /* and larger is held to leave the tracks their rows */
+    app_mouse_move(&app, gx, 5);
+    app_mouse_up(&app, gx, 5);
+    CHECK(app.arrange.tl_h > TEMPO_LANE_H && app.arrange.tl_h < 700);
+    app_draw(&app, &fb);
+    CHECK(app.arrange.visible_rows >= 3);
+    int h = app.arrange.tl_h;
+    app_action(&app, A_NEW);                                               /* a new document keeps it */
+    CHECK(app.arrange.tl_h == h);
+    app_close(&app);
+    CHECK(app_init(&app, &opt));                                           /* and so does the next run */
+    CHECK(app.arrange.tl_h == h);
+    fb_free(&fb);
+    app_close(&app);
+    remove(prefs);
 }
 
 static __attribute__((noinline)) void test_tempo_lane(void) {
@@ -10207,7 +10351,7 @@ int main(int argc, char **argv) {
     if (WANT("keys")) test_shortcuts();
     if (WANT("duck")) test_track_duck();
     if (WANT("folders")) test_folders_ui();
-    if (WANT("tempolane")) { test_tempo_lane(); test_tempo_ramp(); }
+    if (WANT("tempolane")) { test_tempo_lane(); test_tempo_ramp(); test_tempo_lane_editing(); }
     if (WANT("playhead")) test_playhead_and_list();
     if (WANT("drumsel")) test_drum_selection();
     if (WANT("trackinfo")) test_track_info();

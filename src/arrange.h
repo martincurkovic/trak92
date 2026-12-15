@@ -57,7 +57,7 @@ typedef struct {
 
 typedef enum {
     AR_NONE, AR_TOGGLE_MUTE, AR_BUTTON, AR_EDIT_TEMPO, AR_EDIT_SIGNATURE, AR_OPEN_PART,
-    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_NEW_PART_AT, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS, AR_TRIM_PARTS, AR_MOVE_TRACK, AR_OPEN_MENU, AR_BEND, AR_PANE, AR_TEMPO_POINT, AR_TEMPO_EDIT, AR_SIG_EDIT, AR_TOGGLE_FOLDER,
+    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_NEW_PART_AT, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS, AR_TRIM_PARTS, AR_MOVE_TRACK, AR_OPEN_MENU, AR_BEND, AR_PANE, AR_TEMPO_POINT, AR_TEMPO_EDIT, AR_SIG_EDIT, AR_TOGGLE_FOLDER, AR_TEMPO_GLIDE, AR_LANE_SIZE,
 } ArrangeEventKind;
 /* index: the track, or the button; part: for AR_OPEN_PART, a double-click on a part.
  * AR_SEEK: a click on the ruler, to song position `tick`. AR_LOCATORS: dragging along the
@@ -70,6 +70,8 @@ typedef enum {
  * AR_TEMPO_POINT: a tempo change was made in the tempo lane: `index` is the change that was dragged (-1: a new one), `tick` where it goes, `tick2` the
  * tempo in hundredths of a beat a minute. AR_TEMPO_EDIT: a double-click on change `index`. AR_SIG_EDIT: a click on the mark of signature change `index`.
  * AR_TOGGLE_FOLDER: a click on the triangle of folder `index`.
+ * AR_TEMPO_GLIDE: a click on the corner of tempo change `index` (where its line meets the jump to the next one): make it glide to the next, or jump again.
+ * AR_LANE_SIZE: the tempo lane was resized by its top edge; its height is Arrange.tl_h.
  * AR_BEND: a bend button under the Tempo field went down (index -1: slower, +1: faster) or came up (index 0).
  * AR_NEW_PART_AT: a double-click on empty space in track `index`, at song position `tick`: make a part there.
  * AR_MOVE_PARTS: the selected parts were dragged by `tick` ticks and `tick2` tracks; index is 1 to copy
@@ -84,8 +86,10 @@ typedef struct { ArrangeEventKind kind; int index; int part; int tick, tick2; } 
 enum { PANE_NAME, PANE_INPUT, PANE_OUTPUT, PANE_CHANNEL, PANE_SWING_GRID, PANE_SWING, PANE_DELAY, PANE_DUCK, PANE_TOGGLE, PANE_FIELDS };
 
 #define TEMPO_LANE_H 58
+#define TEMPO_LANE_MIN_H 28
+#define TEMPO_SEL_MAX 128
 
-typedef enum { DRAG_NONE, DRAG_RULER, DRAG_PARTS, DRAG_BAND, DRAG_VTHUMB, DRAG_HTHUMB, DRAG_RESIZE, DRAG_LOOP, DRAG_TRIMSTART, DRAG_LOC_LEFT, DRAG_LOC_RIGHT, DRAG_TRACK, DRAG_TEMPO } ArrangeDrag;
+typedef enum { DRAG_NONE, DRAG_RULER, DRAG_PARTS, DRAG_BAND, DRAG_VTHUMB, DRAG_HTHUMB, DRAG_RESIZE, DRAG_LOOP, DRAG_TRIMSTART, DRAG_LOC_LEFT, DRAG_LOC_RIGHT, DRAG_TRACK, DRAG_TEMPO, DRAG_TBAND, DRAG_TLANE } ArrangeDrag;
 
 typedef struct {
     int selected;           /* selected (record) track */
@@ -96,7 +100,10 @@ typedef struct {
     Rect pane_field[PANE_FIELDS];   /* its clickable fields; w == 0 where not shown */
     int pane_collapsed;     /* the pane is shrunk to its tab (View > Track Info; remembered in the preferences) */
     int tempo_lane;         /* the tempo lane under the tracks is shown (View > Tempo Lane) */
-    int tempo_sel;          /* the tempo change selected in it (an index into the song's tempos), or -1 */
+    int tempo_sel;          /* the tempo change selected in it (an index into the song's tempos), or -1; with several selected, -1 */
+    int tsel[TEMPO_SEL_MAX], ntsel;   /* every selected change (a click, Shift-click, or a rubber band drawn over empty lane) */
+    Rect tband;             /* DRAG_TBAND: the rubber band, in content coordinates */
+    int tl_h;               /* the lane's height (dragged by its top edge), or 0 for TEMPO_LANE_H */
     int tpt_index, tpt_tick;   /* DRAG_TEMPO: the change being dragged (-1: a new one) and where it would go now... */
     double tpt_bpm;            /* ...and at what tempo */
     int tpt_new;               /* it began on empty lane: a click makes the change, where a click on an existing one only selects it */
@@ -181,6 +188,9 @@ int  arrange_is_selected(const Arrange *a, int track, int part);
 void arrange_select_none(Arrange *a);                  /* no parts selected (the record track stays) */
 void arrange_select(Arrange *a, const PartRef *refs, int n);   /* exactly these; the record track follows the first */
 void arrange_song_replaced(Arrange *a);                /* undo, redo, a new document: indices mean nothing now */
+/* The tempo changes selected in the lane (indices, ascending): how many, up to max. */
+int  arrange_tempo_selected(const Arrange *a, int *out, int max);
+void arrange_tempo_deselect(Arrange *a);
 /* Select the previous / next track (delta -1 / +1), keeping it in view. */
 void arrange_step_track(Arrange *a, const Song *song, int delta);
 /* Select the previous / next part of the record track by start time. */

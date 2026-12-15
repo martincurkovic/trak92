@@ -1,5 +1,6 @@
 /* Track Duck: the settings of a track's duck (see core/duck.h and DUCK_PLAN.md). It records an answer and the app reads it. */
 #include <SDL_keycode.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -66,6 +67,25 @@ static const char *list_text(const DuckDialog *d, int f, int i, char *buf, size_
     }
 }
 
+/* A small picture of how a shape recovers: the level drops at the trigger (the left edge) and climbs back. The picture spans two release lengths, so a
+ * slow shape is seen to take twice as long as the others, and a pump to have mostly recovered early. */
+#define DIAGRAM_W 48
+#define DIAGRAM_H 13
+static void draw_shape(Pen *pen, int x, int y, int shape, uint32_t ink) {
+    pen_frame(pen, rect_make(x, y, DIAGRAM_W, DIAGRAM_H), ink);
+    int inner_w = DIAGRAM_W - 2, inner_h = DIAGRAM_H - 5, top = y + 2, last = -1;
+    double release_units = shape == DUCK_SLOW ? 2.0 : 1.0;
+    for (int px = 0; px < inner_w; px++) {
+        double t = 2.0 * px / (inner_w - 1);                                   /* in release lengths of the others */
+        double level = 1.0 - duck_envelope(shape, t / release_units);
+        int row = top + (int)lround((1.0 - level) * inner_h);                   /* free level at the top, ducked at the bottom */
+        int from = last < 0 ? top : (row < last ? row : last), to = last < 0 ? row : (row < last ? last : row);
+        if (px == 0) { from = top; to = top + inner_h; }                        /* the drop at the trigger */
+        pen_fill(pen, x + 1 + px, from, 1, to - from + 1, ink);
+        last = row;
+    }
+}
+
 static Rect ctrl_rect(int f) { return rect_make(CTRL_X, ROW_Y + f * ROW_H, CTRL_W, CTRL_H); }
 static Rect list_rect(const DuckDialog *d, int f) {
     int rows = list_count(d, f) < LIST_ROWS ? list_count(d, f) : LIST_ROWS;
@@ -100,6 +120,7 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
             char buf[48];
             const char *t = list_text(d, f, d->choice[f], buf, sizeof buf);
             pen_text(pen, r.x + 6, r.y + 7, t, BLACK, 1);
+            if (f == F_SHAPE) draw_shape(pen, r.x + r.w - 17 - 8 - DIAGRAM_W, r.y + 4, d->choice[f], BLACK);
             for (int i = 0; i < 5; i++) pen_fill(pen, r.x + r.w - 17 + i, r.y + 8 + i, 9 - 2 * i, 1, BLACK);
         }
     }
@@ -122,6 +143,7 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
             if (chosen) pen_fill(pen, lr.x + 1, y, lr.w - 2, LIST_ROW, BLACK);
             char buf[48];
             pen_text(pen, lr.x + 8, y + 4, list_text(d, d->open, i, buf, sizeof buf), chosen ? WHITE : BLACK, 1);
+            if (d->open == F_SHAPE) draw_shape(pen, lr.x + lr.w - 8 - DIAGRAM_W, y + 1, i, chosen ? WHITE : BLACK);
         }
     }
 }

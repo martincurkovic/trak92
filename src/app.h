@@ -320,6 +320,8 @@ void app_set_play_param(App *app, int track, int part, int which, int value);
  * the app as one undo step. app_delete_tempo removes change `index` (not the first, which is the song's starting tempo). */
 void app_tempo_prompt(App *app, int index);
 void app_delete_tempo(App *app, int index);
+/* Several at once (ascending indices; the first change is never taken): one undo step. */
+void app_delete_tempos(App *app, const int *indices, int n);
 /* The tempo lane's edit: index -1 adds a change at `tick`; otherwise change `index` is moved to `tick` and given `bpm` (the first change stays at 0). */
 int  app_set_tempo_point(App *app, int index, int tick, double bpm);
 /* The same for time signatures: `index` is the signature to edit, or -1 for a new one at the bar the song is in. */

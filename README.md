@@ -67,7 +67,7 @@ Cmd+1/2/3 zoom, Cmd+Q quit. Esc also closes a menu.
 has no audio, so the duck is a controller (volume, CC 7, or expression, CC 11) sent on the track's channels while it plays. Choose **Amount** (how far
 the level falls, 100 is to silence), what it **Follows**: a grid (every quarter, eighth or sixteenth note) or another track's notes, with an optional
 **Note** so that only the kick of a drum track triggers it (the pitch as it is played, after the drum map); the **Shape** of the recovery (Pump, Hard,
-Smooth, Slow) and its **Release** length (a note value, so it follows the tempo); and the **Controller**. The duck *multiplies* the track's own level:
+Smooth, Slow; each is drawn as a little picture of how it recovers, in the field and in its list) and its **Release** length (a note value, so it follows the tempo); and the **Controller**. The duck *multiplies* the track's own level:
 whatever volume the track sets (its Inspector Volume, or controller 7 / 11 data you recorded) is scaled, and a ride you drew still comes through.
 **Level** is what it returns to when the track sets none (100 for volume, 127 for expression; blank is that). A muted track still triggers a duck. The
 duck is made from the song while it plays and is never stored as events, so it follows tempo changes, cycles, seeks and live edits, and a MIDI file
@@ -181,7 +181,11 @@ drag a change to move it in time and change its tempo, while the graph follows (
 the very start and only takes the tempo); click one to select it and Delete removes it (never the first); double-click one for the same box as
 the Master Track window. A change can **glide** to the next instead of jumping: set "Glide to the next" to 1 in that box (the lane then draws a sloped line, and the
 Master Track window shows `>` after its tempo). The tempo moves in a straight line (in beats a minute over ticks) from one change to the next; clicks, clock out, the playhead and cycles all follow it, and a MIDI file export writes it as a tempo
-every sixteenth note (a file cannot glide). A change dragged in the lane keeps its glide. The marks at the top of the lane are the time signature changes (`3/4` where a bar of that signature begins): click one
+every sixteenth note (a file cannot glide). A change dragged in the lane keeps its glide. The small square at each **corner** of the graph (where a change's line meets the jump to the next one) is the
+shortcut: click it to make that change glide, click it again to make it jump (it is solid while it glides). Press on empty lane and drag to draw a
+**rubber band**: the changes inside it are chosen (Shift-click a change adds it to the chosen ones or takes it away), and Delete removes every chosen change in
+one undo step (never the first). A plain click on empty lane still adds a change. Drag the lane's **top edge** up or down to make it taller or shorter; the height is
+remembered (and the tracks always keep three rows). The marks at the top of the lane are the time signature changes (`3/4` where a bar of that signature begins): click one
 to change it. It shows the same data as the Master Track window, which stays.
 
 **Tempo bend.** Two small arrow buttons to the right of the Tempo reading (and the **,** and **.** keys) slow the playback down or speed it up

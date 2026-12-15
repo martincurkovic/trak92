@@ -42,6 +42,7 @@ int prefs_load(Prefs *p, const char *path) {
         else if (strcmp(line, "clock_out") == 0) p->clock_out = atoi(v) != 0;
         else if (strcmp(line, "pane_collapsed") == 0) p->pane_collapsed = atoi(v) != 0;
         else if (strcmp(line, "tempo_lane") == 0) p->tempo_lane = atoi(v) != 0;
+        else if (strcmp(line, "tempo_lane_h") == 0) { int h = atoi(v); p->tempo_lane_h = h >= 28 && h <= 2000 ? h : 0; }
         else if (strcmp(line, "frame_rate") == 0) { int f = atoi(v); if (f == 24 || f == 25 || f == 30) p->frame_rate = f; }
         else if (strcmp(line, "midi_out") == 0) snprintf(p->midi_out, sizeof p->midi_out, "%s", v);
         else if (strcmp(line, "midi_in") == 0) snprintf(p->midi_in, sizeof p->midi_in, "%s", v);
@@ -90,6 +91,7 @@ int prefs_save(const Prefs *p, const char *path) {
     fprintf(f, "clock_out %d\n", p->clock_out ? 1 : 0);
     fprintf(f, "pane_collapsed %d\n", p->pane_collapsed ? 1 : 0);
     fprintf(f, "tempo_lane %d\n", p->tempo_lane ? 1 : 0);
+    if (p->tempo_lane_h >= 28 && p->tempo_lane_h <= 2000) fprintf(f, "tempo_lane_h %d\n", p->tempo_lane_h);
     fprintf(f, "frame_rate %d\n", p->frame_rate == 24 || p->frame_rate == 30 ? p->frame_rate : 25);
     if (p->midi_out[0]) fprintf(f, "midi_out %s\n", p->midi_out);
     if (p->midi_in[0]) fprintf(f, "midi_in %s\n", p->midi_in);
