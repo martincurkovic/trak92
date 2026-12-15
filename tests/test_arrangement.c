@@ -606,7 +606,115 @@ static void test_trim_start(void) {
     song_free(&s);
 }
 
+static int names_are(const Song *s, const char *want) {            /* "A B C" in track order */
+    char got[200] = "";
+    for (int i = 0; i < s->ntracks; i++) { if (i) strcat(got, " "); strcat(got, s->tracks[i].name); }
+    return strcmp(got, want) == 0;
+}
+static int depths_are(const Song *s, const char *want) {           /* "0 1 1 0" */
+    char got[200] = "";
+    for (int i = 0; i < s->ntracks; i++) { char d[8]; snprintf(d, sizeof d, i ? " %d" : "%d", s->tracks[i].depth); strcat(got, d); }
+    return strcmp(got, want) == 0;
+}
+
+static void test_parts_and_folders(void) {
+    Song s = make();                                                 /* A (two parts) B (one) C */
+    arr_new_folder(&s, 1);                                           /* A Folder B C */
+    PartRef ref = {0, 0}, out;
+    CHECK(arr_move_parts(&s, &ref, 1, 0, 1, 0, &out) == 1 && out.track == 2);                       /* dropped on the folder's row: into the track below it */
+    CHECK(s.tracks[1].nparts == 0 && s.tracks[2].nparts == 2);
+    PartRef down = {2, 1};
+    CHECK(arr_move_parts(&s, &down, 1, 0, 1, 1, &out) == 1 && out.track == 3);                    /* an ordinary move one track down */
+    arr_new_folder(&s, 4);                                           /* a folder after C... */
+    PartRef last = {3, 0};
+    CHECK(arr_move_parts(&s, &last, 1, 0, 1, 0, &out) == 1 && out.track >= 5 && !s.tracks[out.track].folder);       /* onto it: below it, a track made if need be */
+    song_free(&s);
+}
+
+static void test_folders(void) {
+    Song s = make();                                                 /* A B C */
+    song_add_track(&s, "D", 3);
+    song_add_track(&s, "E", 4);
+
+    /* a folder made around a track takes it (and what is inside it) one level in */
+    CHECK(arr_new_folder(&s, 1) == 1 && names_are(&s, "A Folder B C D E") && depths_are(&s, "0 0 1 0 0 0") && s.tracks[1].folder);
+    CHECK(arr_parent(&s, 2) == 1 && arr_parent(&s, 1) == -1 && arr_parent(&s, 3) == -1);
+    CHECK(arr_subtree_end(&s, 1) == 3 && arr_subtree_end(&s, 2) == 3 && arr_subtree_end(&s, 0) == 1);
+
+    /* indenting: into the folder from below it (the folder is open), never deeper than the track above allows; outdenting only the last one */
+    CHECK(arr_shift_depth(&s, 3, 1) && depths_are(&s, "0 0 1 1 0 0") && arr_parent(&s, 3) == 1);
+    CHECK(!arr_shift_depth(&s, 4, 1) || depths_are(&s, "0 0 1 1 1 0"));
+    arr_shift_depth(&s, 4, -1);                                       /* (undo that, if it went) */
+    CHECK(depths_are(&s, "0 0 1 1 0 0"));
+    CHECK(!arr_shift_depth(&s, 2, -1) && depths_are(&s, "0 0 1 1 0 0"));      /* B is not the last: C would hang from nothing */
+    CHECK(!arr_shift_depth(&s, 0, 1) && !arr_shift_depth(&s, 0, -1));          /* the first track stays at the top */
+    CHECK(arr_shift_depth(&s, 3, -1) && depths_are(&s, "0 0 1 0 0 0"));
+    CHECK(!arr_shift_depth(&s, 99, 1) && !arr_shift_depth(&s, 2, 2));
+
+    /* hiding: a collapsed folder hides what is in it, and folders inside it, however deep */
+    s.tracks[1].collapsed = 1;
+    CHECK(arr_visible(&s, 1) && !arr_visible(&s, 2) && arr_visible(&s, 3));
+    s.tracks[1].collapsed = 0;
+
+    /* mute and solo reach inside: a muted folder silences its tracks; a soloed one is all that sounds, and a track soloed inside lets only itself through */
+    CHECK(track_audible(&s, 2) && track_audible(&s, 0));
+    s.tracks[1].mute = 1;
+    CHECK(!track_audible(&s, 2) && track_audible(&s, 0) && track_audible(&s, 3));
+    s.tracks[1].mute = 0;
+    s.tracks[1].solo = 1;
+    CHECK(track_audible(&s, 2) && !track_audible(&s, 0) && !track_audible(&s, 3));
+    s.tracks[1].solo = 0;
+    CHECK(arr_shift_depth(&s, 3, 1));                                  /* C into the folder as well */
+    s.tracks[3].solo = 1;
+    CHECK(track_audible(&s, 3) && !track_audible(&s, 2) && !track_audible(&s, 0));
+    s.tracks[3].solo = 0;
+    CHECK(arr_shift_depth(&s, 3, -1));
+
+    /* a folder inside a folder: depth two */
+    CHECK(arr_new_folder(&s, 2) == 2 && names_are(&s, "A Folder Folder B C D E") && depths_are(&s, "0 0 1 2 0 0 0") && arr_parent(&s, 3) == 2 && arr_parent(&s, 2) == 1);
+    s.tracks[1].collapsed = 1;
+    CHECK(!arr_visible(&s, 2) && !arr_visible(&s, 3));
+    s.tracks[1].collapsed = 0;
+    s.tracks[1].mute = 1;
+    CHECK(!track_audible(&s, 3));                                      /* muted through both folders */
+    s.tracks[1].mute = 0;
+
+    /* moving a folder takes what is inside it, and the depths follow where it is dropped */
+    CHECK(arr_move_block(&s, 1, 7, 0) == 4 && names_are(&s, "A C D E Folder Folder B") && depths_are(&s, "0 0 0 0 0 1 2"));
+    CHECK(arr_move_block(&s, 4, 0, 0) == 0 && names_are(&s, "Folder Folder B A C D E") && depths_are(&s, "0 1 2 0 0 0 0"));
+    CHECK(arr_move_block(&s, 0, 2, 0) == 0 && names_are(&s, "Folder Folder B A C D E"));     /* into itself: nothing */
+    CHECK(arr_move_block(&s, 3, 2, 2) == 2 && names_are(&s, "Folder Folder A B C D E") && depths_are(&s, "0 1 2 2 0 0 0"));   /* A dropped inside, after Folder */
+    CHECK(arr_depth_below(&s, 1) == 2 && arr_depth_below(&s, 2) == 2 && arr_depth_below(&s, -1) == 0 && arr_depth_below(&s, 4) == 0);
+    s.tracks[1].collapsed = 1;
+    CHECK(arr_depth_below(&s, 1) == 1);                                /* after a closed folder: beside it */
+    s.tracks[1].collapsed = 0;
+    CHECK(arr_move_track(&s, 0, 6) == 3 && names_are(&s, "C D E Folder Folder A B") && depths_are(&s, "0 0 0 0 1 2 2"));   /* arr_move_track takes a folder's block too, as far down as it fits */
+    song_free(&s);
+
+    /* deleting a folder deletes what is in it; ungrouping leaves it */
+    s = make();
+    song_add_track(&s, "D", 3);
+    arr_new_folder(&s, 1);                                             /* A Folder B C D */
+    arr_shift_depth(&s, 3, 1);                                          /* A Folder B C D, B and C inside */
+    CHECK(depths_are(&s, "0 0 1 1 0"));
+    Song kept;
+    CHECK(song_clone(&kept, &s));
+    CHECK(arr_delete_track(&s, 1) && names_are(&s, "A D") && depths_are(&s, "0 0"));
+    CHECK(arr_ungroup_folder(&kept, 1) && names_are(&kept, "A B C D") && depths_are(&kept, "0 0 0 0") && !arr_ungroup_folder(&kept, 1));
+    song_free(&kept);
+
+    /* duplicating a folder copies what is in it, after the original block, depths kept */
+    song_free(&s);
+    s = make();
+    arr_new_folder(&s, 1);                                             /* A Folder B C */
+    CHECK(arr_duplicate_track(&s, 1) == 3 && s.ntracks == 6);
+    CHECK(names_are(&s, "A Folder B Folder copy B C") && depths_are(&s, "0 0 1 0 1 0") && s.tracks[3].folder);
+    song_free(&s);
+}
+
 int main(void) {
+    test_parts_and_folders();
+    test_folders();
     test_trim_start();
     test_tracks();
     test_delete_and_new();

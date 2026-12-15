@@ -1,4 +1,5 @@
 #include "mtk.h"
+#include "arrangement.h"
 #include "quantize.h"                                   /* SWING_MIN, SWING_MAX */
 
 #include <limits.h>
@@ -180,6 +181,8 @@ uint8_t *mtk_write(const Song *song, const MtkMarks *marks, size_t *size) {
         put8(&b, track->swing >= SWING_MIN && track->swing <= SWING_MAX ? track->swing : 0);   /* appended: its own swing (0: the Quantize menu's) */
         put16(&b, (uint32_t)(track->latency_ms < 0 ? 0 : track->latency_ms > 500 ? 500 : track->latency_ms));   /* appended: its output's delay */
         put_string(&b, track->input);                            /* appended: the input it records from (empty: the default) */
+        put8(&b, (uint32_t)(track->depth < 0 ? 0 : track->depth > 32 ? 32 : track->depth));   /* appended: how deep in folders it is... */
+        put8(&b, (track->folder ? 1 : 0) | (track->collapsed ? 2 : 0));                     /* ...and whether it is a folder, and a closed one */
         end(&b, at);
         write_play(&b, "TPLY", &track->play);
         for (int p = 0; p < track->nparts; p++) write_part(&b, &track->parts[p]);
@@ -338,6 +341,12 @@ static int read_track(Span in, Song *song, int *parts_left, const char **err) {
             }
             if (pos < body.n && !read_name(&body, &pos, track->input)) FAIL("truncated track input");
             for (char *c = track->input; *c; c++) if ((unsigned char)*c < 32) *c = ' ';
+            if (pos + 2 <= body.n) {
+                track->depth = body.p[pos] > 32 ? 32 : body.p[pos];
+                track->folder = body.p[pos + 1] & 1;
+                track->collapsed = (body.p[pos + 1] >> 1) & 1;
+                pos += 2;
+            }
         } else if (is(tag, "TPLY")) {
             if (!read_play(body, song->ppqn, &track->play, err)) return 0;
         } else if (is(tag, "PART")) {
@@ -475,6 +484,7 @@ int mtk_read(const uint8_t *data, size_t size, Song *out, MtkMarks *marks, const
     }
     if (ok && !have_song) { ok = 0; *err = "the song header is missing"; }
     if (!ok) { song_free(&song); return 0; }
+    arr_fix_depths(&song);                                    /* whatever the file said about folders, they make sense now */
     if (song.ntempos == 0 && !song_add_tempo(&song, 0, DEFAULT_BPM)) { song_free(&song); FAIL("out of memory"); }
     *out = song;
     return 1;

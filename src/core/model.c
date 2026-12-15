@@ -383,11 +383,19 @@ static int cmp_abs(const void *a, const void *b) {
     return x->seq < y->seq ? -1 : (x->seq > y->seq);
 }
 
+/* A track sounds unless it or a folder around it is muted; while anything is soloed, only the soloed tracks and what is inside a soloed folder do. */
 int track_audible(const Song *s, int track) {
-    if (track < 0 || track >= s->ntracks || s->tracks[track].mute) return 0;
-    for (int i = 0; i < s->ntracks; i++)
-        if (s->tracks[i].solo) return s->tracks[track].solo;
-    return 1;
+    if (track < 0 || track >= s->ntracks) return 0;
+    int any_solo = 0, in_solo = s->tracks[track].solo != 0, depth = s->tracks[track].depth;
+    if (s->tracks[track].mute) return 0;
+    for (int i = 0; i < s->ntracks; i++) if (s->tracks[i].solo) any_solo = 1;
+    for (int i = track - 1; i >= 0 && depth > 0; i--) {                       /* the folders around it: the nearest one above at each shallower depth */
+        if (s->tracks[i].depth >= depth) continue;
+        depth = s->tracks[i].depth;
+        if (s->tracks[i].mute) return 0;
+        if (s->tracks[i].solo) in_solo = 1;
+    }
+    return any_solo ? in_solo : 1;
 }
 
 int song_events_tagged(const Song *s, int audible_only, TaggedEvent **out, int *n) {

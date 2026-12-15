@@ -55,6 +55,20 @@ static void note_glyph(Pen *p, int x, int y, uint32_t c) {
     p_line(p, x + 2, y, x + 5, y + 2, c);
 }
 
+/* A folder in the type column: a box with a tab. */
+static void folder_glyph(Pen *p, int x, int y, uint32_t c) {
+    p_hline(p, x, y, 4, c);
+    p_frame(p, rect_make(x, y + 1, 11, 8), c);
+}
+
+/* The triangle on a folder's row: pointing right when it is closed, down when it is open. */
+static void disclosure(Pen *p, int x, int y, int open, uint32_t c) {
+    if (open) for (int k = 0; k < 5; k++) p_hline(p, x + k, y + k, 9 - 2 * k, c);
+    else for (int k = 0; k < 5; k++) p_vline(p, x + k, y + k, 9 - 2 * k, c);
+}
+
+#define INDENT_PX 10
+
 /* -- layout --------------------------------------------------------------- */
 
 typedef struct { Rect info, header, rows, lane, vbar, hbar, corner, transport; } Layout;
@@ -92,8 +106,45 @@ static const int ROW_HEIGHTS[] = {16, 24, 32, 48, 64};
 
 static int row_h(const Arrange *a) { return a->row_h > 0 ? a->row_h : ROW_H; }
 
+/* -- which tracks have a row ---------------------------------------------------------------------------------------------------- */
+
+void arrange_free(Arrange *a) {
+    free(a->vis);
+    free(a->vpos);
+    a->vis = a->vpos = NULL;
+    a->nvis = a->ntr = a->vcap = 0;
+}
+
+void arrange_refresh(Arrange *a, const Song *song) {
+    if (song->ntracks > a->vcap) {
+        int cap = song->ntracks + 16;
+        int *vis = realloc(a->vis, (size_t)cap * sizeof *vis), *vpos = realloc(a->vpos, (size_t)cap * sizeof *vpos);
+        if (vis) a->vis = vis;
+        if (vpos) a->vpos = vpos;
+        if (!vis || !vpos) { a->nvis = a->ntr = 0; return; }
+        a->vcap = cap;
+    }
+    a->nvis = 0;
+    a->ntr = song->ntracks;
+    for (int t = 0; t < song->ntracks; t++) {
+        if (arr_visible(song, t)) { a->vpos[t] = a->nvis; a->vis[a->nvis++] = t; }
+        else a->vpos[t] = -1;
+    }
+}
+
+int arrange_track_of_row(const Arrange *a, int row) {
+    if (row < 0) return row;
+    return row < a->nvis ? a->vis[row] : a->ntr + (row - a->nvis);
+}
+
+int arrange_row_of_track(const Arrange *a, int track) {
+    if (track < 0) return track;
+    if (track < a->ntr) return a->vpos[track] >= 0 ? a->vpos[track] : -100000;       /* hidden: a row nobody can see */
+    return a->nvis + (track - a->ntr);
+}
+
 static Rect part_rect(const Arrange *a, const Layout *l, const Part *part, int track) {
-    return rect_make(x_of(a, part->start), l->rows.y + (track - a->first_track) * row_h(a) + 2,
+    return rect_make(x_of(a, part->start), l->rows.y + (arrange_row_of_track(a, track) - a->first_track) * row_h(a) + 2,
                      imax(6, (int)(part->length * PX_PER_TICK)), row_h(a) - 4);
 }
 
@@ -295,7 +346,8 @@ static int draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t, int 
  * never be taken past the end of the song: one more row below the last track too, where a dropped part makes a new track. */
 static int dragging_parts(const Arrange *a) { return a->drag_moved && a->drag == DRAG_PARTS; }
 static int max_first_track(const Arrange *a, const Song *s) {
-    return imax(0, s->ntracks + (dragging_parts(a) ? 1 : 0) - imax(1, a->visible_rows));
+    (void)s;
+    return imax(0, a->nvis + (dragging_parts(a) ? 1 : 0) - imax(1, a->visible_rows));
 }
 static int extent_ticks(const Arrange *a, const Song *s) {          /* how far the scroll bar spans: the song and some room */
     return imax(imax(song_length_ticks(s), a->drag_reach) + 4 * s->ppqn * 4, a->view_ticks);
@@ -316,11 +368,14 @@ static void note_reach(Arrange *a, const Song *s) {
 static int max_scroll_tick(const Arrange *a, const Song *s) { return imax(0, extent_ticks(a, s) - a->view_ticks); }
 
 static void clamp_scroll(Arrange *a, const Song *s) {
+    arrange_refresh(a, s);
     a->first_track = imax(0, imin(a->first_track, max_first_track(a, s)));
     a->scroll_tick = imax(0, imin(a->scroll_tick, max_scroll_tick(a, s)));
 }
 
 void arrange_show_track(Arrange *a, int track) {
+    track = arrange_row_of_track(a, track);                       /* (a hidden track: stays where the view is) */
+    if (track < 0) return;
     int rows = imax(1, a->visible_rows);
     if (track < a->first_track) a->first_track = track;
     else if (track >= a->first_track + rows) a->first_track = track - rows + 1;
@@ -389,8 +444,12 @@ void arrange_song_replaced(Arrange *a) {
 
 void arrange_step_track(Arrange *a, const Song *song, int delta) {
     if (song->ntracks == 0) return;
-    int next = a->selected + delta;
-    a->selected = next < 0 ? 0 : next >= song->ntracks ? song->ntracks - 1 : next;
+    arrange_refresh(a, song);
+    int row = arrange_row_of_track(a, a->selected);                /* a track hidden in a folder steps from the folder's row */
+    if (row < 0) { int p = arr_parent(song, a->selected); while (p >= 0 && arrange_row_of_track(a, p) < 0) p = arr_parent(song, p); row = p >= 0 ? arrange_row_of_track(a, p) : 0; }
+    row += delta;
+    row = row < 0 ? 0 : row >= a->nvis ? a->nvis - 1 : row;
+    a->selected = arrange_track_of_row(a, row);
     arrange_select_none(a);
     arrange_show_track(a, a->selected);
 }
@@ -496,13 +555,15 @@ static const char *const REC_NAMES[] = {"New Part", "Overdub", "Replace"};
 /* The drop position of a part being dragged, clamped as arr_move_parts will clamp it. */
 static void ghost_rect(const Arrange *a, const Song *song, const Layout *l, const Part *part, int track,
                        int min_start, int min_track, int max_track, Rect *out) {
-    int dtick = a->drag_dtick, dtrack = a->drag_dtrack;
+    (void)song;
+    int dtick = a->drag_dtick, dtrack = a->drag_dtrack;                       /* (rows: a track's row is where it is drawn) */
+    int first = arrange_row_of_track(a, min_track), last = arrange_row_of_track(a, max_track);
     if (min_start + dtick < 0) dtick = -min_start;
-    if (min_track + dtrack < 0) dtrack = -min_track;
-    if (max_track + dtrack > song->ntracks) dtrack = song->ntracks - max_track;
+    if (first + dtrack < 0) dtrack = -first;
+    if (last + dtrack > a->nvis) dtrack = a->nvis - last;
     Part moved = *part;
     moved.start += dtick;
-    *out = part_rect(a, l, &moved, track + dtrack);
+    *out = part_rect(a, l, &moved, arrange_track_of_row(a, arrange_row_of_track(a, track) + dtrack));
 }
 
 /* What is in a part, as dashes: one for each note, as long as the note and as high as its pitch within the part's own range.
@@ -686,6 +747,12 @@ static void draw_pane(Arrange *a, const ArrangeView *v, Fb *fb, Rect r, int coll
     snprintf(text, sizeof text, "%02d  %s", a->selected + 1, t->name);
     pane_box(p, rect_make(x, y, fw, 17), text, PANE_NAME, a, 0);
     pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_NAME));
+    if (t->folder) {                                                       /* a folder has a name, and what is inside it, and nothing to send anywhere */
+        int inside = arr_subtree_end(song, a->selected) - a->selected - 1;
+        snprintf(text, sizeof text, inside == 1 ? "Folder: 1 track" : "Folder: %d tracks", inside);
+        p_text(p, x, y + 17 + 10, text, BLACK, 1);
+        return;
+    }
     y += 17 + 8;
     p_text(p, x, y, "Input", BLACK, 1);
     y += 12;
@@ -896,8 +963,8 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         pen_tip(p, rect_make(COL_M, l.header.y, COL_C - COL_M, list_h), tip_text(TIP_ARR_COL_MUTE));
         pen_tip(p, rect_make(COL_C, l.header.y, COL_NAME - 3 - COL_C, list_h), tip_text(TIP_ARR_COL_TYPE));
         pen_tip(p, rect_make(COL_NAME - 3, l.header.y, COL_CHN - COL_NAME + 3, list_h), tip_text(TIP_ARR_COL_NAME));
-        for (int row = 0; row < a->visible_rows && a->first_track + row < song->ntracks; row++) {       /* a track's own output, where it is not the default */
-            const Track *tr = &song->tracks[a->first_track + row];
+        for (int row = 0; row < a->visible_rows && a->first_track + row < a->nvis; row++) {       /* a track's own output, where it is not the default */
+            const Track *tr = &song->tracks[arrange_track_of_row(a, a->first_track + row)];
             if (!tr->port[0] && !tr->swing && !tr->latency_ms) continue;
             char tip[TIP_TEXT], more[80] = "";
             size_t at = 0;
@@ -918,7 +985,7 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
      * bars the ruler labels). Parts are drawn over it. */
     fb_set_clip(fb, parts_area);
     for (int row = 0; row < a->visible_rows; row++) {
-        if (a->first_track + row >= song->ntracks) break;
+        if (a->first_track + row >= a->nvis) break;
         int y = l.rows.y + (row + 1) * row_h(a) - 1;
         for (int x = NAME_W + 1; x < view_w; x += 2) pen_pixel(p, x, y, BLACK);
     }
@@ -955,33 +1022,54 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
     fb_set_clip(fb, c);
     int visible = a->visible_rows;
     for (int row = 0; row < visible; row++) {
-        int i = a->first_track + row;
-        if (i >= song->ntracks) break;
+        if (a->first_track + row >= a->nvis) break;
+        int i = arrange_track_of_row(a, a->first_track + row);
         const Track *t = &song->tracks[i];
         int y = l.rows.y + row * row_h(a), rh = row_h(a), sel = i == a->selected;
         uint32_t ink = sel ? WHITE : BLACK;
         if (sel) p_fill(p, 1, y, NAME_W - 1, rh, BLACK);
 
         Rect arm = arm_box(a, &l, row), mute = mute_box(a, &l, row);
-        p_frame(p, arm, ink);
-        if (v->armed && sel) p_fillr(p, rect_inflate(arm, -2, -2), ink);
+        if (!t->folder) {                                                  /* (a folder is not recorded into) */
+            p_frame(p, arm, ink);
+            if (v->armed && sel) p_fillr(p, rect_inflate(arm, -2, -2), ink);
+        }
         p_frame(p, mute, ink);
         if (t->mute) p_fillr(p, rect_inflate(mute, -1, -1), ink);
 
         if (t->solo) p_text(p, COL_C + 4, y + (rh - 8) / 2, "S", ink, 1);   /* a soloed track shows an S where the note glyph is */
+        else if (t->folder) folder_glyph(p, COL_C + 2, y + (rh - 10) / 2, ink);
         else if (t->drum) p_text(p, COL_C + 4, y + (rh - 8) / 2, "D", ink, 1);   /* and a Drum Track a D */
         else note_glyph(p, COL_C + 5, y + (rh - 10) / 2, ink);
         char label[NAME_MAX_LEN + 8], chn[8];
-        snprintf(label, sizeof label, "%02d  %s", i + 1, t->name);
+        if (t->folder) snprintf(label, sizeof label, "%s", t->name);
+        else snprintf(label, sizeof label, "%02d  %s", i + 1, t->name);
+        int indent = t->depth * INDENT_PX, nx = COL_NAME + indent + (t->folder ? 12 : 0);
         fb_set_clip(fb, rect_clip(c, rect_make(c.x + COL_NAME, c.y, COL_CHN - COL_NAME - 3, c.h)));
+        if (t->folder) disclosure(p, COL_NAME + indent, y + (rh - 9) / 2, !t->collapsed, ink);
         int taller = t->port[0] && rh >= 24;                                 /* a track with an output of its own names it under its name, when there is room */
-        p_text(p, COL_NAME, taller ? y + 3 : y + (rh - 8) / 2, label, ink, 1);
-        if (taller) pen_text_small(p, COL_NAME + 2, y + rh - 11, t->port, ink);
+        p_text(p, nx, taller ? y + 3 : y + (rh - 8) / 2, label, ink, 1);
+        if (taller) pen_text_small(p, nx + 2, y + rh - 11, t->port, ink);
         fb_set_clip(fb, c);
-        channel_label(t, chn, sizeof chn);
-        p_text(p, COL_CHN + 3, y + (rh - 8) / 2, chn, ink, 1);
+        if (!t->folder) {
+            channel_label(t, chn, sizeof chn);
+            p_text(p, COL_CHN + 3, y + (rh - 8) / 2, chn, ink, 1);
+        }
 
         fb_set_clip(fb, parts_area);
+        if (t->folder) {                                                     /* what is inside, as a thin strip of grey blocks, so a closed folder still shows where there is music */
+            int end = arr_subtree_end(song, i), by = y + rh / 2 - 3, bh = 6;
+            for (int k = i + 1; k < end; k++)
+                for (int j = 0; j < song->tracks[k].nparts; j++) {
+                    const Part *q = &song->tracks[k].parts[j];
+                    int x0 = x_of(a, q->start), x1 = x_of(a, q->start + q->length);
+                    if (x1 < NAME_W || x0 >= view_w) continue;
+                    x0 = imax(x0, NAME_W + 1);
+                    x1 = imin(imax(x1, x0 + 2), view_w);
+                    p_fill(p, x0, by, x1 - x0, bh, FACE);
+                    p_frame(p, rect_make(x0, by, x1 - x0, bh), BLACK);
+                }
+        }
         for (int j = 0; j < t->nparts; j++) {
             const Part *part = &t->parts[j];
             Rect block = part_rect(a, &l, part, i);
@@ -1036,7 +1124,7 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
     }
 
     /* Live feedback: notes appear as they arrive, before the part exists. */
-    int rec_row = a->selected - a->first_track;
+    int rec_row = arrange_row_of_track(a, a->selected) - a->first_track;
     if (v->recording && a->selected < song->ntracks && rec_row >= 0 && rec_row < visible) {
         int y = l.rows.y + rec_row * row_h(a);
         fb_set_clip(fb, parts_area);
@@ -1051,7 +1139,7 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
 
     /* A track being moved: a bar where it would go, across the list and the parts. */
     if (a->drag == DRAG_TRACK && a->drag_moved) {
-        int slot = a->track_to + (a->track_to > a->track_from ? 1 : 0) - a->first_track;
+        int slot = arrange_row_of_track(a, a->track_to) + (a->track_to > a->track_from ? 1 : 0) - a->first_track;
         int by = l.rows.y + slot * row_h(a);
         if (by >= l.rows.y - 1 && by <= rect_bottom(l.rows)) {
             p_fill(p, 0, by - 1, l.rows.w, 3, BLACK);
@@ -1124,10 +1212,10 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
     }
 
     /* Scroll bars. */
-    double visible_tracks = song->ntracks > visible ? (double)visible / song->ntracks : 1.0;
+    double visible_tracks = a->nvis > visible ? (double)visible / a->nvis : 1.0;
     int extent = extent_ticks(a, song);
     chrome_vscrollbar(fb, rect_make(c.x + l.vbar.x, c.y + l.vbar.y, l.vbar.w, l.vbar.h),
-                      chrome_scroll_fraction(a->first_track, song->ntracks, visible), visible_tracks);
+                      chrome_scroll_fraction(a->first_track, a->nvis, visible), visible_tracks);
     chrome_hscrollbar(fb, rect_make(c.x + l.hbar.x, c.y + l.hbar.y, l.hbar.w, l.hbar.h),
                       extent > a->view_ticks ? (double)a->scroll_tick / (extent - a->view_ticks) : 0.0,
                       (double)a->view_ticks / extent);
@@ -1163,19 +1251,19 @@ static int row_at(const Arrange *a, const Layout *l, int ly) {
 static void update_parts_drag(Arrange *a, const Song *song, const Layout *l, int lx, int ly) {
     int snap = a->snap_ticks > 0 ? a->snap_ticks : song->ppqn / 4;
     a->drag_dtick = (int)lround((double)(tick_of(a, lx) - a->press_tick) / snap) * snap;
-    a->drag_dtrack = row_at(a, l, ly) - a->press_row;
+    a->drag_dtrack = row_at(a, l, ly) - a->press_row;                          /* in rows of the list as shown */
     PartRef refs[ARR_MAX_SEL + 1];
-    int n = arrange_selection(a, song, refs, ARR_MAX_SEL + 1), min_start = 0, min_track = 0, max_track = 0;
+    int n = arrange_selection(a, song, refs, ARR_MAX_SEL + 1), min_start = 0, min_row = 0, max_row = 0;
     for (int k = 0; k < n; k++) {
-        int start = song->tracks[refs[k].track].parts[refs[k].part].start;
+        int start = song->tracks[refs[k].track].parts[refs[k].part].start, row = arrange_row_of_track(a, refs[k].track);
         if (k == 0 || start < min_start) min_start = start;
-        if (k == 0 || refs[k].track < min_track) min_track = refs[k].track;
-        if (k == 0 || refs[k].track > max_track) max_track = refs[k].track;
+        if (k == 0 || row < min_row) min_row = row;
+        if (k == 0 || row > max_row) max_row = row;
     }
     if (n) {
         if (min_start + a->drag_dtick < 0) a->drag_dtick = -min_start;
-        if (min_track + a->drag_dtrack < 0) a->drag_dtrack = -min_track;
-        if (max_track + a->drag_dtrack > song->ntracks) a->drag_dtrack = song->ntracks - max_track;
+        if (min_row + a->drag_dtrack < 0) a->drag_dtrack = -min_row;
+        if (max_row + a->drag_dtrack > a->nvis) a->drag_dtrack = a->nvis - max_row;
     }
     note_reach(a, song);
 }
@@ -1220,8 +1308,8 @@ static void update_band(Arrange *a, const Song *song, const Layout *l, int x, in
     arrange_select_none(a);
     for (int k = 0; k < a->nbase; k++) sel_add(a, a->base[k].track, a->base[k].part);
     for (int row = 0; row < a->visible_rows; row++) {
-        int i = a->first_track + row;
-        if (i >= song->ntracks) break;
+        if (a->first_track + row >= a->nvis) break;
+        int i = arrange_track_of_row(a, a->first_track + row);
         for (int j = 0; j < song->tracks[i].nparts; j++) {
             Rect r = part_rect(a, l, &song->tracks[i].parts[j], i);
             if (rect_clip(r, band).w > 0 && rect_clip(r, band).h > 0) sel_add(a, i, j);
@@ -1256,7 +1344,7 @@ int arrange_autoscroll(Arrange *a, const Song *song, int x, int y) {
         else if (ly > rect_bottom(l.rows) - EDGE_PX) a->first_track++;
         clamp_scroll(a, song);
         if (a->first_track == before) return 0;
-        a->track_to = imax(0, imin(row_at(a, &l, ly), song->ntracks - 1));
+        a->track_to = arrange_track_of_row(a, imax(0, imin(row_at(a, &l, ly), a->nvis - 1)));
         return 1;
     }
     if (a->drag != DRAG_PARTS && a->drag != DRAG_RESIZE && a->drag != DRAG_LOOP && a->drag != DRAG_TRIMSTART && a->drag != DRAG_BAND) return 0;
@@ -1274,7 +1362,8 @@ int arrange_autoscroll(Arrange *a, const Song *song, int x, int y) {
 }
 
 static void scroll_bar_press(Arrange *a, const Song *song, const Layout *l, int vertical, int lx, int ly) {
-    int rows = a->visible_rows, ntracks = song->ntracks;
+    int rows = a->visible_rows, ntracks = a->nvis;
+    (void)song;
     if (vertical) {
         double vis = ntracks > rows ? (double)rows / ntracks : 1.0;
         ScrollGeom g = chrome_vscroll_geom(l->vbar, chrome_scroll_fraction(a->first_track, ntracks, rows), vis);
@@ -1388,10 +1477,10 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
     if (!rect_contains(l.rows, lx, ly)) return none;
 
     for (int row = 0; row < a->visible_rows; row++) {
-        int i = a->first_track + row;
-        if (i >= song->ntracks) break;
+        if (a->first_track + row >= a->nvis) break;
+        int i = arrange_track_of_row(a, a->first_track + row);
         if (rect_contains(mute_box(a, &l, row), lx, ly)) return (ArrangeEvent){AR_TOGGLE_MUTE, i, 0, 0, 0};
-        if (rect_contains(arm_box(a, &l, row), lx, ly)) {      /* the A box picks the record track */
+        if (!song->tracks[i].folder && rect_contains(arm_box(a, &l, row), lx, ly)) {      /* the A box picks the record track */
             if (a->selected != i) arrange_select_none(a);
             a->selected = i;
             return none;
@@ -1434,6 +1523,8 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
             }
         if (ly >= l.rows.y + row * row_h(a) && ly < l.rows.y + (row + 1) * row_h(a) && lx < NAME_W) {
             double now = clock_now();
+            if (song->tracks[i].folder && lx >= COL_NAME + song->tracks[i].depth * INDENT_PX - 2 && lx < COL_NAME + song->tracks[i].depth * INDENT_PX + 11)
+                return (ArrangeEvent){AR_TOGGLE_FOLDER, i, 0, 0, 0};            /* the triangle: open or close it */
             int col = lx >= COL_CHN ? 2 : lx >= COL_NAME - 3 ? 1 : 0;          /* 1: the name, 2: the channel */
             int again = col && a->last_name_track == i && a->last_name_col == col && now - a->last_name_time < 0.4;
             a->last_name_track = i;
@@ -1450,8 +1541,8 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
     }
     /* Empty space: a plain click deselects; dragging from it draws a rubber band; a double-click in a track makes a part. */
     if (lx >= NAME_W) {
-        int row = (ly - l.rows.y) / row_h(a), track = a->first_track + row;
-        if (row >= 0 && row < a->visible_rows && track < song->ntracks) {
+        int row = (ly - l.rows.y) / row_h(a), track = arrange_track_of_row(a, a->first_track + row);
+        if (row >= 0 && row < a->visible_rows && a->first_track + row < a->nvis) {
             int again = a->last_empty_track == track + 1 && abs(lx - a->last_empty_x) <= DRAG_SLOP &&
                         clock_now() - a->last_empty_time < 0.4;
             a->last_empty_track = 0;                                 /* a triple-click is not two doubles */
@@ -1530,7 +1621,7 @@ ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y) {
         if (!a->drag_moved && abs(y - a->press_y) < DRAG_SLOP) return none_event();
         a->drag_moved = 1;
         int to = row_at(a, &l, ly);
-        a->track_to = imax(0, imin(to, song->ntracks - 1));
+        a->track_to = arrange_track_of_row(a, imax(0, imin(to, a->nvis - 1)));
         return none_event();
     }
     case DRAG_PARTS: {
@@ -1556,8 +1647,8 @@ ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y) {
     }
     case DRAG_VTHUMB: {
         int rows = a->visible_rows;
-        double vis = song->ntracks > rows ? (double)rows / song->ntracks : 1.0;
-        ScrollGeom g = chrome_vscroll_geom(l.vbar, chrome_scroll_fraction(a->first_track, song->ntracks, rows), vis);
+        double vis = a->nvis > rows ? (double)rows / a->nvis : 1.0;
+        ScrollGeom g = chrome_vscroll_geom(l.vbar, chrome_scroll_fraction(a->first_track, a->nvis, rows), vis);
         int span = g.length - g.thumb_len;
         double frac = span > 0 ? (double)(ly - a->grab - g.start) / span : 0.0;
         a->first_track = (int)lround(frac * max_first_track(a, song));
@@ -1585,7 +1676,8 @@ ArrangeEvent arrange_mouse_up(Arrange *a, int mods) {
     if (a->drag == DRAG_TEMPO && (a->tpt_new || a->drag_moved))
         e = (ArrangeEvent){AR_TEMPO_POINT, a->tpt_index, 0, a->tpt_tick, (int)lround(a->tpt_bpm * 100)};
     if (a->drag == DRAG_PARTS && a->drag_moved && (a->drag_dtick || a->drag_dtrack))
-        e = (ArrangeEvent){AR_MOVE_PARTS, (mods & ARR_MOD_ALT) ? 1 : 0, 0, a->drag_dtick, a->drag_dtrack};
+        e = (ArrangeEvent){AR_MOVE_PARTS, (mods & ARR_MOD_ALT) ? 1 : 0, 0, a->drag_dtick,        /* rows of the list as shown, as tracks: the same unless a folder is closed */
+                           arrange_track_of_row(a, a->press_row + a->drag_dtrack) - arrange_track_of_row(a, a->press_row)};
     if (a->drag == DRAG_TRIMSTART && a->drag_moved && a->drag_dlength)
         e = (ArrangeEvent){AR_TRIM_PARTS, 0, 0, a->drag_dlength, 0};
     if (a->drag == DRAG_TRACK && a->drag_moved && a->track_to != a->track_from)

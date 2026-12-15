@@ -417,3 +417,9 @@ appended to the track's TINF (after the output name; 0 is "the Quantize menu's",
   tempo until the next) and reports a click or a finished drag as one event (AR_TEMPO_POINT: change, tick, hundredths of a bpm) that the app
   turns into the same TE_ADD / TE_EDIT the Master Track window uses, so there is one place tempo changes are made and undone. While a drag is
   held the lane draws a copy of the list with the dragged change moved; the song is touched once, on release.
+- **A folder is a flat-list convention, not a tree.** Tracks stay one array; a folder is a track with `folder` set and what is inside it is the run
+  after it that is deeper (`depth`). One rule keeps that meaningful (never deeper than the track above unless that is a folder: `arr_fix_depths`
+  enforces it after loading and merging, so a hostile or edited file cannot break the list). Closing a folder is a view state (`collapsed`) saved
+  with the song, and Arrange works in *rows*: `arrange_refresh` makes `vis[row] = track`, and `first_track`, drag distances and the scroll
+  bar are in rows; with no closed folder a row is a track, which is what the older code and tests assume. `track_audible` looks up the
+  folders around a track for mute and solo.

@@ -12,7 +12,7 @@
 - [x] Settings option to reverse scroll direction (helpful for macos)
 - [x] MIDI interface settings and/or ability to select midi inputs, outputs and channels per track
 - [x] Ability to drag and re-arrange the other of the midi tracks
-- [ ] Track folders????
+- [x] Track folders????
 - [x] Tempo/signature track
 - [ ] automation lanes (ok this one is gonna be a BIG item to tackle)
 - [x] Press M to have musical typing keyboard??

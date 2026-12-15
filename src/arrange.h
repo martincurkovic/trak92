@@ -58,7 +58,7 @@ typedef struct {
 
 typedef enum {
     AR_NONE, AR_TOGGLE_MUTE, AR_BUTTON, AR_EDIT_TEMPO, AR_EDIT_SIGNATURE, AR_OPEN_PART,
-    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_NEW_PART_AT, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS, AR_TRIM_PARTS, AR_MOVE_TRACK, AR_OPEN_MENU, AR_BEND, AR_PANE, AR_TEMPO_POINT, AR_TEMPO_EDIT, AR_SIG_EDIT,
+    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_NEW_PART_AT, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS, AR_TRIM_PARTS, AR_MOVE_TRACK, AR_OPEN_MENU, AR_BEND, AR_PANE, AR_TEMPO_POINT, AR_TEMPO_EDIT, AR_SIG_EDIT, AR_TOGGLE_FOLDER,
 } ArrangeEventKind;
 /* index: the track, or the button; part: for AR_OPEN_PART, a double-click on a part.
  * AR_SEEK: a click on the ruler, to song position `tick`. AR_LOCATORS: dragging along the
@@ -70,6 +70,7 @@ typedef enum {
  * AR_PANE: a click in the Track Info pane on its field `index` (a PANE_ value); the toggle is dealt with here, the app is told so it can remember it.
  * AR_TEMPO_POINT: a tempo change was made in the tempo lane: `index` is the change that was dragged (-1: a new one), `tick` where it goes, `tick2` the
  * tempo in hundredths of a beat a minute. AR_TEMPO_EDIT: a double-click on change `index`. AR_SIG_EDIT: a click on the mark of signature change `index`.
+ * AR_TOGGLE_FOLDER: a click on the triangle of folder `index`.
  * AR_BEND: a bend button under the Tempo field went down (index -1: slower, +1: faster) or came up (index 0).
  * AR_NEW_PART_AT: a double-click on empty space in track `index`, at song position `tick`: make a part there.
  * AR_MOVE_PARTS: the selected parts were dragged by `tick` ticks and `tick2` tracks; index is 1 to copy
@@ -108,7 +109,9 @@ typedef struct {
     int pressed;            /* transport button being held, or -1 */
     Rect bend_btn[2];       /* the slower and faster bend buttons (absolute, as drawn last) */
     int bend_held;          /* which of them is down: -1, 0 (none) or +1 */
-    int first_track;        /* scroll: the track at the top of the list */
+    int first_track;        /* scroll: the row at the top of the list (a row of the list as shown: a collapsed folder's tracks have none) */
+    int *vis, *vpos;        /* the tracks that have a row, in order (vis[row] is the track), and each track's row, -1 if a collapsed folder hides it */
+    int nvis, ntr, vcap;    /* how many rows, how many tracks there were when this was made, and the room in vis and vpos */
     int scroll_tick;        /* scroll: the tick at the left edge of the parts */
 
     Rect button[TRANSPORT_BUTTONS];   /* canvas coordinates, from the last draw */
@@ -149,6 +152,13 @@ typedef struct {
 } Arrange;
 
 void arrange_init(Arrange *a);
+void arrange_free(Arrange *a);
+/* Work out which tracks have a row: all of them, except those inside a collapsed folder. Called by every function here that is given the song. */
+void arrange_refresh(Arrange *a, const Song *song);
+/* The track that is shown at a row of the list, and the row a track is shown at (-1 if hidden). Rows past the last row stand for the tracks
+ * that a drop there would make, one after another. */
+int  arrange_track_of_row(const Arrange *a, int row);
+int  arrange_row_of_track(const Arrange *a, int track);
 void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *view, int mouse_x);
 ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int mods);
 /* Pointer moved with the button down: updates a drag, and returns AR_LOCATORS while dragging along the ruler. */

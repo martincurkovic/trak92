@@ -472,11 +472,16 @@ int app_init(App *app, const AppOptions *options) {
     menu_add_separator(st);
     menu_add(st, "Freeze Play Parameters", "", A_FREEZE_PLAY);
 
-    Menu *drums = menubar_add(mb, "Drums");                  /* its own menu: Structure alone no longer fits the smallest window */
+    Menu *drums = menubar_add(mb, "Tracks");                  /* its own menu: Structure alone no longer fits the smallest window */
     menu_add(drums, "Drum Track", "", A_DRUM_TRACK);
     menu_add(drums, "Drum Sound...", "", A_DRUM_SOUND);
     menu_add(drums, "Name Sound...", "", A_DRUM_NAME);
     menu_add(drums, "Standard Drum Map", "", A_DRUM_STANDARD);
+    menu_add_separator(drums);
+    menu_add(drums, "New Folder", "", A_NEW_FOLDER);
+    menu_add(drums, "Move Into Folder", "", A_TRACK_INDENT);
+    menu_add(drums, "Move Out of Folder", "", A_TRACK_OUTDENT);
+    menu_add(drums, "Ungroup Folder", "", A_UNGROUP_FOLDER);
 
     Menu *midi = menubar_add(mb, "MIDI");                    /* the ports, the clock, and the keyboard as an instrument: Options no longer had room */
     menu_add(midi, "Output...", "", A_MIDI_OUTPUT);
@@ -561,6 +566,7 @@ void app_close(App *app) {
     stop(app, 0);                                      /* a take in progress is kept, not lost */
     player_free(&app->player);
     wm_free(&app->wm);
+    arrange_free(&app->arrange);
     midiin_close(app->midi_in);                        /* before the inbox and the output go away */
     app->midi_in = NULL;
     midiin_close(app->sync_in);
@@ -982,6 +988,11 @@ void app_draw(App *app, Fb *fb) {
 static void select_record_track(App *app) {
     if (app->song.ntracks && app->arrange.selected >= app->song.ntracks)
         app->arrange.selected = app->song.ntracks - 1;
+    int t = app->arrange.selected;
+    if (t >= 0 && t < app->song.ntracks && app->song.tracks[t].folder) {        /* a take goes into a track: the first one inside the folder */
+        int end = arr_subtree_end(&app->song, t);
+        for (int i = t + 1; i < end; i++) if (!app->song.tracks[i].folder) { app->arrange.selected = i; break; }
+    }
 }
 
 /* A take from where the song starts playing (or from the loop start, going round a loop). With Punch Out it ends by
@@ -1822,27 +1833,84 @@ static void duplicate_track(App *app) {
     end_edit(app, made >= 0);
 }
 
+/* Where a track (with what is inside it) dropped on the row of track `to` goes: below it when moving down, above it when moving up, and at
+ * the depth of the row it comes under (inside an open folder it follows, beside a closed one or a track it is level with it).
+ * `copy` puts a copy there instead. Returns where the block starts, or -1. */
+static int drop_track_block(App *app, int from, int to, int copy) {
+    Song *s = &app->song;
+    int end = arr_subtree_end(s, from), k = end - from;
+    int p = to > from ? (s->tracks[to].folder && s->tracks[to].collapsed ? arr_subtree_end(s, to) : to + 1) : to;     /* before which track it goes */
+    if (!copy && p > from && p < end) return from;                                            /* onto itself */
+    int above = p - 1;
+    if (!copy && above >= from && above < end) above = from - 1;                              /* (what is above it is what was above the block) */
+    while (above >= 0 && !arr_visible(s, above)) above--;                                      /* a track hidden in a closed folder: the folder */
+    if (above >= from && above < end && !copy) above = from - 1;
+    int depth = arr_depth_below(s, above);
+    if (!copy) return arr_move_block(s, from, p, depth);
+    int made = arr_duplicate_track(s, from);
+    if (made < 0) return -1;
+    if (p > end) p += k;                                                                       /* the copy sits where the original block ends */
+    return arr_move_block(s, made, p, depth);
+}
+
 static void move_track_to(App *app, int from, int to) {
     if (from < 0 || from >= app->song.ntracks || to < 0 || to >= app->song.ntracks || from == to || !begin_edit(app)) return;
-    int ok = arr_move_track(&app->song, from, to) >= 0;
-    if (ok) select_track(app, to);
-    end_edit(app, ok);
+    int at = drop_track_block(app, from, to, 0);
+    if (at >= 0) select_track(app, at);
+    end_edit(app, at >= 0);
 }
 
 /* A copy of track `from` (with its parts) put where a drag to place `to` would put it: the original stays. */
 static void copy_track_to(App *app, int from, int to) {
     if (from < 0 || from >= app->song.ntracks || to < 0 || to >= app->song.ntracks || !begin_edit(app)) return;
-    int made = arr_duplicate_track(&app->song, from);
-    int ok = made >= 0;
-    if (ok) {
-        int want = to > from ? to + 1 : to;                    /* below the track it was dropped on if moving down, above it if moving up */
-        if (want != made) ok = arr_move_track(&app->song, made, want) >= 0;
-        if (ok) select_track(app, want);
-    }
+    int at = drop_track_block(app, from, to, 1);
+    if (at >= 0) select_track(app, at);
+    end_edit(app, at >= 0);
+}
+
+/* One place up or down the list as shown (past a closed folder's contents in one step). */
+static void move_track(App *app, int delta) {
+    arrange_refresh(&app->arrange, &app->song);
+    int from = app->arrange.selected, row = arrange_row_of_track(&app->arrange, from) + delta;
+    if (from < 0 || from >= app->song.ntracks || row < 0 || row >= app->arrange.nvis) return;
+    move_track_to(app, from, arrange_track_of_row(&app->arrange, row));
+}
+
+static void new_folder(App *app) {
+    int at = app->arrange.selected;
+    if (at < 0 || at >= app->song.ntracks) at = app->song.ntracks;
+    if (!begin_edit(app)) return;
+    int made = arr_new_folder(&app->song, at);
+    if (made >= 0) select_track(app, made);
     end_edit(app, made >= 0);
 }
 
-static void move_track(App *app, int delta) { move_track_to(app, app->arrange.selected, app->arrange.selected + delta); }
+static void shift_track(App *app, int delta) {
+    int t = app->arrange.selected;
+    if (t < 0 || t >= app->song.ntracks || !begin_edit(app)) return;
+    end_edit(app, arr_shift_depth(&app->song, t, delta));
+}
+
+static void ungroup_folder(App *app) {
+    int t = app->arrange.selected;
+    if (t < 0 || t >= app->song.ntracks || !app->song.tracks[t].folder || !begin_edit(app)) return;
+    int ok = arr_ungroup_folder(&app->song, t);
+    if (ok) select_track(app, t < app->song.ntracks ? t : app->song.ntracks - 1);
+    end_edit(app, ok);
+}
+
+/* Open or close a folder: part of the view, so it is not an undo step. */
+static void toggle_folder(App *app, int track) {
+    if (track < 0 || track >= app->song.ntracks || !app->song.tracks[track].folder) return;
+    app->song.tracks[track].collapsed = !app->song.tracks[track].collapsed;
+    arrange_refresh(&app->arrange, &app->song);
+    int sel = app->arrange.selected;                                      /* what is selected inside a closed folder is the folder now */
+    if (sel >= 0 && sel < app->song.ntracks && !arr_visible(&app->song, sel)) {
+        int p = arr_parent(&app->song, sel);
+        while (p >= 0 && !arr_visible(&app->song, p)) p = arr_parent(&app->song, p);
+        if (p >= 0) { app->arrange.selected = p; arrange_select_none(&app->arrange); }
+    }
+}
 
 static void new_part(App *app) {
     int track = app->arrange.selected;
@@ -3269,6 +3337,10 @@ void app_action(App *app, int action) {
     case A_NEW_TRACK: new_track(app); break;
     case A_DELETE_TRACK: delete_track(app); break;
     case A_DUPLICATE_TRACK: duplicate_track(app); break;
+    case A_NEW_FOLDER: new_folder(app); break;
+    case A_TRACK_INDENT: shift_track(app, 1); break;
+    case A_TRACK_OUTDENT: shift_track(app, -1); break;
+    case A_UNGROUP_FOLDER: ungroup_folder(app); break;
     case A_TRACK_UP: move_track(app, -1); break;
     case A_TRACK_DOWN: move_track(app, 1); break;
     case A_RENAME_TRACK: rename_track(app); break;
@@ -3394,6 +3466,7 @@ static void handle_mouse_down(App *app, int x, int y) {
     if (e.kind != AR_EDIT_TEMPO) app->editing_tempo = 0;     /* clicking away abandons the edit */
     switch (e.kind) {
     case AR_TOGGLE_MUTE: toggle_mute(app, e.index); break;
+    case AR_TOGGLE_FOLDER: toggle_folder(app, e.index); break;
     case AR_BUTTON: button(app, e.index); break;
     case AR_BEND: app_bend(app, e.index); break;
     case AR_TEMPO_EDIT: app_tempo_prompt(app, e.index); break;

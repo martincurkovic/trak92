@@ -5,6 +5,7 @@
 #include "check.h"
 #include "core/bars.h"
 #include "core/smf.h"
+#include "core/arrangement.h"
 
 static Song make_song(void) {
     Song s;
@@ -66,6 +67,27 @@ static void test_roundtrip(void) {
     CHECK(p->notes[1].tick == 960 && p->notes[1].length == 480 && p->notes[1].pitch == 67 && p->notes[1].velocity == 90);
     CHECK(p->nevents == 1 && p->events[0].tick == 1920 && p->events[0].b[0] == 0xB0 && p->events[0].b[1] == 7 && p->events[0].b[2] == 100);
     song_free(&again);
+
+    /* a folder is only grouping: it has no track in the file, and the tracks inside it are all there */
+    int before = s.ntracks;
+    Track *folder = song_add_track(&s, "Group", 0);
+    folder->folder = 1;
+    Track *inside = song_add_track(&s, "Inside", 2);
+    inside->depth = 1;
+    part_add_note(track_add_part(inside, 0, 480, "i"), (Note){0, 240, 62, 90, 2});         /* (the reader drops a track with nothing in it) */
+    uint8_t *with_folder = smf_write(&s, &size);
+    Song reread;
+    const char *ferr = NULL;
+    CHECK(with_folder && smf_read(with_folder, size, &reread, &ferr) && reread.ntracks == before + 1);
+    CHECK(strcmp(reread.tracks[before].name, "Inside") == 0 && !reread.tracks[before].folder && reread.tracks[before].depth == 0);
+    song_free(&reread);
+    free(with_folder);
+    with_folder = smf_write_format0(&s, &size);
+    CHECK(with_folder && smf_read(with_folder, size, &reread, &ferr) && reread.ntracks >= 1);
+    song_free(&reread);
+    free(with_folder);
+    arr_delete_track(&s, before);                                       /* (the folder takes the track inside it away too) */
+    CHECK(s.ntracks == before);
 
     /* a part's offset survives: it is baked into the absolute ticks */
     s.tracks[0].parts[0].start = 1920;

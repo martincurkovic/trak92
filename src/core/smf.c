@@ -434,7 +434,9 @@ static uint8_t *write_song(const Song *song, size_t *size, int format0) {
     put(&out, "MThd", 4);
     put32(&out, 6);
     put16(&out, format0 ? 0 : 1);
-    put16(&out, format0 ? 1 : (uint32_t)song->ntracks + 1);
+    int exported = 0;                                         /* a folder is only a way of grouping: it has no track of its own in a MIDI file */
+    for (int t = 0; t < song->ntracks; t++) exported += !song->tracks[t].folder;
+    put16(&out, format0 ? 1 : (uint32_t)exported + 1);
     put16(&out, (uint32_t)song->ppqn);
 
     if (format0) {
@@ -462,6 +464,7 @@ static uint8_t *write_song(const Song *song, size_t *size, int format0) {
 
     for (int t = 0; t < song->ntracks && !out.bad; t++) {
         const Track *track = &song->tracks[t];
+        if (track->folder) continue;
         free(body.p);
         body = (Buf){0};
         size_t name_len = strlen(track->name);

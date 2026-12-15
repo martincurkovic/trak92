@@ -20,32 +20,53 @@ int arr_ensure_tracks(Song *s, int n) {
     return 1;
 }
 
-int arr_delete_track(Song *s, int track) {
-    if (track < 0 || track >= s->ntracks) return 0;
+static void remove_one(Song *s, int track) {
     track_free(&s->tracks[track]);
     memmove(&s->tracks[track], &s->tracks[track + 1], (size_t)(s->ntracks - track - 1) * sizeof *s->tracks);
     s->ntracks--;
     memset(&s->tracks[s->ntracks], 0, sizeof *s->tracks);
+}
+
+int arr_delete_track(Song *s, int track) {
+    if (track < 0 || track >= s->ntracks) return 0;
+    int end = s->tracks[track].folder ? arr_subtree_end(s, track) : track + 1;
+    while (end-- > track) remove_one(s, track);
     return 1;
+}
+
+/* One track to index `to`, the others shifting: the primitive the block moves are made of. */
+static void move_one(Song *s, int from, int to) {
+    if (from == to) return;
+    Track moving = s->tracks[from];
+    if (from < to) memmove(&s->tracks[from], &s->tracks[from + 1], (size_t)(to - from) * sizeof *s->tracks);
+    else memmove(&s->tracks[to + 1], &s->tracks[to], (size_t)(from - to) * sizeof *s->tracks);
+    s->tracks[to] = moving;
 }
 
 int arr_move_track(Song *s, int from, int to) {
     if (from < 0 || from >= s->ntracks || to < 0 || to >= s->ntracks) return -1;
     if (from == to) return to;
-    Track moving = s->tracks[from];
-    if (from < to) memmove(&s->tracks[from], &s->tracks[from + 1], (size_t)(to - from) * sizeof *s->tracks);
-    else memmove(&s->tracks[to + 1], &s->tracks[to], (size_t)(from - to) * sizeof *s->tracks);
-    s->tracks[to] = moving;
+    if (s->tracks[from].folder) {                              /* a folder moves with what is inside it, to end up starting at `to` as far as the list allows */
+        int size = arr_subtree_end(s, from) - from;
+        int start = to + size > s->ntracks ? s->ntracks - size : to;
+        if (start < 0) start = 0;
+        if (start == from) return from;
+        return arr_move_block(s, from, start > from ? start + size : start, s->tracks[from].depth);
+    }
+    move_one(s, from, to);
     return to;
 }
 
-int arr_duplicate_track(Song *s, int track) {
-    if (track < 0 || track >= s->ntracks) return -1;
+/* A copy of track `src` (named with "copy" or as it is) added at the end of the list. 1 on success. */
+static int append_copy(Song *s, int src_index, int with_suffix) {
     char name[NAME_MAX_LEN];
-    snprintf(name, sizeof name, "%.*s copy", NAME_MAX_LEN - 6, s->tracks[track].name);
-    if (!song_add_track(s, name, s->tracks[track].channel)) return -1;
-    Track *copy = &s->tracks[s->ntracks - 1], *src = &s->tracks[track];   /* the add may have moved the array */
+    snprintf(name, sizeof name, with_suffix ? "%.*s copy" : "%.*s", NAME_MAX_LEN - 6, s->tracks[src_index].name);
+    if (!song_add_track(s, name, s->tracks[src_index].channel)) return 0;
+    Track *copy = &s->tracks[s->ntracks - 1], *src = &s->tracks[src_index];   /* the add may have moved the array */
     copy->mute = src->mute;
+    copy->depth = src->depth;
+    copy->folder = src->folder;
+    copy->collapsed = src->collapsed;
     copy->drum = src->drum;                                  /* what makes it the same kind of track: the drum map, play parameters, output, swing and delay */
     copy->play = src->play;
     copy->swing = src->swing;
@@ -55,11 +76,128 @@ int arr_duplicate_track(Song *s, int track) {
     for (int i = 0; i < src->nparts; i++) {
         Part *p = track_add_part(copy, src->parts[i].start, src->parts[i].length, src->parts[i].name);
         Part clone;
-        if (!p || !part_clone(&clone, &src->parts[i])) { arr_delete_track(s, s->ntracks - 1); return -1; }
+        if (!p || !part_clone(&clone, &src->parts[i])) { remove_one(s, s->ntracks - 1); return 0; }
         *p = clone;
     }
-    int last = s->ntracks - 1;
-    return arr_move_track(s, last, track + 1);
+    return 1;
+}
+
+int arr_duplicate_track(Song *s, int track) {
+    if (track < 0 || track >= s->ntracks) return -1;
+    int end = arr_subtree_end(s, track), n0 = s->ntracks, k = end - track;
+    for (int i = track; i < end; i++)
+        if (!append_copy(s, i, i == track)) {
+            while (s->ntracks > n0) remove_one(s, s->ntracks - 1);
+            return -1;
+        }
+    for (int j = 0; j < k; j++) move_one(s, n0 + j, end + j);      /* the copies, in order, right after what they copy */
+    return end;
+}
+
+/* -- folders ---------------------------------------------------------------------------------- */
+
+int arr_parent(const Song *s, int track) {
+    if (track < 0 || track >= s->ntracks) return -1;
+    int d = s->tracks[track].depth;
+    if (d == 0) return -1;
+    for (int i = track - 1; i >= 0; i--) if (s->tracks[i].depth < d) return i;
+    return -1;
+}
+
+int arr_subtree_end(const Song *s, int track) {
+    if (track < 0 || track >= s->ntracks) return track;
+    int d = s->tracks[track].depth, i = track + 1;
+    if (!s->tracks[track].folder) return track + 1;
+    while (i < s->ntracks && s->tracks[i].depth > d) i++;
+    return i;
+}
+
+int arr_visible(const Song *s, int track) {
+    if (track < 0 || track >= s->ntracks) return 0;
+    int d = s->tracks[track].depth;
+    for (int i = track - 1; i >= 0 && d > 0; i--) {
+        if (s->tracks[i].depth >= d) continue;
+        d = s->tracks[i].depth;
+        if (s->tracks[i].collapsed) return 0;
+    }
+    return 1;
+}
+
+int arr_depth_below(const Song *s, int above) {
+    if (above < 0 || above >= s->ntracks) return 0;
+    const Track *t = &s->tracks[above];
+    return t->folder && !t->collapsed ? t->depth + 1 : t->depth;
+}
+
+static int depth_allowed_after(const Song *s, int above) {      /* by the list alone, whether the folder is open or not */
+    if (above < 0) return 0;
+    return s->tracks[above].folder ? s->tracks[above].depth + 1 : s->tracks[above].depth;
+}
+
+void arr_fix_depths(Song *s) {
+    for (int i = 0; i < s->ntracks; i++) {
+        int allowed = depth_allowed_after(s, i - 1);
+        if (s->tracks[i].depth < 0) s->tracks[i].depth = 0;
+        if (s->tracks[i].depth > allowed) s->tracks[i].depth = allowed;
+    }
+}
+
+int arr_new_folder(Song *s, int at) {
+    if (at < 0 || at > s->ntracks) return -1;
+    int depth = at < s->ntracks ? s->tracks[at].depth : 0, end = at < s->ntracks ? arr_subtree_end(s, at) : at;
+    if (!song_add_track(s, "Folder", 0)) return -1;
+    move_one(s, s->ntracks - 1, at);
+    Track *f = &s->tracks[at];
+    f->folder = 1;
+    f->depth = depth;
+    for (int i = at + 1; i <= end; i++) s->tracks[i].depth++;           /* what was at `at` (and inside it) is now inside the folder */
+    return at;
+}
+
+int arr_shift_depth(Song *s, int track, int delta) {
+    if (track < 0 || track >= s->ntracks || (delta != 1 && delta != -1)) return 0;
+    int end = arr_subtree_end(s, track), top = s->tracks[track].depth + delta;
+    if (top < 0 || top > depth_allowed_after(s, track - 1)) return 0;
+    for (int i = track; i < end; i++) s->tracks[i].depth += delta;
+    if (end < s->ntracks && s->tracks[end].depth > depth_allowed_after(s, end - 1)) {         /* the track after would hang from nothing */
+        for (int i = track; i < end; i++) s->tracks[i].depth -= delta;
+        return 0;
+    }
+    return 1;
+}
+
+int arr_ungroup_folder(Song *s, int folder) {
+    if (folder < 0 || folder >= s->ntracks || !s->tracks[folder].folder) return 0;
+    int end = arr_subtree_end(s, folder);
+    for (int i = folder + 1; i < end; i++) s->tracks[i].depth--;
+    remove_one(s, folder);
+    return 1;
+}
+
+int arr_move_block(Song *s, int from, int to, int depth) {
+    if (from < 0 || from >= s->ntracks || to < 0 || to > s->ntracks) return -1;
+    int k = arr_subtree_end(s, from) - from;
+    if (to > from && to < from + k) return from;                      /* into itself */
+    int shift = depth - s->tracks[from].depth;
+    Track *block = malloc((size_t)k * sizeof *block);
+    if (!block) return -1;
+    memcpy(block, &s->tracks[from], (size_t)k * sizeof *block);
+    int start;
+    if (to <= from) {
+        memmove(&s->tracks[to + k], &s->tracks[to], (size_t)(from - to) * sizeof *s->tracks);
+        start = to;
+    } else {
+        memmove(&s->tracks[from], &s->tracks[from + k], (size_t)(to - from - k) * sizeof *s->tracks);
+        start = to - k;
+    }
+    memcpy(&s->tracks[start], block, (size_t)k * sizeof *block);
+    free(block);
+    for (int i = start; i < start + k; i++) {
+        s->tracks[i].depth += shift;
+        if (s->tracks[i].depth < 0) s->tracks[i].depth = 0;
+    }
+    arr_fix_depths(s);
+    return start;
 }
 
 void arr_set_track_channel(Track *t, int channel) {
@@ -151,6 +289,9 @@ int arr_merge_song(Song *dst, const Song *src) {
         Track *to = song_add_track(dst, from->name, from->channel);
         if (!to) goto fail;
         to->mute = from->mute;
+        to->depth = from->depth;
+        to->folder = from->folder;
+        to->collapsed = from->collapsed;
         for (int p = 0; p < from->nparts; p++) {
             Part clone;
             if (!part_clone(&clone, &from->parts[p])) goto fail;
@@ -164,6 +305,7 @@ int arr_merge_song(Song *dst, const Song *src) {
             if (adopt(to, &clone, scaled(clone.start, factor, 0)) < 0) goto fail;
         }
     }
+    arr_fix_depths(dst);                                         /* (what was inside a folder in src is inside it still; the first track starts a level) */
     return dst->ntracks - first;
 fail:
     while (dst->ntracks > first) arr_delete_track(dst, dst->ntracks - 1);
@@ -186,7 +328,14 @@ int arr_move_parts(Song *s, const PartRef *refs, int n, int dtick, int dtrack, i
     }
     if (min_start + dtick < 0) dtick = -min_start;                  /* nothing before tick 0 */
     if (min_track + dtrack < 0) dtrack = -min_track;                /* nor above the first track */
-    if (!arr_ensure_tracks(s, max_track + dtrack + 1)) { free(list); return 0; }
+    int need = 0;                                                    /* a part dropped on a folder's row goes to the first track below it that is not one */
+    for (int i = 0; i < count; i++) {
+        int to = list[i].track + dtrack;
+        while (to < s->ntracks && s->tracks[to].folder) to++;
+        if (to + 1 > need) need = to + 1;
+    }
+    (void)max_track;
+    if (!arr_ensure_tracks(s, need)) { free(list); return 0; }
 
     /* Clone first, so a failure leaves the song as it was; then drop the originals; then place. */
     Part *clones = calloc((size_t)count, sizeof *clones);
@@ -207,6 +356,7 @@ int arr_move_parts(Song *s, const PartRef *refs, int n, int dtick, int dtrack, i
     PartRef *result = calloc((size_t)count, sizeof *result);
     for (int i = count - 1; i >= 0; i--) {                          /* original order within each track */
         int to = src_track[i] + dtrack;
+        while (to < s->ntracks - 1 && s->tracks[to].folder) to++;
         int index = adopt(&s->tracks[to], &clones[i], src_start[i] + dtick);
         if (result) result[i] = (PartRef){to, index};
         if (index >= 0) placed++;

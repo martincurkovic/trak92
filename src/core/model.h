@@ -72,6 +72,9 @@ typedef struct {
     int channel;                 /* default for an empty track, 0-15 */
     int mute;
     int solo;                    /* while any track is soloed, only the soloed ones sound */
+    int folder;                  /* a Folder: a row that groups the tracks after it that are deeper than it (no parts of its own; see arrangement.h) */
+    int depth;                   /* how deep in folders it is: 0 at the top level. A track is never more than one deeper than a folder just above it, or the same as another's */
+    int collapsed;               /* (folders) the tracks inside are hidden in the track list */
     int drum;                    /* a Drum Track: what it plays goes through the song's drum map */
     int latency_ms;              /* how long this track's hardware takes to sound, 0-500: its MIDI is sent that much early */
     int swing;                   /* the swing Quantize gives this track, 50-74 percent; 0: whatever the Quantize menu has */

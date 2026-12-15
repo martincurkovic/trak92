@@ -13,7 +13,7 @@ reference only: describe what Cubase does, write our own code.
 In progress, in this order:
 
 1. ~~Tempo / signature lane~~ (done).
-2. **Track folders**: collapsible groups of tracks.
+2. ~~Track folders~~ (done).
 3. **Remappable keyboard shortcuts** with presets (Miditrak, Cubase 1.x / 2.x, Ableton-style, Logic-style) and a custom set.
 
 After those, the largest open items are Merge parts and the Toolbox, Mix / Punch cycle, Analytic / Match / Groove Quantize, input filters,
@@ -138,7 +138,7 @@ the Logical Editor and the MIDI Mixer (sections below), and the non-code decisio
     output, channel, swing and delay), and a mark in Arrange on tracks and parts that have parameters. **S** / **M**
 - [x] **Track Info pane**: the selected track's name, input, output, channel, swing and delay in a collapsible column at the left of the
   Arrange window; the transport bar runs under it, centred. Tracks have an input of their own, saved in the .mtk.
-- [ ] **Track folders** (in progress): collapsible groups of tracks, nested to any depth; mute and solo on a folder apply to what is in it. **M**
+- [x] **Track folders**: collapsible groups of tracks, nested to any depth; mute and solo on a folder apply to what is in it; dragging by name moves the block. Still to do: keyboard shortcuts for in / out of a folder, closing all folders at once, folders in the Master / Inspector views.
 - [x] **Part Info** [4.2.8]: kinds of events a part does not play (Cmd+I; the numeric start and end are Part Position...,
   a second menu item rather than half of one dialog).
 - [x] Double-click empty Arrange space to make a part; trim a part's start by its left edge; a part dragged to the edge of

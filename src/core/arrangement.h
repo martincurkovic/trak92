@@ -18,11 +18,37 @@ typedef struct { int track, part; } PartRef;
 /* Make sure there are at least `n` tracks, naming new ones "Track N" on channel (N-1) % 16, but
  * skipping channel 10 (the drums) unless it is the only choice. 1 on success. */
 int  arr_ensure_tracks(Song *s, int n);
+/* Remove a track; a folder takes what is inside it with it. */
 int  arr_delete_track(Song *s, int track);
 /* Move a track so it ends at index `to` (the others shift). Returns `to`, or -1 if out of range. */
 int  arr_move_track(Song *s, int from, int to);
 /* A copy, with its parts, inserted right after the original. Returns its index, or -1. */
 int  arr_duplicate_track(Song *s, int track);
+/* -- folders ---------------------------------------------------------------------------- */
+
+/* Tracks are a flat list; a folder is a track with `folder` set, and what is inside it is the run of tracks after it that are deeper than it.
+ * The rule that keeps that meaningful: a track is never more than one deeper than the track above it, and only a folder may have anything
+ * deeper than itself right below it. */
+int  arr_parent(const Song *s, int track);              /* the folder a track is inside, or -1 */
+int  arr_subtree_end(const Song *s, int track);         /* the index just past the track and everything inside it */
+int  arr_visible(const Song *s, int track);             /* 0 if a collapsed folder around it hides it */
+/* A new folder above `at`, around that track (and what is inside it), which moves one level deeper. at == ntracks adds an empty one at the end.
+ * Returns the folder's index, or -1. */
+int  arr_new_folder(Song *s, int at);
+/* Move the track (and what is inside it) one level deeper (delta +1: into the folder or sibling above, if that is allowed) or shallower
+ * (-1: out of its folder, to just after it only if it is the last thing in it). Returns 1 if it changed. */
+int  arr_shift_depth(Song *s, int track, int delta);
+/* Take a folder away and leave what was in it where it is, one level shallower. Returns 1 if there was a folder. */
+int  arr_ungroup_folder(Song *s, int folder);
+/* The block of a track and what is inside it moved so that it starts at index `to` (a place in the list as it is now, before the track
+ * there; ntracks is the end), at depth `depth`, the block's own depths shifting together. A move into itself does nothing. Returns the
+ * index it starts at, or -1. */
+int  arr_move_block(Song *s, int from, int to, int depth);
+/* What a track dropped right after track `above` (-1: at the very top) should be deeper than: inside an open folder, beside anything else. */
+int  arr_depth_below(const Song *s, int above);
+/* Put depths right after loading or merging: never deeper than the rule allows. */
+void arr_fix_depths(Song *s);
+
 /* The track's channel (0-15), applied to every note and every channel message in it, as Cubase does. */
 void arr_set_track_channel(Track *t, int channel);
 

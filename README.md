@@ -140,6 +140,19 @@ Typing) go to whichever track is selected. A track that names an input that is n
 across the whole window with its controls centred. The same settings are
 still in the Structure menu, and the play parameters (transpose, velocity, program ...) are in the Inspector window.
 
+**Track folders.** A folder is a row in the track list with a triangle: the tracks under it, indented, are inside it. **Tracks > New Folder** makes
+one around the selected track (which goes inside it); **Move Into Folder** and **Move Out of Folder** change how deep the selected track (and
+what is inside it) is, within the rules that keep the list meaningful (a track goes in under the one above it, and only the last one in a
+folder comes out); **Ungroup Folder** takes the folder away and leaves its tracks. Folders nest to any depth. Click the triangle to close a
+folder, which hides what is in it (its parts show as a strip of grey blocks on the folder's row, so you can still see where the music is);
+what is selected inside a folder you close becomes the folder. Opening and closing is part of the view and is not an undo step, but it is
+saved with the song. Dragging a track by its name moves it with what is inside it, and where it lands decides what it is in: under an
+open folder it goes in, beside a closed one or a track it is level with. Mute (the M box) on a folder silences everything inside it,
+and Solo on a folder lets everything inside it sound (and nothing outside); a track soloed inside a folder sounds alone. Parts cannot
+be put on a folder (dropped there, they go to the track below), nothing is recorded into one (the first track inside it is used), and
+Delete Track on a folder deletes what is inside it too (Cmd+Z brings it all back); Duplicate Track copies the lot. A folder has no
+channel or output: the Track Info pane shows its name and how many tracks it holds. In a MIDI file a folder is not a track.
+
 **Tempo lane.** Under the tracks, pinned there while they scroll, is a lane (View > Tempo Lane; on to begin with, and remembered) that draws the
 song's tempo as a step graph: a square for each tempo change and a line at its tempo until the next. It spans 60 to 200 beats a minute
 (wider, in steps of ten, if the song goes outside that); the left of the lane says so, and what the tempo is at the song position. Click empty
@@ -468,13 +481,13 @@ plays).
   Esc or a click elsewhere gives up). It applies to every selected note; Pitch only when exactly one is selected.
   With nothing selected the Vel field reads "New Vel" and sets the velocity of the notes you draw (default 100).
 
-**The drum map and Drum Tracks** (the handbook's chapter 11.5). **Drums > Drum Track** marks the selected track (a
+**The drum map and Drum Tracks** (the handbook's chapter 11.5). **Tracks > Drum Track** marks the selected track (a
 **D** in the track list's C column) as a Drum Track, and its parts play through the song's *drum map*: a list of
 sounds, each with an **input note** (the pitch the track's notes are stored with, and the sound's row in Drum Edit), an
 **output note** and **channel** (what is actually sent; the channel may be "as recorded"), and a **name**. So a kit can
 be moved to another instrument by changing the output notes alone, and the recorded notes are never touched. A sound's
 row shows where it goes (`>62 ch3`) when that is not where it was recorded. In Drum Edit, double-click a sound's name,
-or use **Drums > Drum Sound...**, to set its three numbers, and **Name Sound...** to name it; a new Drum Track starts
+or use **Tracks > Drum Sound...**, to set its three numbers, and **Name Sound...** to name it; a new Drum Track starts
 with the standard General MIDI kit, which **Standard Drum Map** puts back. Changing a sound's *input* note moves the
 notes that used it on every Drum Track, so none are orphaned; two sounds cannot share an input note. Switching Drum
 Track off asks whether the parts should keep the notes they were recorded with (**In Notes**) or the notes the map

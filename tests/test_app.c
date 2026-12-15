@@ -4502,6 +4502,95 @@ static __attribute__((noinline)) void test_tempo_lane(void) {
     app_close(&app);
 }
 
+/* Track folders: a row with a triangle that groups the tracks under it; closing one hides them. */
+static int frow_y(const App *app, int row) { return app->arrange.content.y + 31 + (row - app->arrange.first_track) * 16 + 8; }
+
+static __attribute__((noinline)) void test_folders_ui(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    CHECK(app.song.ntracks == 4 && app.arrange.nvis == 4);
+
+    /* New Folder (Tracks menu): a folder around the selected track, which goes inside it; one undo step */
+    int depth = app.history.npast;
+    app.arrange.selected = 1;                                              /* Bass */
+    app_action(&app, A_NEW_FOLDER);
+    app_draw(&app, &fb);
+    CHECK(app.song.ntracks == 5 && app.song.tracks[1].folder && app.song.tracks[2].depth == 1 && strcmp(app.song.tracks[2].name, "Bass") == 0);
+    CHECK(app.arrange.selected == 1 && app.history.npast == depth + 1 && app.arrange.nvis == 5);
+
+    /* Move Into Folder: the track below, Strings, follows it in; Move Out takes the last one out again */
+    app.arrange.selected = 3;
+    app_action(&app, A_TRACK_INDENT);
+    CHECK(app.song.tracks[3].depth == 1 && app.song.tracks[3].folder == 0 && arr_parent(&app.song, 3) == 1);
+    app_action(&app, A_TRACK_OUTDENT);
+    CHECK(app.song.tracks[3].depth == 0);
+    app_action(&app, A_TRACK_INDENT);
+    app.arrange.selected = 0;
+    app_action(&app, A_TRACK_INDENT);                                      /* the first track cannot go in: no step */
+    int steps = app.history.npast;
+    app_action(&app, A_TRACK_OUTDENT);
+    CHECK(app.history.npast == steps && app.song.tracks[0].depth == 0);
+
+    /* the triangle closes it: the tracks inside lose their rows, the rest move up, the selection moves to the folder */
+    app_draw(&app, &fb);
+    app.arrange.selected = 2;
+    int tx = app.arrange.content.x + 48 + 3, ty = frow_y(&app, 1);
+    app_mouse_down(&app, tx, ty);
+    app_mouse_up(&app, tx, ty);
+    app_draw(&app, &fb);
+    CHECK(app.song.tracks[1].collapsed && app.arrange.nvis == 3 && app.arrange.selected == 1 && arrange_row_of_track(&app.arrange, 2) < 0);
+    CHECK(arrange_track_of_row(&app.arrange, 2) == 4 && arrange_row_of_track(&app.arrange, 4) == 2);
+    CHECK(app.history.npast == steps);                                     /* opening and closing is not an edit */
+
+    /* clicking the name of the track now on row 2 selects Drums, not Strings */
+    app_mouse_down(&app, app.arrange.content.x + 70, frow_y(&app, 2));
+    app_mouse_up(&app, 0, 0);
+    CHECK(app.arrange.selected == 4);
+
+    /* muting the folder silences what is inside it; the mute toggles from its row, and is one undo step */
+    app_mouse_down(&app, app.arrange.content.x + 16 + 6, frow_y(&app, 1));
+    app_mouse_up(&app, 0, 0);
+    CHECK(app.song.tracks[1].mute && !track_audible(&app.song, 2) && !track_audible(&app.song, 3) && track_audible(&app.song, 0));
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(!app.song.tracks[1].mute && track_audible(&app.song, 2));
+
+    /* dragging a track by its name to just under the open folder puts it inside; the folder's own children and the rest keep their places */
+    app_mouse_down(&app, tx, ty);
+    app_mouse_up(&app, tx, ty);                                            /* open again */
+    CHECK(!app.song.tracks[1].collapsed);
+    app_draw(&app, &fb);
+    int from_y = frow_y(&app, 4), to_y = frow_y(&app, 1);                    /* Drums up onto the folder's row */
+    app.arrange.last_name_time = 0;
+    app_mouse_down(&app, app.arrange.content.x + 70, from_y);
+    app_mouse_move(&app, app.arrange.content.x + 70, to_y);
+    app_mouse_up(&app, app.arrange.content.x + 70, to_y);
+    CHECK(strcmp(app.song.tracks[1].name, "Drums") == 0 && app.song.tracks[1].depth == 0);              /* above the folder: at its level */
+    app_key(&app, SDLK_z, MOD_CMD);
+
+    /* deleting a folder takes what is inside with it; undo puts it all back; Ungroup leaves the tracks */
+    app.arrange.selected = 1;
+    int before = app.song.ntracks;
+    app_action(&app, A_DELETE_TRACK);
+    CHECK(app.song.ntracks == before - 3);
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.song.ntracks == before && app.song.tracks[1].folder);
+    app.arrange.selected = 1;
+    app_action(&app, A_UNGROUP_FOLDER);
+    CHECK(app.song.ntracks == before - 1 && app.song.tracks[1].depth == 0 && strcmp(app.song.tracks[1].name, "Bass") == 0);
+    app_key(&app, SDLK_z, MOD_CMD);
+
+    /* it all draws, and a part of a closed folder's track is not drawn or hit */
+    app.song.tracks[1].collapsed = 1;
+    app_draw(&app, &fb);
+    arrange_select(&app.arrange, &(PartRef){2, 0}, 1);
+    app_draw(&app, &fb);
+    CHECK(app.arrange.nvis == 3);
+    fb_free(&fb);
+    app_close(&app);
+}
+
 /* -- Key Edit: controller lanes ------------------------------------------------------------------- */
 
 static int lane_count(const Part *part, Lane lane) {
@@ -9721,6 +9810,7 @@ int main(int argc, char **argv) {
     if (WANT("about")) test_about();
     if (WANT("typing")) test_musical_typing();
     if (WANT("lanes")) test_controller_lanes();
+    if (WANT("folders")) test_folders_ui();
     if (WANT("tempolane")) test_tempo_lane();
     if (WANT("playhead")) test_playhead_and_list();
     if (WANT("drumsel")) test_drum_selection();

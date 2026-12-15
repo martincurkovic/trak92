@@ -50,6 +50,11 @@ static Song make_song(void) {
     b->mute = 1;
     part_add_note(track_add_part(b, 0, 1920, "Beat"), (Note){0, 100, 36, 127, 9});
     song_add_track(&s, "", 15);                                  /* no name, no parts */
+    Track *folder = song_add_track(&s, "Group", 0);              /* a closed folder with a track inside it */
+    folder->folder = 1;
+    folder->collapsed = 1;
+    song_add_track(&s, "Inside", 5)->depth = 1;
+    b = &s.tracks[1];
     b->drum = 1;
     drum_map_add(&s.drum_map, 36, 60, 9, "Kick");
     drum_map_add(&s.drum_map, 38, 62, -1, "Snare");
@@ -73,7 +78,7 @@ static int same_song(const Song *a, const Song *b) {
     for (int t = 0; t < a->ntracks; t++) {
         const Track *x = &a->tracks[t], *y = &b->tracks[t];
         if (strcmp(x->name, y->name) || x->channel != y->channel || x->mute != y->mute || x->solo != y->solo) return 0;
-        if (x->drum != y->drum || memcmp(&x->play, &y->play, sizeof x->play) || strcmp(x->port, y->port) || strcmp(x->input, y->input) || x->swing != y->swing || x->latency_ms != y->latency_ms) return 0;
+        if (x->drum != y->drum || memcmp(&x->play, &y->play, sizeof x->play) || strcmp(x->port, y->port) || strcmp(x->input, y->input) || x->folder != y->folder || x->depth != y->depth || x->collapsed != y->collapsed || x->swing != y->swing || x->latency_ms != y->latency_ms) return 0;
         if (x->nparts != y->nparts) return 0;
         for (int i = 0; i < x->nparts; i++) {
             const Part *p = &x->parts[i], *q = &y->parts[i];
@@ -292,6 +297,15 @@ static void test_forward_compatibility(void) {
     f = file_of((const char *)tail, n, &size, 1);
     CHECK(!reads(f, size, &back, &err));
     free(f);
+    tinf[8] = 0; tinf[9] = 9; tinf[10] = 1 | 2;                           /* a first track claiming to be nine deep: held at the top; a folder, closed */
+    tn = chunk(trak, "TINF", tinf, 11);
+    n = chunk(tail, "SONG", song_body, 8);
+    n += chunk(tail + n, "TRAK", trak, tn);
+    f = file_of((const char *)tail, n, &size, 1);
+    CHECK(reads(f, size, &back, &err) && back.tracks[0].depth == 0 && back.tracks[0].folder == 1 && back.tracks[0].collapsed == 1);
+    song_free(&back);
+    free(f);
+    tinf[8] = 40; tinf[9] = 'x';
     tinf[4] = 40; tinf[5] = 'x';                                          /* a name, then an output longer than what is left */
     tn = chunk(trak, "TINF", tinf, 6);
     n = chunk(tail, "SONG", song_body, 8);
