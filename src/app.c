@@ -370,6 +370,9 @@ int app_init(App *app, const AppOptions *options) {
         int was_midi = 0;
         if (!mtk_open_any(options->file, &app->song, &marks, &was_midi, &err)) {
             fprintf(stderr, "could not open %s: %s\n", options->file, err ? err : "unknown error");
+            af_free(app->audio);                               /* (nothing the caller can close: let go of what was made) */
+            app->audio = NULL;
+            history_free(&app->history);
             return 0;
         }
         snprintf(was_midi ? app->origin : app->path, sizeof app->path, "%s", options->file);
