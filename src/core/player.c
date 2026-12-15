@@ -114,11 +114,11 @@ double player_position(const Player *p, const Song *song) {
     return player_tick_at(p, song, clock_now());
 }
 
-/* Does any part hold anything to play, wherever it is? */
+/* Does any part hold anything to play, wherever it is? (An audio region does: the engine plays it, the player only keeps the time.) */
 static int song_has_events(const Song *song) {
     for (int t = 0; t < song->ntracks; t++)
         for (int j = 0; j < song->tracks[t].nparts; j++)
-            if (song->tracks[t].parts[j].nnotes > 0 || song->tracks[t].parts[j].nevents > 0) return 1;
+            if (song->tracks[t].parts[j].nnotes > 0 || song->tracks[t].parts[j].nevents > 0 || song->tracks[t].parts[j].file[0]) return 1;
     return 0;
 }
 

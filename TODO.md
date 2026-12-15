@@ -16,7 +16,7 @@ In progress, in this order:
 2. ~~Track folders~~ (done).
 3. ~~Remappable keyboard shortcuts~~ (done).
 
-In progress: **audio tracks** (phase 1, the pure core, is done: WAV, peaks, mixer; phase 2 (model, saved file, region operations, project folder, file registry, import) is done; phase 3a (the plan and the device-free engine) and 3b (the CoreAudio output device) are done; next is wiring them to Play and Stop, folding the beep in, and the Preferences device list) (any number, mono/stereo, volume, pan, input/output, waveform regions with the MIDI parts' editing, recording and live monitoring); the plan,
+In progress: **audio tracks** (phase 1, the pure core, is done: WAV, peaks, mixer; phase 2 (model, saved file, region operations, project folder, file registry, import) is done; phases 3a-3c done: plan, engine, CoreAudio output, and playing in step with Play / Stop / Cycle / mute and solo. Still to do in phase 3: fold the beep into the engine and list the CoreAudio devices in Preferences, a per-track audio delay, and a listening session on real hardware to check the alignment with the MIDI) (any number, mono/stereo, volume, pan, input/output, waveform regions with the MIDI parts' editing, recording and live monitoring); the plan,
 the decisions and the phases are in `AUDIO_PLAN.md`.
 
 Done: the **per-track LFO duck** (Tracks > Track Duck...; the plan and what was decided are in `DUCK_PLAN.md`). The Track Info pane has a Duck row. Still to do for it: a hardware listening session on DIN gear (the loopback test only covers a virtual port), "Bake Duck to Part", an editable curve.

@@ -27,7 +27,7 @@ endif
 CORE_ALL := src/core/model.c src/core/fileio.c src/core/smf.c src/core/mtk.c src/core/scheduler.c src/core/history.c src/core/player.c \
             src/core/recording.c src/core/overdub.c src/core/inbox.c \
             src/core/editing.c src/core/drums.c src/core/drummap.c src/core/bars.c src/core/playparams.c src/core/eventlist.c src/core/quantize.c src/core/lanes.c src/core/clocksync.c src/core/arrangement.c src/core/duck.c src/core/swing.c src/core/wav.c src/core/peaks.c src/core/mixer.c src/core/audiofiles.c src/core/audioplan.c src/core/audioengine.c \
-            src/core/midiout_macos.c src/core/midiin_macos.c
+            src/core/midiout_macos.c src/core/midiin_macos.c src/core/audiodev_macos.c
 APP_SRC := src/main.c src/app.c src/demo.c src/arrange.c src/menu.c src/screen.c src/gfx.c src/font.c src/font_small.c \
            src/chrome.c src/wm.c src/keyedit.c src/drumedit.c src/listedit.c src/masteredit.c src/inspector.c \
            src/alert.c src/filedialog.c src/prompt.c src/prefs.c src/prefsdialog.c src/keysdialog.c src/duckdialog.c src/sigdialog.c src/keymap.c src/partinfo.c src/picker.c src/tips.c src/tip_text.c src/cursorart.c \
@@ -37,7 +37,7 @@ APP_OBJ := $(APP_SRC:src/%.c=$(BUILD)/%.o)
 all: $(BUILD)/miditrak
 
 $(BUILD)/miditrak: $(APP_OBJ)
-	$(CC) $(LDFLAGS) -o $@ $^ $(SDL_LIBS) -framework CoreMIDI -framework CoreFoundation
+	$(CC) $(LDFLAGS) -o $@ $^ $(SDL_LIBS) -framework CoreMIDI -framework CoreAudio -framework AudioToolbox -framework CoreFoundation
 
 $(BUILD)/%.o: src/%.c $(wildcard src/*.h src/*.def src/core/*.h) | $(BUILD)
 	@mkdir -p $(dir $@)

@@ -185,9 +185,9 @@ ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y);
  * under way it keeps its cursor wherever the pointer goes. There are no handles drawn on a part: this is how they show. */
 enum { ARR_CURSOR_ARROW = 0, ARR_CURSOR_TRIM, ARR_CURSOR_LOOP, ARR_CURSOR_VSIZE, ARR_CURSORS };
 int arrange_cursor(const Arrange *a, const Song *song, int x, int y);
-/* Returns AR_MOVE_PARTS, AR_RESIZE_PARTS or AR_LOOP_PARTS when a drag of parts is dropped somewhere new. */
-/* Is (x, y) in the bar ruler? If so, the song position it means (a marker tag's own tick if it is on one, else the point to a sixteenth), for a right-click. */
+/* Is (x, y) in the bar ruler? If so, the song position it means (a marker tag's own tick if it is on one, else the point to the Snap setting), for a right-click. */
 int arrange_ruler_at(const Arrange *a, const Song *song, int x, int y, int *tick);
+/* Returns AR_MOVE_PARTS, AR_RESIZE_PARTS or AR_LOOP_PARTS when a drag of parts is dropped somewhere new. */
 ArrangeEvent arrange_mouse_up(Arrange *a, int mods);
 /* While a drag is held near an edge of the parts area, scroll the view by a step and keep the drag following
  * the pointer (which has not moved). Called each frame while the button is down; 1 if the view moved. */

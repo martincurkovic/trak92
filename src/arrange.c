@@ -1789,7 +1789,7 @@ ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y) {
     case DRAG_MARKER: {
         if (!a->marker_moved && abs(lx - a->press_x) < DRAG_SLOP) return none_event();
         a->marker_moved = 1;
-        int to = imax(0, snap_to(tick_of(a, lx) - a->press_tick, song->ppqn / 4));
+        int to = imax(0, snap_to(tick_of(a, lx) - a->press_tick, a->snap_ticks > 0 ? a->snap_ticks : song->ppqn / 4));      /* to the Snap setting, as parts do */
         if (to == a->marker_cur) return none_event();
         ArrangeEvent e = {AR_MARKER_MOVE, 0, 0, a->marker_cur, to};
         a->marker_cur = to;
@@ -1902,7 +1902,7 @@ int arrange_ruler_at(const Arrange *a, const Song *song, int x, int y, int *tick
     if (lx < NAME_W || !rect_contains(l.header, lx, ly)) return 0;
     for (int i = 0; i < a->nmarker_rects; i++)
         if (rect_contains(a->marker_rect[i], lx, ly)) { *tick = a->marker_tick[i]; return 1; }
-    *tick = imax(0, snap_to(tick_of(a, lx), song->ppqn / 4));
+    *tick = imax(0, snap_to(tick_of(a, lx), a->snap_ticks > 0 ? a->snap_ticks : song->ppqn / 4));       /* (a marker goes where the Snap setting puts it) */
     return 1;
 }
 

@@ -137,6 +137,7 @@ typedef struct App {
     SinkFn beep_sink;           /* the platform's beep, or NULL: set by app_set_beep */
     void (*beep_pitch)(void *ud, int accent_hz, int normal_hz);
     void *beep_ud;
+    struct AudioEngine *engine;  /* where the audio tracks play (set by app_set_audio_engine; NULL: no audio output, they are silent) */
     struct AudioFiles *audio;   /* the song's audio files: where they are and which are open (core/audiofiles.h) */
     int beep_failed;            /* the platform tried and could not open an audio device */
     int (*audio_count)(void *ud);                                   /* the audio outputs there are (the platform's; set by app_set_audio), and how to move the beep to one */
@@ -239,6 +240,10 @@ int  app_animating(const App *app);         /* 1 while the screen changes by its
 int  app_waiting_for_tip(const App *app);   /* 1 while a tooltip is about to appear: redraw soon */
 void app_draw(App *app, Fb *fb);
 void app_action(App *app, int action);
+/* Give the app the engine its audio tracks play through (the device layer's, or a test's, which renders it by hand). The app starts and stops it with the song, keeps its plan
+ * up to date with edits made while playing, and takes the plan away before any audio file is closed. The engine stays the caller's. */
+struct AudioEngine;
+void app_set_audio_engine(App *app, struct AudioEngine *engine);
 void app_mouse_down(App *app, int x, int y);
 /* The right button: on Arrange's ruler, a pop-up of marker commands (add one there, rename or delete the one under the pointer). */
 void app_right_click(App *app, int x, int y);

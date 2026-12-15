@@ -20,6 +20,7 @@
 #include "beep.h"
 #include "cursorart.h"
 #include "core/arrangement.h"
+#include "core/audiodev.h"
 #include "core/scheduler.h"
 #include "editors.h"
 #include "screen.h"
@@ -43,7 +44,18 @@ static int key_repeats(int sym) {
 static void beep_pitches(void *ud, int accent_hz, int normal_hz) { beep_set_pitches(ud, accent_hz, normal_hz); }
 static int audio_count(void *ud) { (void)ud; return beep_device_count(); }
 static const char *audio_name(void *ud, int index) { (void)ud; return beep_device_name(index); }
-static int audio_configure(void *ud, const char *device, int frames) { return beep_reopen(ud, device, frames); }
+/* The beep and the audio tracks' device are both opened from the same two preferences and moved together (until the beep is folded into the audio engine). */
+typedef struct { Beep *beep; AudioDev *dev; App *app; } AudioCtx;
+static AudioCtx g_audio;
+
+static int audio_configure(void *ud, const char *device, int frames) {
+    AudioCtx *c = ud;
+    app_set_audio_engine(c->app, NULL);                          /* lets go of the engine (and its plan) before the device goes */
+    audiodev_close(c->dev);
+    c->dev = audiodev_open(device, frames);
+    app_set_audio_engine(c->app, c->dev ? audiodev_engine(c->dev) : NULL);
+    return beep_reopen(c->beep, device, frames);
+}
 
 static void redraw(void *ud, Fb *fb) { app_draw(ud, fb); }
 
@@ -292,11 +304,17 @@ int main(int argc, char **argv) {
     Beep *beep = beep_open_with(app.prefs.audio_device, app.prefs.audio_frames);       /* the device and buffer size from the preferences */
     if (beep) {
         app_set_beep(&app, beep_click_sink, beep_pitches, beep);
-        app_set_audio(&app, audio_count, audio_name, audio_configure, beep);
+        g_audio.beep = beep;
+        g_audio.app = &app;
+        app_set_audio(&app, audio_count, audio_name, audio_configure, &g_audio);
         if (app.prefs.audio_device[0] && strcmp(beep_device(beep), app.prefs.audio_device) != 0)
             fprintf(stderr, "audio output \"%s\" is not available: the system default is in use\n", app.prefs.audio_device);
     }
-    else {
+    g_audio.app = &app;
+    g_audio.dev = audiodev_open(app.prefs.audio_device, app.prefs.audio_frames);        /* where the audio tracks play */
+    if (g_audio.dev) app_set_audio_engine(&app, audiodev_engine(g_audio.dev));
+    else fprintf(stderr, "no audio output for the audio tracks\n");
+    if (!beep) {
         fprintf(stderr, "no audio output (%s): the beep is unavailable, the click is sent as a MIDI note\n", SDL_GetError());
         app_beep_failed(&app);
     }
@@ -390,6 +408,7 @@ int main(int argc, char **argv) {
     for (int kind = 1; kind < ARR_CURSORS; kind++) if (cursors[kind] != cursors[0]) SDL_FreeCursor(cursors[kind]);
     screen_close(&screen);
     app_close(&app);                                      /* the dispatcher thread is gone before the beep is */
+    audiodev_close(g_audio.dev);                          /* (the app let go of its plan in app_close) */
     beep_close(beep);
     SDL_Quit();
     return 0;

@@ -135,7 +135,7 @@ MIDI message comes in from the input port or goes out to the output (playing, th
 being passed through), however fast they come, so you can see that the keyboard and the synth connection are alive.
 
 **Markers:** named places in the song. **Transport > Add Marker...** names one at the song position (a second one at the same place
-renames it); it shows as a tag, a flag and its name, at the top of Arrange's ruler. Click a tag to go to its marker, drag it along the ruler to move the marker (to a sixteenth; the list stays in time order), right-click the ruler for a pop-up that adds a marker where you clicked or renames / deletes the one you clicked on, or use Go to
+renames it); it shows as a tag, a flag and its name, at the top of Arrange's ruler. Click a tag to go to its marker, drag it along the ruler to move the marker (to the Snap setting; the list stays in time order), right-click the ruler for a pop-up that adds a marker where you clicked or renames / deletes the one you clicked on, or use Go to
 Next / Previous Marker. **Rename Marker...** and **Delete Marker** act on the marker the song position is exactly on (click its tag to
 get there). There can be 64. They are kept with the song in the .mtk, like the locators and the cue points (no undo, and changing
 them does not mark the song as having unsaved changes), and a MIDI file has no place for them.
@@ -395,7 +395,8 @@ own, outside a project folder, opens and saves as before, until it has audio: Sa
 
 **File > Import Audio...** (the selected track must be an audio track: set a track's type in the type column of the track list or in the Track Info pane) lists WAV files
 (16, 24 and 32-bit and float, mono or stereo, any sample rate), copies the chosen one into the project's Audio folder and puts it on the track as a region at the song
-position, as long as the file is in ticks at the tempo there. The first file on a track makes the track mono or stereo to match. It is one undo step. (Merge File does not
+position, as long as the file is in ticks at the tempo there. The first file on a track makes the track mono or stereo to match. It is one undo step. The audio plays with the song, through the audio output chosen in Preferences, started on the same instant as the MIDI (Play, Stop, a start in the middle, Cycle, mute and solo all
+work; a count-in is waited through). Not yet: waveforms drawn in the regions, volume and pan controls, recording, and the metronome beep through the same stream. (Merge File does not
 bring audio over yet.)
 
 **Export MIDI File...** saves a copy as a Standard MIDI File (format 1: a tempo track and a track per song track) and

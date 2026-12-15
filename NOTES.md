@@ -494,4 +494,10 @@ appended to the track's TINF (after the output name; 0 is "the Quantize menu's",
   differencing the two clocks each callback, then pushed on by the device latency and safety offset, so `audio_engine_play(at_time)` means "audible at". The buffer size is asked of the device
   (a power of two, 32-4096) and read back. A device named in Preferences that is not there falls back to the default and `audiodev_as_asked` says so. `test_audiodev` opens the real default output,
   plays nothing, and checks that the cursor runs at the device rate against the program's clock and that a start 200 ms ahead lands there; it skips itself on a machine with no output.
+- **Audio in the transport (phase 3c, in `app.c`).** `app_set_audio_engine` gives the app the engine (main passes the device's, a test passes one it renders by hand). `play` builds a plan and tells the engine to
+  start at the player's `origin + pre_roll` (the instant the song position is "heard", so a count-in is waited through and the MIDI latency compensation applies), from the frame of the start tick, looping
+  if the player does. `stop` stops it. An edit while playing (`live_sync`, mute, solo) rebuilds the plan and swaps it; the cursor is moved only if the edit changed where it should be (a tempo
+  change), by more than 10 ms. The plan points into memory-mapped files, so the plan is taken away (`audio_drop`) before anything closes a file: opening or replacing a song, the Save As relocation (which then
+  restarts the audio where it was), changing the audio device, and quitting. The engine keeps its own clock (frames), so audio plays at 1x whatever `player_set_rate` says: bend and chase-sync speed changes
+  are MIDI only for now. `player_play` counts an audio region as something to play, so an audio-only song starts.
 

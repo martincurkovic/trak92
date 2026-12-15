@@ -32,6 +32,7 @@
 #include "core/duck.h"
 #include "core/swing.h"
 #include "core/audiofiles.h"
+#include "core/audioengine.h"
 #include "core/wav.h"
 #include "core/scheduler.h"
 #include "core/arrangement.h"
@@ -4892,6 +4893,92 @@ static __attribute__((noinline)) void test_project_and_import(void) {
     app_key(&app, SDLK_s, MOD_CMD);
     CHECK(modal_kind(&app) == 0 && !app_dirty(&app));
     app_close(&app);
+    fb_free(&fb);
+}
+
+/* -- audio tracks play through the engine, in step with the transport ------------------------------------------------------------- */
+
+/* Render the engine by hand, `buffers` times, a buffer at a time as a device would, at the program's clock; returns the loudest sample seen. */
+static float render_some(AudioEngine *e, int buffers, int frames) {
+    static float out[2 * 4096];
+    float loudest = 0;
+    for (int b = 0; b < buffers; b++) {
+        audio_engine_render(e, out, frames, clock_now());
+        for (int i = 0; i < frames * 2; i++) if (fabsf(out[i]) > loudest) loudest = fabsf(out[i]);
+    }
+    return loudest;
+}
+
+static __attribute__((noinline)) void test_audio_transport(void) {
+    make_files_dir();
+    write_test_wav("tone.wav", 4 * 44100, 1);                                 /* four seconds: 3840 ticks at 120 bpm */
+    App app;
+    Fb fb = {0};
+    fresh_in_files(&app, &fb, NULL);
+    int base = app.song.ntracks;
+    Track *t = song_add_track(&app.song, "Tone", 5);
+    t->audio = 1;
+    app.arrange.selected = base;
+    app_draw(&app, &fb);
+    app_action(&app, A_IMPORT_AUDIO);
+    type(&app, "t");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[base].nparts == 1);
+    AudioEngine *e = audio_engine_new(44100);
+    app_set_audio_engine(&app, e);
+
+    /* Play starts the engine at the song position and the file is heard; Stop silences it */
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.player.playing);
+    CHECK(render_some(e, 8, 256) > 0.05f && audio_engine_playing(e));
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(!app.player.playing && render_some(e, 2, 256) == 0.0f && !audio_engine_playing(e));
+
+    /* from the middle: one second in is frame 44100 */
+    app.player.playhead = 960;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(render_some(e, 4, 256) > 0.05f);
+    CHECK(audio_engine_position(e) >= 44100 && audio_engine_position(e) < 44100 + 8192);
+    app_key(&app, SDLK_SPACE, 0);
+
+    /* a muted track is not heard (the plan leaves it out), and an edit made while it plays reaches the engine */
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(render_some(e, 4, 256) > 0.05f);
+    app.song.tracks[base].mute = 1;
+    app.live_dirty = 1;
+    usleep(150000);
+    app_update(&app);
+    CHECK(render_some(e, 4, 256) == 0.0f && audio_engine_playing(e));
+    app.song.tracks[base].mute = 0;
+    app.live_dirty = 1;
+    usleep(150000);
+    app_update(&app);
+    CHECK(render_some(e, 4, 256) > 0.05f);
+    app_key(&app, SDLK_SPACE, 0);
+
+    /* a cycle goes round in the engine as it does in the player: past the loop's end (one bar, two seconds) the cursor has wrapped */
+    app.left_loc = 0; app.right_loc = 1920;
+    app.cycle = 1;
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    for (int i = 0; i < 30; i++) render_some(e, 1, 4096);
+    CHECK(audio_engine_playing(e) && audio_engine_position(e) < 88200 + 4096 && render_some(e, 1, 256) > 0.05f);
+    app_key(&app, SDLK_SPACE, 0);
+    app.cycle = 0;
+
+    /* a song with no audio never starts the engine; a plan is not held once the files could close */
+    Track *gone = &app.song.tracks[base];
+    gone->audio = 0;
+    gone->nparts = 0;
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(render_some(e, 4, 256) == 0.0f && !audio_engine_playing(e));
+    app_key(&app, SDLK_SPACE, 0);
+    app_close(&app);                                                           /* (the engine outlives the app, and is empty of plan by now) */
+    CHECK(render_some(e, 2, 256) == 0.0f);
+    audio_engine_free(e);
     fb_free(&fb);
 }
 
@@ -10067,7 +10154,7 @@ static __attribute__((noinline)) void test_markers(void) {
     app_mouse_move(&app, tx + 1, ty);
     CHECK(app.markers[1].tick == mtick);                                           /* a wobble is not a drag */
     app_mouse_move(&app, tx - 80, ty);
-    CHECK(app.markers[1].tick < mtick && app.markers[1].tick % (app.song.ppqn / 4) == 0 && app.nmarkers == 2 && strcmp(app.markers[1].name, "Outro") == 0);
+    CHECK(app.markers[1].tick < mtick && app.markers[1].tick % app_snap_for_zoom(&app, app.arrange.px_per_tick) == 0 && app.nmarkers == 2 && strcmp(app.markers[1].name, "Outro") == 0);
     app_mouse_up(&app, tx - 80, ty);
     CHECK(app.arrange.drag == DRAG_NONE && app.player.playhead == 100);
     int moved_to = app.markers[1].tick;
@@ -10078,6 +10165,18 @@ static __attribute__((noinline)) void test_markers(void) {
     app_mouse_move(&app, ix + 300, ty);
     app_mouse_up(&app, ix + 300, ty);
     CHECK(app.nmarkers == 2 && app.markers[0].tick < app.markers[1].tick && strcmp(app.markers[0].name, "Outro") == 0 && strcmp(app.markers[1].name, "Intro") == 0);
+    app_draw(&app, &fb);
+
+    /* the drag follows the Snap setting, not a fixed grid: with Snap on a quarter note, a marker lands on beats */
+    app.snap.division = 4; app.snap.triplet = 0; app.snap.dotted = 0; app.snap_auto = 0;
+    app_draw(&app, &fb);
+    {
+        int ax = app.arrange.content.x + app.arrange.marker_rect[0].x + 4;
+        app_mouse_down(&app, ax, ty);
+        app_mouse_move(&app, ax - 53, ty);
+        app_mouse_up(&app, ax - 53, ty);
+        CHECK(app.markers[0].tick % app.song.ppqn == 0 && app.markers[0].tick != 0);
+    }
     app_draw(&app, &fb);
 
     /* right-click on the ruler: a pop-up of marker commands acting where it was clicked, not at the song position */
@@ -11237,6 +11336,7 @@ int main(int argc, char **argv) {
     if (WANT("tracktype")) test_track_type();
     if (WANT("audioprefs")) test_audio_prefs();
     if (WANT("project")) test_project_and_import();
+    if (WANT("audiotransport")) test_audio_transport();
     if (WANT("duck")) test_track_duck();
     if (WANT("folders")) test_folders_ui();
     if (WANT("gap")) test_play_from_gap();

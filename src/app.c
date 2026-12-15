@@ -14,6 +14,7 @@
 #include "core/bars.h"
 #include "core/swing.h"
 #include "core/audiofiles.h"
+#include "core/audioengine.h"
 #include "core/drummap.h"
 #include "core/drums.h"
 #include "core/editing.h"
@@ -669,9 +670,12 @@ static void apply_part_position(App *app, const char text[PROMPT_MAX_FIELDS][PRO
 static void apply_part_filter(App *app, const PartFilter *filter);
 
 static void typing_release_all(App *app);
+static void audio_drop(App *app);
+static void audio_refresh(App *app);
 
 void app_close(App *app) {
     app_preview_stop(app);
+    audio_drop(app);                                   /* (the engine's plan points into the files that are about to close) */
     af_free(app->audio);                               /* (a song with no project folder yet has a temporary one, removed here) */
     app->audio = NULL;
     typing_release_all(app);
@@ -804,6 +808,7 @@ static void live_sync(App *app) {
     app->live_last = now;
     configure_player(app);
     player_resync(&app->player, &app->song);
+    audio_refresh(app);
 }
 
 static void drain_input(App *app) {
@@ -1197,6 +1202,50 @@ static void configure_player(App *app) {
     build_latencies(app);
 }
 
+/* -- the audio tracks: the engine plays them in step with the song ------------------------------------------------------------- */
+
+void app_set_audio_engine(App *app, AudioEngine *engine) { app->engine = engine; }
+
+static int song_has_audio(const Song *s) {
+    for (int t = 0; t < s->ntracks; t++) if (s->tracks[t].audio) return 1;
+    return 0;
+}
+
+/* Take the plan (and so every pointer into an audio file) away from the engine and stop it: before a file can be closed. */
+static void audio_drop(App *app) {
+    if (!app->engine) return;
+    audio_engine_stop(app->engine);
+    audio_engine_set_plan(app->engine, NULL);
+}
+
+/* Play the audio tracks from the song position the player started at, to sound when the song does (after any count-in); in a loop if the player is. */
+static void audio_play_from(App *app, double tick, double at_time) {
+    if (!app->engine) return;
+    int rate = audio_engine_rate(app->engine);
+    Player *p = &app->player;
+    audio_engine_set_plan(app->engine, song_has_audio(&app->song) ? audioplan_build(&app->song, app->audio, rate) : NULL);
+    if (!song_has_audio(&app->song)) { audio_engine_stop(app->engine); return; }
+    audio_engine_play(app->engine, audio_frame_at_tick(&app->song, rate, tick), at_time, p->looping,
+                      audio_frame_at_tick(&app->song, rate, p->loop_start), audio_frame_at_tick(&app->song, rate, p->loop_end));
+}
+
+static void audio_start(App *app) { audio_play_from(app, app->player.start_tick, app->player.origin + app->player.pre_roll); }
+
+/* The song or the mutes changed while it plays: a plan from the edited song, and a move of the cursor only if the edit shifted where it should be (a tempo change). */
+static void audio_refresh(App *app) {
+    if (!app->engine || !app->player.playing) return;
+    if (app->player.pre_roll > 0 && player_counting_in(&app->player)) return;
+    int rate = audio_engine_rate(app->engine);
+    if (!song_has_audio(&app->song)) { audio_drop(app); return; }
+    double now = player_position(&app->player, &app->song);
+    int64_t want = audio_frame_at_tick(&app->song, rate, now);
+    if (!audio_engine_playing(app->engine) || llabs(audio_engine_position(app->engine) - want) > rate / 100) {
+        audio_play_from(app, now, 0.0);                       /* (it was not going, or the edit moved it: start it again here, at once) */
+        return;
+    }
+    audio_engine_set_plan(app->engine, audioplan_build(&app->song, app->audio, rate));
+}
+
 static void play(App *app) {
     configure_player(app);
     app->player.precount_bars = app->armed && !app->sync_starting ? app->precount : 0;       /* a count-in is for recording (the master's start is the count-in) */
@@ -1208,6 +1257,7 @@ static void play(App *app) {
         app->player.playhead = app->left_loc;                        /* a take round a loop begins at the loop: it is the loop that is recorded */
     /* An armed song may be empty: recording into silence is the whole point. */
     int started = player_play(&app->player, &app->song, app->armed);
+    if (started) audio_start(app);
     if (started) app->last_start = (int)app->player.start_tick;
     if (started && app->armed) begin_recording(app);
     else if (started && punching && app->punch_in && app->player.start_tick < app->left_loc)
@@ -1219,6 +1269,7 @@ static void stop(App *app, int rewind) {
     double position = app->player.playing ? player_position(&app->player, &app->song) : app->player.playhead;
     if (app->player.playing) app->last_stop = (int)position;      /* keypad 9 goes back here */
     player_stop(&app->player, &app->song, rewind);
+    if (app->engine) audio_engine_stop(app->engine);
     finish_recording(app, position);
 }
 
@@ -2948,12 +2999,14 @@ static void toggle_mute(App *app, int track) {
     if (!history_push(&app->history, &app->song)) return;
     app->song.tracks[track].mute = !app->song.tracks[track].mute;
     player_apply_mutes(&app->player, &app->song);              /* heard at once, without restarting anything */
+    audio_refresh(app);
 }
 
 static void toggle_solo(App *app, int track) {
     if (track < 0 || track >= app->song.ntracks || !history_push(&app->history, &app->song)) return;
     app->song.tracks[track].solo = !app->song.tracks[track].solo;
     player_apply_mutes(&app->player, &app->song);
+    audio_refresh(app);
 }
 
 static void button(App *app, int which) {
@@ -3228,6 +3281,7 @@ static void replace_song(App *app, Song *song, const char *path, const char *ori
     {                                                   /* the audio files are found beside the song; a new or imported one has none yet (a temporary folder, when it gets some) */
         char dir[1100] = "";
         if (path && path[0]) dir_of(path, dir, sizeof dir);
+        audio_drop(app);
         af_set_base(app->audio, dir);
     }
     set_title(app, app->path);
@@ -3333,7 +3387,11 @@ static int save_to(App *app, const char *path) {
     if (mkdir(dir, 0755) != 0 && errno != EEXIST) { notice(app, "save", path, "the project folder could not be made"); return 0; }
     const char *names[256];
     int used = song_audio_names(&app->song, names, 256);
-    if (!af_relocate(app->audio, dir, names, used)) { notice(app, "save", path, "the audio files could not be copied into the project"); return 0; }     /* the audio goes in with the song */
+    int audio_was_going = app->engine && app->player.playing && audio_engine_playing(app->engine);
+    if (audio_was_going) audio_drop(app);                                       /* (the files are about to move: the engine lets go of them first) */
+    int relocated = af_relocate(app->audio, dir, names, used);
+    if (audio_was_going) audio_play_from(app, player_position(&app->player, &app->song), 0.0);
+    if (!relocated) { notice(app, "save", path, "the audio files could not be copied into the project"); return 0; }     /* the audio goes in with the song */
     if (!mtk_save(&app->song, &marks, path, &err)) { notice(app, "save", path, err); return 0; }
     if (path != app->path) snprintf(app->path, sizeof app->path, "%s", path);
     app->origin[0] = 0;                                    /* it has a file of its own now */
