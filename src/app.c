@@ -3667,6 +3667,11 @@ void app_mouse_up(App *app, int x, int y) {
     if (dragged_loop && app->cycle) carry_on(app);                /* the new loop, once, not on every pixel */
     if (e.kind == AR_BEND) app_bend(app, e.index);
     if (e.kind == AR_TEMPO_POINT) app_set_tempo_point(app, e.index, e.tick, e.tick2 / 100.0);
+    if (e.kind == AR_SIG_MOVE && e.index >= 1 && e.index < app->song.nsigs && !app->recording) {         /* a tag dragged to another bar */
+        const Signature g = app->song.sigs[e.index];
+        edit_map(app, do_sig_edit, &(SigEdit){SE_SET, e.index, e.tick, g.num, g.den});
+        app->arrange.sig_sel = song_sig_index_at(&app->song, e.tick);                                /* the tag stays chosen where it went */
+    }
     if (e.kind == AR_LANE_SIZE) { app->prefs.tempo_lane_h = app->arrange.tl_h; app_save_prefs(app); }      /* (the lane was resized: remembered) */
     if (e.kind == AR_MOVE_PARTS) move_selected_parts(app, e.tick, e.tick2, e.index);
     if (e.kind == AR_TRIM_PARTS) trim_selected_parts(app, e.tick);

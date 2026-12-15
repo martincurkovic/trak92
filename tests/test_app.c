@@ -5008,6 +5008,87 @@ static __attribute__((noinline)) void test_tempo_lane_editing(void) {
     remove(prefs);
 }
 
+static int sig_lane_y(const App *app);
+
+/* A signature tag dragged to another bar: a ghost shows where it would go; letting go moves it (one undo step), onto another change replaces it, and the first cannot be dragged. */
+static __attribute__((noinline)) void test_signature_drag(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app.arrange.tempo_lane = 1;
+    CHECK(song_set_signature(&app.song, 2, 3, 4) && song_set_signature(&app.song, 4, 6, 8) && app.song.nsigs == 3);
+    app_draw(&app, &fb);
+    int depth = app.history.npast, y = sig_lane_y(&app);
+    Rect tag = app.arrange.sig_rect[1];
+
+    /* a click without moving changes nothing (and costs no undo step) */
+    app.arrange.last_sig_time = 0;                                          /* (not the second click of a double-click) */
+    app_mouse_down(&app, tag.x + 4, tag.y + 3);
+    app_mouse_up(&app, tag.x + 4, tag.y + 3);
+    CHECK(app.song.sigs[1].bar == 2 && app.history.npast == depth && app.arrange.sig_sel == 1);
+
+    /* drag it to bar 7 (index 6): the ghost line is drawn there while the button is down, the song changes when it comes up */
+    int target = tl_x(&app, song_bar_start(&app.song, 6) + 200);
+    app.arrange.last_sig_time = 0;                                          /* (not the second click of a double-click) */
+    app_mouse_down(&app, tag.x + 4, tag.y + 3);
+    app_mouse_move(&app, target, y);
+    CHECK(app.arrange.drag == DRAG_SIG && app.song.sigs[1].bar == 2);       /* only drawn so far */
+    app_draw(&app, &fb);
+    int line_x = tl_x(&app, song_bar_start(&app.song, 6)), dots = 0;
+    for (int yy = y - SIG_LANE_H / 2 + 1; yy < y + SIG_LANE_H / 2; yy++) dots += fb.px[yy * fb.w + line_x] == BLACK;
+    CHECK(dots >= 4);
+    app_mouse_up(&app, target, y);
+    CHECK(app.song.nsigs == 3 && app.song.sigs[1].bar == 4 && app.song.sigs[1].num == 6 && app.song.sigs[2].bar == 6 && app.song.sigs[2].num == 3 && app.song.sigs[2].den == 4);
+    CHECK(app.history.npast == depth + 1 && app.arrange.sig_sel == 2 && app.arrange.drag == DRAG_NONE);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.sigs[1].bar == 2 && app.song.sigs[1].num == 3 && app.song.sigs[2].bar == 4);
+    depth = app.history.npast;
+
+    /* onto the bar of another change: it takes that one's place */
+    app_draw(&app, &fb);
+    tag = app.arrange.sig_rect[1];
+    target = tl_x(&app, song_bar_start(&app.song, 4) + 100);
+    app.arrange.last_sig_time = 0;                                          /* (not the second click of a double-click) */
+    app_mouse_down(&app, tag.x + 4, tag.y + 3);
+    app_mouse_move(&app, target, y);
+    app_mouse_up(&app, target, y);
+    CHECK(app.song.nsigs == 2 && app.song.sigs[1].bar == 4 && app.song.sigs[1].num == 3 && app.history.npast == depth + 1);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.nsigs == 3);
+
+    /* never to the first bar (it is the opening signature's), and the first change itself cannot be dragged */
+    app_draw(&app, &fb);
+    tag = app.arrange.sig_rect[1];
+    app.arrange.last_sig_time = 0;                                          /* (not the second click of a double-click) */
+    app_mouse_down(&app, tag.x + 4, tag.y + 3);
+    app_mouse_move(&app, tl_x(&app, 0) + 3, y);
+    app_mouse_up(&app, tl_x(&app, 0) + 3, y);
+    CHECK(app.song.nsigs == 3 && app.song.sigs[1].bar == 1 && app.song.sigs[1].num == 3);
+    app_action(&app, A_UNDO);
+    app_draw(&app, &fb);
+    tag = app.arrange.sig_rect[0];
+    depth = app.history.npast;
+    app.arrange.last_sig_time = 0;                                          /* (not the second click of a double-click) */
+    app_mouse_down(&app, tag.x + 4, tag.y + 3);
+    app_mouse_move(&app, tl_x(&app, song_bar_start(&app.song, 5)), y);
+    CHECK(app.arrange.drag == DRAG_NONE);
+    app_mouse_up(&app, tl_x(&app, song_bar_start(&app.song, 5)), y);
+    CHECK(app.song.sigs[0].bar == 0 && app.history.npast == depth);
+
+    /* not while recording */
+    app.recording = 1;
+    app_draw(&app, &fb);
+    tag = app.arrange.sig_rect[1];
+    app.arrange.last_sig_time = 0;                                          /* (not the second click of a double-click) */
+    app_mouse_down(&app, tag.x + 4, tag.y + 3);
+    app_mouse_move(&app, tl_x(&app, song_bar_start(&app.song, 8)), y);
+    app_mouse_up(&app, tl_x(&app, song_bar_start(&app.song, 8)), y);
+    CHECK(app.song.sigs[1].bar == 2);
+    app.recording = 0;
+    fb_free(&fb);
+    app_close(&app);
+}
+
 /* The Time Signature dialog: Number of Beats typed, Note Value only from its list of 1, 2, 4, 8, 16 and 32. */
 static __attribute__((noinline)) void test_signature_dialog(void) {
     App app;
@@ -10554,7 +10635,7 @@ int main(int argc, char **argv) {
     if (WANT("duck")) test_track_duck();
     if (WANT("folders")) test_folders_ui();
     if (WANT("gap")) test_play_from_gap();
-    if (WANT("sigdialog")) test_signature_dialog();
+    if (WANT("sigdialog")) { test_signature_dialog(); test_signature_drag(); }
     if (WANT("tempolane")) { test_tempo_lane(); test_tempo_ramp(); test_tempo_lane_editing(); test_signature_lane(); }
     if (WANT("playhead")) test_playhead_and_list();
     if (WANT("drumsel")) test_drum_selection();

@@ -713,6 +713,18 @@ static void draw_sig_lane(Arrange *a, const ArrangeView *v, Pen *p, const Layout
             a->sig_index[a->nsig_rects++] = s->nsigs > 0 ? i : -1;
         }
     }
+    if (a->drag == DRAG_SIG && a->drag_moved && a->sig_drag_index < s->nsigs) {                     /* the tag being dragged: where it would land, as a dotted line and an outline */
+        int x = x_of(a, song_bar_start(s, a->sig_drag_bar));
+        if (x >= left && x < view_w) {
+            for (int y = lane.y + 1; y < lane.y + lane.h; y += 2) pen_pixel(p, x, y, BLACK);
+            char tag[12];
+            snprintf(tag, sizeof tag, "%d/%d", s->sigs[a->sig_drag_index].num, s->sigs[a->sig_drag_index].den);
+            Rect box = rect_make(x + 2, lane.y + 2, text_width(tag, 1) + 6, lane.h - 4);
+            p_fillr(p, box, WHITE);
+            p_frame(p, box, BLACK);
+            p_text(p, box.x + 3, box.y + 1, tag, BLACK, 1);
+        }
+    }
     fb_set_clip(fb, rect_make(p->ox, p->oy + lane.y, view_w, lane.h + SCROLL_W));
 }
 
@@ -1526,6 +1538,13 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
                 a->last_sig_time = now;
                 a->sig_sel = idx;
                 if (twice) return idx >= 0 ? (ArrangeEvent){AR_SIG_EDIT, idx, 0, 0, 0} : (ArrangeEvent){AR_SIG_ADD, 0, 0, 0, 0};
+                if (idx >= 1) {                                                    /* a change after the first can be dragged to another bar */
+                    a->drag = DRAG_SIG;
+                    a->drag_moved = 0;
+                    a->press_x = x;
+                    a->sig_drag_index = idx;
+                    a->sig_drag_from = a->sig_drag_bar = song->sigs[idx].bar;
+                }
                 return none;
             }
         int twice = a->last_sig_index == -2 && now - a->last_sig_time < 0.4;
@@ -1739,6 +1758,14 @@ ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y) {
         if (a->drag == DRAG_LOC_LEFT) return (ArrangeEvent){AR_LOCATORS, 0, 0, imin(at, a->loc_right - grid), a->loc_right};
         return (ArrangeEvent){AR_LOCATORS, 0, 0, a->loc_left, imax(at, a->loc_left + grid)};
     }
+    case DRAG_SIG: {
+        if (!a->drag_moved && abs(x - a->press_x) < DRAG_SLOP) return none_event();
+        a->drag_moved = 1;
+        BarPos at;
+        song_bar_at(song, tick_of(a, lx), &at);
+        a->sig_drag_bar = imax(1, at.bar);                                          /* the bar line the pointer is in; never bar 1 (the song's opening is the first change's) */
+        return none_event();
+    }
     case DRAG_TLANE: {
         if (!a->drag_moved && abs(y - a->press_y) < DRAG_SLOP) return none_event();
         a->drag_moved = 1;
@@ -1824,6 +1851,7 @@ ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y) {
 ArrangeEvent arrange_mouse_up(Arrange *a, int mods) {
     ArrangeEvent e = none_event();
     if (a->drag == DRAG_TLANE && a->drag_moved) e = (ArrangeEvent){AR_LANE_SIZE, 0, 0, a->tl_h, 0};
+    if (a->drag == DRAG_SIG && a->drag_moved && a->sig_drag_bar != a->sig_drag_from) e = (ArrangeEvent){AR_SIG_MOVE, a->sig_drag_index, 0, a->sig_drag_bar, 0};
     if (a->drag == DRAG_TBAND) a->tband = rect_make(0, 0, 0, 0);                                         /* (the changes inside it were chosen as it was drawn) */
     if (a->drag == DRAG_TEMPO && (a->tpt_new || a->drag_moved)) a->last_tpt_index = -1;                    /* a drag is not the first click of a double-click */
     if (a->drag == DRAG_TEMPO && (a->tpt_new || a->drag_moved))
