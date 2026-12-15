@@ -179,7 +179,9 @@ song's tempo as a step graph: a square for each tempo change and a line at its t
 lane to add a change at the nearest beat, with the tempo under the pointer (whole beats a minute; type the exact number with a double-click);
 drag a change to move it in time and change its tempo, while the graph follows (it is one undo step when you let go; the first change stays at
 the very start and only takes the tempo); click one to select it and Delete removes it (never the first); double-click one for the same box as
-the Master Track window. The marks at the top of the lane are the time signature changes (`3/4` where a bar of that signature begins): click one
+the Master Track window. A change can **glide** to the next instead of jumping: set "Glide to the next" to 1 in that box (the lane then draws a sloped line, and the
+Master Track window shows `>` after its tempo). The tempo moves in a straight line (in beats a minute over ticks) from one change to the next; clicks, clock out, the playhead and cycles all follow it, and a MIDI file export writes it as a tempo
+every sixteenth note (a file cannot glide). A change dragged in the lane keeps its glide. The marks at the top of the lane are the time signature changes (`3/4` where a bar of that signature begins): click one
 to change it. It shows the same data as the Master Track window, which stays.
 
 **Tempo bend.** Two small arrow buttons to the right of the Tempo reading (and the **,** and **.** keys) slow the playback down or speed it up

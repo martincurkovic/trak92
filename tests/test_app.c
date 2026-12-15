@@ -4758,6 +4758,58 @@ static __attribute__((noinline)) void test_track_duck(void) {
     app_close(&app);
 }
 
+/* Tempo ramps: a change can glide to the next. The lane draws the slope, the prompt sets it, it is one undo step, and it changes how long the song takes. */
+static __attribute__((noinline)) void test_tempo_ramp(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app.arrange.tempo_lane = 1;
+    app_draw(&app, &fb);
+    CHECK(song_set_tempo(&app.song, 0, 100) && song_set_tempo(&app.song, 3840, 180) && app.song.ntempos == 2);
+    app_draw(&app, &fb);
+    double jump_seconds = song_seconds_at(&app.song, 3840);
+    int depth = app.history.npast;
+
+    app_tempo_prompt(&app, 0);                                              /* the first change: Tempo, then Glide to the next */
+    CHECK(wm_modal(&app.wm));
+    app_key(&app, SDLK_TAB, 0);
+    type(&app, "1");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tempos[0].ramp == 1 && app.song.tempos[0].bpm == 100 && app.history.npast == depth + 1);
+    double glide_seconds = song_seconds_at(&app.song, 3840);
+    CHECK(glide_seconds < jump_seconds && glide_seconds > 3840 * 60.0 / (180 * app.song.ppqn));          /* between all-100 and all-180 */
+    app_draw(&app, &fb);
+    {                                                                       /* the lane draws a slope: a mark at the middle tick, at the middle tempo, not at the start's */
+        int x = tl_x(&app, 1920), mid = tl_y(&app, song_bpm_at(&app.song, 1920)), start = tl_y(&app, 100), found_mid = 0, found_start = 0;
+        for (int dy = -3; dy <= 3; dy++) { if (fb.px[(mid + dy) * fb.w + x] == BLACK) found_mid = 1; if (fb.px[(start + dy) * fb.w + x] == BLACK) found_start = 1; }
+        CHECK(found_mid && !found_start);
+    }
+
+    /* the same prompt again changes nothing; 0 jumps again; the last change has no glide field and cannot ramp */
+    app_tempo_prompt(&app, 0);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.history.npast == depth + 1);
+    app_tempo_prompt(&app, 0);
+    app_key(&app, SDLK_TAB, 0);
+    type(&app, "0");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tempos[0].ramp == 0 && song_seconds_at(&app.song, 3840) == jump_seconds && app.history.npast == depth + 2);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tempos[0].ramp == 1);
+    app_tempo_prompt(&app, 1);                                              /* Bar, Beat, Tempo: three fields, no glide */
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tempos[1].ramp == 0 && app.song.ntempos == 2);
+
+    /* moving a ramped change in the lane keeps its glide; adding a change inside a glide splits it */
+    CHECK(app_set_tempo_point(&app, 0, 0, 110) && app.song.tempos[0].ramp == 1);
+    CHECK(app_set_tempo_point(&app, -1, 1920, 150) && app.song.ntempos == 3 && app.song.tempos[0].ramp == 1 && app.song.tempos[1].ramp == 0);
+    CHECK(song_set_tempo_ramp(&app.song, 1, 1));
+    CHECK(app_set_tempo_point(&app, 1, 2400, 140) && app.song.tempos[1].tick == 2400 && app.song.tempos[1].ramp == 1);
+    app_draw(&app, &fb);
+    fb_free(&fb);
+    app_close(&app);
+}
+
 static __attribute__((noinline)) void test_tempo_lane(void) {
     App app;
     Fb fb = {0};
@@ -10155,7 +10207,7 @@ int main(int argc, char **argv) {
     if (WANT("keys")) test_shortcuts();
     if (WANT("duck")) test_track_duck();
     if (WANT("folders")) test_folders_ui();
-    if (WANT("tempolane")) test_tempo_lane();
+    if (WANT("tempolane")) { test_tempo_lane(); test_tempo_ramp(); }
     if (WANT("playhead")) test_playhead_and_list();
     if (WANT("drumsel")) test_drum_selection();
     if (WANT("trackinfo")) test_track_info();

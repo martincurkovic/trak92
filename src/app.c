@@ -2400,7 +2400,7 @@ static void selected_part(const App *app, int *track, int *part) {
 /* -- tempo changes -------------------------------------------------------------- */
 
 enum { TE_SEGMENT, TE_ADD, TE_EDIT, TE_DELETE };
-typedef struct { int op, index, tick; double bpm; } TempoEdit;
+typedef struct { int op, index, tick; double bpm; int ramp; } TempoEdit;          /* ramp: 1 glides to the next change, 0 jumps, -1 leaves it as it is */
 
 /* The change itself, on a song. 0 if it asks for something that cannot be done, or changes nothing worth an undo step. */
 static int do_tempo_edit(Song *s, const TempoEdit *e) {
@@ -2410,15 +2410,21 @@ static int do_tempo_edit(Song *s, const TempoEdit *e) {
         return 1;
     }
     case TE_ADD: return song_set_tempo(s, e->tick, e->bpm);
-    case TE_EDIT:
+    case TE_EDIT: {
         if (e->index < 0 || e->index >= s->ntempos) return 0;
+        int ramp = e->ramp < 0 ? s->tempos[e->index].ramp : e->ramp != 0;
+        if (e->index + 1 >= s->ntempos && e->ramp >= 0) ramp = s->tempos[e->index].ramp;   /* the last change has nothing to glide to */
         if (e->index == 0) {
-            if (s->tempos[0].bpm == tempo_clamp(e->bpm)) return 0;
+            if (s->tempos[0].bpm == tempo_clamp(e->bpm) && s->tempos[0].ramp == ramp) return 0;
             s->tempos[0].bpm = tempo_clamp(e->bpm);
+            s->tempos[0].ramp = ramp;
             return 1;
         }
-        if (s->tempos[e->index].tick == e->tick && s->tempos[e->index].bpm == tempo_clamp(e->bpm)) return 0;
-        return song_remove_tempo(s, e->index) && song_set_tempo(s, e->tick, e->bpm);     /* moved: out, and in at its new place */
+        if (s->tempos[e->index].tick == e->tick && s->tempos[e->index].bpm == tempo_clamp(e->bpm) && s->tempos[e->index].ramp == ramp) return 0;
+        if (!song_remove_tempo(s, e->index) || !song_set_tempo(s, e->tick, e->bpm)) return 0;     /* moved: out, and in at its new place, gliding as it did */
+        song_set_tempo_ramp(s, song_tempo_index_at(s, e->tick), ramp);
+        return 1;
+    }
     case TE_DELETE: return song_remove_tempo(s, e->index);
     default: return 0;
     }
@@ -2458,7 +2464,7 @@ int app_commit_tempo(App *app, const char *text) {
     double bpm = strtod(text, &end);
     if (end == text || *end != 0) return 0;                  /* "nonsense", "1.2.3", "" */
     /* The Tempo field shows the tempo where the song is, so what is typed changes that one. */
-    return edit_tempo_map(app, &(TempoEdit){TE_SEGMENT, 0, song_position(app), bpm});
+    return edit_tempo_map(app, &(TempoEdit){TE_SEGMENT, 0, song_position(app), bpm, -1});
 }
 
 void app_tempo_prompt(App *app, int index) {
@@ -2474,13 +2480,15 @@ void app_tempo_prompt(App *app, int index) {
     app->editing_tempo = 0;
     app->menubar.open = -1;
     app->prompt_track = index;
-    PromptField fields[3];
+    PromptField fields[4];
     int n = 0;
+    char ramp_text[2] = {index >= 0 && s->tempos[index].ramp ? '1' : '0', 0};
     if (index != 0) {                                        /* the first change is always at the very start */
         fields[n++] = (PromptField){"Bar:", bar_text, 5};
         fields[n++] = (PromptField){"Beat:", beat_text, 2};
     }
     fields[n++] = (PromptField){index == 0 ? "Tempo at the start (20-300):" : "Tempo (20-300):", tempo_text, 6};
+    if (index >= 0 && index + 1 < s->ntempos) fields[n++] = (PromptField){"Glide to the next (1 yes, 0 jump):", ramp_text, 1};    /* the last change has nothing to glide to */
     if (wm_add(&app->wm, prompt_fields_new(app->canvas_w, app->canvas_h, index < 0 ? "Add Tempo Change" : "Tempo Change",
                                            fields, n, 0)))
         app->prompt_kind = PK_TEMPO_CHANGE;
@@ -2489,10 +2497,12 @@ void app_tempo_prompt(App *app, int index) {
 static void apply_tempo_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) {
     int index = app->prompt_track;
     const char *tempo_text = index == 0 ? text[0] : text[2];
+    int ramp = -1;
+    if (index >= 0 && index + 1 < app->song.ntempos) ramp = text[index == 0 ? 1 : 3][0] == '1';       /* (the glide field follows the tempo) */
     char *end = NULL;
     double bpm = strtod(tempo_text, &end);
     if (end == tempo_text || *end != 0) return;              /* not a number: nothing changes */
-    if (index == 0) { edit_tempo_map(app, &(TempoEdit){TE_EDIT, 0, 0, bpm}); return; }
+    if (index == 0) { edit_tempo_map(app, &(TempoEdit){TE_EDIT, 0, 0, bpm, ramp}); return; }
     int bar = atoi(text[0]), beat = atoi(text[1]);
     if (bar < 1) bar = 1;
     if (bar > 99999) bar = 99999;
@@ -2502,7 +2512,7 @@ static void apply_tempo_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROM
     if (beat > in_bar.num) beat = in_bar.num;                    /* the last beat of that bar */
     int tick = in_bar.bar_start + (beat - 1) * in_bar.beat_ticks;
     if (index > 0 && tick == 0) { tell(app, "The first tempo is the one at the very start: edit that one instead."); return; }
-    edit_tempo_map(app, &(TempoEdit){index < 0 ? TE_ADD : TE_EDIT, index, tick, bpm});
+    edit_tempo_map(app, &(TempoEdit){index < 0 ? TE_ADD : TE_EDIT, index, tick, bpm, ramp});
 }
 
 /* A change made in the tempo lane: index -1 adds one at `tick`, otherwise change `index` goes to `tick` and `bpm` (the first stays at the start). */
@@ -2510,12 +2520,12 @@ int app_set_tempo_point(App *app, int index, int tick, double bpm) {
     if (app->recording) return 0;
     if (index < 0 && tick == 0) index = 0;
     if (index == 0) tick = 0;
-    return edit_tempo_map(app, &(TempoEdit){index < 0 ? TE_ADD : TE_EDIT, index, tick, bpm});
+    return edit_tempo_map(app, &(TempoEdit){index < 0 ? TE_ADD : TE_EDIT, index, tick, bpm, -1});
 }
 
 void app_delete_tempo(App *app, int index) {
     if (index < 1) return;                                   /* the song always starts with a tempo */
-    edit_tempo_map(app, &(TempoEdit){TE_DELETE, index, 0, 0});
+    edit_tempo_map(app, &(TempoEdit){TE_DELETE, index, 0, 0, -1});
 }
 
 /* -- play parameters ---------------------------------------------------------------- */

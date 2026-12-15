@@ -112,7 +112,9 @@ typedef struct {
 typedef struct { uint8_t in, out; int8_t channel; char name[DRUM_NAME_MAX]; } DrumSound;
 typedef struct { DrumSound sound[DRUM_MAP_MAX]; int n; } DrumMap;
 
-typedef struct { int tick; double bpm; } Tempo;
+/* A tempo change. ramp: from this change to the next one the tempo glides in a straight line (in beats per minute over ticks) to the next change's, instead
+ * of jumping there; the last change has nothing to glide to, so it cannot ramp. Zero is the jump, as it always was. */
+typedef struct { int tick; double bpm; int ramp; } Tempo;
 
 /* A time signature from bar `bar` (0-based) on: `num` beats a bar, a beat being 1/`den` of a whole note. They are
  * kept by bar, not by tick, so a change always starts at a bar line. Invariant: sorted by bar, and either none (the
@@ -159,6 +161,8 @@ int    song_tempo_index_at(const Song *s, int tick);
 int    song_set_tempo(Song *s, int tick, double bpm);
 /* Remove the change at `index`. Not the first one (the song always has a tempo from tick 0): 0 for that or a bad index. */
 int    song_remove_tempo(Song *s, int index);
+/* Make the change at `index` glide to the next one (or jump to it again). 0 for a bad index or the last change, which cannot ramp. */
+int    song_set_tempo_ramp(Song *s, int index, int ramp);
 
 static inline int note_end(const Note *n) { return n->tick + n->length; }
 static inline int part_end(const Part *p) { return p->start + p->length; }

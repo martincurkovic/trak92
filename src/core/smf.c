@@ -336,7 +336,7 @@ static void put_chunk(Buf *out, const Buf *body) {
 
 /* One message on its way out: a channel message, or (tempo > 0) the tempo change song->tempos[tempo - 1], or
  * (sig > 0) the time signature song->sigs[sig - 1]. */
-typedef struct { Event e; int seq; int tempo; int sig; } Ordered;
+typedef struct { Event e; int seq; int tempo; int sig; double bpm; } Ordered;
 
 static int cmp_ordered(const void *a, const void *b) {
     const Ordered *x = a, *y = b;
@@ -384,6 +384,7 @@ static int collect_track(OList *l, const Song *song, const Track *track) {
             if (track->drum) drum_map_apply(&song->drum_map, &l->v[l->n].e);
             l->v[l->n].seq = l->n;
             l->v[l->n].tempo = 0;
+            l->v[l->n].bpm = 0;
             l->v[l->n].sig = 0;
         }
         free(msgs);
@@ -394,12 +395,23 @@ static int collect_track(OList *l, const Song *song, const Track *track) {
 /* The tempo changes and time signatures, which belong to no track: tempos first, so they precede signatures and notes
  * at the same tick. 0 on out-of-memory. */
 static int add_conductor(OList *l, const Song *song) {
-    if (!olist_reserve(l, song->ntempos + song->nsigs)) return 0;
+    int step = song->ppqn / 4 > 0 ? song->ppqn / 4 : 1, ramp_events = 0;            /* a file cannot glide: a ramp is written as a tempo every sixteenth note */
+    for (int i = 0; i + 1 < song->ntempos; i++)
+        if (song->tempos[i].ramp && song->tempos[i + 1].tick > song->tempos[i].tick) ramp_events += (song->tempos[i + 1].tick - song->tempos[i].tick) / step + 1;
+    if (!olist_reserve(l, song->ntempos + ramp_events + song->nsigs)) return 0;
     for (int i = 0; i < song->ntempos; i++, l->n++) {
-        l->v[l->n] = (Ordered){{song->tempos[i].tick, 0, {0, 0, 0}}, l->n, i + 1, 0};
+        l->v[l->n] = (Ordered){{song->tempos[i].tick, 0, {0, 0, 0}}, l->n, i + 1, 0, song->tempos[i].bpm};
+        if (i + 1 < song->ntempos && song->tempos[i].ramp && song->tempos[i + 1].tick > song->tempos[i].tick) {
+            int end = song->tempos[i + 1].tick;
+            for (int t = song->tempos[i].tick + step; t < end; t += step) {
+                int mid = t + step / 2 < end ? t + step / 2 : t;                      /* the tempo in the middle of the step it governs */
+                l->n++;
+                l->v[l->n] = (Ordered){{t, 0, {0, 0, 0}}, l->n, i + 1, 0, song_bpm_at(song, mid)};
+            }
+        }
     }
     for (int i = 0; i < song->nsigs; i++, l->n++) {
-        l->v[l->n] = (Ordered){{song_bar_start(song, song->sigs[i].bar), 0, {0, 0, 0}}, l->n, 0, i + 1};
+        l->v[l->n] = (Ordered){{song_bar_start(song, song->sigs[i].bar), 0, {0, 0, 0}}, l->n, 0, i + 1, 0};
     }
     return 1;
 }
@@ -422,7 +434,7 @@ static void put_ordered(Buf *body, Ordered *list, int k, const Song *song) {
         int tick = list[i].e.tick < last ? last : list[i].e.tick;
         put_vlq(body, (uint32_t)(tick - last));
         last = tick;
-        if (list[i].tempo) put_tempo(body, song->tempos[list[i].tempo - 1].bpm);
+        if (list[i].tempo) put_tempo(body, list[i].bpm);
         else if (list[i].sig) put_signature(body, &song->sigs[list[i].sig - 1]);
         else put(body, list[i].e.b, list[i].e.len);
     }

@@ -417,6 +417,11 @@ appended to the track's TINF (after the output name; 0 is "the Quantize menu's",
   tempo until the next) and reports a click or a finished drag as one event (AR_TEMPO_POINT: change, tick, hundredths of a bpm) that the app
   turns into the same TE_ADD / TE_EDIT the Master Track window uses, so there is one place tempo changes are made and undone. While a drag is
   held the lane draws a copy of the list with the dragged change moved; the song is touched once, on release.
+- **A tempo ramp is a property of the change it leaves from (`Tempo.ramp`), and the maths is exact (`model.c: span_seconds`).** Between two changes the tempo is
+  linear in ticks, so the seconds a span takes are `60/ppqn * ln(bpm_end/bpm_start) / k` and the inverse (`song_tick_at`) is an exponential; every
+  conversion in the app (schedule times, clock out, the playhead, cycles, the click) goes through `song_seconds_at` / `song_tick_at` / `song_bpm_at`, so
+  none needed to know. Saved as an appended `TRMP` chunk (one byte a tempo); the SMF writer steps a ramp as a tempo every sixteenth (`add_conductor`)
+  and a file read back has plain jumps. The last change, or two at one tick, cannot ramp.
 - **A folder is a flat-list convention, not a tree.** Tracks stay one array; a folder is a track with `folder` set and what is inside it is the run
   after it that is deeper (`depth`). One rule keeps that meaningful (never deeper than the track above unless that is a folder: `arr_fix_depths`
   enforces it after loading and merging, so a hostile or edited file cannot break the list). Closing a folder is a view state (`collapsed`) saved

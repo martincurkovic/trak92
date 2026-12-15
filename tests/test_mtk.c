@@ -25,6 +25,7 @@ static Song make_song(void) {
     song_init(&s, 960);
     s.tempos[0].bpm = 97.25;
     song_add_tempo(&s, 3840, 133.5);
+    s.tempos[0].ramp = 1;                                         /* the first glides to the second */
     Track *a = song_add_track(&s, "Lead", 3);
     a->solo = 1;
     snprintf(a->port, sizeof a->port, "IAC Driver Bus 1");
@@ -77,7 +78,7 @@ static int same_song(const Song *a, const Song *b) {
         if (x->in != y->in || x->out != y->out || x->channel != y->channel || strcmp(x->name, y->name)) return 0;
     }
     for (int i = 0; i < a->ntempos; i++)
-        if (a->tempos[i].tick != b->tempos[i].tick || a->tempos[i].bpm != b->tempos[i].bpm) return 0;
+        if (a->tempos[i].tick != b->tempos[i].tick || a->tempos[i].bpm != b->tempos[i].bpm || a->tempos[i].ramp != b->tempos[i].ramp) return 0;
     for (int t = 0; t < a->ntracks; t++) {
         const Track *x = &a->tracks[t], *y = &b->tracks[t];
         if (strcmp(x->name, y->name) || x->channel != y->channel || x->mute != y->mute || x->solo != y->solo) return 0;

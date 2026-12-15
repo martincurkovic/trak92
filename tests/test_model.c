@@ -18,7 +18,47 @@ static Song make_song(void) {
     return s;
 }
 
+/* A tempo ramp glides in a straight line to the next change: the time it takes is a logarithm, and ticks and seconds still convert both ways. */
+static void test_tempo_ramp(void) {
+    Song t;
+    song_init(&t, 480);
+    t.tempos[0].bpm = 120;
+    CHECK(song_add_tempo(&t, 1920, 240));
+    CHECK(song_set_tempo_ramp(&t, 0, 1) && t.tempos[0].ramp == 1);
+    CHECK(!song_set_tempo_ramp(&t, 1, 1) && !song_set_tempo_ramp(&t, -1, 1) && !song_set_tempo_ramp(&t, 5, 1));   /* the last cannot ramp; nor can a missing one */
+    double k = (240.0 - 120.0) / 1920;
+    double expect = 60.0 / 480 * log(240.0 / 120.0) / k;                                                     /* about 1.386 s (a jump would take 2 s at 120, 1 s at 240) */
+    CHECK(near(song_seconds_at(&t, 1920), expect) && expect > 1.0 && expect < 2.0);
+    CHECK(near(song_seconds_at(&t, 2400), expect + 480 * 60.0 / (240 * 480)));                               /* and after it, the new tempo */
+    CHECK(near(song_bpm_at(&t, 0), 120) && near(song_bpm_at(&t, 960), 180) && near(song_bpm_at(&t, 1920), 240) && near(song_bpm_at(&t, 3000), 240));
+    int round = 1, rising = 1;
+    double before = -1;
+    for (int tick = 0; tick <= 3000; tick += 37) {
+        double seconds = song_seconds_at(&t, tick);
+        if (fabs(song_tick_at(&t, seconds) - tick) > 1e-6) round = 0;
+        if (seconds <= before) rising = 0;
+        before = seconds;
+    }
+    CHECK(round && rising);
+    CHECK(song_seconds_at(&t, 960) < 960 * 60.0 / (120 * 480) && song_seconds_at(&t, 960) > 960 * 60.0 / (180 * 480));   /* between what 120 and 180 would take: it is speeding up */
+
+    /* slowing down works the same; a ramp between equal tempos is just that tempo; a ramp with no span is a jump */
+    t.tempos[1].bpm = 60;
+    CHECK(near(song_seconds_at(&t, 1920), 60.0 / 480 * log(60.0 / 120.0) / ((60.0 - 120.0) / 1920)) && near(song_tick_at(&t, song_seconds_at(&t, 1500)), 1500));
+    t.tempos[1].bpm = 120;
+    CHECK(near(song_seconds_at(&t, 1000), 1000 * 60.0 / (120 * 480)) && near(song_bpm_at(&t, 1000), 120));
+    t.tempos[1].bpm = 240;
+    song_free(&t);
+    song_init(&t, 480);
+    song_add_tempo(&t, 960, 240);
+    song_add_tempo(&t, 960, 90);                                                                             /* two changes at one tick: no span to glide over */
+    t.tempos[1].ramp = 1;
+    CHECK(song_seconds_at(&t, 960) == 960 * 60.0 / (120 * 480) && !isnan(song_seconds_at(&t, 2000)) && !isnan(song_tick_at(&t, 3.0)));
+    song_free(&t);
+}
+
 int main(void) {
+    test_tempo_ramp();
     Song s = make_song();
 
     /* a note ending where the next starts must send its off first */

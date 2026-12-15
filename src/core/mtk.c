@@ -147,6 +147,13 @@ uint8_t *mtk_write(const Song *song, const MtkMarks *marks, size_t *size) {
         put_f64(&b, song->tempos[i].bpm);
     }
     end(&b, at);
+    int any_ramp = 0;
+    for (int i = 0; i + 1 < song->ntempos; i++) if (song->tempos[i].ramp) any_ramp = 1;
+    if (any_ramp) {                                              /* appended chunk: one byte a tempo, 1 where the change glides to the next */
+        at = begin(&b, "TRMP");
+        for (int i = 0; i < song->ntempos; i++) put8(&b, i + 1 < song->ntempos && song->tempos[i].ramp ? 1 : 0);
+        end(&b, at);
+    }
 
     if (song->nsigs > 0) {
         at = begin(&b, "SIGN");
@@ -509,6 +516,7 @@ int mtk_read(const uint8_t *data, size_t size, Song *out, MtkMarks *marks, const
             good = 0;
             *err = "the song header is missing";
         } else if (is(tag, "TEMP")) good = read_tempos(body, &song, err);
+        else if (is(tag, "TRMP")) { for (size_t i = 0; i < body.n && (int)i + 1 < song.ntempos; i++) song.tempos[i].ramp = body.p[i] & 1; }
         else if (is(tag, "SIGN")) good = read_signatures(body, &song, err);
         else if (is(tag, "DRUM")) good = read_drum_map(body, &song, err);
         else if (is(tag, "TRAK")) good = read_track(body, &song, &parts_left, err);

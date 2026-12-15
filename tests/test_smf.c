@@ -1,3 +1,4 @@
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -516,7 +517,32 @@ static void test_duck_not_exported(void) {
     song_free(&s);
 }
 
+/* A file cannot glide: a tempo ramp is written as a tempo every sixteenth note, so the song takes the same time to play. */
+static void test_ramp_exported(void) {
+    Song s;
+    song_init(&s, 480);
+    s.tempos[0].bpm = 120;
+    song_add_tempo(&s, 1920, 240);
+    s.tempos[0].ramp = 1;
+    part_add_note(track_add_part(song_add_track(&s, "t", 0), 0, 3840, "p"), (Note){3000, 120, 60, 100, 0});
+    size_t size;
+    uint8_t *data = smf_write(&s, &size);
+    Song back;
+    const char *err = NULL;
+    CHECK(data && smf_read(data, size, &back, &err));
+    CHECK(back.ntempos >= 16 && back.tempos[0].bpm > 119 && back.tempos[0].bpm < 125 && fabs(back.tempos[back.ntempos - 1].bpm - 240) < 0.5);
+    int rising = 1;
+    for (int i = 1; i < back.ntempos; i++) if (back.tempos[i].bpm < back.tempos[i - 1].bpm - 1e-9 || back.tempos[i].tick <= back.tempos[i - 1].tick) rising = 0;
+    CHECK(rising && back.tempos[0].ramp == 0);
+    double was = song_seconds_at(&s, 3000), now = song_seconds_at(&back, 3000);
+    CHECK(fabs(was - now) / was < 0.01);                                       /* within a percent of the same time */
+    song_free(&back);
+    free(data);
+    song_free(&s);
+}
+
 int main(void) {
+    test_ramp_exported();
     test_duck_not_exported();
     test_vlq();
     test_roundtrip();

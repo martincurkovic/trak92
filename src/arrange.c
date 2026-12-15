@@ -619,7 +619,7 @@ static double lane_bpm(const Rect *lane, double lo, double hi, int ly) {        
     return bpm < 20 ? 20 : bpm > 300 ? 300 : bpm;
 }
 
-typedef struct { int tick, src; double bpm; } LanePoint;
+typedef struct { int tick, src; double bpm; int ramp; } LanePoint;
 
 /* The tempo changes as the lane shows them: the song's, with the one being dragged where it is being dragged to. */
 static int lane_points(const Arrange *a, const Song *s, LanePoint **out) {
@@ -628,10 +628,10 @@ static int lane_points(const Arrange *a, const Song *s, LanePoint **out) {
     if (!pts) { *out = NULL; return 0; }
     for (int i = 0; i < n; i++) {
         if (a->drag == DRAG_TEMPO && a->tpt_index == i) continue;
-        pts[k++] = (LanePoint){s->tempos[i].tick, i, s->tempos[i].bpm};
+        pts[k++] = (LanePoint){s->tempos[i].tick, i, s->tempos[i].bpm, s->tempos[i].ramp};
     }
     if (a->drag == DRAG_TEMPO) {
-        LanePoint moving = {a->tpt_tick, a->tpt_index, a->tpt_bpm};
+        LanePoint moving = {a->tpt_tick, a->tpt_index, a->tpt_bpm, a->tpt_index >= 0 && a->tpt_index < n ? s->tempos[a->tpt_index].ramp : 0};
         int at = k;
         while (at > 0 && pts[at - 1].tick > moving.tick) at--;
         memmove(&pts[at + 1], &pts[at], (size_t)(k - at) * sizeof *pts);
@@ -688,6 +688,14 @@ static void draw_tempo_lane(Arrange *a, const ArrangeView *v, Pen *p, const Layo
     for (int i = 0; i < n; i++) {
         int x0 = x_of(a, pts[i].tick), x1 = i + 1 < n ? x_of(a, pts[i + 1].tick) : view_w, y = lane_y(&lane, lo, hi, pts[i].bpm);
         int from = imax(x0, left), to = imin(x1, view_w);
+        if (i + 1 < n && pts[i].ramp && x1 > x0) {                              /* a change that glides to the next: a sloped line */
+            int y2 = lane_y(&lane, lo, hi, pts[i + 1].bpm);
+            for (int x = from; x < to; x++) {
+                int ya = y + (int)lround((double)(y2 - y) * (x - x0) / (x1 - x0)), yb = y + (int)lround((double)(y2 - y) * (x + 1 - x0) / (x1 - x0));
+                p_vline(p, x, imin(ya, yb), abs(yb - ya) + 2, BLACK);
+            }
+            continue;
+        }
         if (to > from) { p_hline(p, from, y, to - from, BLACK); p_hline(p, from, y + 1, to - from, BLACK); }
         if (i + 1 < n && x1 >= left && x1 < view_w) {
             int y2 = lane_y(&lane, lo, hi, pts[i + 1].bpm);

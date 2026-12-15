@@ -1,12 +1,12 @@
 #include "model.h"
 #include "duck.h"
 #include "swing.h"
-#include <limits.h>
 
 #include "drummap.h"
 #include "playparams.h"
 
 #include <limits.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -149,12 +149,12 @@ int song_add_tempo(Song *s, int tick, double bpm) {
     int at = s->ntempos;
     while (at > 0 && s->tempos[at - 1].tick > tick) at--;
     memmove(&s->tempos[at + 1], &s->tempos[at], (size_t)(s->ntempos - at) * sizeof *s->tempos);
-    s->tempos[at] = (Tempo){tick, bpm};
+    s->tempos[at] = (Tempo){tick, bpm, 0};
     s->ntempos++;
     if (s->tempos[0].tick != 0) {               /* keep the invariant: tempo at tick 0 */
         if (!grow((void **)&s->tempos, &s->ctempos, s->ntempos + 1, sizeof *s->tempos)) return 0;
         memmove(&s->tempos[1], &s->tempos[0], (size_t)s->ntempos * sizeof *s->tempos);
-        s->tempos[0] = (Tempo){0, DEFAULT_BPM};
+        s->tempos[0] = (Tempo){0, DEFAULT_BPM, 0};
         s->ntempos++;
     }
     return 1;
@@ -166,6 +166,12 @@ int song_tempo_index_at(const Song *s, int tick) {
     int at = 0;
     for (int i = 0; i < s->ntempos && s->tempos[i].tick <= tick; i++) at = i;
     return at;
+}
+
+int song_set_tempo_ramp(Song *s, int index, int ramp) {
+    if (index < 0 || index + 1 >= s->ntempos) return 0;
+    s->tempos[index].ramp = ramp ? 1 : 0;
+    return 1;
 }
 
 int song_set_tempo(Song *s, int tick, double bpm) {
@@ -499,6 +505,19 @@ double song_seconds_per_tick(const Song *s, double bpm) {
     return 60.0 / (bpm * s->ppqn);
 }
 
+/* Does the change at i glide to the next one (and is there a span to glide over)? */
+static int gliding(const Song *s, int i) {
+    return i + 1 < s->ntempos && s->tempos[i].ramp && s->tempos[i + 1].tick > s->tempos[i].tick && fabs(s->tempos[i + 1].bpm - s->tempos[i].bpm) > 1e-9;
+}
+
+/* Seconds from `from` ticks to `to` ticks into change i's span. A glide changes the tempo in a straight line from this change's to the next's, so the
+ * time is the integral of 60 / (bpm * ppqn) over the ticks: a logarithm. */
+static double span_seconds(const Song *s, int i, double from, double to) {
+    if (!gliding(s, i)) return (to - from) * song_seconds_per_tick(s, s->tempos[i].bpm);
+    double b0 = s->tempos[i].bpm, k = (s->tempos[i + 1].bpm - b0) / (s->tempos[i + 1].tick - s->tempos[i].tick);
+    return 60.0 / s->ppqn * log((b0 + k * to) / (b0 + k * from)) / k;
+}
+
 double song_seconds_at(const Song *s, double tick) {
     if (s->ntempos == 0) return tick * song_seconds_per_tick(s, DEFAULT_BPM);
     double seconds = 0.0, remaining = tick;
@@ -510,7 +529,7 @@ double song_seconds_at(const Song *s, double tick) {
             if (room < span) span = room;
         }
         if (span <= 0) continue;
-        seconds += span * song_seconds_per_tick(s, s->tempos[i].bpm);
+        seconds += span_seconds(s, i, 0, span);
         remaining -= span;
     }
     return seconds;
@@ -518,7 +537,11 @@ double song_seconds_at(const Song *s, double tick) {
 
 double song_bpm_at(const Song *s, int tick) {
     double bpm = DEFAULT_BPM;
-    for (int i = 0; i < s->ntempos && s->tempos[i].tick <= tick; i++) bpm = s->tempos[i].bpm;
+    for (int i = 0; i < s->ntempos && s->tempos[i].tick <= tick; i++) {
+        bpm = s->tempos[i].bpm;
+        if (gliding(s, i) && tick < s->tempos[i + 1].tick)
+            bpm += (s->tempos[i + 1].bpm - bpm) * (tick - s->tempos[i].tick) / (double)(s->tempos[i + 1].tick - s->tempos[i].tick);
+    }
     return bpm;
 }
 
@@ -528,8 +551,12 @@ double song_tick_at(const Song *s, double seconds) {
     for (int i = 0; i < s->ntempos; i++) {
         double rate = song_seconds_per_tick(s, s->tempos[i].bpm);
         if (i + 1 >= s->ntempos) return s->tempos[i].tick + (seconds - elapsed) / rate;
-        double span = (s->tempos[i + 1].tick - s->tempos[i].tick) * rate;
-        if (seconds < elapsed + span) return s->tempos[i].tick + (seconds - elapsed) / rate;
+        double ticks = s->tempos[i + 1].tick - s->tempos[i].tick, span = span_seconds(s, i, 0, ticks);
+        if (seconds < elapsed + span) {
+            if (!gliding(s, i)) return s->tempos[i].tick + (seconds - elapsed) / rate;
+            double b0 = s->tempos[i].bpm, k = (s->tempos[i + 1].bpm - b0) / ticks;       /* the inverse of span_seconds: bpm grows as exp(k t ppqn / 60) */
+            return s->tempos[i].tick + (b0 * exp(k * (seconds - elapsed) * s->ppqn / 60.0) - b0) / k;
+        }
         elapsed += span;
     }
     return 0.0;
