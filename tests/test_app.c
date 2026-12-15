@@ -1496,6 +1496,18 @@ static __attribute__((noinline)) void test_key_edit(void) {
     CHECK(app.wm.n == 1);
     app_draw(&app, &fb);
 
+    /* a double-click on a part of a Drum Track opens Drum Edit instead */
+    wm_remove(&app.wm, wm_find(&app.wm, PANEL_KEY));                   /* (it would be over the click) */
+    app.song.tracks[3].drum = 1;
+    int dy = c.y + 15 + 16 + 4 + 3 * 16;                              /* the same place, three tracks down */
+    app_mouse_down(&app, px, dy); app_mouse_up(&app, px, dy);
+    app_mouse_down(&app, px, dy); app_mouse_up(&app, px, dy);
+    CHECK(count_kind(&app, PANEL_DRUM) == 1 && count_kind(&app, PANEL_KEY) == 0);
+    wm_remove(&app.wm, wm_find(&app.wm, PANEL_DRUM));
+    app.song.tracks[3].drum = 0;
+    p = open_key(&app, 0, 0);
+    app_draw(&app, &fb);
+
     /* clicking empty grid inserts a note; one undo removes it */
     Part *part = &app.song.tracks[0].parts[0];
     int before = part->nnotes;

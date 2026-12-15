@@ -3343,7 +3343,10 @@ static void handle_mouse_down(App *app, int x, int y) {
         }
         break;
     }
-    case AR_OPEN_PART: app_open_key_edit(app, e.index, e.part); break;
+    case AR_OPEN_PART:                                         /* a double-click on a part: the editor that suits its track, the drum editor for a Drum Track */
+        if (e.index >= 0 && e.index < app->song.ntracks && app->song.tracks[e.index].drum) app_open_drum_edit(app, e.index, e.part);
+        else app_open_key_edit(app, e.index, e.part);
+        break;
     case AR_SEEK: if (!app->recording) seek(app, e.tick); break;
     case AR_RENAME_TRACK: rename_track(app); break;
     case AR_OPEN_MENU: {                                       /* a field of the info strip: its menu drops from the field */
