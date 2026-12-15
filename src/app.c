@@ -1130,6 +1130,8 @@ static void play(App *app) {
      * starts at the left locator; without Record armed, Punch In records from the left locator on its way past. */
     int punching = !app->cycle;
     if (app->armed && punching && app->punch_in) app->player.playhead = app->left_loc;
+    if (app->armed && app->cycle && app->right_loc > app->left_loc && (app->player.playhead < app->left_loc || app->player.playhead >= app->right_loc))
+        app->player.playhead = app->left_loc;                        /* a take round a loop begins at the loop: it is the loop that is recorded */
     /* An armed song may be empty: recording into silence is the whole point. */
     int started = player_play(&app->player, &app->song, app->armed);
     if (started) app->last_start = (int)app->player.start_tick;

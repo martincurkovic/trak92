@@ -417,6 +417,10 @@ appended to the track's TINF (after the output name; 0 is "the Quantize menu's",
   tempo until the next) and reports a click or a finished drag as one event (AR_TEMPO_POINT: change, tick, hundredths of a bpm) that the app
   turns into the same TE_ADD / TE_EDIT the Master Track window uses, so there is one place tempo changes are made and undone. While a drag is
   held the lane draws a copy of the list with the dragged change moved; the song is touched once, on release.
+- **Where a play starts is the song position, whatever Cycle says (`player_play`).** It used to pull a start outside the loop back to the loop's left end, and
+  to refuse to start at all when the range it was to play (the loop, say) held no events, so a loop round a gap, or a play from past the loop, seemed not to start. Now
+  a start before the loop is a first pass up to the loop and then the rounds (`first_seconds`), a start past it just plays (`looping` is cleared for that
+  play), and only a song with no events anywhere is refused (`song_has_events`). The app moves a recording's start to the loop (`play()`), since a cycle take is the loop.
 - **A tempo ramp is a property of the change it leaves from (`Tempo.ramp`), and the maths is exact (`model.c: span_seconds`).** Between two changes the tempo is
   linear in ticks, so the seconds a span takes are `60/ppqn * ln(bpm_end/bpm_start) / k` and the inverse (`song_tick_at`) is an exponential; every
   conversion in the app (schedule times, clock out, the playhead, cycles, the click) goes through `song_seconds_at` / `song_tick_at` / `song_bpm_at`, so

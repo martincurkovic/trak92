@@ -2173,9 +2173,9 @@ static __attribute__((noinline)) void test_cycle_playback(void) {
     app.left_loc = 960;
     app.right_loc = 2880;
     app.cycle = 1;
-    app.player.playhead = 0;                                 /* outside the loop: starts at its left end */
+    app.player.playhead = 0;                                 /* before the loop: plays from here up to it, then goes round */
     app_key(&app, SDLK_SPACE, 0);
-    CHECK(app.player.playing && app.player.looping && app.player.start_tick == 960);
+    CHECK(app.player.playing && app.player.looping && app.player.start_tick == 0);
     sleep_ms(900);                                           /* two and a bit passes */
     app_update(&app);
     CHECK(app.player.playing && app.player.playhead >= 960 && app.player.playhead < 2880);
@@ -4779,6 +4779,59 @@ static __attribute__((noinline)) void test_track_duck(void) {
     app_action(&app, A_TRACK_DUCK);
     CHECK(wm_find(&app.wm, PANEL_DUCK) == NULL && menu_item(&app, A_TRACK_DUCK)->disabled);
     app_draw(&app, &fb);
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* Playing from a gap: parts at the start, nothing for a long way, then one at the end. Space from anywhere in the gap starts the song there. */
+static __attribute__((noinline)) void test_play_from_gap(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    Part *far_part = track_add_part(&app.song.tracks[0], 60 * 1920, 1920, "end");
+    part_add_note(far_part, (Note){0, 240, 72, 100, 0});
+    int end_of_start = 0;
+    for (int t = 0; t < app.song.ntracks; t++)
+        for (int j = 0; j < app.song.tracks[t].nparts; j++)
+            if (app.song.tracks[t].parts[j].start < 60 * 1920 && part_end(&app.song.tracks[t].parts[j]) > end_of_start) end_of_start = part_end(&app.song.tracks[t].parts[j]);
+    CHECK(end_of_start > 0 && end_of_start < 30 * 1920);
+
+    int gap_positions[] = {end_of_start + 1, 30 * 1920, 59 * 1920 + 1900};
+    for (int i = 0; i < 3; i++) {
+        app.player.playhead = gap_positions[i];
+        app_key(&app, SDLK_SPACE, 0);
+        CHECK(app.player.playing);
+        app_update(&app);
+        app_update(&app);
+        CHECK(app.player.playing && player_position(&app.player, &app.song) >= gap_positions[i]);
+        app_key(&app, SDLK_SPACE, 0);
+        CHECK(!app.player.playing && app.player.playhead >= gap_positions[i]);       /* it stops where it had got to, in the gap */
+    }
+
+    /* with Cycle on and the locators round the first bars, starting past the loop plays on from there (it does not jump back into the loop);
+     * starting before it plays up to the loop and goes round it from there */
+    app_action(&app, A_CYCLE);
+    CHECK(app.cycle && app.right_loc > app.left_loc && app.right_loc < gap_positions[0]);
+    for (int i = 0; i < 3; i++) {
+        app.player.playhead = gap_positions[i];
+        app_key(&app, SDLK_SPACE, 0);
+        app_update(&app);
+        CHECK(app.player.playing && !app.player.looping && player_position(&app.player, &app.song) >= gap_positions[i]);
+        app_key(&app, SDLK_SPACE, 0);
+        CHECK(app.player.playhead >= gap_positions[i]);
+    }
+    app.left_loc = gap_positions[0];                                        /* a loop later in the song, started from before it */
+    app.right_loc = gap_positions[1];
+    app.player.playhead = 480;
+    app_key(&app, SDLK_SPACE, 0);
+    app_update(&app);
+    CHECK(app.player.playing && app.player.looping && player_position(&app.player, &app.song) >= 480 && player_position(&app.player, &app.song) < app.left_loc);
+    app_key(&app, SDLK_SPACE, 0);
+    app.player.playhead = (gap_positions[0] + gap_positions[1]) / 2;       /* and from inside it, as it always was */
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.player.playing && app.player.looping && app.player.start_tick == (gap_positions[0] + gap_positions[1]) / 2);
+    app_key(&app, SDLK_SPACE, 0);
     fb_free(&fb);
     app_close(&app);
 }
@@ -10420,6 +10473,7 @@ int main(int argc, char **argv) {
     if (WANT("keys")) test_shortcuts();
     if (WANT("duck")) test_track_duck();
     if (WANT("folders")) test_folders_ui();
+    if (WANT("gap")) test_play_from_gap();
     if (WANT("tempolane")) { test_tempo_lane(); test_tempo_ramp(); test_tempo_lane_editing(); test_signature_lane(); }
     if (WANT("playhead")) test_playhead_and_list();
     if (WANT("drumsel")) test_drum_selection();

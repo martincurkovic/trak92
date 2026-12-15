@@ -234,8 +234,10 @@ not saved in the file). Click the ruler to move the song position; drag along it
 locators to the beats you cover, or drag one flag on its own to move just that locator (to a beat, never past the
 other). The Left and Right fields show them, and flags and a bar mark
 them on the ruler. Cycle (the button, C, or Transport > Cycle) loops between them: the
-dispatcher repeats the pass by itself, so the loop does not stutter and cannot drift. Starting
-outside the loop jumps to its left end; starting inside it plays on and then wraps. A note held
+dispatcher repeats the pass by itself, so the loop does not stutter and cannot drift. Play starts where the
+song position is, with Cycle on or off: before the loop it plays up to it and then goes round; inside it, it plays on and wraps; past it, it plays on
+from there, without going into the loop. (Recording round a loop is the exception: a take starts at the loop's left end.) A loop round a silent stretch plays
+too; only a song with nothing in it at all is refused. A note held
 across the loop end is released at it. The Transport menu also has Go to Left / Right Locator, **Play from Last Start** (back to where playing last began, and on from there; handy after you have moved the song position) and **Play from Selection** (from the start of the selected part, the earliest if several, or the part in the front editor). Space and Return still play from where the song is.
 
 **Zoom and window size.** View > **Zoom In / Zoom Out** (Cmd+ + / Cmd+ -) changes how much time Arrange shows (five steps out, down to 32 times the

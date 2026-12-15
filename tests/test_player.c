@@ -424,7 +424,52 @@ static void test_duck_restore(void) {
     player_free(&p);
 }
 
+/* Where a play begins, with Cycle on: where the playhead is. Before the loop it plays up to it and goes round; past it, it plays on; and a loop round
+ * a silent stretch of a song still plays (only a song with nothing in it is refused). */
+static void test_start_and_loop(void) {
+    Song s;
+    song_init(&s, 480);
+    Track *t = song_add_track(&s, "t", 0);
+    part_add_note(track_add_part(t, 0, 480, "a"), (Note){0, 240, 60, 100, 0});
+    part_add_note(track_add_part(t, 96000, 480, "b"), (Note){0, 240, 72, 100, 0});
+    Player p;
+    player_init(&p, log_sink, NULL);
+    p.cycle = 1;
+    p.loop_start = 1920;
+    p.loop_end = 3840;
+
+    p.playhead = 960;                                                       /* before the loop */
+    CHECK(player_play(&p, &s, 0) && p.looping && p.start_tick == 960 && near(p.first_seconds, (3840 - 960) * 60.0 / (120 * 480)));
+    player_stop(&p, &s, 0);
+    p.playhead = 5000;                                                      /* past it: plays on, not round it */
+    CHECK(player_play(&p, &s, 0) && !p.looping && p.start_tick == 5000);
+    sleep_ms(100);
+    CHECK(p.playing && player_position(&p, &s) >= 5000);
+    player_stop(&p, &s, 0);
+    p.playhead = 2000;                                                      /* inside it, where nothing is: the loop plays (silently) */
+    CHECK(player_play(&p, &s, 0) && p.looping && p.start_tick == 2000);
+    sleep_ms(100);
+    CHECK(p.playing);
+    player_stop(&p, &s, 0);
+    p.cycle = 0;                                                            /* and with no loop, from the middle of the gap */
+    p.playhead = 50000;
+    CHECK(player_play(&p, &s, 0) && p.playing && p.start_tick == 50000);
+    player_stop(&p, &s, 0);
+
+    Song empty;
+    song_init(&empty, 480);
+    song_add_track(&empty, "t", 0);
+    p.playhead = 0;
+    CHECK(!player_play(&p, &empty, 0) && !p.playing);                       /* nothing in it at all: refused */
+    CHECK(player_play(&p, &empty, 1));                                      /* unless recording into it */
+    player_stop(&p, &empty, 1);
+    song_free(&empty);
+    song_free(&s);
+    player_free(&p);
+}
+
 int main(void) {
+    test_start_and_loop();
     test_duck_restore();
     test_rate();
     test_resync();
@@ -539,7 +584,7 @@ int main(void) {
     c.cycle = 1;
     c.loop_start = 480;
     c.loop_end = 960;                                   /* a 0.5 s loop */
-    c.playhead = 0;                                     /* outside the loop: starts at the left locator */
+    c.playhead = 480;
     g_n = 0;
     CHECK(player_play(&c, &cy, 0) && c.looping && c.start_tick == 480);
     CHECK(near(c.loop_seconds, 0.5) && near(c.first_seconds, 0.5));

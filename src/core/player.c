@@ -114,12 +114,20 @@ double player_position(const Player *p, const Song *song) {
     return player_tick_at(p, song, clock_now());
 }
 
+/* Does any part hold anything to play, wherever it is? */
+static int song_has_events(const Song *song) {
+    for (int t = 0; t < song->ntracks; t++)
+        for (int j = 0; j < song->tracks[t].nparts; j++)
+            if (song->tracks[t].parts[j].nnotes > 0 || song->tracks[t].parts[j].nevents > 0) return 1;
+    return 0;
+}
+
 int player_play(Player *p, const Song *song, int allow_empty) {
     if (p->playing) return 1;
     dispatcher_join(&p->disp);                 /* a finished thread still holds its schedule */
     p->start_tick = p->resume ? p->resume_tick : (int)p->playhead;
     p->looping = p->cycle && p->loop_end > p->loop_start;
-    if (p->looping && (p->start_tick < p->loop_start || p->start_tick >= p->loop_end)) p->start_tick = p->loop_start;
+    if (p->looping && p->start_tick >= p->loop_end) p->looping = 0;    /* started past the loop: it plays on from there, not back into it. (Started before it, the song plays up to it and then goes round.) */
     int horizon = song_length_ticks(song);
     int minimum = p->start_tick + song->ppqn * 4 * 64;       /* a long take keeps its click */
     if (minimum > horizon) horizon = minimum;
@@ -135,7 +143,7 @@ int player_play(Player *p, const Song *song, int allow_empty) {
         schedule_sort(&loop);
         content += loop.n;
     }
-    if (content == 0 && !allow_empty) goto fail;
+    if (content == 0 && !allow_empty && !song_has_events(song)) goto fail;        /* an empty song does not play; a silent stretch of a song does (a gap, or a loop round one) */
     if (p->clock) {                                          /* after the check: the clock alone does not make an empty song playable */
         if (!schedule_add_clock(&first, song, p->start_tick, p->looping ? p->loop_end : horizon, !p->resume || p->resume_clock_start)) goto fail;   /* carrying on: no new Start, unless the clock has only now been switched on */
         if (p->looping) {                                    /* back round the loop: the position and Continue again */
