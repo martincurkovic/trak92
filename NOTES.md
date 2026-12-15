@@ -489,4 +489,9 @@ appended to the track's TINF (after the output name; 0 is "the Quantize menu's",
   handed over in a seqlock, a cursor, and `audio_engine_render(out, frames, buffer_time)`, which puts silence before the start instant (or, if it is already late, moves the cursor on by what has passed),
   wraps the cursor at the loop end, and mixes. The plan is swapped by an atomic pointer and the old one freed only when no callback is running, so the callback never looks at the Song and never
   allocates or locks. Times are `clock_now()` seconds, the same clock the MIDI dispatcher uses, so one wall-clock start instant can drive both.
+- **The audio device (phase 3b, `core/audiodev_macos.c`).** One HAL output AudioUnit, stereo float32, at the device's own nominal rate (the engine is created at that rate, owned by the device). The
+  render callback hands the engine its buffer and the time it will be *heard* as a `clock_now()` value: the unit's mach host time (which does not count sleep) is moved onto CLOCK_MONOTONIC by
+  differencing the two clocks each callback, then pushed on by the device latency and safety offset, so `audio_engine_play(at_time)` means "audible at". The buffer size is asked of the device
+  (a power of two, 32-4096) and read back. A device named in Preferences that is not there falls back to the default and `audiodev_as_asked` says so. `test_audiodev` opens the real default output,
+  plays nothing, and checks that the cursor runs at the device rate against the program's clock and that a start 200 ms ahead lands there; it skips itself on a machine with no output.
 

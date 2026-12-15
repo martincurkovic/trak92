@@ -54,7 +54,7 @@ TESTS := $(BUILD)/test_geometry $(BUILD)/test_gfx $(BUILD)/test_model $(BUILD)/t
          $(BUILD)/test_prefs $(BUILD)/test_cursorart \
          $(BUILD)/test_scheduler $(BUILD)/test_history $(BUILD)/test_player $(BUILD)/test_midiout \
          $(BUILD)/test_app $(BUILD)/test_recording $(BUILD)/test_overdub $(BUILD)/test_inbox \
-         $(BUILD)/test_midiin $(BUILD)/test_editing $(BUILD)/test_wm $(BUILD)/test_dialogs $(BUILD)/test_quantize $(BUILD)/test_lanes $(BUILD)/test_clocksync $(BUILD)/test_arrangement $(BUILD)/test_duck $(BUILD)/test_swing $(BUILD)/test_wav $(BUILD)/test_mixer $(BUILD)/test_audiofiles $(BUILD)/test_audioengine $(BUILD)/test_tips $(BUILD)/test_beepvoice $(BUILD)/test_beep
+         $(BUILD)/test_midiin $(BUILD)/test_editing $(BUILD)/test_wm $(BUILD)/test_dialogs $(BUILD)/test_quantize $(BUILD)/test_lanes $(BUILD)/test_clocksync $(BUILD)/test_arrangement $(BUILD)/test_duck $(BUILD)/test_swing $(BUILD)/test_wav $(BUILD)/test_mixer $(BUILD)/test_audiofiles $(BUILD)/test_audioengine $(BUILD)/test_audiodev $(BUILD)/test_tips $(BUILD)/test_beepvoice $(BUILD)/test_beep
 $(BUILD)/test_model $(BUILD)/test_playparams $(BUILD)/test_bars $(BUILD)/test_drummap $(BUILD)/test_smf $(BUILD)/test_mtk $(BUILD)/test_scheduler $(BUILD)/test_history $(BUILD)/test_player $(BUILD)/test_recording $(BUILD)/test_overdub $(BUILD)/test_inbox $(BUILD)/test_editing $(BUILD)/test_quantize $(BUILD)/test_lanes $(BUILD)/test_clocksync $(BUILD)/test_arrangement $(BUILD)/test_duck $(BUILD)/test_swing $(BUILD)/test_wav $(BUILD)/test_mixer $(BUILD)/test_audiofiles $(BUILD)/test_audioengine: $(BUILD)/test_%: tests/test_%.c $(CORE_SRC) $(wildcard src/core/*.h tests/check.h) | $(BUILD)
 	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc -o $@ $< $(CORE_SRC)
 $(BUILD)/test_prefs: tests/test_prefs.c src/prefs.c $(wildcard src/prefs.h tests/check.h) | $(BUILD)
@@ -81,6 +81,10 @@ APP_LIB := src/app.c src/demo.c src/arrange.c src/menu.c src/gfx.c src/font.c sr
           src/core/midiout_macos.c src/core/midiin_macos.c
 $(BUILD)/test_app: tests/test_app.c tests/coremidi_probe.c $(APP_LIB) $(wildcard src/*.h src/core/*.h tests/check.h) | $(BUILD)
 	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc $(SDL_CFLAGS) -o $@ tests/test_app.c tests/coremidi_probe.c $(APP_LIB) -framework CoreMIDI -framework CoreFoundation
+
+# The real audio device (silent): CoreAudio, macOS only. Sanitizers are fine here (no SDL).
+$(BUILD)/test_audiodev: tests/test_audiodev.c src/core/audiodev_macos.c $(CORE_SRC) $(wildcard src/core/*.h tests/check.h) | $(BUILD)
+	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc -o $@ tests/test_audiodev.c src/core/audiodev_macos.c $(CORE_SRC) -framework AudioToolbox -framework CoreAudio -framework CoreFoundation
 
 # CoreMIDI loopbacks: the real output and input paths, macOS only.
 $(BUILD)/test_midiin: tests/test_midiin.c tests/coremidi_probe.c $(CORE_SRC) src/core/midiout_macos.c src/core/midiin_macos.c $(wildcard src/core/*.h tests/check.h) | $(BUILD)
