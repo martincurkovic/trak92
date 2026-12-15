@@ -614,11 +614,12 @@ static void step_message(App *app, const InMsg *m) {
 /* The song was edited while it plays: have the transport carry on with the edited one. Done at most every LIVE_GAP seconds, so that dragging
  * a note is heard as it goes without a new schedule on every pixel; the last change of a drag is always carried over, a moment after. */
 #define LIVE_GAP 0.1
+static void bend_follow(App *app);
 static void configure_player(App *app);
 static void live_sync(App *app) {
     if (!app->live_dirty) return;
-    if (!app->player.playing || app->recording) { app->live_dirty = 0; return; }
-    if (player_counting_in(&app->player)) return;
+    if (!app->player.playing) { app->live_dirty = 0; return; }
+    if (app->player.pre_roll > 0 && player_counting_in(&app->player)) return;     /* a count-in: wait (not the moment after a start) */
     double now = clock_now();
     if (now - app->live_last < LIVE_GAP) return;
     app->live_dirty = 0;
@@ -679,6 +680,7 @@ void app_update(App *app) {
     /* While recording, keep going past the end of the song: that is how an empty
      * song gets its first part. */
     player_update(&app->player, &app->song, app->recording);
+    bend_follow(app);
     live_sync(app);
     /* A take that ends by itself (Punch Out) ends when the song reaches its end; the song carries on. */
     if (app->recording && app->record_end > 0 && app->player.playing && !player_counting_in(&app->player) &&
@@ -893,7 +895,6 @@ void app_draw(App *app, Fb *fb) {
         .left = app->left_loc, .right = app->right_loc, .snap_ticks = app_snap_for_zoom(app, app->arrange.px_per_tick),
         .cue = app->cue, .ncue = CUE_POINTS, .markers = app->markers, .nmarkers = app->nmarkers, .tips = &app->tips,
         .tempo_edit = app->editing_tempo ? app->tempo_buf : NULL,
-        .rate = app->bend ? app->player.rate : 0,
         .capture = app->capture, .ncapture = app->ncapture,
         .active = app->wm.n == 0,
     };
@@ -1217,11 +1218,24 @@ static int typing_key(App *app, int key, int mods) {
     return key >= SDLK_a && key <= SDLK_z;                              /* the other letters are not shortcuts while typing */
 }
 
+static int bend_percent(const App *app) {                                      /* BEND_START, and one more for every BEND_STEP seconds held, to BEND_MAX */
+    int pct = BEND_START + (int)((clock_now() - app->bend_since) / BEND_STEP);
+    return pct > BEND_MAX ? BEND_MAX : pct;
+}
+
 void app_bend(App *app, int dir) {
     dir = dir < 0 ? -1 : dir > 0 ? 1 : 0;
     if (dir == app->bend) return;
     app->bend = dir;
-    player_set_rate(&app->player, &app->song, 1.0 + dir * BEND_PERCENT / 100.0);
+    app->bend_since = clock_now();
+    player_set_rate(&app->player, &app->song, 1.0 + dir * (dir ? BEND_START : 0) / 100.0);
+}
+
+/* While a bend is held it grows, a step at a time: a fine nudge to begin with, more the longer it is kept. */
+static void bend_follow(App *app) {
+    if (!app->bend) return;
+    double rate = 1.0 + app->bend * bend_percent(app) / 100.0;
+    if (fabs(rate - app->player.rate) > 1e-9) player_set_rate(&app->player, &app->song, rate);
 }
 
 void app_key_up(App *app, int key) {
@@ -1318,6 +1332,15 @@ static void restart_if_playing(App *app) {
     if (app->player.playing) seek(app, player_position(&app->player, &app->song));
 }
 
+/* A setting the running play was built with has changed (the click, the loop, the clock...): have the transport carry on with it from where it
+ * is, without stopping, at the next frame. Returns 0 if nothing is playing. */
+static int carry_on(App *app) {
+    if (!app->player.playing) return 0;
+    app->live_dirty = 1;
+    app->live_last = 0;
+    return 1;
+}
+
 /* The locators stay in order and at least a beat apart. They are the loop, not song data, so
  * they are not undoable and not saved. */
 static void set_locators(App *app, int left, int right) {
@@ -1339,7 +1362,7 @@ static void cue_key(App *app, int n, int store) {
 static void toggle_cycle(App *app) {
     if (app->recording) return;                          /* a take in progress keeps its shape */
     app->cycle = !app->cycle;
-    restart_if_playing(app);
+    carry_on(app);
 }
 
 /* -- the numeric keypad, from the book's transport table --------------------- */
@@ -1682,8 +1705,7 @@ static void mute_parts(App *app) {
     PartRef refs[ARR_MAX_SEL + 1];
     int n = selected_parts(app, refs, ARR_MAX_SEL + 1);
     if (n == 0 || !begin_edit(app)) return;
-    if (arr_mute_parts(&app->song, refs, n, -1) > 0) restart_if_playing(app);
-    else app_drop_undo(app);
+    if (arr_mute_parts(&app->song, refs, n, -1) <= 0) app_drop_undo(app);       /* (the undo step marks the song changed: the play carries on with it) */
 }
 
 static void unloop_parts(App *app) {
@@ -1851,6 +1873,7 @@ static void apply_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEX
         app->click.accent_velocity = accent_vel < 1 ? 1 : accent_vel > 127 ? 127 : accent_vel;
         app->click.note = note < 0 ? 0 : note > 127 ? 127 : note;
         app->click.velocity = vel < 1 ? 1 : vel > 127 ? 127 : vel;
+        carry_on(app);                                                    /* the click that is playing takes the new notes */
         break;
     }
     case PK_QUANTIZE: {
@@ -2022,12 +2045,8 @@ typedef int (*MapEdit)(Song *song, const void *arg);
 
 static int edit_map(App *app, MapEdit fn, const void *arg) {
     if (app->recording) return 0;
-    int was_playing = app->player.playing;
-    double at = was_playing ? player_position(&app->player, &app->song) : 0;
-    if (was_playing) stop(app, 0);
-    int ok = app_push_undo(app);
+    int ok = app_push_undo(app);                    /* a song that plays carries on with the change (where a track plays and how late it sounds included) */
     if (ok && !fn(&app->song, arg)) { app_drop_undo(app); ok = 0; }
-    if (was_playing) { app->player.playhead = at; play(app); }
     return ok;
 }
 
@@ -2386,7 +2405,7 @@ static void button(App *app, int which) {
     case BTN_PLAY: if (app->player.playing) stop(app, 0); else play_pressed(app); break;
     case BTN_RECORD: record_button(app); break;
     case BTN_PUNCH_IN: case BTN_PUNCH_OUT: toggle_punch(app, which); break;
-    case BTN_CLICK: app->metronome = !app->metronome; app->player.metronome = app->metronome; break;
+    case BTN_CLICK: app->metronome = !app->metronome; app->player.metronome = app->metronome; carry_on(app); break;
     case BTN_CYCLE: toggle_cycle(app); break;
     default: break;
     }
@@ -2909,15 +2928,15 @@ void app_action(App *app, int action) {
     case A_ARM: app->armed = !app->armed; break;
     case A_PUNCH_IN: toggle_punch(app, BTN_PUNCH_IN); break;
     case A_PUNCH_OUT: toggle_punch(app, BTN_PUNCH_OUT); break;
-    case A_METRO: app->metronome = !app->metronome; app->player.metronome = app->metronome; break;
+    case A_METRO: app->metronome = !app->metronome; app->player.metronome = app->metronome; carry_on(app); break;
     case A_CYCLE: toggle_cycle(app); break;
-    case A_SET_LEFT: set_locators(app, song_position(app), app->right_loc); restart_if_playing(app); break;
+    case A_SET_LEFT: set_locators(app, song_position(app), app->right_loc); carry_on(app); break;
     case A_SET_RIGHT: {
         int at = song_position(app);
         BarPos bp;
         song_bar_at(&app->song, at, &bp);
         set_locators(app, app->left_loc < at ? app->left_loc : at - bp.bar_ticks, at);
-        restart_if_playing(app);
+        carry_on(app);
         break;
     }
     case A_GOTO_LEFT: if (!app->recording) seek(app, app->left_loc); break;
@@ -2946,7 +2965,13 @@ void app_action(App *app, int action) {
         ask_text(app, PK_LANE_CC, "Controller Lane", "Controller number (0-127):", now, 3, 1);
         break;
     }
-    case A_CLOCK_OUT: app->prefs.clock_out = !app->prefs.clock_out; app_save_prefs(app); break;
+    case A_CLOCK_OUT:
+        app->prefs.clock_out = !app->prefs.clock_out;
+        app_save_prefs(app);
+        if (app->player.playing && app->player.clock && !app->prefs.clock_out) app->player.sink(app->player.sink_ud, (const uint8_t[]){0xFC}, 1);   /* off: tell what follows to stop */
+        if (app->prefs.clock_out) app->player.resume_clock_start = 1;     /* on, while playing: it is told where we are and to continue */
+        carry_on(app);
+        break;
     case A_MARKER_ADD: if (!app->recording && app->nmarkers < MARKER_MAX) marker_prompt(app, -1); break;
     case A_MARKER_RENAME: { int i = marker_at(app); if (i >= 0) marker_prompt(app, i); break; }
     case A_MARKER_DELETE: {
@@ -3137,7 +3162,7 @@ void app_mouse_up(App *app, int x, int y) {
     app->mouse_down = 0;
     int dragged_loop = app->arrange.ruler_dragged;
     ArrangeEvent e = arrange_mouse_up(&app->arrange, app->mods);
-    if (dragged_loop && app->cycle) restart_if_playing(app);      /* the new loop, once, not on every pixel */
+    if (dragged_loop && app->cycle) carry_on(app);                /* the new loop, once, not on every pixel */
     if (e.kind == AR_BEND) app_bend(app, e.index);
     if (e.kind == AR_MOVE_PARTS) move_selected_parts(app, e.tick, e.tick2, e.index);
     if (e.kind == AR_TRIM_PARTS) trim_selected_parts(app, e.tick);

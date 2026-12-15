@@ -264,6 +264,30 @@ static void test_resync(void) {
     CHECK(!player_resync(&p, &song));
     song_free(&song);
 
+    /* MIDI clock switched on while playing: the receiver is told where we are and to continue, then the pulses follow; switched off, they stop */
+    song = three_notes();
+    g_n = 0;
+    CHECK(player_play(&p, &song, 0));
+    sleep_ms(150);
+    p.clock = 1;
+    p.resume_clock_start = 1;
+    CHECK(player_resync(&p, &song));
+    sleep_ms(200);
+    int spp = -1, cont = -1, pulses = 0;
+    for (int i = 0; i < g_n; i++) {
+        if (g_lens[i] == 3 && g_log[i][0] == 0xF2 && spp < 0) spp = i;
+        if (g_lens[i] == 1 && g_log[i][0] == 0xFB && cont < 0) cont = i;
+        pulses += g_lens[i] == 1 && g_log[i][0] == 0xF8;
+    }
+    CHECK(spp >= 0 && cont > spp && pulses >= 5 && p.resume_clock_start == 0);
+    p.clock = 0;
+    CHECK(player_resync(&p, &song));
+    int mark = g_n;
+    sleep_ms(250);
+    for (int i = mark; i < g_n; i++) CHECK(!(g_lens[i] == 1 && g_log[i][0] == 0xF8));
+    player_stop(&p, &song, 1);
+    song_free(&song);
+
     /* looping: a resync inside the loop keeps looping, with the edit heard on the next pass */
     song = three_notes();
     p.cycle = 1; p.loop_start = 0; p.loop_end = 960;

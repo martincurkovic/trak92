@@ -129,17 +129,21 @@ notes play on the selected track's output and go into a recording as if they cam
 work, the other letters do nothing (so Q does not quantize), and Esc or the menu item ends it, letting go of what is held. The
 info strip shows `Keys C4 v100` while it is on.
 
-**Tempo bend.** Two small arrow buttons either side of the word Tempo (and the **,** and **.** keys) slow the playback down or speed it up by
-4% for as long as you hold them, to bring the beat in line with another player or a drummer; let go and it returns to the song's tempo. While
-bent, the Tempo field shows the tempo it comes to. The song's tempo map is never changed. The click, the position, MIDI clock out and what you
-record all follow the bent speed, and it carries on from the same place without a gap.
+**Tempo bend.** Two small arrow buttons to the right of the Tempo reading (and the **,** and **.** keys) slow the playback down or speed it up
+for as long as you hold them, to bring the beat in line with another player or a drummer; let go and it returns to the song's tempo. The bend
+starts as a fine nudge (1%) and grows by one percent every quarter second you keep holding, up to 8%, so a small drift can be nudged and a big
+one chased. The Tempo reading is the song's and does not move, and the song's tempo map is never changed. The click, the position, MIDI clock out
+and what you record all follow the bent speed, and it carries on from the same place without a gap.
 
 **Live edits.** The song need not be stopped to change it. An edit made while it plays (a note dragged or drawn in Key Edit, a part moved, a
 controller drawn, a Quantize, Undo and Redo ...) is carried into the play within a tenth of a second: what has been sent stays sent, the
 notes that were sounding go on and end where the edited song says (a note you deleted or cut short is ended at once), and everything after
 this moment is the new song, at the right time. The position does not jump and the play does not stop, so you can drag a note while the loop
 goes round and hear it move. Dragging is carried over about ten times a second, and the last change of a drag always arrives. Edits made
-before the moment you are at, or the part of a note already gone by, are of course not played late. It does not apply while recording.
+before the moment you are at, or the part of a note already gone by, are of course not played late. The same goes for the settings of the play
+itself: switching the Click (metronome) on or off, changing its notes in the Metronome dialog, Cycle and the locators, MIDI Clock Out, part mute,
+and where a track plays or how late it sounds (a track moved to another output lets go of its notes on the old one). Song edits do not apply
+while recording; the click and the loop do.
 
 **Step Input** (MIDI > Step Input) enters notes without playing in time: with the song stopped, each note you play on a MIDI keyboard (or the
 Musical Typing keys) is written at the song position, one Quantize value long, with the velocity you played; a chord, keys held together, goes
@@ -570,7 +574,7 @@ the dialog or `./build/miditrak song.mtk` (or a .mid).
 
 Known limits:
 - Edits made while the song plays (notes, parts, tracks, controllers, Quantize, undo and redo) are carried into the running play a moment
-  later, without stopping it (see Live edits). Changes to where a track plays or how late it sounds restart the play instead.
+  later, without stopping it (see Live edits). 
 - A part's controllers that are not shown stay as they were;
   each new Key Edit window opens at the default zoom and on the Velocity lane.
 - There is no merge (Cubase's Ctrl+Alt drag) or toolbox yet in Arrange.

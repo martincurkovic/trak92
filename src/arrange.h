@@ -49,7 +49,6 @@ typedef struct {
     int ncue;
     int snap_ticks;         /* what dragging a part snaps to */
     const char *tempo_edit; /* text being typed into the tempo field, or NULL */
-    double rate;            /* playback speed against the song's tempo (0 or 1: as written); the Tempo field shows the tempo it makes */
     const Event *capture;   /* what has been recorded so far, absolute ticks (note-ons are shown) */
     int ncapture;
     int active;             /* the front window: drawn with the ruled title bar */

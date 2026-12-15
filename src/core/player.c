@@ -73,6 +73,10 @@ void player_panic(Player *p) {
     }
 }
 
+/* Really counting in: a count-in before the song, not only the moment after a start before the song position (which runs `latency` behind the
+ * first message) has got going. */
+static int in_count_in(const Player *p) { return p->pre_roll > 0 && player_counting_in(p); }
+
 static double rate_of(const Player *p) { return p->rate >= 0.5 && p->rate <= 2.0 ? p->rate : 1.0; }
 
 double player_tick_at(const Player *p, const Song *song, double when) {
@@ -84,7 +88,7 @@ double player_tick_at(const Player *p, const Song *song, double when) {
 
 void player_set_rate(Player *p, const Song *song, double rate) {
     p->rate = rate < 0.5 ? 0.5 : rate > 2.0 ? 2.0 : rate;
-    if (p->playing && !player_counting_in(p)) player_resync(p, song);
+    if (p->playing && !in_count_in(p)) player_resync(p, song);
 }
 
 int player_counting_in(const Player *p) { return p->playing && clock_now() < p->origin + p->pre_roll; }
@@ -118,7 +122,7 @@ int player_play(Player *p, const Song *song, int allow_empty) {
     }
     if (content == 0 && !allow_empty) goto fail;
     if (p->clock) {                                          /* after the check: the clock alone does not make an empty song playable */
-        if (!schedule_add_clock(&first, song, p->start_tick, p->looping ? p->loop_end : horizon, !p->resume)) goto fail;   /* carrying on: no new Start */
+        if (!schedule_add_clock(&first, song, p->start_tick, p->looping ? p->loop_end : horizon, !p->resume || p->resume_clock_start)) goto fail;   /* carrying on: no new Start, unless the clock has only now been switched on */
         if (p->looping) {                                    /* back round the loop: the position and Continue again */
             if (!schedule_add_clock(&loop, song, p->loop_start, p->loop_end, 1)) goto fail;
             schedule_sort(&loop);
@@ -202,7 +206,7 @@ int player_update(Player *p, const Song *song, int keep_going) {
 }
 
 int player_resync(Player *p, const Song *song) {
-    if (!p->playing || player_counting_in(p)) return 0;
+    if (!p->playing || in_count_in(p)) return 0;
     double now = clock_now();
     dispatcher_suspend(&p->disp);
     int last_tick, next_tick;
@@ -243,6 +247,12 @@ int player_resync(Player *p, const Song *song) {
      * the rest are ended now. If the tracks changed, nothing about them can be trusted: everything is ended. */
     int nt = song->ntracks;
     if (nt > 0 && p->disp.nmute == nt) {
+        for (int t = 0; t < nt; t++) {                       /* a track that now plays somewhere else (or later) lets go of its notes on the old port */
+            SinkRoute was = t < p->disp.nroute ? p->disp.route[t] : (SinkRoute){0}, now_route = t < p->nroutes ? p->routes[t] : (SinkRoute){0};
+            if (was.sink == now_route.sink && was.ud == now_route.ud) continue;
+            for (int ch = 0; ch < 16; ch++)
+                for (int pitch = 0; pitch < 128; pitch++) dispatcher_end_held(&p->disp, t, ch, pitch);
+        }
         uint8_t *sounding = malloc((size_t)nt * 2048);
         int known = sounding && schedule_sounding(song, from, sounding);
         for (int t = 0; t < nt; t++)
@@ -265,6 +275,7 @@ int player_resync(Player *p, const Song *song) {
     int ok = player_play(p, song, 1);
     p->precount_bars = precount;
     p->resume = 0;
+    p->resume_clock_start = 0;
     if (!ok) { player_panic(p); p->playing = 0; return 0; }
     return 1;
 }

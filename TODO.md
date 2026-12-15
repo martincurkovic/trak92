@@ -72,7 +72,7 @@ reference only: describe what Cubase does, write our own code.
 - [x] **Solo**, and mute and solo that take effect **live** while playing ["Mute and Solo"]. Still to do:
   **recording mutes** (a track muted for the take being recorded) and saved mute configurations. **S**
 - [x] **Edits take effect live** while playing: the schedule is rebuilt from the first thing not yet sent and swapped in, around the notes
-  that are sounding (see NOTES). Still restarts: output and delay changes, and cycle / locator changes.
+  that are sounding (see NOTES). The click, cycle and locators, MIDI clock, part mute and output / delay changes carry on the same way.
 - [x] **Chase events** ["Chase Events"]: starting mid-song, the last program change, bank select, controllers,
   pitch bend and channel pressure are sent first. Still to do: a choice of which kinds to chase, and resetting
   controllers on stop. **S**
@@ -85,7 +85,7 @@ reference only: describe what Cubase does, write our own code.
   The top-row digits stay the nine cue points. `(` / `)` are Shift+9/0 on a Mac keyboard, so rewind and
   fast forward remain on the transport buttons.
 - [x] **MIDI clock out + Song Position Pointer** (MIDI > Clock Out; Start / Continue / Stop too).
-- [x] Tempo bend (hold-to-bend buttons by Tempo, the , and . keys): the playback rate, 4%.
+- [x] Tempo bend (hold-to-bend buttons right of the Tempo reading, the , and . keys): the playback rate, 1% growing to 8% while held.
 - [ ] MIDI clock **in**, to follow another machine [chapter 17, "Synchronization"]. **L**
 - [x] Musical Typing: the letter keys as a piano (MIDI menu). Still to do: key-up length shown while recording.
 - [x] **Tempo changes over time** ["The Master Track"]: the Master Track window lists them (add at the song position,

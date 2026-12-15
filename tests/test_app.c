@@ -1160,6 +1160,7 @@ static __attribute__((noinline)) void test_tempo_editing(void) {
     app_update(&app);
     double at = app.player.playhead;
     CHECK(app_commit_tempo(&app, "60"));
+    for (int i = 0; i < 40 && app.live_dirty; i++) { sleep_ms(20); app_update(&app); }
     CHECK(app.player.playing && app.song.tempos[0].bpm == 60.0 && app.player.start_tick >= (int)at - 2);
     app_key(&app, SDLK_ESCAPE, 0);
 
@@ -2140,6 +2141,7 @@ static __attribute__((noinline)) void test_cycle_playback(void) {
     /* switching cycle off mid-play carries on from here, straight through */
     double at = app.player.playhead;
     app_key(&app, SDLK_c, 0);
+    app_update(&app);                                         /* (carried over at the next frame) */
     CHECK(!app.cycle && app.player.playing && !app.player.looping && app.player.start_tick >= (int)at - 1);
     app_key(&app, SDLK_SPACE, 0);
     CHECK(!app.player.playing);
@@ -2156,6 +2158,7 @@ static __attribute__((noinline)) void test_cycle_playback(void) {
     app_mouse_down(&app, x0, ruler_y(&app));
     app_mouse_move(&app, x1, ruler_y(&app));
     app_mouse_up(&app, x1, ruler_y(&app));
+    app_update(&app);
     CHECK(app.left_loc == 480 && app.right_loc == 1440 && app.player.playing && app.player.looping);
     CHECK(app.player.loop_start == 480 && app.player.loop_end == 1440);   /* the new loop is the one playing */
     app_key(&app, SDLK_SPACE, 0);
@@ -4037,6 +4040,31 @@ static __attribute__((noinline)) void test_live_edit(void) {
     CHECK(live_count(0x91, 98) == 0);                                      /* the undone note never sounded */
     app_key(&app, SDLK_SPACE, 0);
     CHECK(!app.player.playing && !app.live_dirty);
+
+    /* the click is a setting of the play too: switching the metronome on or off is heard at once, without stopping or rewinding */
+    app.metronome = 0;
+    app.player.playhead = 0;
+    g_nlive = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.player.playing);
+    sleep_ms(700);
+    app_update(&app);
+    CHECK(live_count(0x99, 76) + live_count(0x99, 77) == 0);
+    double pos_before = player_position(&app.player, &app.song);
+    app_action(&app, A_METRO);
+    app_update(&app);
+    CHECK(app.metronome && app.player.playing && app.player.metronome && !app.live_dirty);
+    CHECK(player_position(&app.player, &app.song) >= pos_before);              /* it went on from here */
+    for (int i = 0; i < 150 && live_count(0x99, 76) + live_count(0x99, 77) < 1; i++) { sleep_ms(20); app_update(&app); }
+    CHECK(live_count(0x99, 76) + live_count(0x99, 77) >= 1);
+    app_action(&app, A_METRO);
+    app_update(&app);
+    CHECK(!app.metronome && app.player.playing);
+    int clicks = live_count(0x99, 76) + live_count(0x99, 77);
+    sleep_ms(1200);
+    app_update(&app);
+    CHECK(live_count(0x99, 76) + live_count(0x99, 77) == clicks);              /* and off just as fast: no more clicks */
+    app_key(&app, SDLK_SPACE, 0);
 
     /* while recording nothing is carried over: the take is not ours to change yet */
     app.armed = 1;
@@ -8547,7 +8575,8 @@ static __attribute__((noinline)) void test_track_delay(void) {
     app_close(&app);
 }
 
-/* Tempo bend: the buttons by Tempo and the , and . keys speed the playback up or down by 4% while held. */
+/* Tempo bend: the buttons right of the Tempo reading and the , and . keys speed the playback up or down while held, by a percent to begin with
+ * and more the longer, to 8%. The tempo shown is the song's and does not move. */
 static __attribute__((noinline)) void test_tempo_bend(void) {
     App app;
     Fb fb = {0};
@@ -8557,19 +8586,29 @@ static __attribute__((noinline)) void test_tempo_bend(void) {
     CHECK(app.bend == 0 && app.player.rate == 0);
 
     app_key(&app, SDLK_PERIOD, 0);                                          /* the keys, stopped: the setting is made, and let go of */
-    CHECK(app.bend == 1 && fabs(app.player.rate - 1.04) < 1e-9);
+    CHECK(app.bend == 1 && fabs(app.player.rate - 1.01) < 1e-9);                   /* a fine nudge to begin with */
+    app.bend_since -= 0.6;                                                         /* held a while: it grows, a percent for every quarter second */
+    app_update(&app);
+    CHECK(fabs(app.player.rate - 1.03) < 1e-9);
+    app.bend_since -= 30;                                                          /* held a long time: not past the ceiling */
+    app_update(&app);
+    CHECK(fabs(app.player.rate - 1.08) < 1e-9);
     app_key_up(&app, SDLK_COMMA);                                           /* the other key coming up changes nothing */
     CHECK(app.bend == 1);
     app_key_up(&app, SDLK_PERIOD);
     CHECK(app.bend == 0 && app.player.rate == 1.0);
     app_key(&app, SDLK_COMMA, 0);
-    CHECK(app.bend == -1 && fabs(app.player.rate - 0.96) < 1e-9);
+    CHECK(app.bend == -1 && fabs(app.player.rate - 0.99) < 1e-9);
+    app.bend_since -= 30;
+    app_update(&app);
+    CHECK(fabs(app.player.rate - 0.92) < 1e-9);
     app_key_up(&app, SDLK_COMMA);
     CHECK(app.bend == 0 && app.player.rate == 1.0);
 
     /* the buttons: down bends, up lets go; they are drawn pressed meanwhile, and the Tempo field shows the tempo it makes */
     Rect slow = app.arrange.bend_btn[0], fast = app.arrange.bend_btn[1];
     CHECK(slow.w > 0 && fast.w > 0 && slow.x < fast.x);
+    CHECK(fast.x >= app.arrange.tempo_field.x + app.arrange.tempo_field.w && fast.h == app.arrange.tempo_field.h);   /* to the right of the reading, as tall as it */
     app_mouse_down(&app, fast.x + 4, fast.y + 4);
     CHECK(app.bend == 1 && app.arrange.bend_held == 1);
     app_draw(&app, &fb);
@@ -8590,9 +8629,12 @@ static __attribute__((noinline)) void test_tempo_bend(void) {
     app_update(&app);
     double before = player_position(&app.player, &app.song);
     app_key(&app, SDLK_PERIOD, 0);
-    CHECK(app.player.playing && fabs(app.player.play_rate - 1.04) < 1e-9);
+    CHECK(app.player.playing && fabs(app.player.play_rate - 1.01) < 1e-9);
     double after = player_position(&app.player, &app.song);
     CHECK(fabs(after - before) < 60);
+    app.bend_since -= 30;
+    app_update(&app);
+    CHECK(app.player.playing && fabs(app.player.play_rate - 1.08) < 1e-9);       /* the running play follows as it grows */
     app_key_up(&app, SDLK_PERIOD);
     CHECK(app.player.playing && app.player.play_rate == 1.0);
     app_key(&app, SDLK_SPACE, 0);

@@ -44,6 +44,7 @@ typedef struct Player {
     int resume;
     int resume_tick;
     double resume_time;       /* when that tick is due, a clock_now() value */
+    int resume_clock_start;   /* MIDI clock was just switched on while playing: the resync sends the position and Continue too */
 } Player;
 
 void player_init(Player *p, SinkFn sink, void *ud);
