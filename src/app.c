@@ -3246,6 +3246,8 @@ void app_action(App *app, int action) {
             if (action == A_CUT || action == A_COPY) keyedit_copy(app, top, action == A_CUT);
             else if (action == A_PASTE) keyedit_paste(app, top);
             else keyedit_select_all(app, top);
+        } else if (top && top->kind == PANEL_DRUM && action == A_SELECT_ALL) {
+            drumedit_select_all(app, top);
         } else if (action == A_CUT) cut_parts(app);
         else if (action == A_COPY) copy_parts(app);
         else if (action == A_PASTE) paste_parts(app);

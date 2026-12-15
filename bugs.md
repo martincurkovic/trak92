@@ -46,9 +46,10 @@
 - [x] Change track inspector window to be cut off by transport bar instead of stretching to bottom of window.
 - [x] Change track inspector window to have dropdown menu (combobox) options for input, output, channel number
 - [x] Double click midi region on drum track to open drum editor by default instead of normal piano roll
-- [ ] Drag to select multiple notes in drum editor
-- [ ] Accented/greyed out vertical lines in drum editor to distinguish between beats, bars and subdivisions
+- [x] Drag to select multiple notes in drum editor
+- [x] Accented/greyed out vertical lines in drum editor to distinguish between beats, bars and subdivisions
 - [ ] Track/channel list on the left of the arrange window doesnt stretch all the way down to transport bar. i suspect the scroll bar is cutting it off
+- [ ] Make playhead a tad thicker so it can easily be seen when it overlaps a bar line
 - [ ] Decide the license (probably GPL)
 - [ ] macOS app bundle packaging
 - [ ] macOS dmg packaging

@@ -4314,6 +4314,85 @@ static __attribute__((noinline)) void test_track_info(void) {
     app_close(&app);
 }
 
+/* Drum Edit: a rubber band selects hits, a click selects one (Shift adds), Delete removes them, and the lines show bars, beats and steps differently. */
+static __attribute__((noinline)) void test_drum_selection(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    Part *part = &app.song.tracks[3].parts[0];
+    part->nnotes = 0;
+    part_add_note(part, (Note){0, 120, 36, 100, 9});                      /* kick on 1 and 2.2 and 3 */
+    part_add_note(part, (Note){480, 120, 36, 100, 9});
+    part_add_note(part, (Note){120, 120, 38, 100, 9});                    /* snare */
+    part_add_note(part, (Note){600, 120, 38, 100, 9});
+    part_add_note(part, (Note){960, 120, 42, 100, 9});                    /* hat */
+    app_open_drum_edit(&app, 3, 0);
+    Panel *p = wm_find(&app.wm, PANEL_DRUM);
+    DrumEdit *d = p->data;
+    app_draw(&app, &fb);
+    Rect c = chrome_content(p->rect);
+    int rows[128], nrows = drumedit_rows(&app.song, 3, part, rows), kick = -1, snare = -1, hat = -1;
+    for (int r = 0; r < nrows; r++) { if (rows[r] == 36) kick = r; if (rows[r] == 38) snare = r; if (rows[r] == 42) hat = r; }
+    CHECK(kick >= 0 && snare >= 0 && hat >= 0 && kick < d->first_row + 8 && hat < d->first_row + 8);
+    Rect cell0 = drumedit_cell(d, part, c.w, kick, 0), cell5 = drumedit_cell(d, part, c.w, snare, 5);
+
+    /* the lines: a bar is two pixels of black, a beat one, a step within a beat grey */
+    int ymid = c.y + DRUM_HEADER_H + DRUM_ROW_H * 10 + 5;                 /* a row below the hits */
+    Rect s4 = drumedit_cell(d, part, c.w, 0, 4), s1 = drumedit_cell(d, part, c.w, 0, 1), s16 = drumedit_cell(d, part, c.w, 0, 16);
+    CHECK(fb.px[ymid * fb.w + c.x + s16.x] == BLACK && fb.px[ymid * fb.w + c.x + s16.x + 1] == BLACK);   /* step 16 starts bar 2 */
+    CHECK(fb.px[ymid * fb.w + c.x + s4.x] == BLACK && fb.px[ymid * fb.w + c.x + s4.x + 1] != BLACK);      /* step 4 starts a beat */
+    CHECK(fb.px[ymid * fb.w + c.x + s1.x] == FACE);                                                      /* step 1 is within one */
+
+    /* a drag over empty cells makes a band that selects the hits it touches, live; Shift adds a second band to it */
+    int x0 = cell0.x + 1, y0 = cell0.y + 3;
+    app_mouse_down(&app, c.x + x0, c.y + y0);
+    app_mouse_move(&app, c.x + cell5.x + cell5.w - 2, c.y + cell5.y + cell5.h - 2);
+    CHECK(d->band == 2);
+    app_draw(&app, &fb);
+    int selected = 0;
+    for (int i = 0; i < part->nnotes; i++) selected += d->sel && i < d->csel && d->sel[i];
+    CHECK(selected == 4);                                                 /* the kicks at steps 0 and 4, the snares at steps 1 and 5 (the hat is outside) */
+    app_mouse_up(&app, c.x + cell5.x, c.y + cell5.y);
+    CHECK(d->band == 0);
+    app.mods = MOD_SHIFT;
+    Rect hatcell = drumedit_cell(d, part, c.w, hat, 8);
+    app_mouse_down(&app, c.x + hatcell.x + 2, c.y + hatcell.y + 2);       /* a Shift-click on a hit adds it */
+    app_mouse_up(&app, c.x + hatcell.x + 2, c.y + hatcell.y + 2);
+    app.mods = 0;
+    selected = 0;
+    for (int i = 0; i < part->nnotes; i++) selected += d->sel && i < d->csel && d->sel[i];
+    CHECK(selected == 5);
+
+    /* Delete takes them away in one step, and one undo brings them back */
+    int depth = app.history.npast;
+    app_key(&app, SDLK_DELETE, 0);
+    part = &app.song.tracks[3].parts[0];
+    CHECK(part->nnotes == 0 && app.history.npast == depth + 1);
+    app_key(&app, SDLK_z, MOD_CMD);
+    part = &app.song.tracks[3].parts[0];
+    CHECK(part->nnotes == 5);
+    selected = 0;
+    for (int i = 0; i < part->nnotes; i++) selected += d->sel && i < d->csel && d->sel[i];
+    CHECK(selected == 0);                                                 /* (the selection does not outlive the undo) */
+
+    /* Cmd+A selects every hit, Esc lets go of them, and a plain click on a hit selects just that one */
+    app_key(&app, SDLK_a, MOD_CMD);
+    selected = 0;
+    for (int i = 0; i < part->nnotes; i++) selected += d->sel && i < d->csel && d->sel[i];
+    CHECK(selected == 5);
+    app_key(&app, SDLK_ESCAPE, 0);
+    selected = 0;
+    for (int i = 0; i < part->nnotes; i++) selected += d->sel && i < d->csel && d->sel[i];
+    CHECK(selected == 0);
+    app_mouse_down(&app, c.x + cell0.x + 2, c.y + cell0.y + 2);
+    app_mouse_up(&app, c.x + cell0.x + 2, c.y + cell0.y + 2);
+    selected = 0;
+    for (int i = 0; i < part->nnotes; i++) selected += d->sel && i < d->csel && d->sel[i];
+    CHECK(selected == 1);
+    fb_free(&fb);
+    app_close(&app);
+}
+
 /* -- Key Edit: controller lanes ------------------------------------------------------------------- */
 
 static int lane_count(const Part *part, Lane lane) {
@@ -9533,6 +9612,7 @@ int main(int argc, char **argv) {
     if (WANT("about")) test_about();
     if (WANT("typing")) test_musical_typing();
     if (WANT("lanes")) test_controller_lanes();
+    if (WANT("drumsel")) test_drum_selection();
     if (WANT("trackinfo")) test_track_info();
     if (WANT("sync")) test_sync_clock();
     if (WANT("bend")) test_tempo_bend();

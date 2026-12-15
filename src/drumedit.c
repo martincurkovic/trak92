@@ -2,6 +2,7 @@
  * transposed: pitches down the side, time across, and a cell per step. Click a
  * cell to put a hit there, click again to take it away. */
 #include <SDL_keycode.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -77,6 +78,87 @@ static int find_hit(const Part *part, int pitch, int tick) {
     for (int i = 0; i < part->nnotes; i++)
         if (part->notes[i].pitch == pitch && part->notes[i].tick == tick) return i;
     return -1;
+}
+
+/* -- the selection of hits ------------------------------------------------------------------------------------------------ */
+
+#define DRAG_SLOP 4
+
+static int is_sel(const DrumEdit *d, int i) { return i >= 0 && i < d->csel && d->sel[i]; }
+static void clear_sel(DrumEdit *d) { if (d->sel) memset(d->sel, 0, (size_t)d->csel); }
+static void set_sel(DrumEdit *d, int i, int on) {
+    if (on && i >= d->csel) {
+        unsigned char *grown = realloc(d->sel, (size_t)i + 1);
+        if (!grown) return;
+        memset(grown + d->csel, 0, (size_t)i + 1 - (size_t)d->csel);
+        d->sel = grown;
+        d->csel = i + 1;
+    }
+    if (i < d->csel) d->sel[i] = on != 0;
+}
+static int count_sel(const DrumEdit *d, const Part *part) {
+    int n = 0;
+    for (int i = 0; i < part->nnotes; i++) n += is_sel(d, i);
+    return n;
+}
+
+void drumedit_select_all(App *app, Panel *p) {
+    DrumEdit *d = p->data;
+    Part *part = part_of(app, d);
+    if (!part) return;
+    clear_sel(d);
+    for (int i = 0; i < part->nnotes; i++) set_sel(d, i, 1);
+}
+
+static void song_replaced(Panel *p) {                                  /* undo or redo: the note indices mean nothing now */
+    DrumEdit *d = p->data;
+    clear_sel(d);
+    d->band = 0;
+}
+
+static void destroy(Panel *p) {
+    DrumEdit *d = p->data;
+    if (!d) return;
+    free(d->sel);
+    free(d->base);
+}
+
+/* The hits whose cells the band touches (plus what a Shift band began with) are the selection. */
+static void band_select(App *app, Panel *p, DrumEdit *d, Part *part) {
+    Rect content = chrome_content(p->rect);
+    int rows[128], nrows = drumedit_rows(&app->song, d->track, part, rows), visible = visible_rows(content.h);
+    Rect band = rect_make(imin(d->press_x, d->cur_x), imin(d->press_y, d->cur_y), abs(d->cur_x - d->press_x) + 1, abs(d->cur_y - d->press_y) + 1);
+    clear_sel(d);
+    for (int i = 0; i < part->nnotes; i++) {
+        if (i < d->cbase && d->base && d->base[i]) { set_sel(d, i, 1); continue; }
+        int row = -1;
+        for (int r = 0; r < nrows; r++) if (rows[r] == part->notes[i].pitch) { row = r; break; }
+        if (row < 0 || row < d->first_row || row >= d->first_row + visible) continue;
+        Rect cell = drumedit_cell(d, part, content.w, row, part->notes[i].tick / d->step_ticks);
+        Rect hit = rect_clip(cell, band);
+        if (hit.w > 0 && hit.h > 0) set_sel(d, i, 1);
+    }
+}
+
+static void mouse_move(Panel *p, void *vapp, int x, int y) {
+    App *app = vapp;
+    DrumEdit *d = p->data;
+    Part *part = part_of(app, d);
+    if (!part || !d->band) return;
+    d->cur_x = x;
+    d->cur_y = y;
+    if (d->band == 1) {
+        if (abs(x - d->press_x) < DRAG_SLOP && abs(y - d->press_y) < DRAG_SLOP) return;
+        d->band = 2;                                                    /* it was a drag, not a click */
+        free(d->base);
+        d->base = NULL;
+        d->cbase = 0;
+        if ((app->mods & MOD_SHIFT) && d->csel > 0) {                   /* a Shift band keeps what was selected */
+            d->base = malloc((size_t)d->csel);
+            if (d->base) { memcpy(d->base, d->sel, (size_t)d->csel); d->cbase = d->csel; }
+        }
+    }
+    band_select(app, p, d, part);
 }
 
 static int valid(const Panel *p, const void *vapp) { return part_of((App *)vapp, p->data) != NULL; }
@@ -175,8 +257,14 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
         BarPos bp;
         song_bar_at(&app->song, lo + d->step_ticks - 1, &bp);
         int beat_start = bp.bar_start + bp.beat * bp.beat_ticks;
-        if (step == 0 || beat_start >= lo) pen_vline(pen, x, DRUM_HEADER_H, h - DRUM_HEADER_H, BLACK);
-        else pen_vline(pen, x, DRUM_HEADER_H + 2, h - DRUM_HEADER_H - 4, BLACK);
+        if (step == 0 || bp.bar_start >= lo) {                            /* a bar: black, and two pixels wide */
+            pen_vline(pen, x, DRUM_HEADER_H, h - DRUM_HEADER_H, BLACK);
+            if (step > 0) pen_vline(pen, x + 1, DRUM_HEADER_H, h - DRUM_HEADER_H, BLACK);
+        } else if (beat_start >= lo) {                                    /* a beat: black, one pixel */
+            pen_vline(pen, x, DRUM_HEADER_H, h - DRUM_HEADER_H, BLACK);
+        } else {                                                          /* a step inside a beat: grey, so that it is there but does not shout */
+            pen_vline(pen, x, DRUM_HEADER_H, h - DRUM_HEADER_H, FACE);
+        }
     }
 
     for (int i = 0; i < part->nnotes; i++) {
@@ -187,13 +275,23 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
         if (rect_right(cell) < DRUM_LABEL_W || cell.y > h) continue;
         Rect hit = rect_inflate(cell, -3, -3);                          /* the harder the hit, the taller the block */
         int tall = 2 + part->notes[i].velocity * (hit.h - 2) / 127;
-        pen_fillr(pen, rect_make(hit.x, rect_bottom(hit) - tall, hit.w, tall), BLACK);
+        Rect block = rect_make(hit.x, rect_bottom(hit) - tall, hit.w, tall);
+        if (is_sel(d, i)) {                                             /* selected: grey in a black outline, as the notes of Key Edit are */
+            pen_fillr(pen, block, FACE);
+            pen_frame(pen, block, BLACK);
+            pen_frame(pen, rect_inflate(cell, -1, -1), BLACK);
+        } else pen_fillr(pen, block, BLACK);
     }
 
     if (d->sel_row >= d->first_row && d->sel_row < d->first_row + visible && d->sel_step < steps) {
         Rect cell = rect_inflate(drumedit_cell(d, part, w, d->sel_row, d->sel_step), -1, -1);
         pen_frame(pen, cell, BLACK);
         pen_frame(pen, rect_inflate(cell, -1, -1), BLACK);
+    }
+
+    if (d->band == 2) {                                                 /* the rubber band */
+        Rect band = rect_make(imin(d->press_x, d->cur_x), imin(d->press_y, d->cur_y), abs(d->cur_x - d->press_x) + 1, abs(d->cur_y - d->press_y) + 1);
+        pen_frame(pen, band, BLACK);
     }
 
     int current = (int)app->player.playhead / d->step_ticks;
@@ -213,13 +311,19 @@ static void toggle(App *app, DrumEdit *d) {
     int existing = find_hit(part, pitch, tick);
 
     if (!app_push_undo(app)) return;
+    clear_sel(d);                                                           /* (indices move when a hit goes) */
     if (existing >= 0) editing_remove_note(part, existing);
     else if (editing_insert_note(part, tick, pitch, d->step_ticks, app->new_velocity, channel_of(part)) < 0) app_drop_undo(app);
 }
 
 static void mouse_up(Panel *p, void *vapp, int x, int y) {
     (void)x; (void)y;
-    ((DrumEdit *)p->data)->held_row = 0;
+    DrumEdit *dd = p->data;
+    dd->band = 0;
+    free(dd->base);
+    dd->base = NULL;
+    dd->cbase = 0;
+    dd->held_row = 0;
     app_preview_stop(vapp);
 }
 
@@ -262,6 +366,12 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
     if (step >= steps || row >= nrows) return 0;
     d->sel_row = row;
     d->sel_step = step;
+    int under = find_hit(part, rows[row], step * d->step_ticks);            /* a click on a hit selects it (Shift: adds or takes it out) */
+    if (app->mods & MOD_SHIFT) { if (under >= 0) set_sel(d, under, !is_sel(d, under)); }
+    else { clear_sel(d); if (under >= 0) set_sel(d, under, 1); }
+    d->band = 1;                                                            /* and from here a drag is a rubber band */
+    d->press_x = d->cur_x = x;
+    d->press_y = d->cur_y = y;
     /* A click moves the cursor to the cell; a double-click on it adds or removes the hit, as in Key Edit. */
     double now = clock_now();
     if (d->last_cell_row == row + 1 && d->last_cell_step == step && now - d->last_cell_time < 0.4) {
@@ -284,6 +394,15 @@ static int key_down(Panel *p, void *vapp, int key, int mods) {
     int rows[128];
     int nrows = drumedit_rows(&app->song, d->track, part, rows), steps = steps_of(d, part);
 
+    if ((key == SDLK_DELETE || key == SDLK_BACKSPACE) && count_sel(d, part) > 0) {          /* the selected hits go, in one step */
+        if (app_push_undo(app)) {
+            part = part_of(app, d);
+            for (int i = part->nnotes - 1; i >= 0; i--) if (is_sel(d, i)) editing_remove_note(part, i);
+            clear_sel(d);
+        }
+        return 1;
+    }
+    if (key == SDLK_ESCAPE && count_sel(d, part) > 0) { clear_sel(d); return 1; }
     switch (key) {
     case SDLK_UP: d->sel_row = imax(0, d->sel_row - 1); return 1;
     case SDLK_DOWN: d->sel_row = imin(nrows - 1, d->sel_row + 1); return 1;
@@ -306,7 +425,10 @@ Panel *drumedit_new(Rect rect, int track, int part) {
     p->draw = draw;
     p->mouse_down = mouse_down;
     p->mouse_up = mouse_up;
+    p->mouse_move = mouse_move;
     p->key_down = key_down;
     p->valid = valid;
+    p->song_replaced = song_replaced;
+    p->destroy = destroy;
     return p;
 }

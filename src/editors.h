@@ -120,7 +120,14 @@ typedef struct {
     int held_row;                /* the sound name being held to hear it (row + 1; 0: none): drawn grey */
     int last_cell_row, last_cell_step;   /* the same for a cell (row + 1; 0: none), whose double-click toggles the hit */
     double last_cell_time;
+    unsigned char *sel; int csel;   /* the hits selected, a flag per note index of the part (cleared by any edit that could move them) */
+    unsigned char *base; int cbase; /* what was selected when a Shift band began, to keep */
+    int band;                       /* 0 none, 1 pressed on the grid (a click, unless it moves), 2 a rubber band being dragged */
+    int press_x, press_y, cur_x, cur_y;   /* panel-local: where it began and where the pointer is */
 } DrumEdit;
+
+/* Select every hit of the part (Cmd+A). */
+void drumedit_select_all(struct App *app, Panel *p);
 
 /* The sound rows, as the input notes they stand for. On a Drum Track with a drum map: the map's sounds in its
  * order, then any other pitch the part uses. Otherwise the core kit plus whatever the part uses, ascending. */
