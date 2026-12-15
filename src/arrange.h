@@ -60,11 +60,12 @@ typedef struct {
 
 typedef enum {
     AR_NONE, AR_TOGGLE_MUTE, AR_BUTTON, AR_EDIT_TEMPO, AR_EDIT_SIGNATURE, AR_OPEN_PART,
-    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_NEW_PART_AT, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS, AR_TRIM_PARTS, AR_MOVE_TRACK, AR_OPEN_MENU, AR_BEND, AR_PANE, AR_TEMPO_POINT, AR_TEMPO_EDIT, AR_SIG_EDIT, AR_TOGGLE_FOLDER, AR_TEMPO_GLIDE, AR_LANE_SIZE, AR_SIG_ADD, AR_SIG_MOVE, AR_TRACK_TYPE, AR_MARKER_MOVE, AR_TRACK_GAIN, AR_LOOP_SEAM,
+    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_NEW_PART_AT, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS, AR_TRIM_PARTS, AR_MOVE_TRACK, AR_OPEN_MENU, AR_BEND, AR_PANE, AR_TEMPO_POINT, AR_TEMPO_EDIT, AR_SIG_EDIT, AR_TOGGLE_FOLDER, AR_TEMPO_GLIDE, AR_LANE_SIZE, AR_SIG_ADD, AR_SIG_MOVE, AR_TRACK_TYPE, AR_MARKER_MOVE, AR_TRACK_GAIN, AR_LOOP_SEAM, AR_LANE_TOGGLE,
 } ArrangeEventKind;
 /* index: the track, or the button; part: for AR_OPEN_PART, a double-click on a part.
  * AR_TRACK_GAIN: an audio track's volume (part 0, tenths of a dB) or pan (part 1, -100..100) is being set from the pane's fader or knob: track `index`, new value `tick`; `tick2` is 1
  * on the first of a drag, where the app takes its undo step.
+ * AR_LANE_TOGGLE: the arrow of a global lane was clicked (index 0 the Tempo lane, 1 the Signature lane) and the lane has folded away or come back: the app remembers it.
  * AR_LOOP_SEAM: the seam of the selected looped parts (where the pattern ends and the first repeat begins) was dragged by `tick` ticks.
  * AR_MARKER_MOVE: a marker tag is being dragged: the marker at `tick` is now at `tick2` (sent as it moves, not when it is let go).
  * AR_SEEK: a click on the ruler, to song position `tick`. AR_LOCATORS: dragging along the
@@ -97,6 +98,7 @@ enum { PANE_NAME, PANE_INPUT, PANE_OUTPUT, PANE_TYPE, PANE_CHANNEL, PANE_SWING_G
 
 #define TEMPO_LANE_H 58
 #define TEMPO_LANE_MIN_H 28
+#define LANE_STRIP_H 14               /* a global lane folded away: its name and its arrow, and nothing else */
 #define SIG_LANE_H 18                 /* the Signature lane under the tempo lane (shown with it) */
 #define TEMPO_SEL_MAX 128
 
@@ -158,6 +160,8 @@ typedef struct {
     Rect marker_rect[MARKER_MAX];     /* the marker tags as last drawn (content-relative), so a press on one can find it */
     int marker_tick[MARKER_MAX];      /* and where each is */
     int nmarker_rects;
+    int tempo_collapsed, sig_collapsed;   /* the global lanes folded to a strip (their arrows); remembered in the preferences */
+    Rect lane_toggle[2];              /* the arrow cells, as last drawn (content-relative, like pane_field): w == 0 where the lane is not shown */
     int fader_top, fader_bottom;      /* the Track Info pane's fader: the y of its thumb at the top and at the bottom, as the field is */
     int gain_cur;                     /* DRAG_PAN / DRAG_VOLUME: the value last sent */
     int gain_start, gain_pushed;      /* DRAG_PAN / DRAG_VOLUME: the value when it was taken hold of, and whether the first change has been sent */

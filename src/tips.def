@@ -40,6 +40,7 @@ TIP(TIP_PANE_PAN,       "Pan: drag up and down. Mono pans at constant power,\nst
 TIP(TIP_PANE_VOLUME,    "Volume: drag the fader, -inf to +6 dB\nDouble-click to put it back to 0 dB")
 TIP(TIP_PANE_DELAY,     "How late this track's gear sounds, 0-500 ms\nEvery other track is held back to match")
 TIP(TIP_TEMPO_LANE,     "Tempo over time\nClick to add, drag to move, double-click to type, Delete")
+TIP(TIP_LANE_ARROW,     "Fold this global track away, or bring it back")
 TIP(TIP_SIG_LANE,       "Time signature changes\nDouble-click to add one; click a tag, then Delete")
 TIP(TIP_POSITION,       "Song position: bar . beat . tick")
 TIP(TIP_SIGNATURE,      "Time signature where the song is\nClick to add a signature change at this bar")

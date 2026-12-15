@@ -44,6 +44,8 @@ int prefs_load(Prefs *p, const char *path) {
         else if (strcmp(line, "tempo_lane") == 0) p->tempo_lane = atoi(v) != 0;
         else if (strcmp(line, "audio_device") == 0) snprintf(p->audio_device, sizeof p->audio_device, "%s", v);
         else if (strcmp(line, "audio_frames") == 0) { int f = atoi(v); p->audio_frames = f >= 32 && f <= 4096 && (f & (f - 1)) == 0 ? f : 0; }
+        else if (strcmp(line, "tempo_collapsed") == 0) p->tempo_collapsed = atoi(v) != 0;
+        else if (strcmp(line, "sig_collapsed") == 0) p->sig_collapsed = atoi(v) != 0;
         else if (strcmp(line, "tempo_lane_h") == 0) { int h = atoi(v); p->tempo_lane_h = h >= 28 && h <= 2000 ? h : 0; }
         else if (strcmp(line, "frame_rate") == 0) { int f = atoi(v); if (f == 24 || f == 25 || f == 30) p->frame_rate = f; }
         else if (strcmp(line, "midi_out") == 0) snprintf(p->midi_out, sizeof p->midi_out, "%s", v);
@@ -93,6 +95,8 @@ int prefs_save(const Prefs *p, const char *path) {
     fprintf(f, "clock_out %d\n", p->clock_out ? 1 : 0);
     fprintf(f, "pane_collapsed %d\n", p->pane_collapsed ? 1 : 0);
     fprintf(f, "tempo_lane %d\n", p->tempo_lane ? 1 : 0);
+    fprintf(f, "tempo_collapsed %d\n", p->tempo_collapsed ? 1 : 0);
+    fprintf(f, "sig_collapsed %d\n", p->sig_collapsed ? 1 : 0);
     if (p->audio_device[0]) fprintf(f, "audio_device %s\n", p->audio_device);
     if (p->audio_frames >= 32 && p->audio_frames <= 4096 && (p->audio_frames & (p->audio_frames - 1)) == 0) fprintf(f, "audio_frames %d\n", p->audio_frames);
     if (p->tempo_lane_h >= 28 && p->tempo_lane_h <= 2000) fprintf(f, "tempo_lane_h %d\n", p->tempo_lane_h);

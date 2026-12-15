@@ -5322,6 +5322,63 @@ static __attribute__((noinline)) void test_start_trim_keeps_notes(void) {
     app_close(&app);
 }
 
+/* The two global lanes (Tempo, Signature) each have an arrow that folds them to a strip, as the Track Info pane's tab does; a folded lane takes no clicks, and the arrows are remembered. */
+static __attribute__((noinline)) void test_fold_global_lanes(void) {
+    App app;
+    Fb fb = {0};
+    char prefs[400];
+    make_files_dir();
+    in_dir(prefs, sizeof prefs, "fold-prefs.txt");
+    remove(prefs);
+    CHECK(app_init(&app, &(AppOptions){NULL, NULL, NULL, 0, prefs, NULL}));
+    fb_resize(&fb, 1024, 768);
+    app.arrange.pane_collapsed = 1;
+    app.arrange.tempo_lane = 1;
+    app_draw(&app, &fb);
+    CHECK(app.arrange.lane_toggle[0].w > 0 && app.arrange.lane_toggle[1].w > 0 && !app.arrange.tempo_collapsed && !app.arrange.sig_collapsed);
+    int tempo_y = app.arrange.lane_toggle[0].y, sig_y = app.arrange.lane_toggle[1].y;
+    int ntempos = app.song.ntempos, depth = app.history.npast;
+
+    /* fold the Tempo lane: the rows get its room, the Signature lane moves up under it, and the strip is only its name */
+    click_abs(&app, app.arrange.lane_toggle[0]);
+    app_draw(&app, &fb);
+    CHECK(app.arrange.tempo_collapsed && !app.arrange.sig_collapsed && app.prefs.tempo_collapsed == 1 && app.prefs.sig_collapsed == 0);
+    CHECK(app.arrange.lane_toggle[0].y == tempo_y + (TEMPO_LANE_H - LANE_STRIP_H) && app.arrange.lane_toggle[1].y == app.arrange.lane_toggle[0].y + LANE_STRIP_H);
+    int px = app.arrange.content.x + NAME_W + 80, py = app.arrange.lane_toggle[0].y + 6;           /* in the strip, where the graph would be: no new change, no drag, no resize grip */
+    app_mouse_down(&app, px, py);
+    CHECK(app.arrange.drag == DRAG_NONE);
+    app_mouse_up(&app, px, py);
+    CHECK(app.song.ntempos == ntempos && app.history.npast == depth);
+    CHECK(arrange_cursor(&app.arrange, &app.song, px, app.arrange.lane_toggle[0].y) == ARR_CURSOR_ARROW);
+
+    /* fold the Signature lane too, then bring both back; the preferences have each */
+    click_abs(&app, app.arrange.lane_toggle[1]);
+    app_draw(&app, &fb);
+    CHECK(app.arrange.sig_collapsed && app.prefs.sig_collapsed == 1);
+    int sx = app.arrange.content.x + NAME_W + 40, sy = app.arrange.lane_toggle[1].y + 6;
+    app_mouse_down(&app, sx, sy);                                                                   /* a double-click would make a change there if it were open */
+    app_mouse_up(&app, sx, sy);
+    app_mouse_down(&app, sx, sy);
+    app_mouse_up(&app, sx, sy);
+    CHECK(app.song.nsigs <= 1 && !wm_modal(&app.wm));
+    click_abs(&app, app.arrange.lane_toggle[0]);
+    click_abs(&app, app.arrange.lane_toggle[1]);
+    app_draw(&app, &fb);
+    CHECK(!app.arrange.tempo_collapsed && !app.arrange.sig_collapsed && app.arrange.lane_toggle[0].y == tempo_y && app.arrange.lane_toggle[1].y == sig_y);
+
+    /* a new document keeps them as you left them, and so does the next run */
+    click_abs(&app, app.arrange.lane_toggle[1]);
+    app_action(&app, A_NEW);
+    app_draw(&app, &fb);
+    CHECK(app.arrange.sig_collapsed && !app.arrange.tempo_collapsed);
+    app_close(&app);
+    CHECK(app_init(&app, &(AppOptions){NULL, NULL, NULL, 0, prefs, NULL}));
+    CHECK(app.arrange.sig_collapsed && !app.arrange.tempo_collapsed);
+    app_close(&app);
+    fb_free(&fb);
+    remove_files_dir();
+}
+
 /* Snap > Off, and Shift: a drag that goes where the pointer does, to the tick. */
 static __attribute__((noinline)) void test_free_drag(void) {
     App app;
@@ -6388,7 +6445,7 @@ static __attribute__((noinline)) void test_tempo_lane(void) {
     CHECK(app.arrange.tempo_lane && app.prefs.tempo_lane && menu_item(&app, A_TEMPO_LANE)->checked && app.arrange.tl_hi == 200 && app.arrange.tl_lo == 60);
     (void)hbar_before;
     {                                                                      /* the lane's label runs on down beside the horizontal scroll bar (not the track list's columns), and the vertical bar runs beside the lane */
-        int strip_y = rect_bottom(app.arrange.pane) - 8, label_x = app.arrange.content.x + 20;
+        int strip_y = rect_bottom(app.arrange.pane) - 8, label_x = app.arrange.content.x + 150;      /* (clear of the lane names, which start after their arrows) */
         CHECK(fb.px[strip_y * fb.w + label_x] == FACE && fb.px[(strip_y - 20) * fb.w + label_x] == FACE);
         int lane_mid = rect_bottom(app.arrange.pane) - 16 - SIG_LANE_H - TEMPO_LANE_H / 2, bar_x = rect_right(app.arrange.content) - 7;
         int marked = 0;
@@ -11844,6 +11901,7 @@ int main(int argc, char **argv) {
     if (WANT("audiopane")) test_audio_pane();
     if (WANT("audiolimits")) test_audio_region_limits();
     if (WANT("freedrag")) test_free_drag();
+    if (WANT("foldlanes")) test_fold_global_lanes();
     if (WANT("loopedges")) { test_loop_edges(); test_start_trim_keeps_notes(); }
     if (WANT("noneports")) test_no_input_or_output();
     if (WANT("duck")) test_track_duck();

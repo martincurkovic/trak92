@@ -89,7 +89,8 @@ static Layout layout(const Arrange *a, int w, int h) {
     if (want > room) want = room;
     room -= SIG_LANE_H;                                                  /* (the Signature lane has its own strip under the tempo lane) */
     if (want > room) want = room;
-    int lane_h = a->tempo_lane && want >= TEMPO_LANE_MIN_H ? want : 0, sig_h = lane_h > 0 ? SIG_LANE_H : 0;
+    int shown = a->tempo_lane && want >= TEMPO_LANE_MIN_H;
+    int lane_h = !shown ? 0 : a->tempo_collapsed ? LANE_STRIP_H : want, sig_h = !shown ? 0 : a->sig_collapsed ? LANE_STRIP_H : SIG_LANE_H;
     l.rows = rect_make(0, rect_bottom(l.header), w - SCROLL_W, area_bottom - lane_h - sig_h - rect_bottom(l.header));
     l.lane = rect_make(0, rect_bottom(l.rows), w - SCROLL_W, lane_h);
     l.sig = rect_make(0, rect_bottom(l.lane), w - SCROLL_W, sig_h);
@@ -733,8 +734,12 @@ static void draw_sig_lane(Arrange *a, const ArrangeView *v, Pen *p, const Layout
     p_fill(p, 0, lane.y, NAME_W, lane.h + SCROLL_W, FACE);                     /* the label runs on down beside the horizontal scroll bar, not the track list's columns */
     p_hline(p, 0, lane.y, view_w, BLACK);
     p_vline(p, NAME_W, lane.y, lane.h + SCROLL_W, BLACK);
-    p_text(p, 6, lane.y + 3, "Signature", BLACK, 1);
-    pen_tip(p, rect_make(0, lane.y, view_w, lane.h), tip_text(TIP_SIG_LANE));
+    disclosure(p, 4, lane.y + 4, !a->sig_collapsed, BLACK);
+    a->lane_toggle[1] = rect_make(p->ox, p->oy + lane.y, NAME_W, LANE_STRIP_H);
+    p_text(p, 18, lane.y + (a->sig_collapsed ? 1 : 2), "Signature", BLACK, 1);
+    if (a->sig_collapsed) { a->nsig_rects = 0; pen_tip(p, rect_make(0, lane.y, NAME_W, lane.h), tip_text(TIP_LANE_ARROW)); return; }
+    pen_tip(p, rect_make(0, lane.y, NAME_W, LANE_STRIP_H), tip_text(TIP_LANE_ARROW));
+    pen_tip(p, rect_make(NAME_W + 1, lane.y, view_w - NAME_W - 1, lane.h), tip_text(TIP_SIG_LANE));
     if (a->sig_sel >= s->nsigs) a->sig_sel = -1;
     Fb *fb = p->fb;
     int left = NAME_W + 1;
@@ -786,15 +791,23 @@ static void draw_tempo_lane(Arrange *a, const ArrangeView *v, Pen *p, const Layo
     p_fill(p, 0, lane.y, NAME_W, lane.h, FACE);
     p_hline(p, 0, lane.y, view_w, BLACK);
     p_vline(p, NAME_W, lane.y, lane.h, BLACK);
-    p_text(p, 6, lane.y + 5, "Tempo", BLACK, 1);
-    char range[24];
-    snprintf(range, sizeof range, "%d - %d", (int)lo, (int)hi);
-    pen_text_small(p, 6, lane.y + 22, range, BLACK);
+    disclosure(p, 4, lane.y + 4, !a->tempo_collapsed, BLACK);                      /* the arrow that folds the lane away */
+    a->lane_toggle[0] = rect_make(p->ox, p->oy + lane.y, NAME_W, LANE_STRIP_H);
+    pen_tip(p, rect_make(0, lane.y, NAME_W, LANE_STRIP_H), tip_text(TIP_LANE_ARROW));
     int ppt_now = (int)(v->playhead < 0 ? 0 : v->playhead);
     char now[16];
     snprintf(now, sizeof now, "%.2f", song_bpm_at(s, ppt_now));
+    if (a->tempo_collapsed) {                                                   /* folded: the name, and the tempo where the song is */
+        p_text(p, 18, lane.y + 1, "Tempo", BLACK, 1);
+        pen_text_small(p, NAME_W + 6, lane.y + 3, now, BLACK);
+        return;
+    }
+    p_text(p, 18, lane.y + 3, "Tempo", BLACK, 1);
+    char range[24];
+    snprintf(range, sizeof range, "%d - %d", (int)lo, (int)hi);
+    pen_text_small(p, 6, lane.y + 22, range, BLACK);
     pen_text_small(p, 6, lane.y + 34, now, BLACK);
-    pen_tip(p, rect_make(0, lane.y, NAME_W, lane.h), tip_text(TIP_TEMPO_LANE));
+    pen_tip(p, rect_make(0, lane.y + LANE_STRIP_H, NAME_W, lane.h - LANE_STRIP_H), tip_text(TIP_TEMPO_LANE));
     pen_tip(p, rect_make(NAME_W + 1, lane.y, view_w - NAME_W - 1, lane.h), tip_text(TIP_TEMPO_LANE));
 
     Fb *fb = p->fb;
@@ -1505,6 +1518,7 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         fb_set_clip(fb, c);
     }
 
+    a->lane_toggle[0] = a->lane_toggle[1] = rect_make(0, 0, 0, 0);
     if (l.lane.h > 0) { fb_set_clip(fb, c); draw_tempo_lane(a, v, p, &l, view_w); fb_set_clip(fb, c); draw_sig_lane(a, v, p, &l, view_w); fb_set_clip(fb, c); }
 
     /* A file on its way in from outside: a dotted line where it would start, and the audio track it would go on framed (none framed: it would be a new track). */
@@ -1794,6 +1808,13 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
             if (i == PANE_TOGGLE) a->pane_collapsed = !a->pane_collapsed;
             return (ArrangeEvent){AR_PANE, i, 0, 0, 0};
         }
+    for (int i = 0; i < 2; i++)                                                  /* the arrow of a global lane: fold it away, or bring it back */
+        if (a->lane_toggle[i].w > 0 && rect_contains(a->lane_toggle[i], x, y)) {
+            if (i == 0) a->tempo_collapsed = !a->tempo_collapsed; else a->sig_collapsed = !a->sig_collapsed;
+            a->drag = DRAG_NONE;
+            tsel_clear(a);
+            return (ArrangeEvent){AR_LANE_TOGGLE, i, 0, 0, 0};
+        }
     if (rect_contains(a->pane, x, y)) return none;                              /* the rest of the pane is only paper */
     Rect c = a->content;
     if (!rect_contains(a->full, x, y)) return none;
@@ -1815,13 +1836,13 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
     int lx = x - c.x, ly = y - c.y;
     if (rect_contains(l.vbar, lx, ly)) { scroll_bar_press(a, song, &l, 1, lx, ly); return none; }
     if (rect_contains(l.hbar, lx, ly)) { scroll_bar_press(a, song, &l, 0, lx, ly); return none; }
-    if (l.lane.h > 0 && lx >= 0 && lx < l.lane.w && ly >= l.lane.y - 1 && ly < l.lane.y + 3) {           /* the lane's top edge: drag it to resize the lane */
+    if (l.lane.h > 0 && !a->tempo_collapsed && lx >= 0 && lx < l.lane.w && ly >= l.lane.y - 1 && ly < l.lane.y + 3) {           /* the lane's top edge: drag it to resize the lane (not a folded one) */
         a->drag = DRAG_TLANE;
         a->drag_moved = 0;
         a->press_y = y;
         return none;
     }
-    if (l.sig.h > 0 && lx > NAME_W && rect_contains(l.sig, lx, ly)) {              /* the Signature lane: click a tag to choose it, double-click it to edit, double-click elsewhere to make a change there */
+    if (l.sig.h > 0 && !a->sig_collapsed && lx > NAME_W && rect_contains(l.sig, lx, ly)) {              /* the Signature lane: click a tag to choose it, double-click it to edit, double-click elsewhere to make a change there */
         tsel_clear(a);
         double now = clock_now();
         for (int k = 0; k < a->nsig_rects; k++)
@@ -1850,8 +1871,8 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
         return (ArrangeEvent){AR_SIG_ADD, at.bar, 0, 0, 0};
     }
     a->sig_sel = -1;
-    if (!(l.lane.h > 0 && lx > NAME_W && rect_contains(l.lane, lx, ly))) tsel_clear(a);          /* a click anywhere else lets go of the changes */
-    if (l.lane.h > 0 && lx > NAME_W && rect_contains(l.lane, lx, ly)) {            /* the tempo lane: a mark, a change, its corner, or empty space to make one */
+    if (!(l.lane.h > 0 && !a->tempo_collapsed && lx > NAME_W && rect_contains(l.lane, lx, ly))) tsel_clear(a);          /* a click anywhere else lets go of the changes */
+    if (l.lane.h > 0 && !a->tempo_collapsed && lx > NAME_W && rect_contains(l.lane, lx, ly)) {            /* the tempo lane: a mark, a change, its corner, or empty space to make one */
         int hit = -1;
         for (int i = 0; i < song->ntempos && hit < 0; i++)
             if (abs(x_of(a, song->tempos[i].tick) - lx) <= 6 && abs(lane_y(&l.lane, a->tl_lo, a->tl_hi, song->tempos[i].bpm) - ly) <= 6) hit = i;
@@ -2045,7 +2066,7 @@ int arrange_cursor(const Arrange *a, const Song *song, int x, int y) {
     Rect c = a->content;
     Layout l = layout(a, c.w, c.h);
     int lx = x - c.x, ly = y - c.y;
-    if (l.lane.h > 0 && lx >= 0 && lx < l.lane.w && ly >= l.lane.y - 1 && ly < l.lane.y + 3) return ARR_CURSOR_VSIZE;
+    if (l.lane.h > 0 && !a->tempo_collapsed && lx >= 0 && lx < l.lane.w && ly >= l.lane.y - 1 && ly < l.lane.y + 3) return ARR_CURSOR_VSIZE;
     if (lx < NAME_W || !rect_contains(l.rows, lx, ly)) return ARR_CURSOR_ARROW;
     for (int row = 0; row < a->visible_rows; row++) {
         int i = a->first_track + row;

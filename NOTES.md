@@ -524,4 +524,7 @@ appended to the track's TINF (after the output name; 0 is "the Quantize menu's",
   (a note cut across is kept whole there, flagged `HEAD_SPLIT` in its channel byte, its tail staying visible) and back when it goes out: a whole note returns as it was, replacing its visible tail if the tail still matches (same pitch and channel and end;
   the tail's velocity wins), else only the part before the old start returns. Cutting a tail again does not add a second head note for it. `part_clone` copies the head (so undo keeps it), a split gives the right half none, and `.mtk` has
   `PHDN` / `PHDE` chunks for it (negative ticks, the reader refuses non-negative ones). Audio regions never needed one: their start moves `file_offset_us` through the file.
+- **Folding the global lanes.** `tempo_collapsed` / `sig_collapsed` (kept in the preferences, and across New/Open like the pane's state) make `layout` give each lane `LANE_STRIP_H` (14 px) instead of its height; `draw_tempo_lane` / `draw_sig_lane` draw
+  only the strip (an arrow from `disclosure`, the name, and the tempo where the song is, for Tempo), set `lane_toggle[i]` for the arrow cell, and the mouse code skips the lane's grip, points and tags while it is folded. The click comes back as `AR_LANE_TOGGLE`
+  so the app can save the preferences, as for the pane's tab.
 

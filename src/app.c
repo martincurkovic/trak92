@@ -347,6 +347,8 @@ int app_init(App *app, const AppOptions *options) {
     }
     app->arrange.pane_collapsed = app->prefs.pane_collapsed;
     app->arrange.tempo_lane = app->prefs.tempo_lane;
+    app->arrange.tempo_collapsed = app->prefs.tempo_collapsed;
+    app->arrange.sig_collapsed = app->prefs.sig_collapsed;
     app->arrange.tl_h = app->prefs.tempo_lane_h;
     keys_from_prefs(app);
     if (options->backup_path) snprintf(app->backup_path, sizeof app->backup_path, "%s", options->backup_path);
@@ -3380,11 +3382,14 @@ static void replace_song(App *app, Song *song, const char *path, const char *ori
     app->saved_edits = app->history.edits;
     double zoom = arrange_zoom_value(&app->arrange);    /* a new document does not change the zoom you work at, nor which of the pane and the tempo lane are shown */
     int pane_collapsed = app->arrange.pane_collapsed, tempo_lane = app->arrange.tempo_lane, tl_h = app->arrange.tl_h;
+    int tempo_collapsed = app->arrange.tempo_collapsed, sig_collapsed = app->arrange.sig_collapsed;
     arrange_free(&app->arrange);
     arrange_init(&app->arrange);
     arrange_restore_zoom(&app->arrange, zoom);
     app->arrange.pane_collapsed = pane_collapsed;
     app->arrange.tl_h = tl_h;
+    app->arrange.tempo_collapsed = tempo_collapsed;
+    app->arrange.sig_collapsed = sig_collapsed;
     app->arrange.tempo_lane = tempo_lane;
     app->editing_tempo = 0;
     app->ncapture = 0;
@@ -4013,6 +4018,11 @@ static void handle_mouse_down(App *app, int x, int y) {
     if (e.kind != AR_EDIT_TEMPO) app->editing_tempo = 0;     /* clicking away abandons the edit */
     switch (e.kind) {
     case AR_TOGGLE_MUTE: toggle_mute(app, e.index); break;
+    case AR_LANE_TOGGLE:                                       /* a global lane folded away or back: remembered */
+        app->prefs.tempo_collapsed = app->arrange.tempo_collapsed;
+        app->prefs.sig_collapsed = app->arrange.sig_collapsed;
+        app_save_prefs(app);
+        break;
     case AR_TRACK_GAIN: set_track_gain(app, e.index, e.part, e.tick, e.tick2); break;
     case AR_TOGGLE_FOLDER: toggle_folder(app, e.index); break;
     case AR_BUTTON: button(app, e.index); break;
