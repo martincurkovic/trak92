@@ -75,8 +75,26 @@ static void mix_region(const MixRegion *r, const PanMatrix *m, int rate, int64_t
 }
 
 #define METER_BLOCK 512
+#define AUTO_SLICE 32
+
+static double lane_at(const MixLane *lane, double frame) {                      /* straight between the points, held outside them */
+    const MixAutoPoint *p = lane->points;
+    int n = lane->n;
+    if (frame <= (double)p[0].frame) return p[0].value;
+    if (frame >= (double)p[n - 1].frame) return p[n - 1].value;
+    int lo = 0, hi = n - 1;
+    while (hi - lo > 1) { int mid = (lo + hi) / 2; if ((double)p[mid].frame <= frame) lo = mid; else hi = mid; }
+    double span = (double)(p[hi].frame - p[lo].frame);
+    return p[lo].value + (p[hi].value - p[lo].value) * ((frame - (double)p[lo].frame) / span);
+}
+
+static float tenths_to_gain(double tenths) { return tenths <= -600.0 ? 0.0f : (float)pow(10.0, tenths / 200.0); }
 
 void mix_tracks_peaks(const MixTrack *tracks, int ntracks, int rate, int64_t at, int frames, float *out, float *peaks) {
+    mix_tracks_auto(tracks, NULL, ntracks, rate, at, frames, out, peaks);
+}
+
+void mix_tracks_auto(const MixTrack *tracks, const MixAuto *autos, int ntracks, int rate, int64_t at, int frames, float *out, float *peaks) {
     float own[METER_BLOCK * 2];
     for (int t = 0; t < ntracks; t++) {
         const MixTrack *tr = &tracks[t];
@@ -93,9 +111,21 @@ void mix_tracks_peaks(const MixTrack *tracks, int ntracks, int rate, int64_t at,
                     int64_t from = r->start > base ? r->start : base, to = r->start + r->length < base + n ? r->start + r->length : base + n;
                     if (to <= from) continue;
                     int c = wav_channels(r->wav);
-                    PanMatrix m = pan_matrix(tr->mono ? 1 : c, tr->gain * r->gain, tr->pan);
-                    if (tr->mono && c > 1) { m.lr = m.ll = m.ll * 0.5f; m.rr = m.rl = m.rl * 0.5f; }          /* the stereo file's two channels, averaged into the mono pan */
-                    mix_region(r, &m, rate, base, from, to, own);
+                    const MixAuto *au = autos ? &autos[t] : NULL;
+                    int moving = au && (au->volume.n > 0 || au->pan.n > 0);
+                    for (int64_t f0 = from, f1; f0 < to; f0 = f1) {                                                    /* (one slice for a track that is not automated) */
+                        int64_t edge = (f0 / AUTO_SLICE + 1) * AUTO_SLICE;                                 /* (slices on a grid of the song's own frames, so that no block size changes them) */
+                        f1 = moving && edge < to ? edge : to;
+                        float gain = tr->gain, pan = tr->pan;
+                        if (moving) {
+                            double mid = (double)(f0 / AUTO_SLICE) * AUTO_SLICE + AUTO_SLICE * 0.5;                         /* the middle of the grid cell, whatever part of it this block has */
+                            if (au->volume.n > 0) gain = tenths_to_gain(lane_at(&au->volume, mid));
+                            if (au->pan.n > 0) pan = (float)(lane_at(&au->pan, mid) / 100.0);
+                        }
+                        PanMatrix m = pan_matrix(tr->mono ? 1 : c, gain * r->gain, pan);
+                        if (tr->mono && c > 1) { m.lr = m.ll = m.ll * 0.5f; m.rr = m.rl = m.rl * 0.5f; }          /* the stereo file's two channels, averaged into the mono pan */
+                        mix_region(r, &m, rate, base, f0, f1, own);
+                    }
                     any = 1;
                 }
                 if (!any) continue;

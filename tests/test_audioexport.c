@@ -71,6 +71,29 @@ int main(void) {
     w = wav_open(path, NULL);
     if (w) { float f[2]; wav_read(w, 0, 1, f); CHECK(near_f(f[0], 0.25, 2e-7) && near_f(f[1], 0.0, 2e-7)); wav_read(w, RATE / 2 - 1, 1, f); CHECK(near_f(f[0], 0.75, 2e-7)); wav_close(w); }
 
+    /* automation is in it: A's volume goes from 0 dB to -20 dB over its second; its pan sweeps from hard left to hard right */
+    track_auto_set(ta, AUTO_VOLUME, 0, 0);
+    track_auto_set(ta, AUTO_VOLUME, 960, -200);
+    track_auto_set(ta, AUTO_PAN, 0, -100);
+    track_auto_set(ta, AUTO_PAN, 960, 100);
+    tb->mute = 1;
+    CHECK(audio_export(&s, af, RATE, 0, 0, 1.0, path, &r, &err, NULL, NULL) && r.frames == RATE);
+    w = wav_open(path, NULL);
+    CHECK(w != NULL);
+    if (w) {
+        float f[2];
+        wav_read(w, 1000, 1, f);                                                     /* the start: 0.25 nearly all on the left, a hair under 0 dB (0.2375) */
+        CHECK(near_f(f[0], 0.2375, 0.004) && f[1] < 0.02);
+        wav_read(w, RATE / 2, 1, f);                                                 /* half way: the centre (constant power: 0.7071 each side), -10 dB (0.316) of 0.25 */
+        CHECK(near_f(f[0], 0.25 * 0.70710678 * 0.31622777, 0.004) && near_f(f[1], f[0], 0.004));
+        wav_read(w, RATE - 100, 1, f);                                               /* the end: -20 dB (0.1) of 0.25, all on the right */
+        CHECK(near_f(f[1], 0.025, 0.004) && f[0] < 0.003);
+        wav_close(w);
+    }
+    track_auto_remove(ta, AUTO_VOLUME, 1); track_auto_remove(ta, AUTO_VOLUME, 0);
+    track_auto_remove(ta, AUTO_PAN, 1); track_auto_remove(ta, AUTO_PAN, 0);
+    tb->mute = 0;
+
     /* what is not heard is not in it: a muted track, a soloed other one, no output */
     ta->mute = 1;
     CHECK(audio_export(&s, af, RATE, 0, 0, 1.0, path, &r, &err, NULL, NULL) && r.regions == 1 && near_f(r.peak, 0.5, 1e-5) && r.frames == (int64_t)(1.5 * RATE));

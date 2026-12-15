@@ -89,6 +89,10 @@ static int same_song(const Song *a, const Song *b) {
         const Track *x = &a->tracks[t], *y = &b->tracks[t];
         if (strcmp(x->name, y->name) || x->channel != y->channel || x->mute != y->mute || x->solo != y->solo) return 0;
         if (x->drum != y->drum || memcmp(&x->play, &y->play, sizeof x->play) || strcmp(x->port, y->port) || strcmp(x->input, y->input) || x->folder != y->folder || x->depth != y->depth || x->collapsed != y->collapsed || x->swing != y->swing || x->swing_grid != y->swing_grid || x->audio != y->audio || x->audio_mono != y->audio_mono || x->volume != y->volume || x->pan != y->pan || x->monitor != y->monitor || x->audio_in != y->audio_in || x->audio_out != y->audio_out || x->latency_ms != y->latency_ms || memcmp(&x->duck, &y->duck, sizeof x->duck)) return 0;
+        for (int k = 0; k < AUTO_PARAMS; k++) {
+            if (x->nautom[k] != y->nautom[k]) return 0;
+            if (x->nautom[k] && memcmp(x->autom[k], y->autom[k], (size_t)x->nautom[k] * sizeof *x->autom[k])) return 0;
+        }
         if (x->nparts != y->nparts) return 0;
         for (int i = 0; i < x->nparts; i++) {
             const Part *p = &x->parts[i], *q = &y->parts[i];
@@ -941,6 +945,41 @@ static void test_head(void) {
     song_free(&s);
 }
 
+/* Automation lanes are saved with the track; a point out of range, a lane of the wrong size or one with too many points is refused. */
+static void test_automation_file(void) {
+    Song s;
+    song_init(&s, 480);
+    Track *t = song_add_track(&s, "A", 0);
+    t->audio = 1;
+    track_auto_set(t, AUTO_VOLUME, 0, 0);
+    track_auto_set(t, AUTO_VOLUME, 960, -130);
+    track_auto_set(t, AUTO_VOLUME, 2000, -600);
+    track_auto_set(t, AUTO_PAN, 480, -100);
+    track_auto_set(t, AUTO_PAN, 1440, 100);
+    size_t size;
+    uint8_t *data = mtk_write(&s, NULL, &size);
+    Song back;
+    const char *err = NULL;
+    CHECK(data && reads(data, size, &back, &err) && same_song(&s, &back) && back.tracks[0].nautom[AUTO_VOLUME] == 3 && back.tracks[0].nautom[AUTO_PAN] == 2);
+    song_free(&back);
+    size_t at = 0;                                                                                          /* the volume lane: (960, -130) is "000003C0 FFFFFF7E" */
+    const uint8_t pt[8] = {0, 0, 0x03, 0xC0, 0xFF, 0xFF, 0xFF, 0x7E};
+    for (size_t i = 0; i + 8 < size && !at; i++) if (memcmp(data + i, pt, 8) == 0) at = i;
+    CHECK(at > 0);
+    if (at) {
+        uint8_t *copy = malloc(size);
+        memcpy(copy, data, size);
+        copy[at + 4] = 0; copy[at + 5] = 0; copy[at + 6] = 0x10; copy[at + 7] = 0;                          /* a value of 4096: out of range */
+        CHECK(!reads(copy, size, &back, &err));
+        memcpy(copy, data, size);
+        copy[at] = 0x80;                                                                                    /* a negative tick */
+        CHECK(!reads(copy, size, &back, &err));
+        free(copy);
+    }
+    free(data);
+    song_free(&s);
+}
+
 /* A track with no input and no output (PORT_NONE) keeps it. */
 static void test_no_port(void) {
     Song s;
@@ -1069,6 +1108,7 @@ static void test_swing_file(void) {
 int main(void) {
     test_audio_file();
     test_no_port();
+    test_automation_file();
     test_head();
     test_swing_file();
     test_duck_file();

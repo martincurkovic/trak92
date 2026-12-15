@@ -593,6 +593,7 @@ void arrange_init(Arrange *a) {
     a->last_name_track = -1;
     a->selected_part = -1;
     a->meter_for = -1;
+    a->auto_sel_track = a->last_auto_track = -1;
     a->pressed = -1;
     a->tempo_lane = 1;
     a->tempo_sel = -1;
@@ -681,6 +682,130 @@ static int draw_part_wave(Pen *p, const Arrange *a, const Song *song, AudioFiles
         p_vline(p, x, top, bottom - top + 1, ink);
     }
     return 1;
+}
+
+/* -- automation (the envelope of an audio track's volume or pan over its row) -------------------------------------------------------------------------- */
+
+#define AUTO_HIT 6                         /* pixels: a press this close to a point takes hold of it */
+
+/* The envelope is drawn in the row's own height, a little in from the edges: volume from +6 dB at the top to off at the bottom, pan from right at the top to left at the bottom. */
+static ArrangeEvent none_event(void);
+static int auto_top(const Arrange *a, int row_y) { (void)a; return row_y + 3; }
+static int auto_span(const Arrange *a) { return imax(6, row_h(a) - 7); }
+static int auto_y(const Arrange *a, int param, int row_y, double value) {
+    double lo = param == AUTO_VOLUME ? -600.0 : -100.0, hi = param == AUTO_VOLUME ? 60.0 : 100.0;
+    if (value < lo) value = lo;
+    if (value > hi) value = hi;
+    return auto_top(a, row_y) + (int)lround((hi - value) / (hi - lo) * auto_span(a));
+}
+static int auto_value_of_y(const Arrange *a, int param, int row_y, int y) {
+    int lo = param == AUTO_VOLUME ? -600 : -100, hi = param == AUTO_VOLUME ? 60 : 100;
+    double f = (double)(y - auto_top(a, row_y)) / (double)auto_span(a);
+    return auto_clamp(param, hi - (int)lround(f * (hi - lo)));
+}
+
+static void draw_auto_envelopes(Arrange *a, const ArrangeView *v, Pen *p, const Layout *l, int view_w) {
+    if (!a->auto_view) return;
+    const Song *song = v->song;
+    Fb *fb = p->fb;
+    fb_set_clip(fb, rect_make(p->ox + NAME_W + 1, p->oy + l->rows.y, view_w - NAME_W - 1, l->rows.h));
+    for (int row = 0; row < a->visible_rows; row++) {
+        if (a->first_track + row >= a->nvis) break;
+        int i = arrange_track_of_row(a, a->first_track + row);
+        const Track *t = &song->tracks[i];
+        if (!t->audio) continue;
+        int ry = l->rows.y + row * row_h(a), param = a->auto_param, n = t->nautom[param];
+        const AutoPoint *pts = t->autom[param];
+        double stat = param == AUTO_VOLUME ? t->volume : t->pan;
+        int prev = -1;
+        for (int x = NAME_W + 1; x < view_w; x++) {
+            double value = n ? auto_value_at(pts, n, a->scroll_tick + (x - NAME_W) / PX_PER_TICK, stat) : stat;
+            int y = auto_y(a, param, ry, value);
+            if (n == 0) { if ((x & 3) < 2) { pen_pixel(p, x, y - 1, WHITE); pen_pixel(p, x, y + 1, WHITE); pen_pixel(p, x, y, BLACK); } continue; }       /* not automated: the fader's own level, dotted */
+            int y0 = prev < 0 ? y : prev;
+            int top = imin(y0, y), len = abs(y - y0) + 1;
+            p_vline(p, x, top - 1, len + 2, WHITE);                                    /* a white edge, so that it shows on a region as well as on the grid */
+            p_vline(p, x, top, len, BLACK);
+            prev = y;
+        }
+        for (int k = 0; k < n; k++) {
+            int x = x_of(a, pts[k].tick), y = auto_y(a, param, ry, pts[k].value);
+            if (x < NAME_W - 3 || x > view_w + 3) continue;
+            int chosen = (a->drag == DRAG_AUTO && a->auto_track == i && a->auto_tick == pts[k].tick) || (a->drag != DRAG_AUTO && a->auto_sel_track == i && a->auto_sel_tick == pts[k].tick);
+            Rect box = rect_make(x - 2, y - 2, 5, 5);
+            p_fillr(p, box, chosen ? BLACK : WHITE);
+            p_frame(p, box, BLACK);
+        }
+    }
+    fb_set_clip(fb, a->content);
+}
+
+/* A press on an audio track's row while the automation view is on: on a point (take hold of it; twice, delete it) or on empty row (make a point there and carry on dragging it). */
+static ArrangeEvent auto_press(Arrange *a, const Song *song, int track, int row, const Layout *l, int lx, int ly) {
+    const Track *t = &song->tracks[track];
+    int param = a->auto_param, ry = l->rows.y + row * row_h(a), n = t->nautom[param];
+    for (int k = 0; k < n; k++) {
+        int x = x_of(a, t->autom[param][k].tick), y = auto_y(a, param, ry, t->autom[param][k].value);
+        if (abs(x - lx) > AUTO_HIT || abs(y - ly) > AUTO_HIT) continue;
+        double now = clock_now();
+        int again = a->last_auto_track == track && a->last_auto_tick == t->autom[param][k].tick && now - a->last_auto_time < 0.4;
+        a->last_auto_track = again ? -1 : track;
+        a->last_auto_tick = t->autom[param][k].tick;
+        a->last_auto_time = now;
+        a->auto_sel_track = track;
+        a->auto_sel_tick = t->autom[param][k].tick;
+        if (again) {
+            a->auto_edit.op = 2; a->auto_edit.param = param; a->auto_edit.first = 1; a->auto_edit.from = t->autom[param][k].tick;
+            a->auto_sel_track = -1;
+            return (ArrangeEvent){AR_AUTO_EDIT, track, 0, 0, 0};
+        }
+        a->drag = DRAG_AUTO;
+        a->drag_moved = 0;
+        a->auto_track = track;
+        a->auto_tick = t->autom[param][k].tick;
+        a->auto_value = t->autom[param][k].value;
+        a->auto_pushed = 0;
+        a->press_x = lx + a->content.x;
+        a->press_y = ly + a->content.y;
+        return none_event();
+    }
+    int tick = imax(0, snap_to(tick_of(a, lx), snap_of(a, song))), value = auto_value_of_y(a, param, ry, ly);
+    a->auto_edit.op = 0; a->auto_edit.param = param; a->auto_edit.first = 1; a->auto_edit.to = tick; a->auto_edit.value = value;
+    a->drag = DRAG_AUTO;                                                          /* the point is made now, and dragging goes on with it */
+    a->drag_moved = 1;
+    a->auto_track = track;
+    a->auto_tick = tick;
+    a->auto_value = value;
+    a->auto_pushed = 1;
+    a->auto_sel_track = track;
+    a->auto_sel_tick = tick;
+    a->last_auto_track = -1;
+    return (ArrangeEvent){AR_AUTO_EDIT, track, 0, 0, 0};
+}
+
+/* The pointer moves while a point is held: where it would be now (the tick to the Snap setting, between its neighbours; the value from the height), sent as a move if it changed. */
+static ArrangeEvent auto_drag(Arrange *a, const Song *song, int lx, int ly) {
+    if (a->auto_track < 0 || a->auto_track >= song->ntracks) return none_event();
+    const Track *t = &song->tracks[a->auto_track];
+    int param = a->auto_param, n = t->nautom[param], at = -1;
+    for (int k = 0; k < n; k++) if (t->autom[param][k].tick == a->auto_tick) at = k;
+    if (at < 0) return none_event();
+    Layout l = layout(a, a->content.w, a->content.h);
+    int row = arrange_row_of_track(a, a->auto_track) - a->first_track, ry = l.rows.y + row * row_h(a);
+    int tick = imax(0, snap_to(tick_of(a, lx), snap_of(a, song)));
+    if (at > 0 && tick <= t->autom[param][at - 1].tick) tick = t->autom[param][at - 1].tick + 1;                  /* between its neighbours: points do not pass each other */
+    if (at + 1 < n && tick >= t->autom[param][at + 1].tick) tick = t->autom[param][at + 1].tick - 1;
+    if (tick < 0) tick = 0;
+    int value = auto_value_of_y(a, param, ry, ly);
+    if (tick == a->auto_tick && value == a->auto_value) return none_event();
+    a->auto_edit.op = 1; a->auto_edit.param = param; a->auto_edit.first = !a->auto_pushed; a->auto_edit.from = a->auto_tick; a->auto_edit.to = tick; a->auto_edit.value = value;
+    a->auto_pushed = 1;
+    a->drag_moved = 1;
+    a->auto_tick = tick;
+    a->auto_value = value;
+    a->auto_sel_track = a->auto_track;
+    a->auto_sel_tick = tick;
+    return (ArrangeEvent){AR_AUTO_EDIT, a->auto_track, 0, 0, 0};
 }
 
 /* -- the tempo lane ---------------------------------------------------------------------------------------------------------- */
@@ -1039,7 +1164,10 @@ static void draw_audio_pane(Arrange *a, const ArrangeView *v, Pen *p, Rect r, co
     int lane_y = read_y - 3 - track_h;                                           /* the top of the fader's lane */
     int cy = lane_y - 14 - KNOB_R - 5;                                           /* the knob's centre */
     knob_disc(p, cx, cy, KNOB_R);
-    double angle = (double)t->pan / 100.0 * (135.0 * M_PI / 180.0);              /* a pointer from the middle, 135 degrees either way from straight up */
+    int pan_auto = t->nautom[AUTO_PAN] > 0, vol_auto = t->nautom[AUTO_VOLUME] > 0;                       /* an automated parameter shows the envelope's value at the playhead, and is not set by the control */
+    int pan_val = pan_auto ? (int)lround(auto_value_at(t->autom[AUTO_PAN], t->nautom[AUTO_PAN], v->playhead, t->pan)) : t->pan;
+    int vol_val = vol_auto ? (int)lround(auto_value_at(t->autom[AUTO_VOLUME], t->nautom[AUTO_VOLUME], v->playhead, t->volume)) : t->volume;
+    double angle = (double)pan_val / 100.0 * (135.0 * M_PI / 180.0);              /* a pointer from the middle, 135 degrees either way from straight up */
     int len = KNOB_R - 3;
     for (int k = 0; k <= len; k++) {
         pen_pixel(p, cx + (int)lround(sin(angle) * k), cy - (int)lround(cos(angle) * k), BLACK);
@@ -1053,7 +1181,8 @@ static void draw_audio_pane(Arrange *a, const ArrangeView *v, Pen *p, Rect r, co
     a->pane_field[PANE_PAN] = rect_make(p->ox + knob.x, p->oy + knob.y, knob.w, knob.h);
     pen_tip(p, knob, tip_text(TIP_PANE_PAN));
     y = cy + KNOB_R + 5;
-    pan_text(t->pan, text, sizeof text);
+    pan_text(pan_val, text, sizeof text);
+    if (pan_auto) strcat(text, " A");
     p_text(p, cx - text_width(text, 1) / 2, y, text, BLACK, 1);
     y = lane_y;
     int top = y + THUMB_H / 2 + 1, bottom = y + track_h - THUMB_H / 2 - 1;
@@ -1076,7 +1205,7 @@ static void draw_audio_pane(Arrange *a, const ArrangeView *v, Pen *p, Rect r, co
             meter_bar(p, cx + 19, 6, top, bottom, a->meter_db[1], a->meter_hold[1], clip1);
         }
     }
-    int ty = fader_y(top, bottom, t->volume);
+    int ty = fader_y(top, bottom, vol_val);
     Rect thumb = rect_make(cx - THUMB_W / 2 + 1, ty - THUMB_H / 2, THUMB_W, THUMB_H);
     p_fillr(p, thumb, WHITE);
     p_frame(p, thumb, BLACK);
@@ -1087,7 +1216,8 @@ static void draw_audio_pane(Arrange *a, const ArrangeView *v, Pen *p, Rect r, co
     a->fader_bottom = p->oy + bottom;
     pen_tip(p, lane, tip_text(TIP_PANE_VOLUME));
     y = read_y;
-    volume_text(t->volume, text, sizeof text);
+    volume_text(vol_val, text, sizeof text);
+    if (vol_auto) strcat(text, " A");
     p_text(p, cx - text_width(text, 1) / 2, y, text, BLACK, 1);
 }
 
@@ -1522,6 +1652,8 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         fb_set_clip(fb, c);
     }
 
+    draw_auto_envelopes(a, v, p, &l, view_w);
+
     /* An audio take being recorded: a dithered block on its track from where it began to the playhead. */
     if (v->rec_audio_start >= 0 && v->rec_audio_track >= 0 && v->rec_audio_track < song->ntracks) {
         int row = arrange_row_of_track(a, v->rec_audio_track) - a->first_track;
@@ -1888,6 +2020,7 @@ static ArrangeEvent gain_press(Arrange *a, const Song *song, int field, int y) {
     int t = a->selected;
     if (t < 0 || t >= song->ntracks || !song->tracks[t].audio) return none_event();
     int pan = field == PANE_PAN, value = pan ? song->tracks[t].pan : song->tracks[t].volume;
+    if (song->tracks[t].nautom[pan ? AUTO_PAN : AUTO_VOLUME] > 0) return none_event();                 /* automated: the envelope sets it (View > Show Automation), not this */
     double now = clock_now();
     int again = a->last_gain_field == field + 1 && now - a->last_gain_time < 0.4;
     a->last_gain_field = field + 1;
@@ -1916,6 +2049,7 @@ static ArrangeEvent gain_press(Arrange *a, const Song *song, int field, int y) {
 
 ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int mods) {
     ArrangeEvent none = none_event();
+    a->auto_sel_track = -1;                                                       /* (a press on a point makes it the chosen one again) */
     for (int i = 0; i < PANE_FIELDS; i++)
         if (a->pane_field[i].w > 0 && rect_contains(a->pane_field[i], x, y)) {
             if (i == PANE_PAN || i == PANE_VOLUME) return gain_press(a, song, i, y);
@@ -2078,6 +2212,7 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
             a->selected = i;
             return none;
         }
+        if (a->auto_view && song->tracks[i].audio && lx > NAME_W && ly >= l.rows.y + row * row_h(a) && ly < l.rows.y + (row + 1) * row_h(a)) return auto_press(a, song, i, row, &l, lx, ly);
         for (int j = 0; j < song->tracks[i].nparts; j++)
             if (rect_contains(part_rect(a, &l, &song->tracks[i].parts[j], i), lx, ly)) {
                 double now = clock_now();
@@ -2219,6 +2354,7 @@ ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y) {
         a->marker_cur = to;
         return e;
     }
+    case DRAG_AUTO: return auto_drag(a, song, lx, ly);
     case DRAG_PAN:
     case DRAG_VOLUME: {
         int t = a->selected;

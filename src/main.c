@@ -172,6 +172,13 @@ static int shot(const char *file, const char *path, int w, int h, int menu, unsi
         app.arrange.meter_db[0] = -12; app.arrange.meter_db[1] = -3; app.arrange.meter_hold[0] = -8; app.arrange.meter_hold[1] = -1.5f;
         app.arrange.meter_clip_at[1] = clock_now(); app.arrange.meter_last = clock_now();
     }
+    if (editors & 549755813888ull) {                                                              /* automation: the automation view with a volume envelope and a pan envelope on the audio track */
+        Track *at = &app.song.tracks[app.song.ntracks - 1];
+        track_auto_set(at, AUTO_VOLUME, 0, 0); track_auto_set(at, AUTO_VOLUME, 960, -250); track_auto_set(at, AUTO_VOLUME, 1920, -20); track_auto_set(at, AUTO_VOLUME, 3000, -600);
+        track_auto_set(at, AUTO_PAN, 0, -100); track_auto_set(at, AUTO_PAN, 2400, 100);
+        app.arrange.auto_view = 1;
+        app.arrange.auto_sel_track = app.song.ntracks - 1; app.arrange.auto_sel_tick = 960;
+    }
     if (editors & 8589934592ull) app.player.playhead = app.song.ppqn * 9;                    /* playhead: the song position off the left edge, to see the playhead's handle */
     if (editors & 4294967296ull) { app_set_audio(&app, shot_audio_count, shot_audio_name, shot_audio_configure, NULL); app_action(&app, A_PREFS); app_draw(&app, &fb); for (int i = 0; i < 8; i++) app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_SPACE, 0); }    /* prefsbuffer: Preferences with the buffer size list open */
     if (editors & 1073741824) { app_action(&app, A_TRACK_DUCK); app_draw(&app, &fb); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_SPACE, 0); }    /* duckshape: the Track Duck dialog with the Shape list open */
@@ -303,6 +310,7 @@ int main(int argc, char **argv) {
                 else if (strcmp(argv[j], "audio") == 0) editors |= 17179869184ull;
                 else if (strcmp(argv[j], "dropline") == 0) editors |= 34359738368ull;
                 else if (strcmp(argv[j], "meter") == 0) editors |= 274877906944ull;
+                else if (strcmp(argv[j], "automation") == 0) editors |= 549755813888ull;
                 else if (strcmp(argv[j], "tempofold") == 0) editors |= 68719476736ull;
                 else if (strcmp(argv[j], "sigfold") == 0) editors |= 137438953472ull;
                 else if (strcmp(argv[j], "master") == 0) editors |= 2048;

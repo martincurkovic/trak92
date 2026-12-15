@@ -63,12 +63,13 @@ typedef struct {
 
 typedef enum {
     AR_NONE, AR_TOGGLE_MUTE, AR_BUTTON, AR_EDIT_TEMPO, AR_EDIT_SIGNATURE, AR_OPEN_PART,
-    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_NEW_PART_AT, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS, AR_TRIM_PARTS, AR_MOVE_TRACK, AR_OPEN_MENU, AR_BEND, AR_PANE, AR_TEMPO_POINT, AR_TEMPO_EDIT, AR_SIG_EDIT, AR_TOGGLE_FOLDER, AR_TEMPO_GLIDE, AR_LANE_SIZE, AR_SIG_ADD, AR_SIG_MOVE, AR_TRACK_TYPE, AR_MARKER_MOVE, AR_TRACK_GAIN, AR_LOOP_SEAM, AR_LANE_TOGGLE,
+    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_NEW_PART_AT, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS, AR_TRIM_PARTS, AR_MOVE_TRACK, AR_OPEN_MENU, AR_BEND, AR_PANE, AR_TEMPO_POINT, AR_TEMPO_EDIT, AR_SIG_EDIT, AR_TOGGLE_FOLDER, AR_TEMPO_GLIDE, AR_LANE_SIZE, AR_SIG_ADD, AR_SIG_MOVE, AR_TRACK_TYPE, AR_MARKER_MOVE, AR_TRACK_GAIN, AR_LOOP_SEAM, AR_LANE_TOGGLE, AR_AUTO_EDIT,
 } ArrangeEventKind;
 /* index: the track, or the button; part: for AR_OPEN_PART, a double-click on a part.
  * AR_TRACK_GAIN: an audio track's volume (part 0, tenths of a dB) or pan (part 1, -100..100) is being set from the pane's fader or knob: track `index`, new value `tick`; `tick2` is 1
  * on the first of a drag, where the app takes its undo step.
  * AR_LANE_TOGGLE: the arrow of a global lane was clicked (index 0 the Tempo lane, 1 the Signature lane) and the lane has folded away or come back: the app remembers it.
+ * AR_AUTO_EDIT: an automation point of audio track `index` was added, moved or deleted by the mouse: what exactly is in Arrange.auto_edit (read it when this comes).
  * AR_LOOP_SEAM: the seam of the selected looped parts (where the pattern ends and the first repeat begins) was dragged by `tick` ticks.
  * AR_MARKER_MOVE: a marker tag is being dragged: the marker at `tick` is now at `tick2` (sent as it moves, not when it is let go).
  * AR_SEEK: a click on the ruler, to song position `tick`. AR_LOCATORS: dragging along the
@@ -105,7 +106,7 @@ enum { PANE_NAME, PANE_INPUT, PANE_OUTPUT, PANE_TYPE, PANE_CHANNEL, PANE_SWING_G
 #define SIG_LANE_H 18                 /* the Signature lane under the tempo lane (shown with it) */
 #define TEMPO_SEL_MAX 128
 
-typedef enum { DRAG_NONE, DRAG_RULER, DRAG_PARTS, DRAG_BAND, DRAG_VTHUMB, DRAG_HTHUMB, DRAG_RESIZE, DRAG_LOOP, DRAG_TRIMSTART, DRAG_LOC_LEFT, DRAG_LOC_RIGHT, DRAG_TRACK, DRAG_TEMPO, DRAG_TBAND, DRAG_TLANE, DRAG_SIG, DRAG_PLAYHEAD, DRAG_MARKER, DRAG_PAN, DRAG_VOLUME, DRAG_SEAM } ArrangeDrag;
+typedef enum { DRAG_NONE, DRAG_RULER, DRAG_PARTS, DRAG_BAND, DRAG_VTHUMB, DRAG_HTHUMB, DRAG_RESIZE, DRAG_LOOP, DRAG_TRIMSTART, DRAG_LOC_LEFT, DRAG_LOC_RIGHT, DRAG_TRACK, DRAG_TEMPO, DRAG_TBAND, DRAG_TLANE, DRAG_SIG, DRAG_PLAYHEAD, DRAG_MARKER, DRAG_PAN, DRAG_VOLUME, DRAG_SEAM, DRAG_AUTO } ArrangeDrag;
 
 typedef struct {
     int selected;           /* selected (record) track */
@@ -163,6 +164,11 @@ typedef struct {
     Rect marker_rect[MARKER_MAX];     /* the marker tags as last drawn (content-relative), so a press on one can find it */
     int marker_tick[MARKER_MAX];      /* and where each is */
     int nmarker_rects;
+    int auto_view, auto_param;        /* the automation view is on (audio tracks show a parameter's envelope over their regions and clicks edit it) and which parameter: AUTO_VOLUME or AUTO_PAN */
+    int auto_sel_track, auto_sel_tick;   /* the point last clicked, to delete (track -1: none); a point is named by its tick, which is unique in its lane */
+    int auto_track, auto_tick, auto_value, auto_pushed;   /* DRAG_AUTO: the track, where the point held is now (and its value), and whether the first change has been sent (the undo step) */
+    double last_auto_time; int last_auto_track, last_auto_tick;   /* the last press on a point, for the double-click that deletes it */
+    struct { int op, param, first, from, to, value; } auto_edit;   /* what AR_AUTO_EDIT means: op 0 add (to, value), 1 move (from -> to, value), 2 delete (from); `first` starts an undo step */
     float meter_db[2], meter_hold[2];  /* the pane's level meter as drawn: the level and the peak hold, in dB (-120: nothing) */
     double meter_hold_at[2], meter_clip_at[2], meter_last;   /* when the hold was set, when it last clipped (0: not lately), and the last draw */
     int meter_for, meter_seen;        /* the track the meter state is for (-1: none yet); meter_seen: this draw showed it (if none does, it is forgotten) */

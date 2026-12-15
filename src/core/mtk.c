@@ -244,6 +244,12 @@ uint8_t *mtk_write(const Song *song, const MtkMarks *marks, size_t *size) {
         put8(&b, (uint32_t)(track->audio_out < 0 || track->audio_out > 255 ? 0 : track->audio_out));
         end(&b, at);
         write_play(&b, "TPLY", &track->play);
+        for (int k = 0; k < AUTO_PARAMS; k++) {                                    /* appended: the automation of an audio track's volume and pan (points of tick and value) */
+            if (!track->nautom[k]) continue;
+            at = begin(&b, k == AUTO_VOLUME ? "TAUV" : "TAUP");
+            for (int i = 0; i < track->nautom[k]; i++) { put_i32(&b, track->autom[k][i].tick); put_i32(&b, track->autom[k][i].value); }
+            end(&b, at);
+        }
         for (int p = 0; p < track->nparts; p++) write_part(&b, &track->parts[p]);
         end(&b, trak);
     }
@@ -482,6 +488,15 @@ static int read_track(Span in, Song *song, int *parts_left, const char **err) {
                 track->audio_out = body.p[pos + 6];
                 if (track->volume < -600 || track->volume > 60 || track->pan < -100 || track->pan > 100 || track->monitor > 2) FAIL("an audio track's settings are out of range");
                 pos += 7;
+            }
+        } else if (is(tag, "TAUV") || is(tag, "TAUP")) {
+            int k = is(tag, "TAUV") ? AUTO_VOLUME : AUTO_PAN;
+            if (body.n % 8) FAIL("an automation lane is the wrong size");
+            if (body.n / 8 > AUTO_MAX) FAIL("an automation lane has too many points");
+            for (size_t i = 0; i < body.n; i += 8) {
+                int tick = rd_i32(body.p + i), value = rd_i32(body.p + i + 4);
+                if (!in_ticks(tick) || value != auto_clamp(k, value)) FAIL("an automation point is out of range");
+                if (track_auto_set(track, k, tick, value) < 0) FAIL("out of memory");
             }
         } else if (is(tag, "TPLY")) {
             if (!read_play(body, song->ppqn, &track->play, err)) return 0;

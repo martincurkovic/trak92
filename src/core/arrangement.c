@@ -108,6 +108,7 @@ static int append_copy(Song *s, int src_index, int with_suffix) {
     copy->monitor = src->monitor; copy->audio_in = src->audio_in; copy->audio_out = src->audio_out;
     memcpy(copy->port, src->port, sizeof copy->port);
     memcpy(copy->input, src->input, sizeof copy->input);
+    if (!track_auto_copy(copy, src)) { remove_one(s, s->ntracks - 1); return 0; }
     for (int i = 0; i < src->nparts; i++) {
         Part *p = track_add_part(copy, src->parts[i].start, src->parts[i].length, src->parts[i].name);
         Part clone;
@@ -343,6 +344,8 @@ int arr_merge_song(Song *dst, const Song *src) {
         to->monitor = from->monitor; to->audio_in = from->audio_in; to->audio_out = from->audio_out;
         to->swing = from->swing;
         to->swing_grid = from->swing_grid;
+        if (!track_auto_copy(to, from)) goto fail;
+        for (int k = 0; k < AUTO_PARAMS; k++) for (int i = 0; i < to->nautom[k]; i++) to->autom[k][i].tick = scaled(to->autom[k][i].tick, factor, 0);       /* (another song's resolution) */
         if (to->duck.source == DUCK_TRACK) to->duck.track += first;          /* the merged tracks are appended in order, so a source stays the same track */
         for (int p = 0; p < from->nparts; p++) {
             Part clone;

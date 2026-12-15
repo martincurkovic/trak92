@@ -47,7 +47,7 @@ int audio_export(const Song *song, AudioFiles *files, int rate, int from_tick, i
     for (int64_t at = from; at < to && ok; at += BLOCK) {
         int n = to - at < BLOCK ? (int)(to - at) : BLOCK;
         for (int i = 0; i < n * 2; i++) out[i] = 0.0f;
-        mix_tracks(tracks, ntracks, rate, at, n, out);
+        mix_tracks_auto(tracks, audioplan_autos(plan), ntracks, rate, at, n, out, NULL);
         for (int i = 0; i < n * 2; i++) {
             out[i] *= g;
             float a = fabsf(out[i]);

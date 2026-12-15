@@ -319,7 +319,74 @@ static void test_peaks(void) {
     wav_close(wm); wav_close(ws); free(bm); free(bs);
 }
 
+/* Automation: a volume lane (tenths of a dB, straight between points) and a pan lane replace the track's own while they have points; the result does not depend on how the song is cut into blocks. */
+static void test_automation(void) {
+    float mono[4000];
+    for (int i = 0; i < 4000; i++) mono[i] = 1.0f;
+    size_t sm;
+    uint8_t *bm = make(&sm, 1, 44100, 4000, mono);
+    Wav *wm = wav_open_memory(bm, sm, NULL);
+    MixRegion r = region(wm, 0, 4000);
+    r.fade = 0;
+    MixTrack t = {&r, 1, 0.5f, 0.0f, 0, 0};
+    static const MixAutoPoint vol[] = {{0, 0.0f}, {1000, -200.0f}, {2000, -200.0f}, {3000, -600.0f}};         /* 0 dB, down to -20 dB, held, then off */
+    static const MixAutoPoint pan[] = {{0, -100.0f}, {2000, 100.0f}};
+    MixAuto none = {{NULL, 0}, {NULL, 0}}, both = {{vol, 4}, {pan, 2}}, vol_only = {{vol, 4}, {NULL, 0}};
+    static float out[2 * 4000], ref[2 * 4000];
+
+    /* no automation: the track's own gain and pan, as before */
+    memset(out, 0, sizeof out);
+    mix_tracks_auto(&t, &none, 1, 44100, 0, 4000, out, NULL);
+    CHECK(near_f(out[0], 0.5f * 0.70710678f, 1e-6f) && near_f(out[2 * 3999], out[0], 1e-6f));
+
+    /* volume only: its value replaces the fader's 0.5 (the pan stays the track's: the centre) */
+    memset(out, 0, sizeof out);
+    mix_tracks_auto(&t, &vol_only, 1, 44100, 0, 4000, out, NULL);
+    CHECK(near_f(out[2 * 16], 0.70710678f * powf(10.0f, -3.2f / 200.0f), 1e-4f));                         /* the first slice's middle is frame 16: 3.2 tenths of a dB down the way to -20 dB */
+    CHECK(near_f(out[2 * 500] / 0.70710678f, powf(10.0f, -100.0f / 200.0f), 0.01f));                       /* half way to -20 dB: -10 dB, 0.316 */
+    CHECK(near_f(out[2 * 1500] / 0.70710678f, powf(10.0f, -200.0f / 200.0f), 1e-3f));                      /* held at -20 dB */
+    CHECK(out[2 * 2900] > 0.0f && out[2 * 2900] < out[2 * 1500]);                                          /* on its way down to off */
+    CHECK(out[2 * 3500] == 0.0f && out[2 * 3999] == 0.0f);                                                /* off, and held off after the last point */
+
+    /* pan: hard left at the first point, hard right at the last, equal in the middle; the sum of the squares stays 1 (constant power) */
+    memset(out, 0, sizeof out);
+    mix_tracks_auto(&t, &both, 1, 44100, 0, 4000, out, NULL);
+    CHECK(out[2 * 16 + 1] < out[2 * 16] * 0.05f);
+    memset(out, 0, sizeof out);
+    MixAuto pan_only = {{NULL, 0}, {pan, 2}};
+    mix_tracks_auto(&t, &pan_only, 1, 44100, 0, 4000, out, NULL);
+    CHECK(out[0] > 0.45f && out[1] < 0.01f);                                                              /* all left at the start, at the track's 0.5 */
+    CHECK(near_f(out[2 * 1008], out[2 * 1008 + 1], 0.02f));                                               /* the middle of the lane */
+    CHECK(out[2 * 3999] < 0.01f && out[2 * 3999 + 1] > 0.45f);                                            /* held hard right after the last point */
+    for (int f = 0; f < 4000; f += 250) CHECK(near_f(out[2 * f] * out[2 * f] + out[2 * f + 1] * out[2 * f + 1], 0.25f, 0.01f));
+
+    /* block-size independence: one render and the same in odd blocks are the same samples, with the lanes on */
+    memset(ref, 0, sizeof ref);
+    mix_tracks_auto(&t, &both, 1, 44100, 0, 4000, ref, NULL);
+    memset(out, 0, sizeof out);
+    int sizes[] = {1, 7, 31, 32, 33, 500, 513, 100}, at = 0, k = 0;
+    while (at < 4000) {
+        int n = sizes[k++ % 8] < 4000 - at ? sizes[(k - 1) % 8] : 4000 - at;
+        mix_tracks_auto(&t, &both, 1, 44100, at, n, out + 2 * at, NULL);
+        at += n;
+    }
+    int same = 1;
+    for (int i = 0; i < 2 * 4000; i++) if (!near_f(out[i], ref[i], 1e-6f)) same = 0;
+    CHECK(same);
+
+    /* peaks follow the automated level; two tracks, one automated, are mixed separately */
+    float pk[4];
+    MixAuto two[2] = {both, none};
+    MixTrack tt[2] = {t, t};
+    memset(out, 0, sizeof out);
+    mix_tracks_auto(tt, two, 2, 44100, 0, 4000, out, pk);
+    CHECK(pk[0] > 0.3f && pk[2] > 0.3f && near_f(pk[3], pk[2], 1e-6f));                                    /* the plain one: the centre, 0.35 a side */
+    wav_close(wm);
+    free(bm);
+}
+
 int main(void) {
+    test_automation();
     test_peaks();
     test_mono_track();
     test_pan();

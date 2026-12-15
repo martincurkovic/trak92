@@ -822,6 +822,28 @@ static Song audio_song(void) {
     return s;
 }
 
+/* A duplicated track brings its automation, and a merged song's points are scaled to this song's resolution. */
+static void test_automation_copies(void) {
+    Song s = audio_song();
+    track_auto_set(&s.tracks[0], AUTO_VOLUME, 100, -50);
+    track_auto_set(&s.tracks[0], AUTO_VOLUME, 900, -150);
+    track_auto_set(&s.tracks[0], AUTO_PAN, 480, 30);
+    int dup = arr_duplicate_track(&s, 0);
+    CHECK(dup >= 0 && s.tracks[dup].nautom[AUTO_VOLUME] == 2 && s.tracks[dup].nautom[AUTO_PAN] == 1 && s.tracks[dup].autom[AUTO_VOLUME] != s.tracks[0].autom[AUTO_VOLUME]);
+    CHECK(s.tracks[dup].autom[AUTO_VOLUME][1].tick == 900 && s.tracks[dup].autom[AUTO_VOLUME][1].value == -150 && s.tracks[dup].autom[AUTO_PAN][0].value == 30);
+    Song other = audio_song();
+    song_free(&other);
+    song_init(&other, 960);                                                                  /* twice the resolution: its ticks are two to ours */
+    Track *ot = song_add_track(&other, "Au", 0);
+    ot->audio = 1;
+    track_auto_set(ot, AUTO_PAN, 1920, -20);
+    int first = s.ntracks;
+    CHECK(arr_merge_song(&s, &other) == 1 && s.tracks[first].nautom[AUTO_PAN] == 1 && s.tracks[first].autom[AUTO_PAN][0].tick == 960 && s.tracks[first].autom[AUTO_PAN][0].value == -20);
+    arr_delete_track(&s, dup);                                                               /* removed with its track, nothing leaks (the leak check sees it) */
+    song_free(&other);
+    song_free(&s);
+}
+
 static void test_audio_regions(void) {
     Song s = audio_song();
     PartRef region = {0, 0}, notes = {1, 0};
@@ -974,6 +996,7 @@ static void test_duck_sources(void) {
 
 int main(void) {
     test_audio_regions();
+    test_automation_copies();
     test_duck_sources();
     test_parts_and_folders();
     test_folders();

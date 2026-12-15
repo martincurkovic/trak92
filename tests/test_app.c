@@ -5645,6 +5645,115 @@ static __attribute__((noinline)) void test_clip_gain(void) {
     remove_files_dir();
 }
 
+/* Automation: View > Show Automation draws the chosen parameter's envelope over an audio track's row; a click on empty row makes a point (and dragging goes on moving it), a click on a point takes hold of it, a double-click or Delete
+ * removes it; the points stay in order and a gesture is one undo step; an automated parameter is not set from the pane. */
+static __attribute__((noinline)) void test_automation_view(void) {
+    make_files_dir();
+    write_test_wav("tone.wav", 4 * 44100, 1);
+    App app;
+    Fb fb = {0};
+    fresh_in_files(&app, &fb, NULL);
+    app.arrange.pane_collapsed = 0;
+    int base = app.song.ntracks;
+    app_action(&app, A_IMPORT_AUDIO);
+    type(&app, "t");
+    app_key(&app, SDLK_RETURN, 0);
+    app_draw(&app, &fb);
+    CHECK(!app.arrange.auto_view && !menu_item(&app, A_AUTO_VIEW)->checked);
+
+    /* with the view off, a click on the track's row selects its clip as ever: no point */
+    int ry = row_py(&app, base) - 8, x480 = part_px(&app, 480), depth = app.history.npast;
+    app_mouse_down(&app, x480, row_py(&app, base));
+    app_mouse_up(&app, x480, row_py(&app, base));
+    CHECK(app.song.tracks[base].nautom[AUTO_VOLUME] == 0 && app.history.npast == depth);
+
+    app_action(&app, A_AUTO_VIEW);
+    app_draw(&app, &fb);
+    CHECK(app.arrange.auto_view && menu_item(&app, A_AUTO_VIEW)->checked && menu_item(&app, A_AUTO_VOLUME)->checked && !menu_item(&app, A_AUTO_PAN)->checked);
+
+    /* a click on empty row makes a point there (the tick to the Snap setting); dragging goes on moving it: one undo step for the whole gesture */
+    depth = app.history.npast;
+    int mid = ry + 3 + 4;
+    app_mouse_down(&app, x480, mid);
+    CHECK(app.song.tracks[base].nautom[AUTO_VOLUME] == 1 && app.song.tracks[base].autom[AUTO_VOLUME][0].tick % app_snap_ticks(&app) == 0 && app.history.npast == depth + 1);
+    int first_tick = app.song.tracks[base].autom[AUTO_VOLUME][0].tick, first_value = app.song.tracks[base].autom[AUTO_VOLUME][0].value;
+    app_mouse_move(&app, x480 + 30, mid + 3);
+    app_mouse_move(&app, x480 + 60, mid + 3);
+    app_mouse_up(&app, x480 + 60, mid + 3);
+    CHECK(app.song.tracks[base].nautom[AUTO_VOLUME] == 1 && app.song.tracks[base].autom[AUTO_VOLUME][0].tick > first_tick + 1000 && app.history.npast == depth + 1);
+    CHECK(app.song.tracks[base].autom[AUTO_VOLUME][0].value < first_value);                                  /* the drag went down a few pixels: a lower level */
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[base].nautom[AUTO_VOLUME] == 0);
+    app_action(&app, A_REDO);
+    CHECK(app.song.tracks[base].nautom[AUTO_VOLUME] == 1);
+
+    /* a second point, then the first dragged past it: they do not pass each other */
+    app_draw(&app, &fb);
+    int t1 = app.song.tracks[base].autom[AUTO_VOLUME][0].tick;
+    int x2 = part_px(&app, t1 + 960);
+    app_mouse_down(&app, x2, mid);
+    app_mouse_up(&app, x2, mid);
+    CHECK(app.song.tracks[base].nautom[AUTO_VOLUME] == 2 && app.song.tracks[base].autom[AUTO_VOLUME][1].tick > t1);
+    app_draw(&app, &fb);
+    int xa = part_px(&app, app.song.tracks[base].autom[AUTO_VOLUME][0].tick), ya = ry + 3 + (int)lround((60.0 - app.song.tracks[base].autom[AUTO_VOLUME][0].value) / 660.0 * 9);
+    app.arrange.last_auto_time = 0;
+    app_mouse_down(&app, xa, ya);
+    CHECK(app.arrange.drag == DRAG_AUTO);
+    app_mouse_move(&app, xa + 5, ya);
+    app_mouse_move(&app, xa + 200, ya);
+    app_mouse_up(&app, xa + 200, ya);
+    CHECK(app.song.tracks[base].nautom[AUTO_VOLUME] == 2 && app.song.tracks[base].autom[AUTO_VOLUME][0].tick < app.song.tracks[base].autom[AUTO_VOLUME][1].tick);
+
+    /* the pane: an automated volume is shown, not set, by the fader; a double-click on a point deletes it; Delete removes the chosen one */
+    app_draw(&app, &fb);
+    int vol_before = app.song.tracks[base].volume;
+    Rect fader = app.arrange.pane_field[PANE_VOLUME];
+    app.arrange.last_gain_time = 0;
+    app_mouse_down(&app, fader.x + fader.w / 2, app.arrange.fader_bottom);
+    app_mouse_up(&app, fader.x + fader.w / 2, app.arrange.fader_bottom);
+    CHECK(app.song.tracks[base].volume == vol_before);
+    int n_before = app.song.tracks[base].nautom[AUTO_VOLUME];
+    xa = part_px(&app, app.song.tracks[base].autom[AUTO_VOLUME][1].tick);
+    ya = ry + 3 + (int)lround((60.0 - app.song.tracks[base].autom[AUTO_VOLUME][1].value) / 660.0 * 9);
+    app.arrange.last_auto_time = 0;
+    app_mouse_down(&app, xa, ya);
+    app_mouse_up(&app, xa, ya);
+    app_mouse_down(&app, xa, ya);
+    app_mouse_up(&app, xa, ya);
+    CHECK(app.song.tracks[base].nautom[AUTO_VOLUME] == n_before - 1);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[base].nautom[AUTO_VOLUME] == n_before);
+    app_draw(&app, &fb);
+    xa = part_px(&app, app.song.tracks[base].autom[AUTO_VOLUME][0].tick);
+    ya = ry + 3 + (int)lround((60.0 - app.song.tracks[base].autom[AUTO_VOLUME][0].value) / 660.0 * 9);
+    app.arrange.last_auto_time = 0;
+    app_mouse_down(&app, xa, ya);
+    app_mouse_up(&app, xa, ya);
+    app_key(&app, SDLK_DELETE, 0);
+    CHECK(app.song.tracks[base].nautom[AUTO_VOLUME] == n_before - 1);
+
+    /* the other parameter is its own lane: pan from the same row, and the lanes do not touch */
+    app_action(&app, A_AUTO_PAN);
+    app_draw(&app, &fb);
+    CHECK(app.arrange.auto_param == AUTO_PAN && menu_item(&app, A_AUTO_PAN)->checked && !menu_item(&app, A_AUTO_VOLUME)->checked);
+    app_mouse_down(&app, x480, mid);
+    app_mouse_up(&app, x480, mid);
+    CHECK(app.song.tracks[base].nautom[AUTO_PAN] == 1 && app.song.tracks[base].nautom[AUTO_VOLUME] == n_before - 1);
+
+    /* MIDI tracks keep clicking as they did, with the view on */
+    app_mouse_down(&app, part_px(&app, 100), row_py(&app, 0));
+    CHECK(app.arrange.drag == DRAG_PARTS);
+    app_mouse_up(&app, part_px(&app, 100), row_py(&app, 0));
+
+    /* automation stays with a track that is duplicated, and is saved with the song */
+    app.arrange.selected = base;
+    app_action(&app, A_DUPLICATE_TRACK);
+    CHECK(app.song.ntracks == base + 2 && app.song.tracks[base + 1].nautom[AUTO_PAN] == 1);
+    app_close(&app);
+    fb_free(&fb);
+    remove_files_dir();
+}
+
 static uint8_t g_sent[64][3];                                          /* (the capture sink is defined further down, with the preview test) */
 static int g_sent_len[64], g_nsent;
 static void capture_sink(void *ud, const uint8_t *msg, int len);
@@ -12457,6 +12566,7 @@ int main(int argc, char **argv) {
     if (WANT("audiorecord")) test_audio_recording();
     if (WANT("exportaudio")) test_export_audio();
     if (WANT("clipgain")) test_clip_gain();
+    if (WANT("automation")) test_automation_view();
     if (WANT("duck")) test_track_duck();
     if (WANT("folders")) test_folders_ui();
     if (WANT("gap")) test_play_from_gap();

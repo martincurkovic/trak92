@@ -99,6 +99,12 @@ typedef struct {
     int base;                    /* the level it returns to when the track has no controller data of its own, 1-127; 0: 100 for volume, 127 for expression */
 } DuckSettings;
 
+/* Automation of an audio track's volume or pan: points of (tick, value), in time order with one to a tick, the value going in a straight line from point to point and holding at the first before it and at the last after it.
+ * A volume is in tenths of a dB (-600, off, to +60), a pan from -100 to +100. A lane with no points is not automated: the track's own fader and pan stand. */
+typedef struct { int tick, value; } AutoPoint;
+enum { AUTO_VOLUME = 0, AUTO_PAN = 1, AUTO_PARAMS = 2 };
+#define AUTO_MAX 4096                /* points in a lane */
+
 typedef struct {
     char name[NAME_MAX_LEN];
     int channel;                 /* default for an empty track, 0-15 */
@@ -121,6 +127,7 @@ typedef struct {
     int pan;                     /* (audio) -100 (left) to +100 (right) */
     int monitor;                 /* (audio) hear the input while armed: 0 Auto, 1 On, 2 Off */
     int audio_in, audio_out;     /* (audio) which input and output of the device: 0 is the default, then 1, 2... */
+    AutoPoint *autom[AUTO_PARAMS]; int nautom[AUTO_PARAMS], cautom[AUTO_PARAMS];    /* (audio) the volume and pan automation (see AutoPoint) */
     Part *parts; int nparts, cparts;
 } Track;
 
@@ -169,6 +176,14 @@ static inline int part_pattern_len(const Part *p) { return part_is_looped(p) ? p
 int  part_flatten(Part *p);
 
 Track *song_add_track(Song *s, const char *name, int channel);
+
+int  auto_clamp(int param, int value);                                      /* a value held to what a volume (-600..60) or a pan (-100..100) can be */
+/* Put a point in a lane: replaces the one at that tick, else is inserted in time order. The value is held to its range, the tick to 0 or more. Returns the point's index, or -1 (out of memory, or AUTO_MAX points). */
+int  track_auto_set(Track *t, int param, int tick, int value);
+void track_auto_remove(Track *t, int param, int index);                     /* out of range: nothing */
+int  track_auto_copy(Track *dst, const Track *src);                         /* a deep copy of both lanes into a track that has none yet; 0 on out-of-memory (dst has none then) */
+/* The lane's value at a tick (fractional): straight between points, held outside them, `dflt` with no points. */
+double auto_value_at(const AutoPoint *points, int n, double tick, double dflt);
 Part  *track_add_part(Track *t, int start, int length, const char *name);
 int    part_add_note(Part *p, Note n);
 int    part_add_event(Part *p, Event e);

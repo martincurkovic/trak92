@@ -57,7 +57,43 @@ static void test_tempo_ramp(void) {
     song_free(&t);
 }
 
+static int near_d(double a, double b) { return a - b < 1e-6 && b - a < 1e-6; }
+
+/* Automation points: in time order, one to a tick, values held to their range, straight between points; copied with a track, cloned with a song, freed with it. */
+static void test_automation(void) {
+    Song s;
+    song_init(&s, 480);
+    Track *t = song_add_track(&s, "A", 0);
+    t->audio = 1;
+    CHECK(auto_value_at(t->autom[AUTO_VOLUME], 0, 100, -7.0) == -7.0);                                        /* no points: the default */
+    CHECK(track_auto_set(t, AUTO_VOLUME, 960, -100) == 0 && track_auto_set(t, AUTO_VOLUME, 0, 0) == 0 && track_auto_set(t, AUTO_VOLUME, 1920, -600) == 2);
+    CHECK(t->nautom[AUTO_VOLUME] == 3 && t->autom[AUTO_VOLUME][0].tick == 0 && t->autom[AUTO_VOLUME][1].tick == 960 && t->autom[AUTO_VOLUME][2].tick == 1920);
+    CHECK(track_auto_set(t, AUTO_VOLUME, 960, -50) == 1 && t->nautom[AUTO_VOLUME] == 3 && t->autom[AUTO_VOLUME][1].value == -50);        /* the same tick: replaced */
+    CHECK(track_auto_set(t, AUTO_VOLUME, -5, 999) == 0 && t->autom[AUTO_VOLUME][0].tick == 0 && t->autom[AUTO_VOLUME][0].value == 60);   /* a tick before 0 is 0; +6 dB is the top */
+    CHECK(track_auto_set(t, AUTO_PAN, 100, 5000) == 0 && t->autom[AUTO_PAN][0].value == 100 && track_auto_set(t, AUTO_PAN, 200, -5000) == 1 && t->autom[AUTO_PAN][1].value == -100);
+    CHECK(auto_clamp(AUTO_VOLUME, -9999) == -600 && auto_clamp(AUTO_PAN, 77) == 77 && track_auto_set(t, 5, 0, 0) == -1);
+    const AutoPoint *v = t->autom[AUTO_VOLUME];
+    CHECK(near_d(auto_value_at(v, 3, 0, 0), 60) && near_d(auto_value_at(v, 3, 480, 0), 5.0) && near_d(auto_value_at(v, 3, 960, 0), -50) && near_d(auto_value_at(v, 3, 1440, 0), -325.0));
+    CHECK(near_d(auto_value_at(v, 3, 5000, 0), -600) && near_d(auto_value_at(v, 3, -10, 0), 60));              /* held outside */
+
+    Song c;
+    CHECK(song_clone(&c, &s) && c.tracks[0].nautom[AUTO_VOLUME] == 3 && c.tracks[0].autom[AUTO_VOLUME] != t->autom[AUTO_VOLUME] && c.tracks[0].nautom[AUTO_PAN] == 2);
+    c.tracks[0].autom[AUTO_VOLUME][1].value = 0;
+    CHECK(t->autom[AUTO_VOLUME][1].value == -50);                                                             /* a copy of its own */
+    song_free(&c);
+    track_auto_remove(t, AUTO_VOLUME, 1);
+    CHECK(t->nautom[AUTO_VOLUME] == 2 && t->autom[AUTO_VOLUME][1].tick == 1920);
+    track_auto_remove(t, AUTO_VOLUME, 9);
+    track_auto_remove(t, AUTO_VOLUME, -1);
+    CHECK(t->nautom[AUTO_VOLUME] == 2);
+    for (int i = 0; i < AUTO_MAX + 50; i++) track_auto_set(t, AUTO_PAN, 1000 + i, i % 100);
+    CHECK(t->nautom[AUTO_PAN] == AUTO_MAX);                                                                    /* a lane is as long as it may be, and then says no */
+    CHECK(track_auto_set(t, AUTO_PAN, 999999, 1) == -1 && track_auto_set(t, AUTO_PAN, 1000, 3) >= 0);       /* (replacing one that is there still works) */
+    song_free(&s);
+}
+
 int main(void) {
+    test_automation();
     test_tempo_ramp();
     Song s = make_song();
 

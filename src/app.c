@@ -475,7 +475,10 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(view, "Zoom Out", "Cmd -", A_ZOOM_OUT);
     menu_add(view, "Zoom to Fit", "", A_ZOOM_FIT);
     menu_add(view, "Track Info", "", A_TRACK_INFO);
-    menu_add(view, "Global Lanes", "", A_TEMPO_LANE);                    /* the tempo lane and the Signature lane under it */
+    menu_add(view, "Global Lanes", "", A_TEMPO_LANE);
+    menu_add(view, "Show Automation", "", A_AUTO_VIEW);                       /* audio tracks show an envelope over their regions: click to add a point */
+    menu_add(view, "Automation: Volume", "", A_AUTO_VOLUME);
+    menu_add(view, "Automation: Pan", "", A_AUTO_PAN);                    /* the tempo lane and the Signature lane under it */
     menu_add(view, "Taller Tracks", "Shift Cmd +", A_TALLER);
     menu_add(view, "Shorter Tracks", "Shift Cmd -", A_SHORTER);
 
@@ -688,6 +691,7 @@ static void audio_drop(App *app);
 static void audio_refresh(App *app);
 static void audio_sync(App *app);
 static void set_clip_gain(App *app, int tenths);
+static void auto_edit(App *app, int track);
 static int song_has_audio_regions(const Song *s);
 static void audio_record_finish(App *app);
 static void end_edit(App *app, int changed);
@@ -964,6 +968,9 @@ static void sync_menus(App *app) {
     menubar_set_checked(mb, A_CLICK_MIDI, app->click_midi);
     menubar_set_checked(mb, A_TIPS, app->tips.enabled);
     menubar_set_checked(mb, A_EXPORT_NORMALISE, app->prefs.export_normalise);
+    menubar_set_checked(mb, A_AUTO_VIEW, app->arrange.auto_view);
+    menubar_set_checked(mb, A_AUTO_VOLUME, app->arrange.auto_param == AUTO_VOLUME);
+    menubar_set_checked(mb, A_AUTO_PAN, app->arrange.auto_param == AUTO_PAN);
     menubar_set_disabled(mb, A_CLICK_BEEP, app->beep_failed);
     menubar_set_disabled(mb, A_BEEP_PITCH, app->beep_failed);
     menubar_set_checked(mb, A_CYCLE, app->cycle);
@@ -3322,6 +3329,26 @@ static void set_track_gain(App *app, int track, int which, int value, int first)
     audio_refresh(app);                                       /* (only the audio plan: the MIDI is left alone) */
 }
 
+/* An automation point added, moved or deleted by the mouse (what exactly is in arrange.auto_edit): the first change of a gesture is the undo step; what is heard follows at once. */
+static void auto_edit(App *app, int track) {
+    if (track < 0 || track >= app->song.ntracks || !app->song.tracks[track].audio || app->recording) return;
+    Track *t = &app->song.tracks[track];
+    int op = app->arrange.auto_edit.op, param = app->arrange.auto_edit.param, first = app->arrange.auto_edit.first;
+    int from = app->arrange.auto_edit.from, to = app->arrange.auto_edit.to, value = app->arrange.auto_edit.value;
+    if (param < 0 || param >= AUTO_PARAMS) return;
+    int at = -1;
+    for (int k = 0; k < t->nautom[param]; k++) if (t->autom[param][k].tick == from) at = k;
+    if (op != 0 && at < 0) return;                                              /* (the point is gone: an undo while it was held) */
+    if (first && !history_push(&app->history, &app->song)) return;
+    t = &app->song.tracks[track];
+    if (op == 2) track_auto_remove(t, param, at);
+    else {
+        if (op == 1) track_auto_remove(t, param, at);
+        track_auto_set(t, param, to, value);
+    }
+    audio_refresh(app);
+}
+
 /* Every selected audio clip gets this gain (tenths of a dB); one undo step, and it is heard at once. */
 static void set_clip_gain(App *app, int tenths) {
     PartRef refs[ARR_MAX_SEL + 1];
@@ -4083,6 +4110,9 @@ void app_action(App *app, int action) {
         break;
     }
     case A_SYNC_CLOCK: sync_set_on(app, !app->sync_on); break;
+    case A_AUTO_VIEW: app->arrange.auto_view = !app->arrange.auto_view; app->arrange.auto_sel_track = -1; break;
+    case A_AUTO_VOLUME: app->arrange.auto_param = AUTO_VOLUME; app->arrange.auto_view = 1; app->arrange.auto_sel_track = -1; break;
+    case A_AUTO_PAN: app->arrange.auto_param = AUTO_PAN; app->arrange.auto_view = 1; app->arrange.auto_sel_track = -1; break;
     case A_EXPORT_NORMALISE: app->prefs.export_normalise = !app->prefs.export_normalise; app_save_prefs(app); break;
     case A_TEMPO_LANE: app->arrange.tempo_lane = !app->arrange.tempo_lane; app->prefs.tempo_lane = app->arrange.tempo_lane; app_save_prefs(app); break;
     case A_TRACK_INFO: app->arrange.pane_collapsed = !app->arrange.pane_collapsed; app->prefs.pane_collapsed = app->arrange.pane_collapsed; app_save_prefs(app); break;
@@ -4303,6 +4333,7 @@ static void handle_mouse_down(App *app, int x, int y) {
         app_save_prefs(app);
         break;
     case AR_TRACK_GAIN: set_track_gain(app, e.index, e.part, e.tick, e.tick2); break;
+    case AR_AUTO_EDIT: auto_edit(app, e.index); break;
     case AR_TOGGLE_FOLDER: toggle_folder(app, e.index); break;
     case AR_BUTTON: button(app, e.index); break;
     case AR_BEND: app_bend(app, e.index); break;
@@ -4430,6 +4461,7 @@ void app_mouse_move(App *app, int x, int y) {
         if (e.kind == AR_LOCATORS) set_locators(app, e.tick, e.tick2);
         else if (e.kind == AR_MARKER_MOVE) marker_move(app, e.tick, e.tick2);
         else if (e.kind == AR_TRACK_GAIN) set_track_gain(app, e.index, e.part, e.tick, e.tick2);
+        else if (e.kind == AR_AUTO_EDIT) auto_edit(app, e.index);
         else if (e.kind == AR_SEEK && !app->recording) seek(app, e.tick);               /* dragging the playhead */
     }
 }
@@ -4485,6 +4517,16 @@ static int handle_key(App *app, int key, int mods) {
             app_delete_tempos(app, chosen, k);
             return 1;
         }
+    }
+    if ((key == SDLK_DELETE || key == SDLK_BACKSPACE) && !(mods & MOD_CMD) && app->arrange.auto_view && app->arrange.auto_sel_track >= 0 && !app->recording) {         /* the automation point chosen */
+        app->arrange.auto_edit.op = 2;
+        app->arrange.auto_edit.param = app->arrange.auto_param;
+        app->arrange.auto_edit.first = 1;
+        app->arrange.auto_edit.from = app->arrange.auto_sel_tick;
+        int track = app->arrange.auto_sel_track;
+        app->arrange.auto_sel_track = -1;
+        auto_edit(app, track);
+        return 1;
     }
     if ((key == SDLK_DELETE || key == SDLK_BACKSPACE) && !(mods & MOD_CMD) && app->arrange.tempo_lane && app->arrange.sig_sel >= 1 && !app->editing_tempo) {    /* the signature change chosen in the Signature lane (never the first) */
         int i = app->arrange.sig_sel;

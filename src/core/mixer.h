@@ -39,6 +39,15 @@ PanMatrix pan_matrix(int source_channels, float gain, float pan);
 /* Add `frames` frames starting at engine frame `at` of all the tracks into `out` (frames * 2 floats; the caller clears it). `rate` is the engine's. */
 void mix_tracks(const MixTrack *tracks, int ntracks, int rate, int64_t at, int frames, float *out);
 
+/* Automation of a track, in engine frames: points of (frame, value) in time order, straight between them and held outside. A volume lane's values are tenths of a dB (-600 and below is silence), a pan lane's -100 to +100.
+ * A lane with no points is not automated: the track's own gain or pan stands. While a lane is automated, its value replaces the track's. */
+typedef struct { int64_t frame; float value; } MixAutoPoint;
+typedef struct { const MixAutoPoint *points; int n; } MixLane;
+typedef struct { MixLane volume, pan; } MixAuto;
+
+/* The same, with the tracks' automation (`autos`, one for each track, or NULL for none): each region is mixed in short slices (32 frames), the gain and pan taken at the middle of each, so that a fader move is smooth. */
+void mix_tracks_auto(const MixTrack *tracks, const MixAuto *autos, int ntracks, int rate, int64_t at, int frames, float *out, float *peaks);
+
 /* The same, and for each track the loudest sample it put on each side in this call (peaks: 2 floats a track, left then right, absolute values, after its gain and pan; written for every track,
  * 0 for a silent or muted one). Each track is mixed on its own and then added, which is all that differs from mix_tracks (up to the last bit of a float). */
 void mix_tracks_peaks(const MixTrack *tracks, int ntracks, int rate, int64_t at, int frames, float *out, float *peaks);

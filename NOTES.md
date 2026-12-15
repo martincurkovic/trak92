@@ -552,4 +552,10 @@ appended to the track's TINF (after the output name; 0 is "the Quantize menu's",
   then made larger (and only then: smaller was fine) the unit started and was never called, silently, about half the time a size was changed in Preferences. The size is now set on the device before any unit exists (`test_audiodev` cycles sizes up and down and checks the
   callbacks run each time; the stress run before the fix: 19 of 40 reopens silent, after: 0). Two safety nets: `app_set_audio_engine` gives a new engine a clean start (no plan, no monitors, `audio_plan_ok = 0`) and, if the song is playing, carries on through it; and main's
   `audio_watchdog` reopens the device from the preferences if it is not open, or its callback count has not moved for 1.5 s, at most every 2 s.
+- **Automation of volume and pan.** `Track.autom[AUTO_VOLUME / AUTO_PAN]` hold `AutoPoint {tick, value}` in time order, one to a tick (`track_auto_set` replaces or inserts, clamps, and stops at `AUTO_MAX`); volume values are tenths of a dB, pan -100..100.
+  `auto_value_at` is linear between points and holds outside them. They are copied with a track (`song_clone`, `append_copy`, merge, where the ticks are scaled to this song's resolution) and saved as `TAUV` / `TAUP` chunks inside the track (the reader refuses
+  out-of-range values and negative ticks). `audioplan_build` converts them to frames through the tempo map (`MixAuto` per plan track) and `mix_tracks_auto` mixes an automated track's regions in 32-frame slices on a grid of the song's own frames (the lane is
+  read at the middle of each grid cell, so no block size changes the result): the lane's value replaces the track's fader (volume, as dB, converted per slice) or pan. The engine and `audio_export` both go through `mix_tracks_auto`. In Arrange the view is `auto_view` / `auto_param`;
+  `auto_press` and `auto_drag` turn mouse input into `AR_AUTO_EDIT` with the details in `Arrange.auto_edit` (an event carries too few numbers), and the app's `auto_edit` makes the one undo step (`first`) and edits in place. The pane's controls read
+  `auto_value_at` at the playhead and refuse drags while their lane has points.
 

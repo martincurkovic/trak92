@@ -201,6 +201,7 @@ void audio_engine_render_in(AudioEngine *e, float *out, const float *in, int in_
         int ntracks = 0;
         const MixTrack *tracks = plan ? audioplan_tracks(plan, &ntracks) : NULL;
         const int *ids = plan ? audioplan_ids(plan) : NULL;
+        const MixAuto *autos = plan ? audioplan_autos(plan) : NULL;
         AudioRec *rec = atomic_load(&e->rec);
         float peaks[2 * AUDIO_METERS];
         while (n > 0) {
@@ -209,7 +210,7 @@ void audio_engine_render_in(AudioEngine *e, float *out, const float *in, int in_
             if (e->loop && cursor + chunk > e->loop_end) chunk = (int)(e->loop_end - cursor);
             if (ntracks > 0) {
                 int metered = ntracks <= AUDIO_METERS;
-                mix_tracks_peaks(tracks, ntracks, e->rate, cursor, chunk, out + (size_t)done * 2, metered ? peaks : NULL);
+                mix_tracks_auto(tracks, autos, ntracks, e->rate, cursor, chunk, out + (size_t)done * 2, metered ? peaks : NULL);
                 for (int i = 0; metered && i < ntracks; i++)
                     if (ids[i] >= 0 && ids[i] < AUDIO_METERS) { peak_max(&e->meter[ids[i]][0], peaks[2 * i]); peak_max(&e->meter[ids[i]][1], peaks[2 * i + 1]); }
             }

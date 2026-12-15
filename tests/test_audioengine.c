@@ -149,6 +149,20 @@ static void test_plan(void) {
     audioplan_free(p);
     s.tracks[0].parts[0].gain = 0;
 
+    /* automation: the plan has the lanes in frames (through the tempo map), only for the tracks that have them */
+    track_auto_set(&s.tracks[0], AUTO_VOLUME, 0, 0);
+    track_auto_set(&s.tracks[0], AUTO_VOLUME, 960, -600);
+    track_auto_set(&s.tracks[0], AUTO_PAN, 480, 50);
+    p = audioplan_build(&s, af, RATE);
+    const MixAuto *au = audioplan_autos(p);
+    tr = audioplan_tracks(p, &n);
+    CHECK(n == 2 && au[0].volume.n == 2 && au[0].volume.points[0].frame == 0 && au[0].volume.points[1].frame == RATE && au[0].volume.points[1].value == -600.0f);
+    CHECK(au[0].pan.n == 1 && au[0].pan.points[0].frame == RATE / 2 && au[0].pan.points[0].value == 50.0f && au[1].volume.n == 0 && au[1].pan.n == 0);
+    audioplan_free(p);
+    track_auto_remove(&s.tracks[0], AUTO_VOLUME, 1);
+    track_auto_remove(&s.tracks[0], AUTO_VOLUME, 0);
+    track_auto_remove(&s.tracks[0], AUTO_PAN, 0);
+
     /* the volume scale */
     CHECK(audio_gain_of(0) == 1.0f && near_f(audio_gain_of(-60), 0.5011872, 1e-5) && near_f(audio_gain_of(60), 1.9952623, 1e-5) && audio_gain_of(-600) == 0.0f && audio_gain_of(-1000) == 0.0f && near_f(audio_gain_of(500), 1.9952623, 1e-5));
     audioplan_free(NULL);

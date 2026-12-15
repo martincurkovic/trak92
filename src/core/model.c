@@ -49,6 +49,7 @@ void part_free(Part *p) {
 void track_free(Track *t) {
     for (int i = 0; i < t->nparts; i++) part_free(&t->parts[i]);
     free(t->parts);
+    for (int k = 0; k < AUTO_PARAMS; k++) free(t->autom[k]);
     memset(t, 0, sizeof *t);
 }
 
@@ -127,6 +128,8 @@ int song_clone(Song *dst, const Song *src) {
         dst->ntracks = i + 1;                   /* so song_free cleans up a partial clone */
         *dt = *st;
         dt->parts = NULL; dt->nparts = dt->cparts = 0;
+        for (int k = 0; k < AUTO_PARAMS; k++) { dt->autom[k] = NULL; dt->nautom[k] = dt->cautom[k] = 0; }
+        if (!track_auto_copy(dt, st)) { song_free(dst); return 0; }
         if (st->nparts) {
             dt->parts = calloc((size_t)st->nparts, sizeof *dt->parts);
             if (!dt->parts) { song_free(dst); return 0; }
@@ -138,6 +141,54 @@ int song_clone(Song *dst, const Song *src) {
         }
     }
     return 1;
+}
+
+int auto_clamp(int param, int value) {
+    int lo = param == AUTO_VOLUME ? -600 : -100, hi = param == AUTO_VOLUME ? 60 : 100;
+    return value < lo ? lo : value > hi ? hi : value;
+}
+
+int track_auto_set(Track *t, int param, int tick, int value) {
+    if (param < 0 || param >= AUTO_PARAMS) return -1;
+    if (tick < 0) tick = 0;
+    value = auto_clamp(param, value);
+    int n = t->nautom[param], at = 0;
+    while (at < n && t->autom[param][at].tick < tick) at++;
+    if (at < n && t->autom[param][at].tick == tick) { t->autom[param][at].value = value; return at; }
+    if (n >= AUTO_MAX || !grow((void **)&t->autom[param], &t->cautom[param], n + 1, sizeof *t->autom[param])) return -1;
+    memmove(&t->autom[param][at + 1], &t->autom[param][at], (size_t)(n - at) * sizeof *t->autom[param]);
+    t->autom[param][at] = (AutoPoint){tick, value};
+    t->nautom[param]++;
+    return at;
+}
+
+void track_auto_remove(Track *t, int param, int index) {
+    if (param < 0 || param >= AUTO_PARAMS || index < 0 || index >= t->nautom[param]) return;
+    memmove(&t->autom[param][index], &t->autom[param][index + 1], (size_t)(t->nautom[param] - index - 1) * sizeof *t->autom[param]);
+    t->nautom[param]--;
+}
+
+int track_auto_copy(Track *dst, const Track *src) {
+    for (int k = 0; k < AUTO_PARAMS; k++) {
+        free(dst->autom[k]);
+        dst->autom[k] = NULL; dst->nautom[k] = dst->cautom[k] = 0;
+        if (!src->nautom[k]) continue;
+        dst->autom[k] = malloc((size_t)src->nautom[k] * sizeof *dst->autom[k]);
+        if (!dst->autom[k]) { for (int j = 0; j < k; j++) { free(dst->autom[j]); dst->autom[j] = NULL; dst->nautom[j] = dst->cautom[j] = 0; } return 0; }
+        memcpy(dst->autom[k], src->autom[k], (size_t)src->nautom[k] * sizeof *dst->autom[k]);
+        dst->nautom[k] = dst->cautom[k] = src->nautom[k];
+    }
+    return 1;
+}
+
+double auto_value_at(const AutoPoint *p, int n, double tick, double dflt) {
+    if (n <= 0) return dflt;
+    if (tick <= p[0].tick) return p[0].value;
+    if (tick >= p[n - 1].tick) return p[n - 1].value;
+    int lo = 0, hi = n - 1;                                                  /* the segment holding the tick: p[lo].tick <= tick < p[hi].tick */
+    while (hi - lo > 1) { int mid = (lo + hi) / 2; if (p[mid].tick <= tick) lo = mid; else hi = mid; }
+    double span = (double)(p[hi].tick - p[lo].tick);
+    return p[lo].value + (p[hi].value - p[lo].value) * ((tick - p[lo].tick) / span);
 }
 
 Track *song_add_track(Song *s, const char *name, int channel) {
