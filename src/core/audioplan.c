@@ -143,6 +143,15 @@ AudioPlan *audioplan_build(const Song *song, AudioFiles *files, int rate) {
             }
             r->gain = audio_clip_gain_of(part->gain);
             r->fade = fade;
+            {                                                              /* the region's own fades, from time to frames, never longer than the region (the two together not past each other) */
+                int64_t fi = (int64_t)llround((double)part->fade_in_us / 1e6 * (double)rate), fo = (int64_t)llround((double)part->fade_out_us / 1e6 * (double)rate), len = last - first;
+                if (fi > len) fi = len;
+                if (fo > len) fo = len;
+                r->fade_in = (int)fi;
+                r->fade_out = (int)fo;
+                r->curve_in = part->fade_in_curve == FADE_EQUAL_POWER;
+                r->curve_out = part->fade_out_curve == FADE_EQUAL_POWER;
+            }
             if (r->length <= 0) continue;
             if (first + r->length > p->end) p->end = first + r->length;
             mt->nregions++;

@@ -149,6 +149,14 @@ static void test_plan(void) {
     audioplan_free(p);
     s.tracks[0].parts[0].gain = 0;
 
+    /* a region's fades: from microseconds to frames, never longer than the region; the curves too */
+    s.tracks[0].parts[0].fade_in_us = 250000; s.tracks[0].parts[0].fade_out_us = 99000000; s.tracks[0].parts[0].fade_in_curve = FADE_EQUAL_POWER;
+    p = audioplan_build(&s, af, RATE);
+    tr = audioplan_tracks(p, &n);
+    CHECK(tr[0].regions[0].fade_in == RATE / 4 && tr[0].regions[0].fade_out == tr[0].regions[0].length && tr[0].regions[0].curve_in == 1 && tr[0].regions[0].curve_out == 0 && tr[1].regions[0].fade_in == 0 && tr[1].regions[0].fade_out == 0);
+    audioplan_free(p);
+    s.tracks[0].parts[0].fade_in_us = s.tracks[0].parts[0].fade_out_us = s.tracks[0].parts[0].fade_in_curve = 0;
+
     /* automation: the plan has the lanes in frames (through the tempo map), only for the tracks that have them */
     track_auto_set(&s.tracks[0], AUTO_VOLUME, 0, 0);
     track_auto_set(&s.tracks[0], AUTO_VOLUME, 960, -600);

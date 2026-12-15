@@ -60,12 +60,89 @@ static const char *const VSIZE[CURSOR_SIZE] = {         /* a bar with an arrow a
     "................",
 };
 
+static const char *const PENCIL[CURSOR_SIZE] = {        /* the pencil tool: a slanted pencil, its tip at the lower left */
+    "................",
+    "................",
+    "...........##...",
+    "..........###...",
+    ".........###....",
+    "........###.....",
+    ".......###......",
+    "......###.......",
+    ".....###........",
+    "....###.........",
+    "...###..........",
+    "..####..........",
+    "..###...........",
+    "..#.............",
+    "................",
+    "................",
+};
+
+static const char *const ERASER[CURSOR_SIZE] = {        /* the eraser tool: a rubber */
+    "................",
+    "................",
+    "................",
+    "................",
+    "....########....",
+    "...#........#...",
+    "...#.######.#...",
+    "...#.#....#.#...",
+    "...#.#....#.#...",
+    "...#.######.#...",
+    "...#........#...",
+    "....########....",
+    "................",
+    "................",
+    "................",
+    "................",
+};
+
+static const char *const SCISSORS[CURSOR_SIZE] = {      /* the scissors tool: two blades crossed */
+    "................",
+    "................",
+    "..##........##..",
+    "...##......##...",
+    "....##....##....",
+    ".....##..##.....",
+    "......####......",
+    ".......##.......",
+    "......####......",
+    ".....##..##.....",
+    "....##....##....",
+    "...##......##...",
+    "..##........##..",
+    "..#..........#..",
+    "................",
+    "................",
+};
+
+static const char *const FADE[CURSOR_SIZE] = {          /* the fade tool: a ramp */
+    "................",
+    "................",
+    "................",
+    "............#...",
+    "...........##...",
+    "..........###...",
+    ".........####...",
+    "........#####...",
+    ".......######...",
+    "......#######...",
+    ".....########...",
+    "....#########...",
+    "...##########...",
+    "..###########...",
+    "................",
+    "................",
+};
+
 static int black(const char *const *art, int x, int y) {
     return x >= 0 && y >= 0 && x < CURSOR_SIZE && y < CURSOR_SIZE && art[y][x] == '#';
 }
 
 int cursor_art(int kind, uint8_t data[CURSOR_BYTES], uint8_t mask[CURSOR_BYTES], int *hot_x, int *hot_y) {
-    const char *const *art = kind == CURSOR_ART_TRIM ? TRIM : kind == CURSOR_ART_LOOP ? LOOP : kind == CURSOR_ART_VSIZE ? VSIZE : NULL;
+    const char *const *art = kind == CURSOR_ART_TRIM ? TRIM : kind == CURSOR_ART_LOOP ? LOOP : kind == CURSOR_ART_VSIZE ? VSIZE :
+                             kind == CURSOR_ART_PENCIL ? PENCIL : kind == CURSOR_ART_ERASER ? ERASER : kind == CURSOR_ART_SCISSORS ? SCISSORS : kind == CURSOR_ART_FADE ? FADE : NULL;
     if (!art) return 0;
     memset(data, 0, CURSOR_BYTES);
     memset(mask, 0, CURSOR_BYTES);
@@ -79,7 +156,7 @@ int cursor_art(int kind, uint8_t data[CURSOR_BYTES], uint8_t mask[CURSOR_BYTES],
             mask[at] |= (uint8_t)bit;                           /* opaque... */
             if (ink) data[at] |= (uint8_t)bit;                  /* ...and black, or else white */
         }
-    *hot_x = 7;
-    *hot_y = kind == CURSOR_ART_LOOP ? 8 : 7;
+    *hot_x = kind == CURSOR_ART_PENCIL ? 2 : kind == CURSOR_ART_FADE ? 8 : 7;
+    *hot_y = kind == CURSOR_ART_LOOP ? 8 : kind == CURSOR_ART_PENCIL ? 13 : kind == CURSOR_ART_FADE ? 9 : 7;
     return 1;
 }

@@ -689,6 +689,29 @@ static int draw_part_wave(Pen *p, const Arrange *a, const Song *song, AudioFiles
 #define AUTO_HIT 6                         /* pixels: a press this close to a point takes hold of it */
 
 /* The envelope is drawn in the row's own height, a little in from the edges: volume from +6 dB at the top to off at the bottom, pan from right at the top to left at the bottom. */
+/* An audio region's fades, as a line across the region: up from the bottom-left corner over the fade in (a curve for an equal-power one), down to the bottom-right over the fade out. */
+static void draw_part_fades(Pen *p, const Arrange *a, const Song *song, const Part *part, Rect block, uint32_t ink) {
+    for (int which = 0; which < 2; which++) {
+        int us = which == 0 ? part->fade_in_us : part->fade_out_us, curve = which == 0 ? part->fade_in_curve : part->fade_out_curve;
+        if (us <= 0) continue;
+        double s0 = which == 0 ? song_seconds_at(song, part->start) : song_seconds_at(song, part_end(part));
+        int len = which == 0 ? (int)lround(song_tick_at(song, s0 + us / 1e6)) - part->start : part_end(part) - (int)lround(song_tick_at(song, s0 - us / 1e6));
+        int w = (int)lround(len * PX_PER_TICK), top = block.y + 2, bottom = rect_bottom(block) - 3;
+        if (w < 2) continue;
+        if (w > block.w - 4) w = block.w - 4;
+        for (int k = 0; k <= w; k++) {
+            double x = (double)k / (double)w;                                    /* how far along the fade: the level at that point */
+            double level = curve == FADE_EQUAL_POWER ? sin(x * M_PI / 2.0) : x;
+            if (which == 1) level = curve == FADE_EQUAL_POWER ? cos(x * M_PI / 2.0) : 1.0 - x;
+            int px = which == 0 ? block.x + 2 + k : rect_right(block) - 3 - w + k;
+            int py = bottom - (int)lround(level * (bottom - top));
+            p_fill(p, px, py, 1, 1, WHITE);
+            p_fill(p, px, py - 1, 1, 1, ink);
+        }
+    }
+    (void)a;
+}
+
 static ArrangeEvent none_event(void);
 static int auto_top(const Arrange *a, int row_y) { (void)a; return row_y + 3; }
 static int auto_span(const Arrange *a) { return imax(6, row_h(a) - 7); }
@@ -1642,6 +1665,7 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
             }
             int waved = part->file[0] && draw_part_wave(p, a, song, v->audio, part, block, view_w, ink);
             draw_part_notes(p, a, part, block, view_w, ink);
+            if (part->file[0]) draw_part_fades(p, a, song, part, block, ink);
             if (silent) {                                                 /* muted, or not soloed while another is */
                 Rect in = rect_inflate(block, -1, -1);
                 if (!selected) p_dither(p, in);
@@ -1861,6 +1885,62 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
 /* -- mouse ---------------------------------------------------------------- */
 
 static ArrangeEvent none_event(void) { return (ArrangeEvent){AR_NONE, 0, 0, 0, 0}; }
+
+/* -- the tools --------------------------------------------------------------------------------------------------------------- */
+
+/* A fade's length as the pointer sets it: from the region's start (the fade in) or its end (the fade out) to the pointer, to the Snap setting, in microseconds through the tempo map. */
+static int fade_len_us(const Arrange *a, const Song *song, const Part *part, int which, int lx) {
+    int tick = snap_to(tick_of(a, lx), snap_of(a, song));
+    int len = which == 0 ? tick - part->start : part_end(part) - tick;
+    if (len < 0) len = 0;
+    if (len > part->length) len = part->length;
+    double secs = which == 0 ? song_seconds_at(song, part->start + len) - song_seconds_at(song, part->start)
+                             : song_seconds_at(song, part_end(part)) - song_seconds_at(song, part_end(part) - len);
+    return (int)lround(secs * 1e6);
+}
+
+/* A press on part `j` of track `i` with a tool in hand: the eraser removes it, the scissors cut it where the pointer is, the fade tool takes hold of the nearer end of an audio region
+ * (the pencil does nothing on a part; the trim tool is the pointer's own end handles, in the press code). */
+static ArrangeEvent tool_press(Arrange *a, const Song *song, int i, int j, const Layout *l, int lx) {
+    const Part *part = &song->tracks[i].parts[j];
+    switch (a->tool) {
+    case TOOL_ERASER: return (ArrangeEvent){AR_TOOL_ERASE, i, j, 0, 0};
+    case TOOL_SCISSORS: {
+        int tick = snap_to(tick_of(a, lx), snap_of(a, song));
+        if (tick <= part->start || tick >= part_end(part)) return none_event();
+        return (ArrangeEvent){AR_TOOL_SPLIT, i, j, tick, 0};
+    }
+    case TOOL_FADE: {
+        if (!part->file[0]) return none_event();
+        Rect block = part_rect(a, l, part, i);
+        arrange_select_none(a);
+        a->selected = i;
+        a->selected_part = j;
+        a->drag = DRAG_FADE;
+        a->drag_moved = 0;
+        a->fade_track = i;
+        a->fade_part = j;
+        a->fade_out = lx >= block.x + block.w / 2;
+        a->fade_us = a->fade_out ? part->fade_out_us : part->fade_in_us;
+        a->fade_pushed = 0;
+        return none_event();
+    }
+    default: return none_event();
+    }
+}
+
+/* The fade tool's pointer moves: the length it would now be, sent when it changes. */
+static ArrangeEvent fade_drag(Arrange *a, const Song *song, int lx) {
+    if (a->fade_track < 0 || a->fade_track >= song->ntracks || a->fade_part < 0 || a->fade_part >= song->tracks[a->fade_track].nparts) return none_event();
+    const Part *part = &song->tracks[a->fade_track].parts[a->fade_part];
+    int us = fade_len_us(a, song, part, a->fade_out, lx);
+    if (us == a->fade_us) return none_event();
+    a->fade_us = us;
+    a->drag_moved = 1;
+    ArrangeEvent e = {AR_FADE, a->fade_track, a->fade_part, us, a->fade_out | (a->fade_pushed ? 0 : 2)};
+    a->fade_pushed = 1;
+    return e;
+}
 
 /* The track row under content-local y (may be negative or past the last track). */
 static int row_at(const Arrange *a, const Layout *l, int ly) {
@@ -2247,6 +2327,9 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
             return none;
         }
         if (a->auto_view && song->tracks[i].audio && lx > NAME_W && ly >= l.rows.y + row * row_h(a) && ly < l.rows.y + (row + 1) * row_h(a)) return auto_press(a, song, i, row, &l, lx, ly);
+        if (a->tool != TOOL_POINTER && a->tool != TOOL_TRIM)                          /* a tool takes the region on top (the last of those under the pointer: later ones are drawn over earlier ones) */
+            for (int j = song->tracks[i].nparts - 1; j >= 0; j--)
+                if (rect_contains(part_rect(a, &l, &song->tracks[i].parts[j], i), lx, ly)) return tool_press(a, song, i, j, &l, lx);
         for (int j = 0; j < song->tracks[i].nparts; j++)
             if (rect_contains(part_rect(a, &l, &song->tracks[i].parts[j], i), lx, ly)) {
                 double now = clock_now();
@@ -2274,6 +2357,7 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
                 Rect block = part_rect(a, &l, &song->tracks[i].parts[j], i);
                 int handle = handle_at(block, lx, ly);
                 if (handle == 2 && part_is_looped(&song->tracks[i].parts[j])) handle = 1;        /* a loop's end is the loop handle, at either corner */
+                if (a->tool == TOOL_TRIM) handle = lx < block.x + block.w / 2 ? 3 : 2;           /* the trim tool: the nearer end, anywhere on the part, and never the loop or the seam */
                 int seam = !handle && seam_at(a, &song->tracks[i].parts[j], block, lx, ly);
                 if (handle || seam) {                        /* an end of the part: drag to loop, or trim either end; or the seam of a loop */
                     a->drag = seam ? DRAG_SEAM : handle == 1 ? DRAG_LOOP : handle == 3 ? DRAG_TRIMSTART : DRAG_RESIZE;
@@ -2315,6 +2399,11 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
     /* Empty space: a plain click deselects; dragging from it draws a rubber band; a double-click in a track makes a part. */
     if (lx >= NAME_W) {
         int row = (ly - l.rows.y) / row_h(a), track = arrange_track_of_row(a, a->first_track + row);
+        if (a->tool == TOOL_PENCIL && row >= 0 && row < a->visible_rows && a->first_track + row < a->nvis) {          /* the pencil: a click on empty row makes a part there */
+            a->last_empty_track = 0;
+            if (song->tracks[track].folder || song->tracks[track].audio) return none;
+            return (ArrangeEvent){AR_NEW_PART_AT, track, 0, snap_to(tick_of(a, lx), snap_of(a, song)), 0};
+        }
         if (row >= 0 && row < a->visible_rows && a->first_track + row < a->nvis) {
             int again = a->last_empty_track == track + 1 && abs(lx - a->last_empty_x) <= DRAG_SLOP &&
                         clock_now() - a->last_empty_time < 0.4;
@@ -2345,12 +2434,15 @@ int arrange_cursor(const Arrange *a, const Song *song, int x, int y) {
     if (a->drag == DRAG_LOOP) return ARR_CURSOR_LOOP;
     if (a->drag == DRAG_RESIZE || a->drag == DRAG_TRIMSTART || a->drag == DRAG_SEAM) return ARR_CURSOR_TRIM;
     if (a->drag == DRAG_TLANE) return ARR_CURSOR_VSIZE;
+    if (a->drag == DRAG_FADE) return ARR_CURSOR_FADE;
     if (a->drag != DRAG_NONE) return ARR_CURSOR_ARROW;
     Rect c = a->content;
     Layout l = layout(a, c.w, c.h);
     int lx = x - c.x, ly = y - c.y;
     if (l.lane.h > 0 && !a->tempo_collapsed && lx >= 0 && lx < l.lane.w && ly >= l.lane.y - 1 && ly < l.lane.y + 3) return ARR_CURSOR_VSIZE;
     if (lx < NAME_W || !rect_contains(l.rows, lx, ly)) return ARR_CURSOR_ARROW;
+    if (a->tool != TOOL_POINTER)                                                 /* a tool in hand: its own pointer over the tracks */
+        return a->tool == TOOL_PENCIL ? ARR_CURSOR_PENCIL : a->tool == TOOL_ERASER ? ARR_CURSOR_ERASER : a->tool == TOOL_SCISSORS ? ARR_CURSOR_SCISSORS : a->tool == TOOL_FADE ? ARR_CURSOR_FADE : ARR_CURSOR_TRIM;
     for (int row = 0; row < a->visible_rows; row++) {
         int i = a->first_track + row;
         if (i >= song->ntracks) break;
@@ -2389,6 +2481,7 @@ ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y) {
         return e;
     }
     case DRAG_AUTO: return auto_drag(a, song, lx, ly);
+    case DRAG_FADE: return fade_drag(a, song, lx);
     case DRAG_PAN:
     case DRAG_VOLUME: {
         int t = a->selected;

@@ -19,6 +19,8 @@ typedef struct {
     int loop;
     float gain;              /* linear */
     int fade;                /* engine frames of fade in and out at its ends, to avoid clicks (0 none) */
+    int fade_in, fade_out;   /* the region's own fades, in engine frames from its start and back from its end (0 none), on top of the click guard */
+    int curve_in, curve_out; /* their curves: 0 linear, 1 equal power (sine) */
 } MixRegion;
 
 typedef struct {

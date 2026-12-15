@@ -22,6 +22,7 @@ static const Command COMMANDS[] = {
     {"punch-out", "Punch Out", A_PUNCH_OUT}, {"set-left", "Set Left Locator", A_SET_LEFT}, {"set-right", "Set Right Locator", A_SET_RIGHT},
     {"quantize", "Over Quantize", A_OVER_QUANTIZE}, {"quantize-note-on", "Note-On Quantize", A_NOTE_ON_QUANTIZE}, {"quantize-iterative", "Iterative Quantize", A_ITERATIVE_QUANTIZE},
     {"undo-quantize", "Undo Quantize", A_UNDO_QUANTIZE}, {"typing", "Musical Typing", A_TYPING}, {"step-input", "Step Input", A_STEP_INPUT},
+    {"tool-menu", "Tool Palette", A_TOOL_MENU}, {"automation", "Show Automation", A_AUTO_VIEW},
 };
 #define NCOMMANDS ((int)(sizeof COMMANDS / sizeof *COMMANDS))
 _Static_assert(NCOMMANDS <= KM_MAX_COMMANDS, "KM_MAX_COMMANDS is too small");
@@ -57,6 +58,7 @@ static const Binding MIDITRAK[] = {
     {"arm", SDLK_r, 0}, {"metronome", SDLK_m, 0}, {"cycle", SDLK_c, 0}, {"punch-in", SDLK_i, 0}, {"punch-out", SDLK_o, 0},
     {"set-left", SDLK_LEFTBRACKET, 0}, {"set-right", SDLK_RIGHTBRACKET, 0},
     {"quantize", SDLK_q, 0}, {"quantize-note-on", SDLK_w, 0}, {"quantize-iterative", SDLK_e, 0},
+    {"tool-menu", SDLK_t, 0}, {"automation", SDLK_a, 0},
 };
 
 /* The Cubase 1.x / 2.x handbook's commands: the Control (here Cmd) keys of its menus, [S] for solo, [Q] to quantize, the Spacebar and Enter to play.
@@ -98,6 +100,7 @@ static const Binding LOGIC[] = {
     {"arm", SDLK_r, 0}, {"cycle", SDLK_c, 0}, {"metronome", SDLK_k, 0}, {"solo", SDLK_s, 0}, {"mute-track", SDLK_m, 0},
     {"punch-in", SDLK_i, 0}, {"punch-out", SDLK_o, 0}, {"set-left", SDLK_LEFTBRACKET, 0}, {"set-right", SDLK_RIGHTBRACKET, 0},
     {"quantize", SDLK_q, 0}, {"quantize-iterative", SDLK_q, SHIFT}, {"undo-quantize", SDLK_q, ALT},
+    {"tool-menu", SDLK_t, 0}, {"automation", SDLK_a, 0},
 };
 
 static const struct { const char *name; const Binding *b; int n; } PRESETS[PRESET_COUNT] = {

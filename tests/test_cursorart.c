@@ -12,7 +12,7 @@ int main(void) {
     CHECK(!cursor_art(0, data, mask, &hx, &hy));                    /* the arrow is the system's */
     CHECK(!cursor_art(99, data, mask, &hx, &hy) && !cursor_art(-1, data, mask, &hx, &hy));
 
-    for (int kind = CURSOR_ART_TRIM; kind <= CURSOR_ART_VSIZE; kind++) {
+    for (int kind = CURSOR_ART_TRIM; kind <= CURSOR_ART_FADE; kind++) {
         CHECK(cursor_art(kind, data, mask, &hx, &hy));
         CHECK(hx >= 0 && hx < CURSOR_SIZE && hy >= 0 && hy < CURSOR_SIZE);
         int black = 0, white = 0, subset = 1, x0 = CURSOR_SIZE, x1 = -1, y0 = CURSOR_SIZE, y1 = -1;

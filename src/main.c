@@ -176,6 +176,11 @@ static int shot(const char *file, const char *path, int w, int h, int menu, unsi
         app.arrange.meter_db[0] = -12; app.arrange.meter_db[1] = -3; app.arrange.meter_hold[0] = -8; app.arrange.meter_hold[1] = -1.5f;
         app.arrange.meter_clip_at[1] = clock_now(); app.arrange.meter_last = clock_now();
     }
+    if (editors & 2199023255552ull) {                                                         /* fades: the audio region with a fade in and an equal-power fade out, the Fade tool in hand */
+        Part *fp = &app.song.tracks[app.song.ntracks - 1].parts[0];
+        fp->fade_in_us = 700000; fp->fade_out_us = 500000; fp->fade_out_curve = FADE_EQUAL_POWER;
+        app.arrange.tool = TOOL_FADE;
+    }
     if (editors & 1099511627776ull) { app.song_start = 1920; app.song_end = 7680; }                  /* songmarks */
     if (editors & 549755813888ull) {                                                              /* automation: the automation view with a volume envelope and a pan envelope on the audio track */
         Track *at = &app.song.tracks[app.song.ntracks - 1];
@@ -316,6 +321,7 @@ int main(int argc, char **argv) {
                 else if (strcmp(argv[j], "dropline") == 0) editors |= 34359738368ull;
                 else if (strcmp(argv[j], "meter") == 0) editors |= 274877906944ull;
                 else if (strcmp(argv[j], "automation") == 0) editors |= 549755813888ull;
+                else if (strcmp(argv[j], "fades") == 0) editors |= 2199023255552ull;
                 else if (strcmp(argv[j], "songmarks") == 0) editors |= 1099511627776ull;
                 else if (strcmp(argv[j], "tempofold") == 0) editors |= 68719476736ull;
                 else if (strcmp(argv[j], "sigfold") == 0) editors |= 137438953472ull;
@@ -394,7 +400,8 @@ int main(int argc, char **argv) {
     }
 
     /* The pointer shapes for the ends of a part: the arrow is the system's, the others are drawn in cursorart.c. */
-    _Static_assert(ARR_CURSOR_TRIM == CURSOR_ART_TRIM && ARR_CURSOR_LOOP == CURSOR_ART_LOOP && ARR_CURSOR_VSIZE == CURSOR_ART_VSIZE, "cursor kinds line up");
+    _Static_assert(ARR_CURSOR_TRIM == CURSOR_ART_TRIM && ARR_CURSOR_LOOP == CURSOR_ART_LOOP && ARR_CURSOR_VSIZE == CURSOR_ART_VSIZE && ARR_CURSOR_PENCIL == CURSOR_ART_PENCIL && ARR_CURSOR_ERASER == CURSOR_ART_ERASER &&
+                   ARR_CURSOR_SCISSORS == CURSOR_ART_SCISSORS && ARR_CURSOR_FADE == CURSOR_ART_FADE, "cursor kinds line up");
     SDL_Cursor *cursors[ARR_CURSORS] = {SDL_GetDefaultCursor()};
     for (int kind = 1; kind < ARR_CURSORS; kind++) {
         uint8_t data[CURSOR_BYTES], mask[CURSOR_BYTES];

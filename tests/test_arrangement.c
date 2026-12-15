@@ -865,11 +865,13 @@ static void test_audio_regions(void) {
     /* splitting: the right half begins further into the same file (2 s at 120 bpm is 1920 ticks) */
     s.tracks[0].parts[0].start = 1920;                                     /* (the copy back kept the move's offset: put it where it began) */
     s.tracks[0].parts[0].gain = 30;                                        /* (a clip's gain goes to both halves of a split) */
+    s.tracks[0].parts[0].fade_in_us = 300000; s.tracks[0].parts[0].fade_out_us = 700000; s.tracks[0].parts[0].fade_out_curve = FADE_EQUAL_POWER;
     CHECK(arr_split_parts(&s, &copy_on, 1, 1920 + 1920) == 1 && s.tracks[0].nparts == 2);
     CHECK(s.tracks[0].parts[0].length == 1920 && s.tracks[0].parts[0].file_offset_us == 0);
     const Part *right = &s.tracks[0].parts[1];
     CHECK(right->start == 3840 && right->length == 1920 && right->file_offset_us == 2000000 && strcmp(right->file, "Audio/x.wav") == 0);
     CHECK(right->gain == 30 && s.tracks[0].parts[0].gain == 30);
+    CHECK(s.tracks[0].parts[0].fade_in_us == 300000 && s.tracks[0].parts[0].fade_out_us == 0 && right->fade_in_us == 0 && right->fade_out_us == 700000 && right->fade_out_curve == FADE_EQUAL_POWER && s.tracks[0].parts[0].fade_out_curve == FADE_LINEAR);     /* the start keeps its fade in, the end its fade out */
 
     /* trimming the start moves into the file; it cannot go before the file's beginning */
     PartRef rr = {0, 1};

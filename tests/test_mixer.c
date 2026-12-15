@@ -24,7 +24,7 @@ static uint8_t *make(size_t *size, int channels, int rate, int frames, const flo
 static int near_f(float a, float b, float tol) { return fabsf(a - b) <= tol; }
 
 static MixRegion region(const Wav *w, int64_t start, int64_t length) {
-    return (MixRegion){w, start, length, 0, 0, 0, 1.0f, 0};
+    return (MixRegion){w, start, length, 0, 0, 0, 1.0f, 0, 0, 0, 0, 0};
 }
 
 static void test_pan(void) {
@@ -77,7 +77,7 @@ static void test_basics(void) {
     t.mute = 1;
     mix_tracks(&t, 1, 44100, 0, 60, out);
     CHECK(out[2 * 10] == 0.0f);
-    MixRegion none[3] = {{NULL, 0, 50, 0, 0, 0, 1, 0}, region(wm, 0, 0), region(wm, 0, -5)};
+    MixRegion none[3] = {{NULL, 0, 50, 0, 0, 0, 1, 0, 0, 0, 0, 0}, region(wm, 0, 0), region(wm, 0, -5)};
     MixTrack tn = {none, 3, 1.0f, 0.0f, 0, 0, 0};
     MixTrack empty = {NULL, 0, 1.0f, 0.0f, 0, 0, 0};
     MixTrack both[2] = {tn, empty};
@@ -443,9 +443,65 @@ static void test_invert_and_duck(void) {
     free(bm);
 }
 
+/* A region's own fades: a linear one is a straight line over its length, an equal-power one a quarter of a sine, and an overlapping pair (the first fading out, the second in, over the overlap) keeps its power constant. */
+static void test_region_fades(void) {
+    float mono[4000];
+    for (int i = 0; i < 4000; i++) mono[i] = 1.0f;
+    size_t sm;
+    uint8_t *bm = make(&sm, 1, 44100, 4000, mono);
+    Wav *wm = wav_open_memory(bm, sm, NULL);
+    MixRegion r = region(wm, 0, 2000);
+    r.fade = 0;
+    MixTrack t = {0};
+    t.regions = &r; t.nregions = 1; t.gain = 1.0f;
+    static float out[2 * 4000];
+    const float c = 0.70710678f;                                                  /* the centre of a mono source */
+    r.fade_in = 500; r.fade_out = 400;
+    memset(out, 0, sizeof out);
+    mix_tracks(&t, 1, 44100, 0, 2000, out);
+    CHECK(near_f(out[0] / c, 0.5f / 500.0f, 1e-4f) && near_f(out[2 * 250] / c, 250.5f / 500.0f, 1e-4f) && near_f(out[2 * 499] / c, 499.5f / 500.0f, 1e-4f));      /* a straight line up, over 500 frames */
+    CHECK(near_f(out[2 * 500] / c, 1.0f, 1e-6f) && near_f(out[2 * 1000] / c, 1.0f, 1e-6f));                                                                   /* and then it is all there */
+    CHECK(near_f(out[2 * 1600] / c, 399.5f / 400.0f, 1e-4f) && near_f(out[2 * 1800] / c, 199.5f / 400.0f, 1e-4f) && near_f(out[2 * 1999] / c, 0.5f / 400.0f, 1e-4f));  /* and a straight line down over the last 400 */
+    r.curve_in = 1;
+    memset(out, 0, sizeof out);
+    mix_tracks(&t, 1, 44100, 0, 2000, out);
+    CHECK(near_f(out[2 * 250] / c, sinf(250.5f / 500.0f * (float)M_PI / 2.0f), 1e-4f) && near_f(out[2 * 1800] / c, 199.5f / 400.0f, 1e-4f));                  /* (the out is still linear) */
+    /* two regions crossfaded over 400 frames: the gains of the two, each on its own, sum in power to 1 all through the overlap */
+    MixRegion a = region(wm, 0, 2000), b = region(wm, 1600, 2000);
+    a.fade = b.fade = 0;
+    a.fade_out = 400; a.curve_out = 1;
+    b.fade_in = 400; b.curve_in = 1;
+    MixTrack ta = {0}, tb = {0};
+    ta.regions = &a; ta.nregions = 1; ta.gain = 1.0f;
+    tb.regions = &b; tb.nregions = 1; tb.gain = 1.0f;
+    static float oa[2 * 4000], ob[2 * 4000];
+    memset(oa, 0, sizeof oa); memset(ob, 0, sizeof ob);
+    mix_tracks(&ta, 1, 44100, 0, 2400, oa);
+    mix_tracks(&tb, 1, 44100, 0, 2400, ob);
+    int constant = 1;
+    for (int f = 1600; f < 2000; f++) {
+        float ga = oa[2 * f] / c, gb = ob[2 * f] / c;
+        if (!near_f(ga * ga + gb * gb, 1.0f, 2e-3f)) constant = 0;
+    }
+    CHECK(constant && oa[2 * 1500] / c > 0.999f && ob[2 * 2100] / c > 0.999f && ob[2 * 1500] == 0.0f);
+    /* a fade longer than its region is the region, not past it; block independence with the fades on */
+    r.fade_in = 5000; r.fade_out = 0;
+    static float ref[2 * 4000];
+    memset(ref, 0, sizeof ref);
+    mix_tracks(&t, 1, 44100, 0, 2000, ref);
+    memset(out, 0, sizeof out);
+    for (int at = 0; at < 2000; at += 333) mix_tracks(&t, 1, 44100, at, 2000 - at < 333 ? 2000 - at : 333, out + 2 * at);
+    int same = 1;
+    for (int i = 0; i < 2 * 2000; i++) if (!near_f(out[i], ref[i], 1e-6f)) same = 0;
+    CHECK(same && ref[2 * 1999] > ref[2 * 1000] && ref[2 * 1999] < 1.0f * c);
+    wav_close(wm);
+    free(bm);
+}
+
 int main(void) {
     test_automation();
     test_invert_and_duck();
+    test_region_fades();
     test_peaks();
     test_mono_track();
     test_pan();

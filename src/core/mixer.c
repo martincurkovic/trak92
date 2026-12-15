@@ -30,6 +30,13 @@ static void add_matrix(float *out, const float *src, int src_channels, int n, Pa
     }
 }
 
+/* How loud a fade is x of the way through it (0 to 1): a straight line, or the quarter of a sine that keeps two overlapping regions' power constant when one fades in as the other fades out. */
+static float fade_shape(int curve, float x) {
+    if (x <= 0.0f) return 0.0f;
+    if (x >= 1.0f) return 1.0f;
+    return curve == 1 ? sinf(x * (float)M_PI * 0.5f) : x;
+}
+
 /* One region over the engine frames [from, to) (already inside the region), into out, which starts at engine frame `base`. */
 static void mix_region(const MixRegion *r, const PanMatrix *m, int rate, int64_t base, int64_t from, int64_t to, float *out) {
     int c = wav_channels(r->wav);
@@ -40,13 +47,18 @@ static void mix_region(const MixRegion *r, const PanMatrix *m, int rate, int64_t
     float src[CHUNK * 2], env[CHUNK];
     for (int64_t f = from; f < to;) {
         int n = (int)(to - f < CHUNK ? to - f : CHUNK);
-        int fading = r->fade > 0;
+        int fading = r->fade > 0 || r->fade_in > 0 || r->fade_out > 0;
         if (fading)
             for (int i = 0; i < n; i++) {
                 int64_t k = f + i - r->start;
-                float e = 1.0f, in = (float)(k + 1) / (float)r->fade, outv = (float)(r->length - k) / (float)r->fade;
-                if (in < e) e = in;
-                if (outv < e) e = outv;
+                float e = 1.0f;
+                if (r->fade > 0) {
+                    float in = (float)(k + 1) / (float)r->fade, outv = (float)(r->length - k) / (float)r->fade;
+                    if (in < e) e = in;
+                    if (outv < e) e = outv;
+                }
+                if (r->fade_in > 0 && k < r->fade_in) e *= fade_shape(r->curve_in, ((float)k + 0.5f) / (float)r->fade_in);
+                if (r->fade_out > 0 && r->length - k <= r->fade_out) e *= fade_shape(r->curve_out, ((float)(r->length - k) - 0.5f) / (float)r->fade_out);
                 env[i] = e;
             }
         if (ratio == 1.0) {

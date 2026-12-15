@@ -705,11 +705,13 @@ int arr_split_parts(Song *s, const PartRef *refs, int n, int tick) {
             memcpy(right.name, left->name, sizeof right.name);
             memcpy(right.file, left->file, sizeof right.file);
             right.gain = left->gain;
+            right.fade_out_us = left->fade_out_us; right.fade_out_curve = left->fade_out_curve;        /* the end keeps its fade-out, and the cut ends the left one with no fade-out (the little click guard stays) */
             right.file_offset_us = left->file_offset_us + (int64_t)llround((song_seconds_at(s, tick) - song_seconds_at(s, left->start)) * 1e6);
             right.play = left->play;
             if (adopt(t, &right, tick) < 0) break;
             left = &t->parts[list[i].part];
             left->length = cut;
+            left->fade_out_us = 0; left->fade_out_curve = 0;
             split++;
             continue;
         }

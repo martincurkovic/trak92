@@ -481,6 +481,7 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(view, "Zoom to Fit", "", A_ZOOM_FIT);
     menu_add(view, "Track Info", "", A_TRACK_INFO);
     menu_add(view, "Global Lanes", "", A_TEMPO_LANE);
+    menu_add(view, "Tool Palette", "", A_TOOL_MENU);                          /* T: the tools, at the pointer */
     menu_add(view, "Show Automation", "", A_AUTO_VIEW);                       /* audio tracks show an envelope over their regions: click to add a point */
     menu_add(view, "Automation: Volume", "", A_AUTO_VOLUME);
     menu_add(view, "Automation: Pan", "", A_AUTO_PAN);                    /* the tempo lane and the Signature lane under it */
@@ -637,6 +638,17 @@ int app_init(App *app, const AppOptions *options) {
         menu_add(markers, "Delete Marker", "", A_MARKER_DELETE);
     }
 
+    Menu *tool = menubar_add(mb, "Tool");                    /* not in the bar: the palette that T opens at the pointer */
+    if (tool) {
+        tool->hidden = 1;
+        menu_add(tool, "Pointer", "", A_TOOL_POINTER);
+        menu_add(tool, "Pencil", "", A_TOOL_PENCIL);
+        menu_add(tool, "Eraser", "", A_TOOL_ERASER);
+        menu_add(tool, "Scissors", "", A_TOOL_SCISSORS);
+        menu_add(tool, "Trim", "", A_TOOL_TRIM);
+        menu_add(tool, "Fade", "", A_TOOL_FADE);
+    }
+
     Menu *lane = menubar_add(mb, "Lane");                    /* not in the bar: the pop-up from the label of Key Edit's lane */
     if (lane) {
         lane->hidden = 1;
@@ -700,6 +712,9 @@ static void audio_refresh(App *app);
 static void audio_sync(App *app);
 static void set_clip_gain(App *app, int tenths);
 static void auto_edit(App *app, int track);
+static void tool_erase(App *app, int track, int part);
+static void tool_split(App *app, int track, int part, int tick);
+static void fade_edit(App *app, int track, int part, int us, int flags);
 static int song_has_audio_regions(const Song *s);
 static void audio_record_finish(App *app);
 static void end_edit(App *app, int changed);
@@ -982,6 +997,7 @@ static void sync_menus(App *app) {
     menubar_set_checked(mb, A_TIPS, app->tips.enabled);
     menubar_set_checked(mb, A_EXPORT_NORMALISE, app->prefs.export_normalise);
     menubar_set_checked(mb, A_AUTO_VIEW, app->arrange.auto_view);
+    for (int k = 0; k < TOOLS; k++) menubar_set_checked(mb, A_TOOL_POINTER + k, app->arrange.tool == k);
     menubar_set_checked(mb, A_AUTO_VOLUME, app->arrange.auto_param == AUTO_VOLUME);
     menubar_set_checked(mb, A_AUTO_PAN, app->arrange.auto_param == AUTO_PAN);
     menubar_set_disabled(mb, A_CLICK_BEEP, app->beep_failed);
@@ -3352,6 +3368,58 @@ static void set_track_gain(App *app, int track, int which, int value, int first)
     audio_refresh(app);                                       /* (only the audio plan: the MIDI is left alone) */
 }
 
+/* The eraser: the part clicked is deleted (one undo step). */
+static void tool_erase(App *app, int track, int part) {
+    if (app->recording || track < 0 || track >= app->song.ntracks || part < 0 || part >= app->song.tracks[track].nparts) return;
+    arrange_select(&app->arrange, &(PartRef){track, part}, 1);
+    delete_parts(app);
+}
+
+/* The scissors: the part clicked is cut at the tick (one undo step). */
+static void tool_split(App *app, int track, int part, int tick) {
+    if (app->recording || track < 0 || track >= app->song.ntracks || part < 0 || part >= app->song.tracks[track].nparts || !begin_edit(app)) return;
+    PartRef ref = {track, part};
+    int cut = arr_split_parts(&app->song, &ref, 1, tick);
+    end_edit(app, cut > 0);
+    if (cut > 0) audio_refresh(app);
+}
+
+/* The fade tool dragged a fade of an audio region to `us` microseconds (flags: bit 0 the fade out, bit 1 the first change of the drag, which takes the undo step). A fade that starts inside an earlier region
+ * (or an earlier region's fade out that ends inside a later one) is a crossfade: the two regions get the same length, held to the overlap, and an equal-power curve, which keeps the loudness. */
+static void fade_edit(App *app, int track, int part, int us, int flags) {
+    if (app->recording || track < 0 || track >= app->song.ntracks || part < 0 || part >= app->song.tracks[track].nparts) return;
+    Track *t = &app->song.tracks[track];
+    if (!t->audio || !t->parts[part].file[0]) return;
+    int out = flags & 1;
+    if ((flags & 2) && !history_push(&app->history, &app->song)) return;
+    t = &app->song.tracks[track];
+    Part *q = &t->parts[part];
+    double len_us = (song_seconds_at(&app->song, part_end(q)) - song_seconds_at(&app->song, q->start)) * 1e6;
+    if (us > (int)len_us) us = (int)len_us;
+    if (us < 0) us = 0;
+    int partner = -1, overlap_us = 0;
+    for (int k = 0; k < t->nparts; k++) {
+        if (k == part || !t->parts[k].file[0]) continue;
+        const Part *o = &t->parts[k];
+        if (!out && o->start < q->start && part_end(o) > q->start && (partner < 0 || part_end(o) > part_end(&t->parts[partner]))) {      /* an earlier region that runs into the start */
+            partner = k;
+            overlap_us = (int)((song_seconds_at(&app->song, part_end(o)) - song_seconds_at(&app->song, q->start)) * 1e6);
+        } else if (out && o->start > q->start && o->start < part_end(q) && part_end(o) > part_end(q) && (partner < 0 || o->start < t->parts[partner].start)) {   /* a later region that starts inside the end */
+            partner = k;
+            overlap_us = (int)((song_seconds_at(&app->song, part_end(q)) - song_seconds_at(&app->song, o->start)) * 1e6);
+        }
+    }
+    if (partner >= 0) {
+        if (us > overlap_us) us = overlap_us;
+        Part *o = &t->parts[partner];
+        int curve = us > 0 ? FADE_EQUAL_POWER : FADE_LINEAR;
+        if (!out) { q->fade_in_us = us; q->fade_in_curve = curve; o->fade_out_us = us; o->fade_out_curve = curve; }
+        else { q->fade_out_us = us; q->fade_out_curve = curve; o->fade_in_us = us; o->fade_in_curve = curve; }
+    } else if (!out) { q->fade_in_us = us; q->fade_in_curve = FADE_LINEAR; }
+    else { q->fade_out_us = us; q->fade_out_curve = FADE_LINEAR; }
+    audio_refresh(app);
+}
+
 /* An automation point added, moved or deleted by the mouse (what exactly is in arrange.auto_edit): the first change of a gesture is the undo step; what is heard follows at once. */
 static void auto_edit(App *app, int track) {
     if (track < 0 || track >= app->song.ntracks || !app->song.tracks[track].audio || app->recording) return;
@@ -4150,6 +4218,14 @@ void app_action(App *app, int action) {
         break;
     }
     case A_SYNC_CLOCK: sync_set_on(app, !app->sync_on); break;
+    case A_TOOL_MENU: {                                                            /* the palette, where the pointer is */
+        int menu = menubar_find(&app->menubar, "Tool");
+        if (menu >= 0 && !wm_modal(&app->wm)) { app->editing_tempo = 0; app->menubar.open = -1; sync_menus(app); menubar_popup(&app->menubar, menu, app->mouse_x, app->mouse_y); }
+        break;
+    }
+    case A_TOOL_POINTER: case A_TOOL_PENCIL: case A_TOOL_ERASER: case A_TOOL_SCISSORS: case A_TOOL_TRIM: case A_TOOL_FADE:
+        app->arrange.tool = action - A_TOOL_POINTER;
+        break;
     case A_AUTO_VIEW: app->arrange.auto_view = !app->arrange.auto_view; app->arrange.auto_sel_track = -1; break;
     case A_AUTO_VOLUME: app->arrange.auto_param = AUTO_VOLUME; app->arrange.auto_view = 1; app->arrange.auto_sel_track = -1; break;
     case A_AUTO_PAN: app->arrange.auto_param = AUTO_PAN; app->arrange.auto_view = 1; app->arrange.auto_sel_track = -1; break;
@@ -4374,6 +4450,9 @@ static void handle_mouse_down(App *app, int x, int y) {
         break;
     case AR_TRACK_GAIN: set_track_gain(app, e.index, e.part, e.tick, e.tick2); break;
     case AR_AUTO_EDIT: auto_edit(app, e.index); break;
+    case AR_TOOL_ERASE: tool_erase(app, e.index, e.part); break;
+    case AR_NEW_PART_AT: new_part_at(app, e.index, e.tick); break;                   /* (the pencil: a press, where a double-click makes it on the release) */
+    case AR_TOOL_SPLIT: tool_split(app, e.index, e.part, e.tick); break;
     case AR_TOGGLE_FOLDER: toggle_folder(app, e.index); break;
     case AR_BUTTON: button(app, e.index); break;
     case AR_BEND: app_bend(app, e.index); break;
@@ -4505,6 +4584,7 @@ void app_mouse_move(App *app, int x, int y) {
         else if (e.kind == AR_MARKER_MOVE) marker_move(app, e.tick, e.tick2);
         else if (e.kind == AR_TRACK_GAIN) set_track_gain(app, e.index, e.part, e.tick, e.tick2);
         else if (e.kind == AR_AUTO_EDIT) auto_edit(app, e.index);
+        else if (e.kind == AR_FADE) fade_edit(app, e.index, e.part, e.tick, e.tick2);
         else if (e.kind == AR_SEEK && !app->recording) seek(app, e.tick);               /* dragging the playhead */
     }
 }

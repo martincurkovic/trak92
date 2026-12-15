@@ -5648,6 +5648,154 @@ static __attribute__((noinline)) void test_clip_gain(void) {
     remove_files_dir();
 }
 
+/* The tools: T opens the palette at the pointer and a choice stays in hand; the eraser deletes the part clicked, the scissors cut it where clicked (to the Snap setting), the pencil makes a part on empty
+ * MIDI row, the trim tool trims the nearer end from anywhere on the part, and the fade tool drags an audio region's fade in or out (a crossfade over an overlap); each a single undo step. A and T are keys. */
+static __attribute__((noinline)) void test_tools(void) {
+    make_files_dir();
+    write_test_wav("tone.wav", 4 * 44100, 1);
+    App app;
+    Fb fb = {0};
+    fresh_in_files(&app, &fb, NULL);
+    app.arrange.pane_collapsed = 0;
+    app_draw(&app, &fb);
+    CHECK(app.arrange.tool == TOOL_POINTER && menu_item(&app, A_TOOL_POINTER)->checked && !menu_item(&app, A_TOOL_FADE)->checked);
+
+    /* T opens the palette where the pointer is; a pick is in hand until another is chosen; the menu says which */
+    app.mouse_x = 400; app.mouse_y = 200;
+    app_key(&app, SDLK_t, 0);
+    int tool_menu = menubar_find(&app.menubar, "Tool");
+    CHECK(tool_menu >= 0 && app.menubar.open == tool_menu && app.menubar.menus[tool_menu].n == 6);
+    app_action(&app, A_TOOL_ERASER);
+    app.menubar.open = -1;
+    app_draw(&app, &fb);
+    CHECK(app.arrange.tool == TOOL_ERASER && menu_item(&app, A_TOOL_ERASER)->checked && !menu_item(&app, A_TOOL_POINTER)->checked);
+    app.mouse_x = part_px(&app, 500); app.mouse_y = row_py(&app, 0);
+    CHECK(app_cursor(&app) == ARR_CURSOR_ERASER);                              /* the pointer of the tool, over the tracks */
+    app_key(&app, SDLK_a, 0);                                                  /* A: the automation view */
+    CHECK(app.arrange.auto_view == 1);
+    app_key(&app, SDLK_a, 0);
+    CHECK(app.arrange.auto_view == 0);
+
+    /* the eraser: the part clicked goes, one undo step, and undo brings it back */
+    int parts0 = app.song.tracks[0].nparts, depth = app.history.npast;
+    int fstart = app.song.tracks[0].parts[0].start, mid = fstart + app.song.tracks[0].parts[0].length / 2, len0 = app.song.tracks[0].parts[0].length;
+    app_mouse_down(&app, part_px(&app, mid), row_py(&app, 0));
+    app_mouse_up(&app, part_px(&app, mid), row_py(&app, 0));
+    CHECK(app.song.tracks[0].nparts == parts0 - 1 && app.history.npast == depth + 1);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[0].nparts == parts0 && app.song.tracks[0].parts[0].length == len0);
+
+    /* the scissors: cut where clicked, to the Snap setting (1/16: 120 ticks), strictly inside the part */
+    app_action(&app, A_TOOL_SCISSORS);
+    app_draw(&app, &fb);
+    depth = app.history.npast;
+    int at = fstart + 1000;
+    app_mouse_down(&app, part_px(&app, at), row_py(&app, 0));
+    app_mouse_up(&app, part_px(&app, at), row_py(&app, 0));
+    CHECK(app.song.tracks[0].nparts == parts0 + 1 && app.history.npast == depth + 1);
+    int cut = app.song.tracks[0].parts[0].length;
+    CHECK(cut % 120 == 0 && cut > 800 && cut < 1200 && app.song.tracks[0].parts[parts0].start == app.song.tracks[0].parts[0].start + cut);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[0].nparts == parts0);
+    app_mouse_down(&app, part_px(&app, fstart) + 1, row_py(&app, 0));                 /* at the very start: nothing to cut */
+    app_mouse_up(&app, part_px(&app, fstart) + 1, row_py(&app, 0));
+    CHECK(app.song.tracks[0].nparts == parts0);
+
+    /* the pencil: a click on empty MIDI row makes a part (a bar), and nothing on an audio row */
+    app_action(&app, A_TOOL_PENCIL);
+    app_draw(&app, &fb);
+    int track = 1, farther = 0;
+    for (int k = 0; k < app.song.tracks[track].nparts; k++) if (part_end(&app.song.tracks[track].parts[k]) > farther) farther = part_end(&app.song.tracks[track].parts[k]);
+    int parts1 = app.song.tracks[track].nparts;
+    depth = app.history.npast;
+    app_mouse_down(&app, part_px(&app, farther + 2000), row_py(&app, track));
+    app_mouse_up(&app, part_px(&app, farther + 2000), row_py(&app, track));
+    CHECK(app.song.tracks[track].nparts == parts1 + 1 && app.history.npast == depth + 1 && app.song.tracks[track].parts[parts1].start >= farther);
+    app_action(&app, A_UNDO);
+
+    /* the trim tool: a drag from the middle of a part trims the nearer end, and the part does not move */
+    app_action(&app, A_TOOL_TRIM);
+    app_draw(&app, &fb);
+    int start0 = app.song.tracks[0].parts[0].start, plen = app.song.tracks[0].parts[0].length, end0 = start0 + plen, quarter = start0 + plen / 4;
+    depth = app.history.npast;
+    app_mouse_down(&app, part_px(&app, quarter), row_py(&app, 0));
+    app_mouse_move(&app, part_px(&app, quarter) + 20, row_py(&app, 0));
+    app_mouse_up(&app, part_px(&app, quarter) + 20, row_py(&app, 0));
+    CHECK(app.song.tracks[0].parts[0].start > start0 && part_end(&app.song.tracks[0].parts[0]) == end0 && app.history.npast == depth + 1);
+    app_action(&app, A_UNDO);
+    int threequarters = start0 + plen * 3 / 4;
+    app_mouse_down(&app, part_px(&app, threequarters), row_py(&app, 0));
+    app_mouse_move(&app, part_px(&app, threequarters) - 20, row_py(&app, 0));
+    app_mouse_up(&app, part_px(&app, threequarters) - 20, row_py(&app, 0));
+    CHECK(app.song.tracks[0].parts[0].start == start0 && part_end(&app.song.tracks[0].parts[0]) < end0);
+    app_action(&app, A_UNDO);
+
+    /* the fade tool, on an audio region: a drag from the left half sets the fade in, from the right half the fade out; one undo step each; it is in the plan; a MIDI part is left alone */
+    int base = app.song.ntracks;
+    app_action(&app, A_IMPORT_AUDIO);
+    type(&app, "t");
+    app_key(&app, SDLK_RETURN, 0);
+    app_action(&app, A_TOOL_FADE);
+    app_draw(&app, &fb);
+    Part *a = &app.song.tracks[base].parts[0];
+    int astart = a->start, aend = part_end(a);
+    depth = app.history.npast;
+    app_mouse_down(&app, part_px(&app, astart + 100), row_py(&app, base));
+    app_mouse_move(&app, part_px(&app, astart + 500), row_py(&app, base));
+    app_mouse_move(&app, part_px(&app, astart + 960), row_py(&app, base));
+    app_mouse_up(&app, part_px(&app, astart + 960), row_py(&app, base));
+    a = &app.song.tracks[base].parts[0];
+    CHECK(a->fade_in_us > 900000 && a->fade_in_us < 1100000 && a->fade_in_curve == FADE_LINEAR && a->fade_out_us == 0 && app.history.npast == depth + 1);
+    app_draw(&app, &fb);
+    app_mouse_down(&app, part_px(&app, aend - 100), row_py(&app, base));
+    app_mouse_move(&app, part_px(&app, aend - 500), row_py(&app, base));
+    app_mouse_up(&app, part_px(&app, aend - 500), row_py(&app, base));
+    a = &app.song.tracks[base].parts[0];
+    CHECK(a->fade_out_us > 300000 && a->fade_out_us < 600000 && a->fade_in_us > 900000 && app.history.npast == depth + 2);
+    AudioPlan *plan = audioplan_build(&app.song, app.audio, 44100);
+    int n = 0;
+    const MixTrack *mt = audioplan_tracks(plan, &n);
+    CHECK(n == 1 && mt[0].regions[0].fade_in > 39000 && mt[0].regions[0].fade_in < 49000 && mt[0].regions[0].fade_out > 13000);
+    audioplan_free(plan);
+    app_action(&app, A_UNDO);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[base].parts[0].fade_in_us == 0 && app.song.tracks[base].parts[0].fade_out_us == 0);
+    int d0 = app.history.npast;
+    app_mouse_down(&app, part_px(&app, fstart + 100), row_py(&app, 0));              /* on a MIDI part: nothing */
+    app_mouse_move(&app, part_px(&app, fstart + 600), row_py(&app, 0));
+    app_mouse_up(&app, part_px(&app, fstart + 600), row_py(&app, 0));
+    CHECK(app.history.npast == d0);
+
+    /* a crossfade: a second region begins inside the first (a second, 960 ticks, of overlap); the fade in dragged across it fades the first out over the same stretch, equal power, held to the overlap */
+    Track *at_track = &app.song.tracks[base];
+    Part *second = track_add_part(at_track, astart + 2880, 3840, "b");
+    CHECK(second != NULL);
+    snprintf(second->file, sizeof second->file, "%s", at_track->parts[0].file);
+    app_draw(&app, &fb);
+    depth = app.history.npast;
+    app_mouse_down(&app, part_px(&app, astart + 2880 + 20), row_py(&app, base));
+    app_mouse_move(&app, part_px(&app, astart + 2880 + 400), row_py(&app, base));
+    app_mouse_up(&app, part_px(&app, astart + 2880 + 400), row_py(&app, base));
+    const Part *pa = &app.song.tracks[base].parts[0], *pb = &app.song.tracks[base].parts[1];
+    CHECK(pb->fade_in_us > 300000 && pb->fade_in_us < 450000 && pa->fade_out_us == pb->fade_in_us && pb->fade_in_curve == FADE_EQUAL_POWER && pa->fade_out_curve == FADE_EQUAL_POWER && app.history.npast == depth + 1);
+    app_draw(&app, &fb);
+    app_mouse_down(&app, part_px(&app, astart + 2880 + 20), row_py(&app, base));
+    app_mouse_move(&app, part_px(&app, astart + 2880 + 1800), row_py(&app, base));
+    app_mouse_up(&app, part_px(&app, astart + 2880 + 1800), row_py(&app, base));
+    pa = &app.song.tracks[base].parts[0]; pb = &app.song.tracks[base].parts[1];
+    CHECK(pb->fade_in_us == 1000000 && pa->fade_out_us == 1000000);                                 /* never past the overlap */
+    app_draw(&app, &fb);
+    app_mouse_down(&app, part_px(&app, astart + 2880 + 20), row_py(&app, base));
+    app_mouse_move(&app, part_px(&app, astart + 2880 - 400), row_py(&app, base));                   /* back to nothing: the two are plain again */
+    app_mouse_up(&app, part_px(&app, astart + 2880 - 400), row_py(&app, base));
+    pa = &app.song.tracks[base].parts[0]; pb = &app.song.tracks[base].parts[1];
+    CHECK(pb->fade_in_us == 0 && pa->fade_out_us == 0 && pb->fade_in_curve == FADE_LINEAR && pa->fade_out_curve == FADE_LINEAR);
+
+    app_close(&app);
+    fb_free(&fb);
+    remove_files_dir();
+}
+
 /* Phase and Duck in an audio track's pane: Phase is one click and one undo step and turns the track's samples over in the plan; Duck opens the same dialog as a MIDI track's, without the controller and the level (a mixer
  * gain has neither), and following only a MIDI track or the grid; what it sets is in the plan as the triggers and the dip lengths. */
 static __attribute__((noinline)) void test_audio_phase_duck(void) {
@@ -11691,7 +11839,7 @@ static __attribute__((noinline)) void test_about(void) {
     app_mouse_up(&app, 7, 8);
     CHECK(app.menubar.open == diamond);
     app_draw(&app, &fb);
-    CHECK(app.menubar.drop.x == 0 && app.menubar.n == 17);                    /* the pop-up menus (record mode, lane, List Edit's two) are among them, unseen */
+    CHECK(app.menubar.drop.x == 0 && app.menubar.n == 18);                    /* the pop-up menus (record mode, lane, tools, List Edit's two) are among them, unseen */
     app_key(&app, SDLK_ESCAPE, 0);
     CHECK(app.menubar.open == -1);
 
@@ -12743,6 +12891,7 @@ int main(int argc, char **argv) {
     if (WANT("clipgain")) test_clip_gain();
     if (WANT("automation")) test_automation_view();
     if (WANT("phaseduck")) test_audio_phase_duck();
+    if (WANT("tools")) test_tools();
     if (WANT("duck")) test_track_duck();
     if (WANT("folders")) test_folders_ui();
     if (WANT("gap")) test_play_from_gap();

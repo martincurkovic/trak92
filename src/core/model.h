@@ -61,6 +61,9 @@ int part_filter_neutral(const PartFilter *f);
 /* A part plays what is in it between its start and its end (start + length): a part made shorter hides what is
  * past its end, and made longer again shows it. loop_len, if set, makes the part repeat: its content is
  * only [0, loop_len), played again and again until the part ends (the part may be many times longer). */
+enum { FADE_LINEAR, FADE_EQUAL_POWER, FADE_CURVES };
+#define FADE_MAX_US 600000000       /* ten minutes: a bound for the reader */
+
 typedef struct {
     int start, length;           /* ticks, on the arrange page */
     int mute;                    /* a muted part is not played (it is still saved in a MIDI file, which cannot hold the mute) */
@@ -70,6 +73,8 @@ typedef struct {
     char name[NAME_MAX_LEN];
     char file[AUDIO_FILE_MAX];   /* an audio region (a part of an audio track): the file it plays, by name relative to the project folder ("Audio/take-001.wav"); empty for MIDI */
     int gain;                    /* (audio region) its own level, in tenths of a dB, -600 to +240: the Clip Gain of the Track Info pane, on top of the track's fader */
+    int fade_in_us, fade_out_us; /* (audio region) a fade in at its start and out at its end, in microseconds (time, so that a tempo change leaves them alone); 0 none. Never longer than the region */
+    int fade_in_curve, fade_out_curve;   /* FADE_LINEAR or FADE_EQUAL_POWER (a crossfade between two regions that overlap is equal power: the two together keep their loudness) */
     int64_t file_offset_us;      /* ...and where in that file it begins, in microseconds (whatever the file's sample rate): trimming its start moves it */
     Event *events; int nevents, cevents;
     Note *notes; int nnotes, cnotes;

@@ -97,7 +97,7 @@ static int same_song(const Song *a, const Song *b) {
         for (int i = 0; i < x->nparts; i++) {
             const Part *p = &x->parts[i], *q = &y->parts[i];
             if (strcmp(p->name, q->name) || p->start != q->start || p->length != q->length) return 0;
-            if (strcmp(p->file, q->file) != 0 || p->file_offset_us != q->file_offset_us || p->gain != q->gain) return 0;
+            if (strcmp(p->file, q->file) != 0 || p->file_offset_us != q->file_offset_us || p->gain != q->gain || p->fade_in_us != q->fade_in_us || p->fade_out_us != q->fade_out_us || p->fade_in_curve != q->fade_in_curve || p->fade_out_curve != q->fade_out_curve) return 0;
             if (p->loop_len != q->loop_len || p->mute != q->mute || memcmp(&p->play, &q->play, sizeof p->play) || memcmp(&p->filter, &q->filter, sizeof p->filter)) return 0;
             if (p->nnotes != q->nnotes || p->nevents != q->nevents) return 0;
             if (p->nnotes && memcmp(p->notes, q->notes, (size_t)p->nnotes * sizeof *p->notes)) return 0;
@@ -1016,11 +1016,13 @@ static void test_audio_file(void) {
     snprintf(p->file, sizeof p->file, "Audio/take-001.wav");
     p->file_offset_us = 5000000000LL;
     p->gain = -75;
+    p->fade_in_us = 250000; p->fade_out_us = 100000; p->fade_in_curve = FADE_EQUAL_POWER;
     size_t size;
     uint8_t *data = mtk_write(&s, NULL, &size);
     Song back;
     const char *err = NULL;
     CHECK(data && reads(data, size, &back, &err) && same_song(&s, &back) && back.tracks[0].volume == -600 && back.tracks[0].pan == -100 && back.tracks[0].parts[0].gain == -75);
+    CHECK(back.tracks[0].parts[0].fade_in_us == 250000 && back.tracks[0].parts[0].fade_out_us == 100000 && back.tracks[0].parts[0].fade_in_curve == FADE_EQUAL_POWER && back.tracks[0].parts[0].fade_out_curve == FADE_LINEAR);
     song_free(&back);
     size_t at = 0, len = strlen(p->file);
     for (size_t i = 0; i + len < size && !at; i++) if (memcmp(data + i, p->file, len) == 0) at = i;
@@ -1029,6 +1031,15 @@ static void test_audio_file(void) {
         uint8_t *copy = malloc(size);
         memcpy(copy, data, size);
         copy[at + len + 8] = 0; copy[at + len + 9] = 0; copy[at + len + 10] = 0x10; copy[at + len + 11] = 0;       /* 4096 tenths: +409 dB */
+        CHECK(!reads(copy, size, &back, &err));
+        memcpy(copy, data, size);
+        copy[at + len + 12] = 0xFF;                                                                        /* a negative fade in */
+        CHECK(!reads(copy, size, &back, &err));
+        memcpy(copy, data, size);
+        copy[at + len + 16] = 0x7F;                                                                        /* a fade out longer than ten minutes */
+        CHECK(!reads(copy, size, &back, &err));
+        memcpy(copy, data, size);
+        copy[at + len + 20] = 5;                                                                           /* a curve that is not there */
         CHECK(!reads(copy, size, &back, &err));
         free(copy);
     }

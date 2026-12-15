@@ -113,6 +113,10 @@ static void write_part(Buf *b, const Part *p) {
         put32(b, (uint32_t)(us >> 32));
         put32(b, (uint32_t)(us & 0xFFFFFFFFu));
         put_i32(b, p->gain);                                       /* (appended: the clip's own gain) */
+        put_i32(b, p->fade_in_us < 0 ? 0 : p->fade_in_us > FADE_MAX_US ? FADE_MAX_US : p->fade_in_us);          /* (appended after it: the fades and their curves) */
+        put_i32(b, p->fade_out_us < 0 ? 0 : p->fade_out_us > FADE_MAX_US ? FADE_MAX_US : p->fade_out_us);
+        put8(b, p->fade_in_curve < 0 || p->fade_in_curve >= FADE_CURVES ? 0 : p->fade_in_curve);
+        put8(b, p->fade_out_curve < 0 || p->fade_out_curve >= FADE_CURVES ? 0 : p->fade_out_curve);
         end(b, at);
     }
     write_play(b, "PPLY", &p->play);
@@ -369,6 +373,15 @@ static int read_part(Span in, Track *track, int ppqn, int *parts_left, const cha
                 int g = rd_i32(body.p + 9 + len);
                 if (g < CLIP_GAIN_MIN || g > CLIP_GAIN_MAX) FAIL("an audio region's gain is out of range");
                 part->gain = g;
+            }
+            part->fade_in_us = part->fade_out_us = part->fade_in_curve = part->fade_out_curve = 0;
+            if (body.n >= len + 22) {                                          /* appended after the gain: the fades */
+                int fi = rd_i32(body.p + 13 + len), fo = rd_i32(body.p + 17 + len);
+                if (fi < 0 || fi > FADE_MAX_US || fo < 0 || fo > FADE_MAX_US || body.p[21 + len] >= FADE_CURVES || (body.n >= len + 23 && body.p[22 + len] >= FADE_CURVES)) FAIL("an audio region's fade is out of range");
+                part->fade_in_us = fi;
+                part->fade_out_us = fo;
+                part->fade_in_curve = body.p[21 + len];
+                part->fade_out_curve = body.n >= len + 23 ? body.p[22 + len] : 0;
             }
         } else if (is(tag, "PFLT")) {
             if (body.n < 1) FAIL("truncated part filter");

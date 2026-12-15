@@ -64,12 +64,14 @@ typedef struct {
 
 typedef enum {
     AR_NONE, AR_TOGGLE_MUTE, AR_BUTTON, AR_EDIT_TEMPO, AR_EDIT_SIGNATURE, AR_OPEN_PART,
-    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_NEW_PART_AT, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS, AR_TRIM_PARTS, AR_MOVE_TRACK, AR_OPEN_MENU, AR_BEND, AR_PANE, AR_TEMPO_POINT, AR_TEMPO_EDIT, AR_SIG_EDIT, AR_TOGGLE_FOLDER, AR_TEMPO_GLIDE, AR_LANE_SIZE, AR_SIG_ADD, AR_SIG_MOVE, AR_TRACK_TYPE, AR_MARKER_MOVE, AR_TRACK_GAIN, AR_LOOP_SEAM, AR_LANE_TOGGLE, AR_AUTO_EDIT,
+    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_NEW_PART_AT, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS, AR_TRIM_PARTS, AR_MOVE_TRACK, AR_OPEN_MENU, AR_BEND, AR_PANE, AR_TEMPO_POINT, AR_TEMPO_EDIT, AR_SIG_EDIT, AR_TOGGLE_FOLDER, AR_TEMPO_GLIDE, AR_LANE_SIZE, AR_SIG_ADD, AR_SIG_MOVE, AR_TRACK_TYPE, AR_MARKER_MOVE, AR_TRACK_GAIN, AR_LOOP_SEAM, AR_LANE_TOGGLE, AR_AUTO_EDIT, AR_TOOL_ERASE, AR_TOOL_SPLIT, AR_FADE,
 } ArrangeEventKind;
 /* index: the track, or the button; part: for AR_OPEN_PART, a double-click on a part.
  * AR_TRACK_GAIN: an audio track's volume (part 0, tenths of a dB) or pan (part 1, -100..100) is being set from the pane's fader or knob: track `index`, new value `tick`; `tick2` is 1
  * on the first of a drag, where the app takes its undo step.
  * AR_LANE_TOGGLE: the arrow of a global lane was clicked (index 0 the Tempo lane, 1 the Signature lane) and the lane has folded away or come back: the app remembers it.
+ * AR_TOOL_ERASE: the Eraser was clicked on part `part` of track `index`. AR_TOOL_SPLIT: the Scissors were clicked on it, at song position `tick` (to the Snap setting, inside the part).
+ * AR_FADE: the Fade tool is dragging a fade of audio part `part` of track `index`: its new length is `tick` microseconds; `tick2` is 0 for the fade in, 1 for the fade out, plus 2 on the first change of the drag (the undo step).
  * AR_AUTO_EDIT: an automation point of audio track `index` was added, moved or deleted by the mouse: what exactly is in Arrange.auto_edit (read it when this comes).
  * AR_LOOP_SEAM: the seam of the selected looped parts (where the pattern ends and the first repeat begins) was dragged by `tick` ticks.
  * AR_MARKER_MOVE: a marker tag is being dragged: the marker at `tick` is now at `tick2` (sent as it moves, not when it is let go).
@@ -107,9 +109,14 @@ enum { PANE_NAME, PANE_INPUT, PANE_OUTPUT, PANE_TYPE, PANE_CHANNEL, PANE_SWING_G
 #define SIG_LANE_H 18                 /* the Signature lane under the tempo lane (shown with it) */
 #define TEMPO_SEL_MAX 128
 
-typedef enum { DRAG_NONE, DRAG_RULER, DRAG_PARTS, DRAG_BAND, DRAG_VTHUMB, DRAG_HTHUMB, DRAG_RESIZE, DRAG_LOOP, DRAG_TRIMSTART, DRAG_LOC_LEFT, DRAG_LOC_RIGHT, DRAG_TRACK, DRAG_TEMPO, DRAG_TBAND, DRAG_TLANE, DRAG_SIG, DRAG_PLAYHEAD, DRAG_MARKER, DRAG_PAN, DRAG_VOLUME, DRAG_SEAM, DRAG_AUTO } ArrangeDrag;
+typedef enum { DRAG_NONE, DRAG_RULER, DRAG_PARTS, DRAG_BAND, DRAG_VTHUMB, DRAG_HTHUMB, DRAG_RESIZE, DRAG_LOOP, DRAG_TRIMSTART, DRAG_LOC_LEFT, DRAG_LOC_RIGHT, DRAG_TRACK, DRAG_TEMPO, DRAG_TBAND, DRAG_TLANE, DRAG_SIG, DRAG_PLAYHEAD, DRAG_MARKER, DRAG_PAN, DRAG_VOLUME, DRAG_SEAM, DRAG_AUTO, DRAG_FADE } ArrangeDrag;
+
+/* The tools of the mouse in Arrange (T opens the palette; Logic has the same). The Pointer is the ordinary behaviour; the others change what a click on a part, or on empty row, does. */
+enum { TOOL_POINTER, TOOL_PENCIL, TOOL_ERASER, TOOL_SCISSORS, TOOL_TRIM, TOOL_FADE, TOOLS };
 
 typedef struct {
+    int tool;               /* the tool in hand (TOOL_*) */
+    int fade_track, fade_part, fade_out, fade_us, fade_pushed;   /* DRAG_FADE: the region, which end (0 in, 1 out), its length now, and whether the first change has been sent */
     int selected;           /* selected (record) track */
     int selected_part;      /* part of that track last clicked, or -1 */
     PartRef sel[ARR_MAX_SEL]; int nsel;   /* more selected parts (not including the one above) */
@@ -215,7 +222,7 @@ ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y);
 /* The pointer's shape over Arrange at (x, y): the arrow, or, over the right end of a part, the trim cursor (the lower
  * half: drag to change the part's length) or the loop cursor (the upper half: drag to repeat it). While such a drag is
  * under way it keeps its cursor wherever the pointer goes. There are no handles drawn on a part: this is how they show. */
-enum { ARR_CURSOR_ARROW = 0, ARR_CURSOR_TRIM, ARR_CURSOR_LOOP, ARR_CURSOR_VSIZE, ARR_CURSORS };
+enum { ARR_CURSOR_ARROW = 0, ARR_CURSOR_TRIM, ARR_CURSOR_LOOP, ARR_CURSOR_VSIZE, ARR_CURSOR_PENCIL, ARR_CURSOR_ERASER, ARR_CURSOR_SCISSORS, ARR_CURSOR_FADE, ARR_CURSORS };
 int arrange_cursor(const Arrange *a, const Song *song, int x, int y);
 /* Where a file dropped at (x, y) would go: the track whose row is under the point (-1: none) and the song position under it, to the Snap setting (-1: the point is
  * not over the time area). 0 if the point is outside Arrange altogether. */
