@@ -2,6 +2,7 @@
 
 #include <SDL_keycode.h>
 #include <math.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,6 +13,7 @@
 
 #include "core/bars.h"
 #include "core/swing.h"
+#include "core/audiofiles.h"
 #include "core/drummap.h"
 #include "core/drums.h"
 #include "core/editing.h"
@@ -33,6 +35,55 @@ enum { PK_NONE, PK_TRACK_NAME, PK_PART_NAME, PK_CHANNEL, PK_REPEAT, PK_QUANTIZE,
 #define PROMPT_TEXT 80                   /* what one prompt field can hold: room to spare */
 
 /* The window title: the song's file, else the MIDI file it was made from, else "Untitled". */
+/* -- the project folder ------------------------------------------------------------------------------------------------------- */
+
+static const char *base_name(const char *path);
+static void notice(App *app, const char *what, const char *path, const char *why);
+
+/* The folder of a file ("." for a bare name, "/" for one in the root). */
+static void dir_of(const char *path, char *out, size_t size) {
+    snprintf(out, size, "%s", path);
+    char *slash = strrchr(out, '/');
+    if (!slash) snprintf(out, size, ".");
+    else if (slash == out) out[1] = 0;
+    else *slash = 0;
+}
+
+/* A song saved by Save As lives in a folder of its own name ("Song/Song.mtk", with its audio in "Song/Audio"); an older song, or one that was copied out, is loose. */
+static int in_project(const char *path) {
+    char dir[1100], stem[300];
+    dir_of(path, dir, sizeof dir);
+    snprintf(stem, sizeof stem, "%s", base_name(path));
+    char *dot = strrchr(stem, '.');
+    if (dot) *dot = 0;
+    return strcmp(base_name(dir), stem) == 0;
+}
+
+/* Where Save As puts a song the user named `typed` ("<folder>/<name>.mtk"): in a folder of that name, which it makes, unless it is already being put in one. */
+static void project_path(const char *typed, char *out, size_t size) {
+    char dir[1100], stem[300];
+    dir_of(typed, dir, sizeof dir);
+    snprintf(stem, sizeof stem, "%s", base_name(typed));
+    char *dot = strrchr(stem, '.');
+    if (dot) *dot = 0;
+    if (strcmp(base_name(dir), stem) == 0) snprintf(out, size, "%s", typed);
+    else snprintf(out, size, "%s/%s/%s.mtk", dir, stem, stem);
+}
+
+/* The audio files the song's regions use, each once, up to `max`. */
+static int song_audio_names(const Song *s, const char **names, int max) {
+    int n = 0;
+    for (int t = 0; t < s->ntracks; t++)
+        for (int j = 0; j < s->tracks[t].nparts; j++) {
+            const char *f = s->tracks[t].parts[j].file;
+            if (!f[0]) continue;
+            int seen = 0;
+            for (int k = 0; k < n; k++) if (strcmp(names[k], f) == 0) seen = 1;
+            if (!seen && n < max) names[n++] = f;
+        }
+    return n;
+}
+
 static void set_title(App *app, const char *path) {
     if ((!path || !path[0]) && app->origin[0]) path = app->origin;
     if (!path || !path[0]) { snprintf(app->title, sizeof app->title, "Untitled"); return; }
@@ -294,6 +345,8 @@ int app_init(App *app, const AppOptions *options) {
     app->canvas_w = 1024;
     app->canvas_h = 768;
     history_init(&app->history, 0);
+    app->audio = af_new();
+    if (!app->audio) return 0;
 
     MtkMarks marks = {0};
     if (options->file) {
@@ -304,6 +357,7 @@ int app_init(App *app, const AppOptions *options) {
             return 0;
         }
         snprintf(was_midi ? app->origin : app->path, sizeof app->path, "%s", options->file);
+        if (!was_midi) { char dir[1100]; dir_of(options->file, dir, sizeof dir); af_set_base(app->audio, dir); }          /* its audio is relative to its folder */
     } else {
         demo_song(&app->song);
     }
@@ -378,6 +432,7 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(file, "Export MIDI File...", "", A_EXPORT_MIDI);
     menu_add(file, "Export MIDI File (One Track)...", "", A_EXPORT0);
     menu_add(file, "Import MIDI File...", "", A_MERGE);
+    menu_add(file, "Import Audio...", "", A_IMPORT_AUDIO);
     menu_add(file, "Revert", "", A_REVERT);
     menu_add_separator(file);
     /* Quit, and the recent files before it, are put back by sync_recent_menu: the list changes while it runs. */
@@ -608,6 +663,8 @@ static void typing_release_all(App *app);
 
 void app_close(App *app) {
     app_preview_stop(app);
+    af_free(app->audio);                               /* (a song with no project folder yet has a temporary one, removed here) */
+    app->audio = NULL;
     typing_release_all(app);
     app_save_prefs(app);
     stop(app, 0);                                      /* a take in progress is kept, not lost */
@@ -965,6 +1022,7 @@ static void sync_menus(App *app) {
     menubar_set_disabled(mb, A_TRACK_CHANNEL, tracks == 0);
     menubar_set_disabled(mb, A_TRACK_OUTPUT, tracks == 0 || app->recording);
     menubar_set_disabled(mb, A_TRACK_SWING, tracks == 0 || app->recording);
+    menubar_set_disabled(mb, A_IMPORT_AUDIO, tracks == 0 || app->recording);
     menubar_set_disabled(mb, A_COMMIT_SWING, tracks == 0 || app->recording || app->arrange.selected < 0 || app->arrange.selected >= tracks || !swing_active(&app->song.tracks[app->arrange.selected]));
     menubar_set_disabled(mb, A_TRACK_DELAY, tracks == 0 || app->recording);
     menubar_set_disabled(mb, A_TRACK_DUCK, tracks == 0 || app->recording || (app->arrange.selected >= 0 && app->arrange.selected < tracks && app->song.tracks[app->arrange.selected].folder));
@@ -2011,6 +2069,39 @@ static void new_part(App *app) {
     if (!begin_edit(app)) return;
     int made = arr_new_part(&app->song.tracks[track], app->left_loc, app->right_loc - app->left_loc, "Part");
     if (made >= 0) arrange_select(&app->arrange, &(PartRef){track, made}, 1);
+    end_edit(app, made >= 0);
+}
+
+/* File > Import Audio: a WAV file becomes a region on the selected audio track at the song position, copied into the project's Audio folder (the song's own temporary
+ * one if it has no project yet). Its length is the file's, in ticks by the tempo map there. One undo step. */
+static void import_audio_file(App *app, const char *path) {
+    int track = app->arrange.selected;
+    if (app->recording || track < 0 || track >= app->song.ntracks || !app->song.tracks[track].audio) {
+        tell(app, "Choose an audio track first: a track's type is changed in its type column in the track list, or in the Track Info pane.");
+        return;
+    }
+    char name[AUDIO_FILE_MAX];
+    const char *err = NULL;
+    if (!af_import(app->audio, path, name, sizeof name, &err)) { notice(app, "import", path, err); return; }
+    const Wav *w = af_get(app->audio, name);
+    if (!w) { notice(app, "import", path, "the file could not be read"); return; }
+    int start = (int)song_position(app);
+    double seconds = (double)wav_frames(w) / (double)wav_rate(w);
+    int length = (int)ceil(song_tick_at(&app->song, song_seconds_at(&app->song, start) + seconds) - 1e-9) - start;
+    if (length < 1) length = 1;
+    char stem[NAME_MAX_LEN];
+    snprintf(stem, sizeof stem, "%s", base_name(path));
+    char *dot = strrchr(stem, '.');
+    if (dot) *dot = 0;
+    if (!begin_edit(app)) return;
+    Track *t = &app->song.tracks[track];
+    if (t->nparts == 0) t->audio_mono = wav_channels(w) == 1;           /* the first file on a track sets whether it is mono or stereo */
+    int made = arr_new_part(t, start, length, stem);
+    if (made >= 0) {
+        snprintf(t->parts[made].file, sizeof t->parts[made].file, "%s", name);
+        t->parts[made].file_offset_us = 0;
+        arrange_select(&app->arrange, &(PartRef){track, made}, 1);
+    }
     end_edit(app, made >= 0);
 }
 
@@ -3077,6 +3168,7 @@ static void show_save_as(App *app) {
     app->exporting = EXPORT_NONE;
     char dir[1024], name[300];
     default_dir(app, dir, sizeof dir);
+    if (app->path[0] && in_project(app->path)) dir_of(dir, dir, sizeof dir);          /* a new project goes beside this one, not inside it */
     stem_of(app, name, sizeof name - 5);
     strcat(name, ".mtk");
     show_file_dialog(app, FILE_SAVE, dir, name);
@@ -3106,6 +3198,11 @@ static void replace_song(App *app, Song *song, const char *path, const char *ori
     app->ncapture = 0;
     snprintf(app->path, sizeof app->path, "%s", path ? path : "");
     snprintf(app->origin, sizeof app->origin, "%s", origin ? origin : "");
+    {                                                   /* the audio files are found beside the song; a new or imported one has none yet (a temporary folder, when it gets some) */
+        char dir[1100] = "";
+        if (path && path[0]) dir_of(path, dir, sizeof dir);
+        af_set_base(app->audio, dir);
+    }
     set_title(app, app->path);
     apply_marks(app, marks);
 }
@@ -3204,6 +3301,12 @@ static int save_to(App *app, const char *path) {
     const char *err = NULL;
     MtkMarks marks;
     marks_of(app, &marks);
+    char dir[1100];
+    dir_of(path, dir, sizeof dir);
+    if (mkdir(dir, 0755) != 0 && errno != EEXIST) { notice(app, "save", path, "the project folder could not be made"); return 0; }
+    const char *names[256];
+    int used = song_audio_names(&app->song, names, 256);
+    if (!af_relocate(app->audio, dir, names, used)) { notice(app, "save", path, "the audio files could not be copied into the project"); return 0; }     /* the audio goes in with the song */
     if (!mtk_save(&app->song, &marks, path, &err)) { notice(app, "save", path, err); return 0; }
     if (path != app->path) snprintf(app->path, sizeof app->path, "%s", path);
     app->origin[0] = 0;                                    /* it has a file of its own now */
@@ -3223,6 +3326,8 @@ static void saved(App *app) {
 
 static void save(App *app) {
     if (!app->path[0]) { show_save_as(app); return; }
+    const char *any[1];
+    if (song_audio_names(&app->song, any, 1) > 0 && !in_project(app->path)) { show_save_as(app); return; }       /* audio needs a project folder of its own: this song is loose, so it is saved as a project */
     if (save_to(app, app->path)) saved(app);
     else app->then = THEN_NONE;
 }
@@ -3253,9 +3358,8 @@ static void answered(App *app, int kind, int button) {
             else app->then = THEN_NONE;
         } else {                                       /* back to the dialog, not out of the whole thing */
             char dir[1024];
-            snprintf(dir, sizeof dir, "%s", app->save_path);
-            char *slash = strrchr(dir, '/');
-            if (slash) { if (slash == dir) dir[1] = 0; else *slash = 0; }
+            dir_of(app->save_path, dir, sizeof dir);
+            if (!app->exporting && in_project(app->save_path)) dir_of(dir, dir, sizeof dir);                      /* (the dialog was in the folder the project would be made in) */
             show_file_dialog(app, app->exporting ? FILE_EXPORT : FILE_SAVE, dir, base_name(app->save_path));
         }
         break;
@@ -3263,9 +3367,14 @@ static void answered(App *app, int kind, int button) {
     }
 }
 
+static void import_audio_file(App *app, const char *path);
+
 static void chosen(App *app, int mode, const char *path) {
     if (mode == FILE_OPEN && app->merging) { merge_file(app, path); return; }
     if (mode == FILE_OPEN) { request(app, THEN_OPEN, path); return; }
+    if (mode == FILE_AUDIO) { import_audio_file(app, path); return; }
+    char project[1200];
+    if (mode == FILE_SAVE && !app->exporting) { project_path(path, project, sizeof project); path = project; }        /* a song is saved in a folder of its own */
     struct stat st;
     if (stat(path, &st) == 0) {
         snprintf(app->save_path, sizeof app->save_path, "%s", path);
@@ -3415,6 +3524,13 @@ void app_action(App *app, int action) {
     case A_REVERT: revert(app); break;
     case A_SAVE: save(app); break;
     case A_SAVE_AS: show_save_as(app); break;
+    case A_IMPORT_AUDIO:
+        if (app->arrange.selected >= 0 && app->arrange.selected < app->song.ntracks && app->song.tracks[app->arrange.selected].audio && !app->recording) {
+            char dir[1024];
+            default_dir(app, dir, sizeof dir);
+            show_file_dialog(app, FILE_AUDIO, dir, NULL);
+        } else tell(app, "Choose an audio track first: a track's type is changed in its type column in the track list, or in the Track Info pane.");
+        break;
     case A_EXPORT0: show_export(app, EXPORT_FORMAT0); break;
     case A_EXPORT_MIDI: show_export(app, EXPORT_FORMAT1); break;
     case A_KEY_EDIT: { int t, p; selected_part(app, &t, &p); app_open_key_edit(app, t, p); break; }

@@ -61,16 +61,22 @@ int filedialog_is_midi_name(const char *name) {
     return dot && (strcasecmp(dot, ".mid") == 0 || strcasecmp(dot, ".midi") == 0);
 }
 
+int filedialog_is_wav_name(const char *name) {
+    const char *dot = strrchr(name, '.');
+    return dot && (strcasecmp(dot, ".wav") == 0 || strcasecmp(dot, ".wave") == 0);
+}
+
 int filedialog_is_song_name(const char *name) {
     const char *dot = strrchr(name, '.');
     return dot && strcasecmp(dot, ".mtk") == 0;
 }
 
 /* What each kind of dialog lists, and what it adds to a typed name that lacks the extension. */
-static int is_save(const FileDialog *f) { return f->mode != FILE_OPEN; }
+static int is_save(const FileDialog *f) { return f->mode == FILE_SAVE || f->mode == FILE_EXPORT; }
 static int listed(const FileDialog *f, const char *name) {
     if (f->mode == FILE_SAVE) return filedialog_is_song_name(name);
     if (f->mode == FILE_EXPORT) return filedialog_is_midi_name(name);
+    if (f->mode == FILE_AUDIO) return filedialog_is_wav_name(name);
     return filedialog_is_song_name(name) || filedialog_is_midi_name(name);
 }
 
@@ -288,7 +294,7 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
     }
     if (f->n == 0 || (f->n == 1 && strcmp(f->entries[0].name, "..") == 0))
         pen_text(pen, l.list.x + 24, l.list.y + 20 + ROW_H, f->unreadable ? "(cannot read this folder)"
-                                                                         : f->mode == FILE_EXPORT ? "(no MIDI files here)" : f->mode == FILE_SAVE ? "(no songs here)" : "(no songs or MIDI files here)", BLACK, 1);
+                                                                         : f->mode == FILE_EXPORT ? "(no MIDI files here)" : f->mode == FILE_AUDIO ? "(no WAV files here)" : f->mode == FILE_SAVE ? "(no songs here)" : "(no songs or MIDI files here)", BLACK, 1);
     chrome_vscrollbar(pen->fb, rect_make(pen->ox + l.bar.x, pen->oy + l.bar.y, l.bar.w, l.bar.h),
                       chrome_scroll_fraction(f->first, f->n, l.rows), f->n ? (double)l.rows / f->n : 1.0);
 
@@ -306,7 +312,7 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
     ok.x += pen->ox; ok.y += pen->oy;
     chrome_button(pen->fb, cancel, "Cancel", 0, f->pressed == BTN_CANCEL && f->inside, 0);
     int enabled = ok_enabled(f);
-    chrome_button(pen->fb, ok, f->mode == FILE_EXPORT ? "Export" : f->mode == FILE_SAVE ? "Save" : "Open", 1,
+    chrome_button(pen->fb, ok, f->mode == FILE_EXPORT ? "Export" : f->mode == FILE_SAVE ? "Save" : f->mode == FILE_AUDIO ? "Import" : "Open", 1,
                   f->pressed == BTN_OK && f->inside && enabled, !enabled);
 }
 
@@ -488,7 +494,7 @@ Panel *filedialog_new(int canvas_w, int canvas_h, int mode, const char *dir, con
 
     int w = imin(WIDTH, canvas_w - 8), h = imin(HEIGHT + TITLE_H + 3, canvas_h - MENU_BAR_H - 8);
     Rect rect = rect_make((canvas_w - w) / 2, imax(MENU_BAR_H + 4, (canvas_h - h) / 4), w, h);
-    Panel *p = panel_new(PANEL_FILE, mode == FILE_EXPORT ? "Export" : mode == FILE_SAVE ? "Save As" : "Open", rect, 0);
+    Panel *p = panel_new(PANEL_FILE, mode == FILE_EXPORT ? "Export" : mode == FILE_SAVE ? "Save As" : mode == FILE_AUDIO ? "Import Audio" : "Open", rect, 0);
     if (!p) { free(f); return NULL; }
     p->data = f;
     p->modal = 1;

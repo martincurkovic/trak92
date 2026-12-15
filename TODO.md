@@ -16,7 +16,7 @@ In progress, in this order:
 2. ~~Track folders~~ (done).
 3. ~~Remappable keyboard shortcuts~~ (done).
 
-In progress: **audio tracks** (phase 1, the pure core, is done: WAV, peaks, mixer; phase 2a, the model, saved file and region operations, is done; next the project folder, the file registry and import) (any number, mono/stereo, volume, pan, input/output, waveform regions with the MIDI parts' editing, recording and live monitoring); the plan,
+In progress: **audio tracks** (phase 1, the pure core, is done: WAV, peaks, mixer; phase 2 (model, saved file, region operations, project folder, file registry, import) is done; next is playback: the CoreAudio device and the engine) (any number, mono/stereo, volume, pan, input/output, waveform regions with the MIDI parts' editing, recording and live monitoring); the plan,
 the decisions and the phases are in `AUDIO_PLAN.md`.
 
 Done: the **per-track LFO duck** (Tracks > Track Duck...; the plan and what was decided are in `DUCK_PLAN.md`). The Track Info pane has a Duck row. Still to do for it: a hardware listening session on DIN gear (the loopback test only covers a virtual port), "Bake Duck to Part", an editable curve.
@@ -141,6 +141,7 @@ the Logical Editor and the MIDI Mixer (sections below), and the non-code decisio
   - [x] Changes are heard live while the song plays (live edits).
   - [ ] The play parameters as part of the Track Info pane beside the track list, as in the book (the pane has the track's name, input,
     output, channel, swing and delay), and a mark in Arrange on tracks and parts that have parameters. **S** / **M**
+- [ ] **Merge File with audio tracks** copies the files into this project (today the regions arrive with names that point nowhere).
 - [x] **Beep output and buffer size** in Preferences (device by name, 32-4096 frames). Still to do: if an audio track is built, it shares this device.
 - [x] **Track type** changed from the type column of the track list (click it) or the Track Info pane (Type drop-down), as well as Tracks > Drum Track; going back to MIDI asks which notes to keep.
 - [x] **Signature lane** under the tempo lane (tags, drag to move, Delete, double-click to edit or add), replacing the marks in the tempo lane; the View item is now Global Lanes.

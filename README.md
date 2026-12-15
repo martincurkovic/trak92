@@ -387,6 +387,17 @@ enters the selected one. Open: type a letter to jump to a file, Backspace goes u
 (".mtk" is added if you leave it off; only songs are listed); choosing an existing file asks before replacing.
 Open lists songs and MIDI files, and the wheel scrolls.
 
+**Project folders.** Save As makes a folder of the song's name and saves the song inside it: naming a song `Tune` in `Music` writes `Music/Tune/Tune.mtk`, with
+its audio files in `Music/Tune/Audio/` (a song is "in a project" when its folder has its own name; saving again with the same name, or Save, writes in place, and
+Save As from inside a project proposes a place beside it, not inside it). Audio is stored by its name relative to the project, so the folder can be moved or copied whole. An
+untitled song keeps its audio in a temporary folder that Save As moves into the new project (and that is removed when you quit without saving). An older song saved on its
+own, outside a project folder, opens and saves as before, until it has audio: Save then becomes Save As, to give it a project folder.
+
+**File > Import Audio...** (the selected track must be an audio track: set a track's type in the type column of the track list or in the Track Info pane) lists WAV files
+(16, 24 and 32-bit and float, mono or stereo, any sample rate), copies the chosen one into the project's Audio folder and puts it on the track as a region at the song
+position, as long as the file is in ticks at the tempo there. The first file on a track makes the track mono or stereo to match. It is one undo step. (Merge File does not
+bring audio over yet.)
+
 **Export MIDI File...** saves a copy as a Standard MIDI File (format 1: a tempo track and a track per song track) and
 **Export MIDI File (One Track)...** as format 0 (the tempo map and every track merged, in time order, into one track), which many
 hardware players want. An export asks before replacing a file like Save As does, but it is a copy: the document keeps
