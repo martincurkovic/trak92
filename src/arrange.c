@@ -84,7 +84,7 @@ static Layout layout(const Arrange *a, int w, int h) {
     int lane_h = a->tempo_lane && area_bottom - rect_bottom(l.header) > TEMPO_LANE_H + 3 * ROW_H ? TEMPO_LANE_H : 0;
     l.rows = rect_make(0, rect_bottom(l.header), w - SCROLL_W, area_bottom - lane_h - rect_bottom(l.header));
     l.lane = rect_make(0, rect_bottom(l.rows), w - SCROLL_W, lane_h);
-    l.vbar = rect_make(w - SCROLL_W, l.header.y, SCROLL_W, rect_bottom(l.rows) - l.header.y);
+    l.vbar = rect_make(w - SCROLL_W, l.header.y, SCROLL_W, (lane_h > 0 ? rect_bottom(l.lane) : rect_bottom(l.rows)) - l.header.y);       /* it runs down beside the lane too */
     l.hbar = rect_make(NAME_W, area_bottom, w - SCROLL_W - NAME_W, SCROLL_W);
     l.corner = rect_make(w - SCROLL_W, area_bottom, SCROLL_W, SCROLL_W);
     return l;
@@ -649,9 +649,9 @@ static void draw_tempo_lane(Arrange *a, const ArrangeView *v, Pen *p, const Layo
     double lo = a->tl_lo, hi = a->tl_hi;
     if (a->tempo_sel >= s->ntempos) a->tempo_sel = -1;
     p_fill(p, 0, lane.y, view_w, lane.h, WHITE);
-    p_fill(p, 0, lane.y, NAME_W, lane.h, FACE);
+    p_fill(p, 0, lane.y, NAME_W, lane.h + SCROLL_W, FACE);                     /* the label runs on down beside the horizontal scroll bar, not the track list's columns */
     p_hline(p, 0, lane.y, view_w, BLACK);
-    p_vline(p, NAME_W, lane.y, lane.h, BLACK);
+    p_vline(p, NAME_W, lane.y, lane.h + SCROLL_W, BLACK);
     p_text(p, 6, lane.y + 5, "Tempo", BLACK, 1);
     char range[24];
     snprintf(range, sizeof range, "%d - %d", (int)lo, (int)hi);

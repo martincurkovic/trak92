@@ -4769,6 +4769,14 @@ static __attribute__((noinline)) void test_tempo_lane(void) {
     app_draw(&app, &fb);
     CHECK(app.arrange.tempo_lane && app.prefs.tempo_lane && menu_item(&app, A_TEMPO_LANE)->checked && app.arrange.tl_hi == 200 && app.arrange.tl_lo == 60);
     (void)hbar_before;
+    {                                                                      /* the lane's label runs on down beside the horizontal scroll bar (not the track list's columns), and the vertical bar runs beside the lane */
+        int strip_y = rect_bottom(app.arrange.pane) - 8, label_x = app.arrange.content.x + 20;
+        CHECK(fb.px[strip_y * fb.w + label_x] == FACE && fb.px[(strip_y - 20) * fb.w + label_x] == FACE);
+        int lane_mid = rect_bottom(app.arrange.pane) - 16 - TEMPO_LANE_H / 2, bar_x = rect_right(app.arrange.content) - 7;
+        int marked = 0;
+        for (int y = lane_mid - 10; y < lane_mid + 10; y++) for (int x = bar_x - 5; x <= bar_x + 5; x++) marked += fb.px[y * fb.w + x] != WHITE;
+        CHECK(marked > 20);                                                /* the scroll bar's track is not left blank beside the lane */
+    }
     CHECK(app.song.ntempos == 1);
     int depth = app.history.npast;
 
