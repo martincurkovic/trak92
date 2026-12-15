@@ -806,6 +806,15 @@ A MIDI file opens as an unsaved song: its name is shown in the title, and Save a
 **the folder can be moved or copied as a whole**. An untitled song keeps its audio in a temporary folder that Save As moves
 into the new project (and that is removed if you quit without saving).
 
+### Clearing out unused audio
+
+Recording and importing leave files in the project's `Audio` folder, and deleting a region does not delete its file (Undo could
+bring it back). **File > Clean Up Audio Folder...** finds the WAV files in that folder which nothing uses, tells you how many
+and how big they are, and on your say-so moves them to the **Trash** (the Finder's Trash on a Mac, the home Trash on Linux),
+so you can still get them back. A file counts as used if the song has a region that plays it, or if Undo or Redo can still bring
+back a song that does, so nothing you can reach with a key press is ever removed. It is for projects (a song saved in its own
+folder); an untitled song's temporary folder goes by itself.
+
 ### The File menu
 
 | Command | What it does |
@@ -818,6 +827,7 @@ into the new project (and that is removed if you quit without saving).
 | Export Audio Mix Between Locators... | |
 | Import MIDI File... | adds a file's tracks below the current ones, as one undo step |
 | Import Audio... | see chapter 11 |
+| Clean Up Audio Folder... | moves the audio files that nothing uses to the Trash (see below) |
 | Revert | goes back to the last saved version (after asking) |
 | Recent files | the last five opened or saved |
 
@@ -1007,7 +1017,6 @@ audio editing beyond region and fade operations, or MIDI Machine Control. In the
 - Touch and Latch automation (writing automation by moving the fader while the song plays), and automation of MIDI
   controllers.
 - Triggering a duck from an audio track's own level (a true sidechain).
-- Clean-up of unused files in a project's Audio folder.
 - Merge File does not bring audio over.
 
 ---

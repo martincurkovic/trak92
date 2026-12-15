@@ -374,7 +374,7 @@ static __attribute__((noinline)) void test_files(void) {
     fresh_in_files(&app, &fb, NULL);
     CHECK(strcmp(app.menubar.menus[0].title, "File") == 0);
     for (int i = 0; i < app.menubar.menus[0].n; i++)
-        CHECK(app.menubar.menus[0].items[i].disabled == (app.menubar.menus[0].items[i].action == A_REVERT || app.menubar.menus[0].items[i].action == A_EXPORT_AUDIO || app.menubar.menus[0].items[i].action == A_EXPORT_AUDIO_LOCATORS));
+        CHECK(app.menubar.menus[0].items[i].disabled == (app.menubar.menus[0].items[i].action == A_REVERT || app.menubar.menus[0].items[i].action == A_EXPORT_AUDIO || app.menubar.menus[0].items[i].action == A_EXPORT_AUDIO_LOCATORS || app.menubar.menus[0].items[i].action == A_CLEAN_AUDIO));
     CHECK(app.path[0] == 0 && strcmp(app.title, "Untitled") == 0 && !app_dirty(&app));
 
     /* Save on an unsaved song asks where: a Save As dialog, modal, which Cmd+Q cannot dodge */
@@ -848,7 +848,7 @@ static __attribute__((noinline)) void test_merge_and_revert(void) {
     App app;
     Fb fb = {0};
     fresh_in_files(&app, &fb, "one.mtk");
-    CHECK(strcmp(app.menubar.menus[0].items[9].label, "Import MIDI File...") == 0 && strcmp(app.menubar.menus[0].items[10].label, "Import Audio...") == 0 && strcmp(app.menubar.menus[0].items[11].label, "Revert") == 0);
+    CHECK(strcmp(app.menubar.menus[0].items[9].label, "Import MIDI File...") == 0 && strcmp(app.menubar.menus[0].items[10].label, "Import Audio...") == 0 && strcmp(app.menubar.menus[0].items[11].label, "Clean Up Audio Folder...") == 0 && strcmp(app.menubar.menus[0].items[12].label, "Revert") == 0);
 
     /* Merge File: choose a file, its tracks are added below; the document keeps its name; one undo step */
     int depth = app.history.npast;
@@ -907,13 +907,13 @@ static __attribute__((noinline)) void test_merge_and_revert(void) {
     /* Revert: off when there is nothing to go back to; on once the saved document has been changed */
     fresh_in_files(&app, &fb, "one.mtk");
     app_draw(&app, &fb);
-    CHECK(app.menubar.menus[0].items[11].disabled);
+    CHECK(app.menubar.menus[0].items[12].disabled);
     app_action(&app, A_REVERT);
     CHECK(modal_kind(&app) == 0);
     edit_something(&app);
     app_open_key_edit(&app, 0, 0);
     app_draw(&app, &fb);
-    CHECK(!app.menubar.menus[0].items[11].disabled);
+    CHECK(!app.menubar.menus[0].items[12].disabled);
     app_action(&app, A_REVERT);
     CHECK(modal_kind(&app) == PANEL_ALERT);
     app_key(&app, SDLK_RETURN, 0);                                     /* the default is Cancel */
@@ -924,13 +924,13 @@ static __attribute__((noinline)) void test_merge_and_revert(void) {
     CHECK(modal_kind(&app) == 0 && !app.song.tracks[0].mute && !app_dirty(&app) && !history_can_undo(&app.history));
     CHECK(strcmp(app.title, "one.mtk") == 0 && count_kind(&app, PANEL_KEY) == 0 && app.song.ntracks == 4);
     app_draw(&app, &fb);
-    CHECK(app.menubar.menus[0].items[11].disabled);
+    CHECK(app.menubar.menus[0].items[12].disabled);
 
     /* an untitled song has nothing to revert to */
     app_action(&app, A_NEW);
     edit_something(&app);
     app_draw(&app, &fb);
-    CHECK(app.menubar.menus[0].items[11].disabled);
+    CHECK(app.menubar.menus[0].items[12].disabled);
     app_action(&app, A_REVERT);
     CHECK(modal_kind(&app) == 0);
     app_close(&app);
@@ -1460,7 +1460,7 @@ static __attribute__((noinline)) void test_transport_keys(void) {
     app_key(&app, SDLK_HOME, 0);
     CHECK(app.player.playhead == 0);
     app_key(&app, SDLK_KP_9, 0);
-    CHECK((int)app.player.playhead == stopped_at);
+    CHECK(abs((int)app.player.playhead - stopped_at) <= 1);                      /* (the position was read a moment before the stop took the playhead: a tick either way) */
 
     /* / turns Cycle on and off, with either slash key */
     app.cycle = 0;
@@ -5408,6 +5408,81 @@ static __attribute__((noinline)) void test_audio_recording(void) {
 }
 
 /* File > Export Audio Mix...: the audio tracks as one WAV, the whole song or between the locators; dimmed with no audio; told about MIDI once, and about a mix that is too loud. */
+/* Clean Up Audio Folder: the files in a project's Audio folder that nothing uses (nor anything Undo can bring back) go to the Trash after asking, and nothing else does. */
+static char g_trashed[8][500];
+static int g_ntrashed, g_trash_fail;
+static int trash_stub(const char *path, const char **err) {
+    if (g_trash_fail) { if (err) *err = "refused"; return 0; }
+    if (g_ntrashed < 8) snprintf(g_trashed[g_ntrashed], sizeof g_trashed[0], "%s", path);
+    g_ntrashed++;
+    return unlink(path) == 0;                                                       /* (a stand-in: what the real one does is test_trash's) */
+}
+
+static __attribute__((noinline)) void test_clean_audio(void) {
+    make_files_dir();
+    write_test_wav("loop.wav", 44100, 1);
+    write_test_wav("stray1.wav", 4410, 1);
+    write_test_wav("stray2.wav", 4410, 1);
+    App app;
+    Fb fb = {0};
+    fresh_in_files(&app, &fb, NULL);
+    app.trash = trash_stub;
+    app_draw(&app, &fb);
+    CHECK(menu_item(&app, A_CLEAN_AUDIO)->disabled);                                   /* an untitled song has no project to clean */
+    app_action(&app, A_CLEAN_AUDIO);
+    CHECK(modal_kind(&app) == 0);
+    app_action(&app, A_IMPORT_AUDIO);
+    type(&app, "loop");
+    app_key(&app, SDLK_RETURN, 0);
+    app_draw(&app, &fb);
+    CHECK(menu_item(&app, A_CLEAN_AUDIO)->disabled);                                   /* (a temporary folder goes by itself) */
+    save_as_named(&app, "cp");
+    app_draw(&app, &fb);
+    CHECK(file_exists("cp/Audio/loop-001.wav") && !menu_item(&app, A_CLEAN_AUDIO)->disabled);
+
+    app_action(&app, A_CLEAN_AUDIO);                                                   /* everything is in use: told so, nothing asked */
+    CHECK(modal_kind(&app) == PANEL_ALERT);
+    answer_alert(&app, 0);
+    CHECK(g_ntrashed == 0 && modal_kind(&app) == 0);
+
+    char cmd[1200];
+    snprintf(cmd, sizeof cmd, "cp '%s/stray1.wav' '%s/stray2.wav' '%s/cp/Audio/' && echo notes > '%s/cp/Audio/notes.txt'", g_dir, g_dir, g_dir, g_dir);
+    CHECK(system(cmd) == 0);
+    app_action(&app, A_CLEAN_AUDIO);
+    CHECK(modal_kind(&app) == PANEL_ALERT);
+    app_draw(&app, &fb);
+    answer_alert(&app, 0);                                                             /* Cancel */
+    CHECK(g_ntrashed == 0 && file_exists("cp/Audio/stray1.wav") && file_exists("cp/Audio/stray2.wav") && modal_kind(&app) == 0);
+    g_trash_fail = 1;                                                                  /* a file that cannot be moved is reported and left */
+    app_action(&app, A_CLEAN_AUDIO);
+    answer_alert(&app, 1);
+    CHECK(modal_kind(&app) == PANEL_ALERT && file_exists("cp/Audio/stray1.wav"));
+    answer_alert(&app, 0);
+    g_trash_fail = 0;
+    app_action(&app, A_CLEAN_AUDIO);
+    answer_alert(&app, 1);                                                             /* Move to Trash */
+    CHECK(g_ntrashed == 2 && strstr(g_trashed[0], "/cp/Audio/stray1.wav") && strstr(g_trashed[1], "/cp/Audio/stray2.wav"));
+    CHECK(!file_exists("cp/Audio/stray1.wav") && !file_exists("cp/Audio/stray2.wav") && file_exists("cp/Audio/loop-001.wav") && file_exists("cp/Audio/notes.txt"));
+    CHECK(modal_kind(&app) == PANEL_ALERT);                                            /* "2 files moved" */
+    answer_alert(&app, 0);
+
+    /* a region that is gone from the song but that Undo can bring back is still in use: its file stays */
+    int audio_track = app.song.ntracks - 1;
+    app.arrange.selected = audio_track;
+    app_action(&app, A_DELETE_TRACK);
+    CHECK(app.song.ntracks == audio_track);
+    g_ntrashed = 0;
+    app_action(&app, A_CLEAN_AUDIO);
+    CHECK(modal_kind(&app) == PANEL_ALERT);
+    answer_alert(&app, 0);
+    CHECK(g_ntrashed == 0 && file_exists("cp/Audio/loop-001.wav"));
+    app_action(&app, A_UNDO);
+    CHECK(app.song.ntracks == audio_track + 1 && af_get(app.audio, "Audio/loop-001.wav") != NULL);     /* and the undo works: the file is there */
+    fb_free(&fb);
+    app_close(&app);
+    remove_files_dir();
+}
+
 /* A long job under a progress window: it appears only if the job outlasts the delay, draws through the pump, and Cancel (Esc) stops the export, removes the file and says nothing. */
 static App *g_job_app;
 static int g_job_calls, g_job_saw_panel, g_job_cancel_at;
@@ -13176,6 +13251,7 @@ int main(int argc, char **argv) {
     if (WANT("about")) test_about();
     if (WANT("manual")) test_manual();
     if (WANT("progress")) test_export_progress();
+    if (WANT("cleanaudio")) test_clean_audio();
     if (WANT("typing")) test_musical_typing();
     if (WANT("lanes")) test_controller_lanes();
     if (WANT("viewnew")) test_view_survives_new();

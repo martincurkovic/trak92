@@ -7,6 +7,7 @@
 
 #include <stddef.h>
 
+#include "model.h"
 #include "peaks.h"
 #include "wav.h"
 
@@ -29,6 +30,11 @@ const Wav  *af_get(AudioFiles *af, const char *name);
 int         af_exists(const AudioFiles *af, const char *name);
 const Peaks *af_peaks(AudioFiles *af, const char *name);   /* the waveform summary of an open file, built the first time it is asked for and kept until the file is closed; NULL if the file is not there */
 void        af_forget(AudioFiles *af);                  /* close everything (the next af_get opens again): a file was replaced or has turned up */
+
+/* The WAV files in the project's Audio folder, as names a song may hold ("Audio/take-001.wav") with their sizes in bytes, in name order: *out is a malloc'd array (free it), the count
+ * is returned. 0 with *out NULL if there is none or the song has no project folder yet (the temporary folder of an untitled song is not listed: it is removed when the program is). */
+typedef struct { char name[AUDIO_FILE_MAX]; long long bytes; } AudioFileInfo;
+int         af_list(const AudioFiles *af, AudioFileInfo **out);
 
 /* A new, unused name in the Audio folder made from `stem` ("Audio/Vocal-003.wav"), with the full path to write it at. The folder is made (and the session folder, if
  * the song has no project). 0 if that cannot be done. */

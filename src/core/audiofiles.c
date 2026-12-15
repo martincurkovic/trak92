@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -132,6 +133,41 @@ const Wav *af_get(AudioFiles *af, const char *name) {
 }
 
 void af_forget(AudioFiles *af) { close_all(af); }
+
+static int by_name(const void *a, const void *b) { return strcmp(((const AudioFileInfo *)a)->name, ((const AudioFileInfo *)b)->name); }
+
+int af_list(const AudioFiles *af, AudioFileInfo **out) {
+    *out = NULL;
+    if (!af->base[0] || af->session) return 0;
+    char dir[1100];
+    snprintf(dir, sizeof dir, "%s/Audio", af->base);
+    DIR *d = opendir(dir);
+    if (!d) return 0;
+    AudioFileInfo *list = NULL;
+    int n = 0, cap = 0;
+    struct dirent *ent;
+    while ((ent = readdir(d))) {
+        size_t len = strlen(ent->d_name);
+        if (len < 5 || len + 7 >= AUDIO_FILE_MAX || strcasecmp(ent->d_name + len - 4, ".wav") != 0) continue;
+        char path[1400];
+        snprintf(path, sizeof path, "%s/%s", dir, ent->d_name);
+        struct stat st;
+        if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) continue;
+        if (n == cap) {
+            AudioFileInfo *bigger = realloc(list, (size_t)(cap ? cap * 2 : 16) * sizeof *list);
+            if (!bigger) { free(list); closedir(d); return 0; }
+            list = bigger;
+            cap = cap ? cap * 2 : 16;
+        }
+        snprintf(list[n].name, sizeof list[n].name, "Audio/%s", ent->d_name);
+        list[n].bytes = (long long)st.st_size;
+        n++;
+    }
+    closedir(d);
+    if (n > 1) qsort(list, (size_t)n, sizeof *list, by_name);
+    *out = list;
+    return n;
+}
 
 const Peaks *af_peaks(AudioFiles *af, const char *name) {
     if (!af_get(af, name)) return NULL;

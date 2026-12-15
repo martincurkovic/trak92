@@ -17,6 +17,8 @@ PLAT_MIDIOUT := src/core/midiout_macos.c
 PLAT_MIDIIN  := src/core/midiin_macos.c
 PLAT_AUDIO   := src/core/audiodev_macos.c
 PLAT_PROBE   := tests/coremidi_probe.c
+PLAT_TRASH   := src/core/trash_macos.m
+PLAT_TRASH_LIBS := -framework Foundation
 PLAT_MIDI_TESTS := $(BUILD)/test_midiin $(BUILD)/test_midiout
 PLAT_LIBS       := -framework CoreMIDI -framework CoreAudio -framework AudioToolbox -framework CoreFoundation
 PLAT_MIDI_LIBS  := -framework CoreMIDI -framework CoreFoundation
@@ -29,6 +31,8 @@ PLAT_MIDIOUT := src/core/midiout_linux.c
 PLAT_MIDIIN  := src/core/midiin_linux.c
 PLAT_AUDIO   := src/core/audiodev_linux.c
 PLAT_PROBE   := tests/alsa_probe.c
+PLAT_TRASH   := src/core/trash_linux.c
+PLAT_TRASH_LIBS :=
 PLAT_MIDI_TESTS := $(BUILD)/test_midiin
 PLAT_LIBS       := -lasound -lm -lpthread
 PLAT_MIDI_LIBS  := -lasound -lm -lpthread
@@ -53,19 +57,23 @@ endif
 CORE_ALL := src/core/model.c src/core/fileio.c src/core/smf.c src/core/mtk.c src/core/scheduler.c src/core/history.c src/core/player.c \
             src/core/recording.c src/core/overdub.c src/core/inbox.c \
             src/core/editing.c src/core/drums.c src/core/drummap.c src/core/bars.c src/core/playparams.c src/core/eventlist.c src/core/quantize.c src/core/lanes.c src/core/clocksync.c src/core/arrangement.c src/core/duck.c src/core/swing.c src/core/wav.c src/core/peaks.c src/core/mixer.c src/core/audiofiles.c src/core/audioplan.c src/core/audioengine.c src/core/audiorec.c src/core/audioexport.c \
-            $(PLAT_MIDIOUT) $(PLAT_MIDIIN) $(PLAT_AUDIO)
+            $(PLAT_MIDIOUT) $(PLAT_MIDIIN) $(PLAT_AUDIO) $(PLAT_TRASH)
 APP_SRC := src/main.c src/app.c src/demo.c src/arrange.c src/menu.c src/screen.c src/gfx.c src/font.c src/font_small.c \
            src/chrome.c src/wm.c src/keyedit.c src/drumedit.c src/listedit.c src/masteredit.c src/inspector.c \
            src/alert.c src/filedialog.c src/prompt.c src/prefs.c src/prefsdialog.c src/keysdialog.c src/duckdialog.c src/fadedialog.c src/progressdialog.c src/sigdialog.c src/keymap.c src/partinfo.c src/picker.c src/tips.c src/tip_text.c src/cursorart.c \
            src/beep.c src/beepvoice.c src/geometry.c src/manual.c $(CORE_ALL)
-APP_OBJ := $(APP_SRC:src/%.c=$(BUILD)/%.o)
+APP_OBJ := $(patsubst src/%.m,$(BUILD)/%.o,$(patsubst src/%.c,$(BUILD)/%.o,$(APP_SRC)))
 
 all: $(BUILD)/miditrak
 
 $(BUILD)/miditrak: $(APP_OBJ)
-	$(CC) $(LDFLAGS) -o $@ $^ $(SDL_LIBS) $(PLAT_LIBS)
+	$(CC) $(LDFLAGS) -o $@ $^ $(SDL_LIBS) $(PLAT_LIBS) $(PLAT_TRASH_LIBS)
 
 $(BUILD)/%.o: src/%.c $(wildcard src/*.h src/*.def src/core/*.h) | $(BUILD)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(SDL_CFLAGS) -c -o $@ $<
+
+$(BUILD)/%.o: src/%.m $(wildcard src/*.h src/core/*.h) | $(BUILD)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(SDL_CFLAGS) -c -o $@ $<
 
@@ -80,7 +88,7 @@ TESTS := $(BUILD)/test_geometry $(BUILD)/test_gfx $(BUILD)/test_model $(BUILD)/t
          $(BUILD)/test_prefs $(BUILD)/test_cursorart \
          $(BUILD)/test_scheduler $(BUILD)/test_history $(BUILD)/test_player \
          $(BUILD)/test_app $(BUILD)/test_recording $(BUILD)/test_overdub $(BUILD)/test_inbox \
-         $(PLAT_MIDI_TESTS) $(BUILD)/test_editing $(BUILD)/test_wm $(BUILD)/test_dialogs $(BUILD)/test_quantize $(BUILD)/test_lanes $(BUILD)/test_clocksync $(BUILD)/test_arrangement $(BUILD)/test_duck $(BUILD)/test_swing $(BUILD)/test_wav $(BUILD)/test_mixer $(BUILD)/test_audiofiles $(BUILD)/test_audioengine $(BUILD)/test_audiorec $(BUILD)/test_audioexport $(BUILD)/test_audiodev $(BUILD)/test_tips $(BUILD)/test_beepvoice $(BUILD)/test_beep
+         $(PLAT_MIDI_TESTS) $(BUILD)/test_editing $(BUILD)/test_wm $(BUILD)/test_dialogs $(BUILD)/test_quantize $(BUILD)/test_lanes $(BUILD)/test_clocksync $(BUILD)/test_arrangement $(BUILD)/test_duck $(BUILD)/test_swing $(BUILD)/test_wav $(BUILD)/test_mixer $(BUILD)/test_audiofiles $(BUILD)/test_audioengine $(BUILD)/test_audiorec $(BUILD)/test_audioexport $(BUILD)/test_audiodev $(BUILD)/test_trash $(BUILD)/test_tips $(BUILD)/test_beepvoice $(BUILD)/test_beep
 $(BUILD)/test_model $(BUILD)/test_playparams $(BUILD)/test_bars $(BUILD)/test_drummap $(BUILD)/test_smf $(BUILD)/test_mtk $(BUILD)/test_scheduler $(BUILD)/test_history $(BUILD)/test_player $(BUILD)/test_recording $(BUILD)/test_overdub $(BUILD)/test_inbox $(BUILD)/test_editing $(BUILD)/test_quantize $(BUILD)/test_lanes $(BUILD)/test_clocksync $(BUILD)/test_arrangement $(BUILD)/test_duck $(BUILD)/test_swing $(BUILD)/test_wav $(BUILD)/test_mixer $(BUILD)/test_audiofiles $(BUILD)/test_audioengine $(BUILD)/test_audiorec $(BUILD)/test_audioexport: $(BUILD)/test_%: tests/test_%.c $(CORE_SRC) $(wildcard src/core/*.h tests/check.h) | $(BUILD)
 	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc -o $@ $< $(CORE_SRC) $(LIBM)
 $(BUILD)/test_prefs: tests/test_prefs.c src/prefs.c $(wildcard src/prefs.h tests/check.h) | $(BUILD)
@@ -104,13 +112,17 @@ $(BUILD)/test_dialogs: tests/test_dialogs.c src/alert.c src/filedialog.c src/pro
 APP_LIB := src/app.c src/demo.c src/arrange.c src/menu.c src/gfx.c src/font.c src/font_small.c \
           src/chrome.c src/wm.c src/keyedit.c src/drumedit.c src/listedit.c src/masteredit.c src/inspector.c src/alert.c src/filedialog.c src/prompt.c \
           src/prefs.c src/prefsdialog.c src/keysdialog.c src/duckdialog.c src/fadedialog.c src/progressdialog.c src/sigdialog.c src/keymap.c src/partinfo.c src/picker.c src/tips.c src/tip_text.c src/manual.c $(CORE_SRC) \
-          $(PLAT_MIDIOUT) $(PLAT_MIDIIN)
+          $(PLAT_MIDIOUT) $(PLAT_MIDIIN) $(PLAT_TRASH)
 $(BUILD)/test_app: tests/test_app.c $(PLAT_PROBE) $(APP_LIB) $(wildcard src/*.h src/core/*.h tests/check.h) | $(BUILD)
-	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc $(SDL_CFLAGS) -o $@ tests/test_app.c $(PLAT_PROBE) $(APP_LIB) $(PLAT_MIDI_LIBS) $(LIBM)
+	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc $(SDL_CFLAGS) -o $@ tests/test_app.c $(PLAT_PROBE) $(APP_LIB) $(PLAT_MIDI_LIBS) $(PLAT_TRASH_LIBS) $(LIBM)
 
 # The real audio device (silent): CoreAudio, macOS only. Sanitizers are fine here (no SDL).
 $(BUILD)/test_audiodev: tests/test_audiodev.c $(PLAT_AUDIO) $(CORE_SRC) $(wildcard src/core/*.h tests/check.h) | $(BUILD)
 	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc -o $@ tests/test_audiodev.c $(PLAT_AUDIO) $(CORE_SRC) $(PLAT_AUDIO_LIBS) $(LIBM)
+
+# Moving a file to the system Trash (the real one on a Mac, a temporary one on Linux).
+$(BUILD)/test_trash: tests/test_trash.c $(PLAT_TRASH) $(wildcard src/core/trash.h tests/check.h) | $(BUILD)
+	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc -o $@ tests/test_trash.c $(PLAT_TRASH) $(PLAT_TRASH_LIBS)
 
 # CoreMIDI loopbacks: the real output and input paths, macOS only.
 $(BUILD)/test_midiin: tests/test_midiin.c $(PLAT_PROBE) $(CORE_SRC) $(PLAT_MIDIOUT) $(PLAT_MIDIIN) $(wildcard src/core/*.h tests/check.h) | $(BUILD)

@@ -26,6 +26,7 @@
 #include "core/smf.h"
 #include "dialogs.h"
 #include "manual.h"
+#include "core/trash.h"
 #include "editors.h"
 
 _Static_assert((int)ARR_MOD_SHIFT == (int)MOD_SHIFT && (int)ARR_MOD_ALT == (int)MOD_ALT, "Arrange reads the app's modifier bits");
@@ -95,7 +96,7 @@ static void set_title(App *app, const char *path) {
     snprintf(app->title, sizeof app->title, "%s", slash ? slash + 1 : path);
 }
 
-#define FILE_FIXED 12        /* the File menu up to and including the rule after Revert; see sync_recent_menu */
+#define FILE_FIXED 13        /* the File menu up to and including the rule after Revert; see sync_recent_menu */
 
 /* The File menu's recent files, from the preferences (newest first), with Quit at the end. Rebuilt rather
  * than fixed slots, so the menu never shows empty rows. */
@@ -362,6 +363,7 @@ int app_init(App *app, const AppOptions *options) {
     app->canvas_w = 1024;
     app->canvas_h = 768;
     history_init(&app->history, 0);
+    app->trash = trash_file;
     app->audio = af_new();
     if (!app->audio) return 0;
 
@@ -455,6 +457,7 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(file, "Export Audio Mix Between Locators...", "", A_EXPORT_AUDIO_LOCATORS);
     menu_add(file, "Import MIDI File...", "", A_MERGE);
     menu_add(file, "Import Audio...", "", A_IMPORT_AUDIO);
+    menu_add(file, "Clean Up Audio Folder...", "", A_CLEAN_AUDIO);
     menu_add(file, "Revert", "", A_REVERT);
     menu_add_separator(file);
     /* Quit, and the recent files before it, are put back by sync_recent_menu: the list changes while it runs. */
@@ -1101,6 +1104,7 @@ static void sync_menus(App *app) {
     menubar_set_disabled(mb, A_TRACK_OUTPUT, tracks == 0 || app->recording);
     menubar_set_disabled(mb, A_TRACK_SWING, tracks == 0 || app->recording);
     menubar_set_disabled(mb, A_IMPORT_AUDIO, app->recording);
+    menubar_set_disabled(mb, A_CLEAN_AUDIO, app->recording || !app->audio || af_in_session(app->audio) || !af_base(app->audio)[0]);       /* a project only: an untitled song has a temporary folder that goes by itself */
     menubar_set_disabled(mb, A_EXPORT_AUDIO, app->recording || !song_has_audio_regions(&app->song));
     menubar_set_disabled(mb, A_EXPORT_AUDIO_LOCATORS, app->recording || !song_has_audio_regions(&app->song) || app->right_loc <= app->left_loc);
     menubar_set_disabled(mb, A_COMMIT_SWING, tracks == 0 || app->recording || app->arrange.selected < 0 || app->arrange.selected >= tracks || !swing_active(&app->song.tracks[app->arrange.selected]));
@@ -3550,7 +3554,7 @@ static void button(App *app, int which) {
 
 /* -- files, and the questions that come with them --------------------------- */
 
-enum { ASK_NONE, ASK_UNSAVED, ASK_OVERWRITE, ASK_NOTICE, ASK_REVERT, ASK_DRUM_OFF, ASK_EXPORT_CLIP };
+enum { ASK_NONE, ASK_UNSAVED, ASK_OVERWRITE, ASK_NOTICE, ASK_REVERT, ASK_DRUM_OFF, ASK_EXPORT_CLIP, ASK_CLEAN_AUDIO };
 enum { THEN_NONE, THEN_NEW, THEN_OPEN, THEN_QUIT };
 
 int app_dirty(const App *app) { return app->history.edits != app->saved_edits; }
@@ -4040,6 +4044,92 @@ static void save(App *app) {
     else app->then = THEN_NONE;
 }
 
+/* -- clearing out unused audio ------------------------------------------------------------------------------------------- */
+
+/* The files in the project's Audio folder that no region of the song uses, nor of anything Undo or Redo can still bring back (every snapshot in the history is looked through):
+ * those are the only ones that can go without losing something a key press can reach. */
+typedef struct { char (*names)[AUDIO_FILE_MAX]; int n, cap; } NameSet;
+
+static void names_add_song(NameSet *set, const Song *song) {
+    for (int t = 0; t < song->ntracks; t++)
+        for (int p = 0; p < song->tracks[t].nparts; p++) {
+            const char *file = song->tracks[t].parts[p].file;
+            if (!file[0]) continue;
+            int have = 0;
+            for (int i = 0; i < set->n && !have; i++) have = strcmp(set->names[i], file) == 0;
+            if (have) continue;
+            if (set->n == set->cap) {
+                char (*bigger)[AUDIO_FILE_MAX] = realloc(set->names, (size_t)(set->cap ? set->cap * 2 : 32) * sizeof *set->names);
+                if (!bigger) return;
+                set->names = bigger;
+                set->cap = set->cap ? set->cap * 2 : 32;
+            }
+            snprintf(set->names[set->n++], AUDIO_FILE_MAX, "%s", file);
+        }
+}
+
+/* The unused files (a malloc'd list; *total their bytes), or -1 if it cannot be made. */
+static int unused_audio(const App *app, AudioFileInfo **unused, long long *total) {
+    *unused = NULL;
+    *total = 0;
+    AudioFileInfo *all = NULL;
+    int n = af_list(app->audio, &all);
+    if (n <= 0) { free(all); return n < 0 ? -1 : 0; }
+    NameSet used = {0};
+    names_add_song(&used, &app->song);
+    for (int i = 0; i < app->history.npast; i++) names_add_song(&used, &app->history.past[i]);
+    for (int i = 0; i < app->history.nfuture; i++) names_add_song(&used, &app->history.future[i]);
+    int kept = 0;
+    for (int i = 0; i < n; i++) {
+        int in_use = 0;
+        for (int k = 0; k < used.n && !in_use; k++) in_use = strcmp(used.names[k], all[i].name) == 0;
+        if (in_use) continue;
+        all[kept++] = all[i];
+        *total += all[i].bytes;
+    }
+    free(used.names);
+    if (kept == 0) { free(all); return 0; }
+    *unused = all;
+    return kept;
+}
+
+static void clean_audio_ask(App *app) {
+    if (app->recording || !app->audio || af_in_session(app->audio) || !af_base(app->audio)[0]) return;
+    AudioFileInfo *unused;
+    long long total;
+    int n = unused_audio(app, &unused, &total);
+    free(unused);
+    if (n <= 0) { tell(app, "There are no unused audio files in this project's Audio folder."); return; }
+    char message[300];
+    snprintf(message, sizeof message, "%d audio file%s (%.1f MB) in this project's Audio folder %s used by nothing in the song, nor by anything Undo can bring back. Move %s to the Trash?",
+             n, n == 1 ? "" : "s", (double)total / 1e6, n == 1 ? "is" : "are", n == 1 ? "it" : "them");
+    static const char *const labels[] = {"Cancel", "Move to Trash"};
+    ask(app, ASK_CLEAN_AUDIO, message, 2, labels, 1, 0);
+}
+
+static void clean_audio(App *app) {
+    AudioFileInfo *unused;
+    long long total;
+    int n = unused_audio(app, &unused, &total);
+    if (n <= 0 || !app->trash) { free(unused); return; }
+    audio_drop(app);                                                              /* (the engine lets go of its files first, and every file is closed) */
+    af_forget(app->audio);
+    int moved = 0, failed = 0;
+    long long freed = 0;
+    for (int i = 0; i < n; i++) {
+        char path[1500];
+        const char *err = NULL;
+        snprintf(path, sizeof path, "%s/%s", af_base(app->audio), unused[i].name);
+        if (app->trash(path, &err)) { moved++; freed += unused[i].bytes; } else failed++;
+    }
+    free(unused);
+    audio_refresh(app);
+    char message[200];
+    if (failed) snprintf(message, sizeof message, "%d file%s moved to the Trash; %d could not be.", moved, moved == 1 ? "" : "s", failed);
+    else snprintf(message, sizeof message, "%d file%s (%.1f MB) moved to the Trash.", moved, moved == 1 ? "" : "s", (double)freed / 1e6);
+    tell(app, message);
+}
+
 static void answered(App *app, int kind, int button) {
     switch (kind) {
     case ASK_UNSAVED:
@@ -4054,6 +4144,9 @@ static void answered(App *app, int kind, int button) {
     case ASK_EXPORT_CLIP:                                                        /* Stop, Clip, Normalise */
         if (button == 1) export_audio_with(app, app->export_path, app->export_locators, 1.0);
         else if (button == 2) export_audio_with(app, app->export_path, app->export_locators, app->export_peak > 0 ? NORMAL_PEAK / app->export_peak : 1.0);
+        break;
+    case ASK_CLEAN_AUDIO:                                                        /* Cancel, Move to Trash */
+        if (button == 1) clean_audio(app);
         break;
     case ASK_REVERT:
         if (button == 1) {
@@ -4257,6 +4350,7 @@ void app_action(App *app, int action) {
             show_file_dialog(app, FILE_AUDIO, dir, NULL);
         }
         break;
+    case A_CLEAN_AUDIO: clean_audio_ask(app); break;
     case A_EXPORT0: show_export(app, EXPORT_FORMAT0); break;
     case A_EXPORT_MIDI: show_export(app, EXPORT_FORMAT1); break;
     case A_EXPORT_AUDIO: if (!app->recording && song_has_audio_regions(&app->song)) show_export(app, EXPORT_WAV); break;

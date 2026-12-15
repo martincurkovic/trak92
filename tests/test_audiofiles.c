@@ -126,6 +126,48 @@ static void test_relocate(void) {
     for (int i = 0; i < 4; i++) { snprintf(p, sizeof p, "%s/%s", g_root, sub[i]); rmdir(p); }
 }
 
+/* What is in a project's Audio folder: the WAV files, by name, with their sizes; nothing else, and nothing for a song with no project. */
+static void test_list(void) {
+    AudioFiles *af = af_new();
+    AudioFileInfo *list = (AudioFileInfo *)1;
+    CHECK(af_list(af, &list) == 0 && list == NULL);                                 /* no base yet */
+    char proj[600], audio[700], p[900];
+    snprintf(proj, sizeof proj, "%s/Listed", g_root);
+    snprintf(audio, sizeof audio, "%s/Audio", proj);
+    mkdir(proj, 0755);
+    mkdir(audio, 0755);
+    af_set_base(af, proj);
+    CHECK(af_list(af, &list) == 0 && list == NULL);                                 /* an empty folder */
+    const char *wavs[] = {"zebra.wav", "alpha.WAV", "beta.wav"};
+    for (int i = 0; i < 3; i++) { snprintf(p, sizeof p, "%s/%s", audio, wavs[i]); write_wav(p, 100 * (i + 1), 1); }
+    snprintf(p, sizeof p, "%s/notes.txt", audio);
+    FILE *f = fopen(p, "w");
+    if (f) { fputs("not audio", f); fclose(f); }
+    snprintf(p, sizeof p, "%s/folder.wav", audio);
+    mkdir(p, 0755);                                                                 /* (a folder with a WAV's name is not a file) */
+    int n = af_list(af, &list);
+    CHECK(n == 3 && list != NULL);
+    if (n == 3) {
+        CHECK(strcmp(list[0].name, "Audio/alpha.WAV") == 0 && strcmp(list[1].name, "Audio/beta.wav") == 0 && strcmp(list[2].name, "Audio/zebra.wav") == 0);
+        CHECK(list[2].bytes > 44 && list[2].bytes < list[0].bytes && list[0].bytes < list[1].bytes);          /* (zebra has 100 frames, alpha 200, beta 300: the sizes follow the files) */
+    }
+    free(list);
+    snprintf(p, sizeof p, "%s/folder.wav", audio);
+    rmdir(p);
+    for (int i = 0; i < 3; i++) { snprintf(p, sizeof p, "%s/%s", audio, wavs[i]); unlink(p); }
+    snprintf(p, sizeof p, "%s/notes.txt", audio);
+    unlink(p);
+    rmdir(audio);
+    rmdir(proj);
+    af_free(af);
+    af = af_new();                                                                  /* an untitled song: its temporary folder is not listed */
+    char name[AUDIO_FILE_MAX], path[1400];
+    CHECK(af_new_name(af, "T", name, sizeof name, path, sizeof path) && af_in_session(af));
+    write_wav(path, 100, 1);
+    CHECK(af_list(af, &list) == 0 && list == NULL);
+    af_free(af);
+}
+
 int main(void) {
     const char *base = getenv("TMPDIR");
     snprintf(g_root, sizeof g_root, "%s%smiditrak-af-XXXXXX", base && base[0] ? base : "/tmp", base && base[0] && base[strlen(base) - 1] == '/' ? "" : "/");
@@ -133,6 +175,7 @@ int main(void) {
     test_session_and_names();
     test_import();
     test_relocate();
+    test_list();
     rmdir(g_root);
     return finish();
 }
