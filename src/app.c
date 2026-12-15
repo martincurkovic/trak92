@@ -1360,10 +1360,10 @@ static void open_combo(App *app, int kind, int track, Rect field) {
         for (int i = 0; i < n; i++) { snprintf(label[i], sizeof label[i], "%d", i + 1); labels[i] = label[i]; }
         selected = app->song.tracks[track].channel;
     } else if (kind == PICK_TRACK_TYPE) {
-        n = 2;
-        snprintf(label[0], sizeof label[0], "MIDI Track"); snprintf(label[1], sizeof label[1], "Drum Track");
-        labels[0] = label[0]; labels[1] = label[1];
-        selected = app->song.tracks[track].drum ? 1 : 0;
+        n = 3;
+        snprintf(label[0], sizeof label[0], "MIDI Track"); snprintf(label[1], sizeof label[1], "Drum Track"); snprintf(label[2], sizeof label[2], "Audio Track");
+        labels[0] = label[0]; labels[1] = label[1]; labels[2] = label[2];
+        selected = app->song.tracks[track].audio ? 2 : app->song.tracks[track].drum ? 1 : 0;
     } else if (kind == PICK_SWING_GRID) {
         n = SWING_GRIDS;
         for (int i = 0; i < n; i++) { snprintf(label[i], sizeof label[i], "%s", i == SWING_OFF ? "No swing" : swing_grid_name(i)); labels[i] = label[i]; }
@@ -1385,11 +1385,13 @@ static void open_combo(App *app, int kind, int track, Rect field) {
 }
 
 static void set_track_drum(App *app, int track, int drum);
+static void set_track_type(App *app, int track, int type);
+static void tell(App *app, const char *message);
 
 static void apply_combo(App *app, int row) {
     if (row < 0 || row >= app->pick_n) return;
     if (app->pick_kind == PICK_CHANNEL) set_track_channel(app, app->pick_track, row);
-    else if (app->pick_kind == PICK_TRACK_TYPE) set_track_drum(app, app->pick_track, row == 1);
+    else if (app->pick_kind == PICK_TRACK_TYPE) set_track_type(app, app->pick_track, row);
     else if (app->pick_kind == PICK_SWING_GRID) edit_map(app, track_swing_grid_fn, &(SwingEdit){app->pick_track, row});
     else if (app->pick_kind == PICK_TRACK_IN) app_set_track_input(app, app->pick_track, app->pick_name[row]);
     else if (app->pick_kind == PICK_TRACK) app_set_track_port(app, app->pick_track, app->pick_name[row]);
@@ -2004,7 +2006,9 @@ static void toggle_folder(App *app, int track) {
 
 static void new_part(App *app) {
     int track = app->arrange.selected;
-    if (track < 0 || track >= app->song.ntracks || !begin_edit(app)) return;
+    if (track < 0 || track >= app->song.ntracks) return;
+    if (app->song.tracks[track].audio) { tell(app, "An audio track's parts are regions of recorded or imported audio, not blank parts."); return; }
+    if (!begin_edit(app)) return;
     int made = arr_new_part(&app->song.tracks[track], app->left_loc, app->right_loc - app->left_loc, "Part");
     if (made >= 0) arrange_select(&app->arrange, &(PartRef){track, made}, 1);
     end_edit(app, made >= 0);
@@ -2013,7 +2017,7 @@ static void new_part(App *app) {
 /* A double-click on empty space in a track: a blank part of one bar, starting on the bar line the click is in, but never over
  * a neighbour (it starts where an earlier part ends, and ends where a later one starts). */
 static void new_part_at(App *app, int track, int tick) {
-    if (app->recording || track < 0 || track >= app->song.ntracks) return;
+    if (app->recording || track < 0 || track >= app->song.ntracks || app->song.tracks[track].audio) return;
     BarPos bar;
     song_bar_at(&app->song, tick, &bar);
     int start = bar.bar_start, end = bar.bar_start + bar.bar_ticks;
@@ -2910,6 +2914,23 @@ static void set_track_drum(App *app, int track, int drum) {
         "or the notes the drum map sends?", 3, labels, 2, 0);
 }
 
+/* A track's type: 0 MIDI, 1 Drum, 2 Audio. A track becomes or stops being an audio track only while it has no parts (a region is not a part of notes). */
+static void set_track_type(App *app, int track, int type) {
+    if (track < 0 || track >= app->song.ntracks || app->recording) return;
+    Track *t = &app->song.tracks[track];
+    int now = t->audio ? 2 : t->drum ? 1 : 0;
+    if (t->folder || type == now || type < 0 || type > 2) return;
+    if (type == 2 || now == 2) {
+        if (t->nparts > 0) { tell(app, "Only a track with no parts in it can become, or stop being, an audio track. Delete its parts first."); return; }
+        if (!begin_edit(app)) return;
+        t->audio = type == 2;
+        t->drum = type == 1;
+        if (t->drum && app->song.drum_map.n == 0) drum_map_standard(&app->song.drum_map);
+        return;
+    }
+    set_track_drum(app, track, type == 1);
+}
+
 static void toggle_drum_track(App *app) {
     int track = drum_target(app);
     if (track >= 0) set_track_drum(app, track, !app->song.tracks[track].drum);
@@ -3694,6 +3715,7 @@ static void handle_mouse_down(App *app, int x, int y) {
         break;
     }
     case AR_OPEN_PART:                                         /* a double-click on a part: the editor that suits its track, the drum editor for a Drum Track */
+        if (e.index >= 0 && e.index < app->song.ntracks && app->song.tracks[e.index].audio) break;       /* (audio regions have no editor yet) */
         if (e.index >= 0 && e.index < app->song.ntracks && app->song.tracks[e.index].drum) app_open_drum_edit(app, e.index, e.part);
         else app_open_key_edit(app, e.index, e.part);
         break;

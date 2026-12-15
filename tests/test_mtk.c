@@ -65,6 +65,12 @@ static Song make_song(void) {
     drum_map_add(&s.drum_map, 127, 0, 15, "");
     song_set_signature(&s, 4, 3, 4);                             /* the time signatures: 4/4, then 3/4, then 6/8 */
     song_set_signature(&s, 8, 6, 8);
+    Track *vox = song_add_track(&s, "Vox", 0);                   /* an audio track: mono, quieter, panned, never monitored, on input 3 and output 4 */
+    vox->audio = 1; vox->audio_mono = 1; vox->volume = -35; vox->pan = 20; vox->monitor = 2; vox->audio_in = 3; vox->audio_out = 4;
+    Part *take = track_add_part(vox, 1920, 3840, "take");
+    snprintf(take->file, sizeof take->file, "Audio/take-001.wav");
+    take->file_offset_us = 1234567;
+    take->loop_len = 960;
     return s;
 }
 
@@ -82,11 +88,12 @@ static int same_song(const Song *a, const Song *b) {
     for (int t = 0; t < a->ntracks; t++) {
         const Track *x = &a->tracks[t], *y = &b->tracks[t];
         if (strcmp(x->name, y->name) || x->channel != y->channel || x->mute != y->mute || x->solo != y->solo) return 0;
-        if (x->drum != y->drum || memcmp(&x->play, &y->play, sizeof x->play) || strcmp(x->port, y->port) || strcmp(x->input, y->input) || x->folder != y->folder || x->depth != y->depth || x->collapsed != y->collapsed || x->swing != y->swing || x->swing_grid != y->swing_grid || x->latency_ms != y->latency_ms || memcmp(&x->duck, &y->duck, sizeof x->duck)) return 0;
+        if (x->drum != y->drum || memcmp(&x->play, &y->play, sizeof x->play) || strcmp(x->port, y->port) || strcmp(x->input, y->input) || x->folder != y->folder || x->depth != y->depth || x->collapsed != y->collapsed || x->swing != y->swing || x->swing_grid != y->swing_grid || x->audio != y->audio || x->audio_mono != y->audio_mono || x->volume != y->volume || x->pan != y->pan || x->monitor != y->monitor || x->audio_in != y->audio_in || x->audio_out != y->audio_out || x->latency_ms != y->latency_ms || memcmp(&x->duck, &y->duck, sizeof x->duck)) return 0;
         if (x->nparts != y->nparts) return 0;
         for (int i = 0; i < x->nparts; i++) {
             const Part *p = &x->parts[i], *q = &y->parts[i];
             if (strcmp(p->name, q->name) || p->start != q->start || p->length != q->length) return 0;
+            if (strcmp(p->file, q->file) != 0 || p->file_offset_us != q->file_offset_us) return 0;
             if (p->loop_len != q->loop_len || p->mute != q->mute || memcmp(&p->play, &q->play, sizeof p->play) || memcmp(&p->filter, &q->filter, sizeof p->filter)) return 0;
             if (p->nnotes != q->nnotes || p->nevents != q->nevents) return 0;
             if (p->nnotes && memcmp(p->notes, q->notes, (size_t)p->nnotes * sizeof *p->notes)) return 0;
@@ -893,6 +900,62 @@ static void test_duck_file(void) {
     song_free(&s);
 }
 
+/* Audio regions are saved by their file's name, which must stay inside the project: a file that says otherwise is refused, not followed. */
+static void test_audio_file(void) {
+    Song s;
+    song_init(&s, 480);
+    Track *t = song_add_track(&s, "Audio", 0);
+    t->audio = 1; t->volume = -600; t->pan = -100;
+    Part *p = track_add_part(t, 0, 480, "x");
+    snprintf(p->file, sizeof p->file, "Audio/take-001.wav");
+    p->file_offset_us = 5000000000LL;
+    size_t size;
+    uint8_t *data = mtk_write(&s, NULL, &size);
+    Song back;
+    const char *err = NULL;
+    CHECK(data && reads(data, size, &back, &err) && same_song(&s, &back) && back.tracks[0].volume == -600 && back.tracks[0].pan == -100);
+    song_free(&back);
+    size_t at = 0, len = strlen(p->file);
+    for (size_t i = 0; i + len < size && !at; i++) if (memcmp(data + i, p->file, len) == 0) at = i;
+    CHECK(at > 0);
+    if (at) {
+        static const char *const bad[] = {"../../../etcpasswd", "/Users/a/take-0001", "Audio\\take-001.wav", "Audio/../take-01.w", "..", "Audio/take:001.wa"};
+        for (unsigned i = 0; i < sizeof bad / sizeof *bad; i++) {
+            uint8_t *copy = malloc(size);
+            memcpy(copy, data, size);
+            size_t n = strlen(bad[i]) < len ? strlen(bad[i]) : len;
+            memset(copy + at, 'a', len);
+            memcpy(copy + at, bad[i], n);
+            if (strlen(bad[i]) < len) copy[at - 1] = (uint8_t)strlen(bad[i]);                              /* (the length byte before it) */
+            CHECK(!reads(copy, size, &back, &err));
+            free(copy);
+        }
+        uint8_t *copy = malloc(size);                                                                      /* a dotted name that is not a ".." segment is fine */
+        memcpy(copy, data, size);
+        memcpy(copy + at, "Audio/a..b/take.wa", len);
+        CHECK(reads(copy, size, &back, &err) && strcmp(back.tracks[0].parts[0].file, "Audio/a..b/take.wa") == 0);
+        song_free(&back);
+        free(copy);
+        copy = malloc(size);                                                                               /* a length byte that runs off the chunk */
+        memcpy(copy, data, size);
+        copy[at - 1] = 200;
+        CHECK(!reads(copy, size, &back, &err));
+        free(copy);
+    }
+    free(data);
+    song_free(&s);
+
+    /* a track chunk from before audio has no audio fields: an ordinary track */
+    Song plain;
+    song_init(&plain, 480);
+    song_add_track(&plain, "t", 0);
+    data = mtk_write(&plain, NULL, &size);
+    CHECK(data && reads(data, size, &back, &err) && !back.tracks[0].audio && back.tracks[0].volume == 0 && back.tracks[0].pan == 0);
+    song_free(&back);
+    free(data);
+    song_free(&plain);
+}
+
 static void test_swing_file(void) {
     Song s;
     song_init(&s, 480);
@@ -939,6 +1002,7 @@ static void test_swing_file(void) {
 }
 
 int main(void) {
+    test_audio_file();
     test_swing_file();
     test_duck_file();
     test_roundtrip();

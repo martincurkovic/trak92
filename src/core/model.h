@@ -53,6 +53,8 @@ typedef struct { unsigned char kinds; unsigned char ctl[4]; } PartFilter;
 int part_filter_blocks(const PartFilter *f, const Event *e);
 int part_filter_neutral(const PartFilter *f);
 
+#define AUDIO_FILE_MAX 96
+
 /* A part plays what is in it between its start and its end (start + length): a part made shorter hides what is
  * past its end, and made longer again shows it. loop_len, if set, makes the part repeat: its content is
  * only [0, loop_len), played again and again until the part ends (the part may be many times longer). */
@@ -63,6 +65,8 @@ typedef struct {
     PlayParams play;             /* this part's play parameters (see PlayParams) */
     PartFilter filter;           /* what it does not send when it plays (see PartFilter) */
     char name[NAME_MAX_LEN];
+    char file[AUDIO_FILE_MAX];   /* an audio region (a part of an audio track): the file it plays, by name relative to the project folder ("Audio/take-001.wav"); empty for MIDI */
+    int64_t file_offset_us;      /* ...and where in that file it begins, in microseconds (whatever the file's sample rate): trimming its start moves it */
     Event *events; int nevents, cevents;
     Note *notes; int nnotes, cnotes;
 } Part;
@@ -101,6 +105,12 @@ typedef struct {
     char port[NAME_MAX_LEN];     /* the MIDI output it plays to, by the name the system gives it; "" is the default output */
     PlayParams play;             /* play parameters for every part of the track */
     DuckSettings duck;
+    int audio;                   /* an audio track: its parts are regions that play files (Part.file), with no notes; see AUDIO_PLAN.md */
+    int audio_mono;              /* (audio) one channel instead of two */
+    int volume;                  /* (audio) in tenths of a dB, -600 (off) to +60; 0 is 0 dB */
+    int pan;                     /* (audio) -100 (left) to +100 (right) */
+    int monitor;                 /* (audio) hear the input while armed: 0 Auto, 1 On, 2 Off */
+    int audio_in, audio_out;     /* (audio) which input and output of the device: 0 is the default, then 1, 2... */
     Part *parts; int nparts, cparts;
 } Track;
 

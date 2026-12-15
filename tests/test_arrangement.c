@@ -1,3 +1,5 @@
+#include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -713,6 +715,80 @@ static void test_folders(void) {
     song_free(&s);
 }
 
+/* Audio regions: parts of an audio track that play a file. They stay on audio tracks, and trimming and splitting move through the file in time. */
+static Song audio_song(void) {
+    Song s;
+    song_init(&s, 480);                                                   /* 120 bpm: 960 ticks a second */
+    for (int i = 0; i < 3; i++) song_add_track(&s, i == 1 ? "Midi" : "Audio", i);
+    s.tracks[0].audio = 1;
+    s.tracks[2].audio = 1;
+    s.tracks[0].volume = -60; s.tracks[0].pan = 35; s.tracks[0].monitor = 1; s.tracks[0].audio_mono = 1; s.tracks[0].audio_in = 2; s.tracks[0].audio_out = 3;
+    Part *r = track_add_part(&s.tracks[0], 1920, 3840, "take");
+    snprintf(r->file, sizeof r->file, "Audio/x.wav");
+    part_add_note(track_add_part(&s.tracks[1], 0, 1920, "notes"), (Note){0, 100, 60, 100, 1});
+    return s;
+}
+
+static void test_audio_regions(void) {
+    Song s = audio_song();
+    PartRef region = {0, 0}, notes = {1, 0};
+
+    /* moves: audio to audio is fine, anywhere else is refused (and changes nothing); notes stay off audio tracks */
+    CHECK(arr_move_parts(&s, &region, 1, 0, 1, 0, NULL) == 0 && s.tracks[0].nparts == 1 && s.tracks[1].nparts == 1);
+    CHECK(arr_move_parts(&s, &region, 1, 0, 5, 0, NULL) == 0 && s.ntracks == 3);                 /* a track that would be made is a MIDI one */
+    CHECK(arr_move_parts(&s, &notes, 1, 0, 1, 0, NULL) == 0 && s.tracks[2].nparts == 0);
+    CHECK(arr_move_parts(&s, &notes, 1, 0, -1, 0, NULL) == 0);
+    PartRef placed;
+    CHECK(arr_move_parts(&s, &region, 1, 960, 2, 0, &placed) == 1 && s.tracks[0].nparts == 0 && s.tracks[2].nparts == 1 && placed.track == 2);
+    CHECK(s.tracks[2].parts[0].start == 2880 && strcmp(s.tracks[2].parts[0].file, "Audio/x.wav") == 0);
+    PartRef back = {2, 0};
+    CHECK(arr_move_parts(&s, &back, 1, 0, -2, 1, NULL) == 1 && s.tracks[0].nparts == 1 && s.tracks[2].nparts == 1);             /* a copy back */
+    arr_delete_parts(&s, &back, 1);
+    CHECK(s.tracks[2].nparts == 0);
+    PartRef copy_on = {0, 0};
+
+    /* splitting: the right half begins further into the same file (2 s at 120 bpm is 1920 ticks) */
+    s.tracks[0].parts[0].start = 1920;                                     /* (the copy back kept the move's offset: put it where it began) */
+    CHECK(arr_split_parts(&s, &copy_on, 1, 1920 + 1920) == 1 && s.tracks[0].nparts == 2);
+    CHECK(s.tracks[0].parts[0].length == 1920 && s.tracks[0].parts[0].file_offset_us == 0);
+    const Part *right = &s.tracks[0].parts[1];
+    CHECK(right->start == 3840 && right->length == 1920 && right->file_offset_us == 2000000 && strcmp(right->file, "Audio/x.wav") == 0);
+
+    /* trimming the start moves into the file; it cannot go before the file's beginning */
+    PartRef rr = {0, 1};
+    CHECK(arr_trim_parts(&s, &rr, 1, 480) == 1 && s.tracks[0].parts[1].start == 4320 && s.tracks[0].parts[1].length == 1440 && s.tracks[0].parts[1].file_offset_us == 2500000);
+    CHECK(arr_trim_parts(&s, &rr, 1, -480) == 1 && s.tracks[0].parts[1].start == 3840 && s.tracks[0].parts[1].file_offset_us == 2000000);
+    CHECK(arr_trim_parts(&s, &rr, 1, -100000) == 1 && s.tracks[0].parts[1].file_offset_us == 0 && s.tracks[0].parts[1].start == 3840 - 1920);         /* back to the start of the file, no further */
+    CHECK(arr_trim_parts(&s, &rr, 1, -50) == 0);
+
+    /* a tempo change in the way: 60 bpm from tick 2000 is 480 ticks a second after it */
+    song_add_tempo(&s, 2000, 60.0);
+    s.tracks[0].parts[1].file_offset_us = 1000000;
+    double before = song_seconds_at(&s, s.tracks[0].parts[1].start);
+    CHECK(arr_trim_parts(&s, &rr, 1, 240) == 1);
+    CHECK(fabs((double)s.tracks[0].parts[1].file_offset_us - (1000000.0 + (song_seconds_at(&s, s.tracks[0].parts[1].start) - before) * 1e6)) < 1.0 && s.tracks[0].parts[1].file_offset_us != 1000000);
+
+    /* looped audio is left alone, and audio regions are not glued */
+    Part *l = &s.tracks[0].parts[0];
+    l->loop_len = 480;
+    PartRef lp = {0, 0};
+    long off = l->file_offset_us;
+    CHECK(arr_split_parts(&s, &lp, 1, l->start + 960) == 0 && arr_trim_parts(&s, &lp, 1, 100) == 0 && l->file_offset_us == off && s.tracks[0].nparts == 2);
+    l->loop_len = 0;
+    PartRef both[2] = {{0, 0}, {0, 1}};
+    CHECK(arr_glue_parts(&s, both, 2) == 0 && s.tracks[0].nparts == 2);
+
+    /* a track copy and a merged song keep the audio settings and regions */
+    int dup = arr_duplicate_track(&s, 0);
+    CHECK(dup >= 0 && s.tracks[dup].audio && s.tracks[dup].audio_mono && s.tracks[dup].volume == -60 && s.tracks[dup].pan == 35 && s.tracks[dup].monitor == 1 && s.tracks[dup].audio_in == 2 && s.tracks[dup].audio_out == 3);
+    CHECK(s.tracks[dup].nparts == 2 && strcmp(s.tracks[dup].parts[0].file, "Audio/x.wav") == 0);
+    Song other = audio_song();
+    int first = s.ntracks;
+    CHECK(arr_merge_song(&s, &other) == 3 && s.tracks[first].audio && s.tracks[first].volume == -60 && s.tracks[first].parts[0].file[0] && !s.tracks[first + 1].audio);
+    song_free(&other);
+    song_free(&s);
+}
+
 /* A duck names its source by index; every change of the track list keeps it on the same track. Tracks "A".."E"; E ducks to C. */
 static Song duck_tracks(void) {
     Song s;
@@ -796,6 +872,7 @@ static void test_duck_sources(void) {
 }
 
 int main(void) {
+    test_audio_regions();
     test_duck_sources();
     test_parts_and_folders();
     test_folders();

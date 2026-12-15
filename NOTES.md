@@ -417,6 +417,14 @@ appended to the track's TINF (after the output name; 0 is "the Quantize menu's",
   tempo until the next) and reports a click or a finished drag as one event (AR_TEMPO_POINT: change, tick, hundredths of a bpm) that the app
   turns into the same TE_ADD / TE_EDIT the Master Track window uses, so there is one place tempo changes are made and undone. While a drag is
   held the lane draws a copy of the list with the dragged change moved; the song is touched once, on release.
+- **An audio region is a `Part` with a file name, not a new kind of object (AUDIO_PLAN.md, phase 2).** `Part.file` (relative to the project folder; empty for MIDI) and `file_offset_us`
+  (where in the file it begins, in microseconds so it does not depend on the file's rate) are all it adds, and an audio track (`Track.audio`) holds only such parts. So selection,
+  drag, copy, repeat, resize, loop, mute, delete, undo and the saved file's part list all work on regions as they are; the few operations that touch content know the
+  difference: a move may not cross between audio and other tracks, trimming a region's start and splitting it move through the file by the tempo map's seconds (never before the
+  file's start; a looped region is left alone), glue skips audio, and a blank part cannot be made on an audio track. A saved file name is checked on load (relative, no "..", no
+  control characters) so a song cannot point outside its folder.
+- **A scroll bar on a long drop-down list (`chrome_list_bar`).** A list that holds more than its six or eight visible rows draws the standard scroll bar down its edge, with arrows, a
+  trough and a thumb, so it is plain more is there; the dialogs' wheel handlers and arrow keys scroll it too. One helper serves Preferences and Track Duck.
 - **The beep's audio device is chosen in Preferences and reopened in place (`beep_reopen`).** The `Beep` pointer the app and the dispatcher hold stays the same: the
   device is closed (SDL waits for the callback), reopened by name with a buffer of 32-4096 frames (a power of two), and the voice re-initialised at the rate granted. A
   device that will not open falls back to the default (return 0), nothing opening is -1 and leaves the beep silent but valid. The app knows nothing of SDL audio: it is

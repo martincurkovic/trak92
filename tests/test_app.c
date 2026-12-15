@@ -4727,6 +4727,46 @@ static __attribute__((noinline)) void test_audio_prefs(void) {
     CHECK(wm_find(&app.wm, PANEL_PREFS) != NULL);
     app_key(&app, SDLK_ESCAPE, 0);
     fb_free(&small);
+
+    /* the buffer list holds eight entries and shows six: a scroll bar on its edge, and the wheel, its arrows and its trough move it; a click on a row then
+     * takes the entry that is there (32 and 64 are scrolled off) */
+    app_draw(&app, &fb);
+    app_action(&app, A_PREFS);
+    pd = wm_find(&app.wm, PANEL_PREFS);
+    app_draw(&app, &fb);
+    Rect bf = prefs_drop(pd, 1);
+    app_mouse_down(&app, bf.x + 20, bf.y + 8);
+    app_mouse_up(&app, bf.x + 20, bf.y + 8);
+    app_draw(&app, &fb);
+    int list_top = bf.y + 19, bar_x = bf.x + bf.w - 8;
+    int marks = 0;
+    for (int y = list_top; y < list_top + 90; y++) for (int x = bar_x - 5; x <= bar_x + 5; x++) marks += fb.px[y * fb.w + x] == BLACK;
+    CHECK(marks > 40);                                                      /* the bar is drawn */
+    app_wheel(&app, bf.x + 40, list_top + 30, 0, -2);                       /* the wheel: two entries down */
+    app_mouse_down(&app, bf.x + 40, list_top + 1 + 8);
+    app_mouse_up(&app, bf.x + 40, list_top + 1 + 8);
+    prefsdialog_values(pd, &v);
+    CHECK(v.audio_frames == 128);                                           /* the first row showing was 128 */
+    app_mouse_down(&app, bf.x + 20, bf.y + 8);
+    app_mouse_up(&app, bf.x + 20, bf.y + 8);
+    app_draw(&app, &fb);
+    app_mouse_down(&app, bar_x, list_top + 91);                             /* the down arrow at the bottom of the bar: one entry down; the list stays open */
+    app_mouse_up(&app, bar_x, list_top + 91);
+    app_mouse_down(&app, bf.x + 40, list_top + 1 + 8);
+    app_mouse_up(&app, bf.x + 40, list_top + 1 + 8);
+    prefsdialog_values(pd, &v);
+    CHECK(v.audio_frames == 64);                                            /* one entry down: the first row showing was 64 */
+    app_mouse_down(&app, bf.x + 20, bf.y + 8);
+    app_mouse_up(&app, bf.x + 20, bf.y + 8);
+    app_draw(&app, &fb);
+    app_mouse_down(&app, bar_x, list_top + 3);                              /* the up arrow with the list at the top: held there */
+    app_mouse_up(&app, bar_x, list_top + 3);
+    app_mouse_down(&app, bf.x + 40, list_top + 1 + 8);
+    app_mouse_up(&app, bf.x + 40, list_top + 1 + 8);
+    prefsdialog_values(pd, &v);
+    CHECK(v.audio_frames == 32);
+    app_key(&app, SDLK_ESCAPE, 0);                                          /* (the list was closed by the pick: this closes the dialog) */
+    CHECK(wm_find(&app.wm, PANEL_PREFS) == NULL);
     app_draw(&app, &fb);
     app_action(&app, A_PREFS);
     pd = wm_find(&app.wm, PANEL_PREFS);
@@ -4832,7 +4872,7 @@ static __attribute__((noinline)) void test_track_type(void) {
     app.arrange.selected = 0;
     app_mouse_down(&app, type_x, row_y);
     app_mouse_up(&app, type_x, row_y);
-    CHECK(app.menubar.open >= 0 && strcmp(app.menubar.menus[app.menubar.open].title, "Combo") == 0 && app.menubar.menus[app.menubar.open].n == 2);
+    CHECK(app.menubar.open >= 0 && strcmp(app.menubar.menus[app.menubar.open].title, "Combo") == 0 && app.menubar.menus[app.menubar.open].n == 3);
     CHECK(strcmp(app.menubar.menus[app.menubar.open].items[1].label, "Drum Track") == 0 && app.menubar.menus[app.menubar.open].items[0].checked && !app.menubar.menus[app.menubar.open].items[1].checked);
     app_draw(&app, &fb);                                                    /* (the drop-down's place is worked out as it is drawn) */
     CHECK(app.menubar.drop.x >= type_x - 40 && app.menubar.drop.x <= type_x && app.menubar.drop.y >= row_y);
@@ -4873,7 +4913,7 @@ static __attribute__((noinline)) void test_track_type(void) {
     CHECK(app.arrange.pane_field[PANE_TYPE].w > 0 && rect_right(app.arrange.pane_field[PANE_TYPE]) <= rect_right(app.arrange.pane));
     depth = app.history.npast;
     click_abs(&app, app.arrange.pane_field[PANE_TYPE]);
-    CHECK(app.menubar.open >= 0 && app.menubar.menus[app.menubar.open].n == 2 && app.menubar.menus[app.menubar.open].items[0].checked);
+    CHECK(app.menubar.open >= 0 && app.menubar.menus[app.menubar.open].n == 3 && app.menubar.menus[app.menubar.open].items[0].checked);
     app_action(&app, A_COMBO0 + 1);
     app.menubar.open = -1;
     CHECK(app.song.tracks[2].drum == 1 && app.song.tracks[1].drum == 0 && app.history.npast == depth + 1);
@@ -4887,11 +4927,52 @@ static __attribute__((noinline)) void test_track_type(void) {
         fb_free(&small);
     }
 
+    /* Audio Track: only a track with nothing in its parts can become one (or stop being one); a refused change tells you and costs no step */
+    CHECK(strcmp(app.menubar.menus[menubar_find(&app.menubar, "Combo")].items[2].label, "Audio Track") == 0);
+    app.arrange.selected = 3;
+    app_draw(&app, &fb);
+    click_abs(&app, app.arrange.pane_field[PANE_TYPE]);
+    CHECK(app.menubar.menus[app.menubar.open].n == 3);
+    depth = app.history.npast;
+    app_action(&app, A_COMBO0 + 2);                                         /* track 4 has a part: refused */
+    app.menubar.open = -1;
+    CHECK(modal_kind(&app) == PANEL_ALERT && !app.song.tracks[3].audio && app.history.npast == depth);
+    answer_alert(&app, 0);
+    arr_delete_parts(&app.song, &(PartRef){3, 0}, 1);
+    CHECK(app.song.tracks[3].nparts == 0);
+    app_draw(&app, &fb);
+    click_abs(&app, app.arrange.pane_field[PANE_TYPE]);
+    app_action(&app, A_COMBO0 + 2);
+    app.menubar.open = -1;
+    CHECK(app.song.tracks[3].audio && !app.song.tracks[3].drum && app.history.npast == depth + 1);
+    app_draw(&app, &fb);
+    CHECK(app.arrange.pane_field[PANE_TYPE].w > 0);
+    click_abs(&app, app.arrange.pane_field[PANE_TYPE]);
+    CHECK(app.menubar.menus[app.menubar.open].items[2].checked && !app.menubar.menus[app.menubar.open].items[0].checked);
+    app.menubar.open = -1;
+    app_action(&app, A_NEW_PART);                                           /* a blank part is not an audio track's thing */
+    CHECK(modal_kind(&app) == PANEL_ALERT && app.song.tracks[3].nparts == 0);
+    answer_alert(&app, 0);
+    app_action(&app, A_UNDO);
+    CHECK(!app.song.tracks[3].audio);
+    app_action(&app, A_REDO);
+    CHECK(app.song.tracks[3].audio);
+    click_abs(&app, app.arrange.pane_field[PANE_TYPE]);
+    app_action(&app, A_COMBO0 + 1);                                         /* audio -> Drum: one step, the kit made */
+    app.menubar.open = -1;
+    CHECK(!app.song.tracks[3].audio && app.song.tracks[3].drum);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[3].audio && !app.song.tracks[3].drum);
+    app_action(&app, A_UNDO);
+    CHECK(!app.song.tracks[3].audio && !app.song.tracks[3].drum);
+    app.arrange.selected = 2;
+
     /* a folder has no type; nothing while recording; the Tracks menu still works */
     app.arrange.selected = 3;
     CHECK(!app.song.tracks[3].drum);
+    depth = app.history.npast;
     app_action(&app, A_DRUM_TRACK);                                         /* Tracks > Drum Track goes through the same function */
-    CHECK(app.song.tracks[3].drum == 1 && app.history.npast == depth + 2);
+    CHECK(app.song.tracks[3].drum == 1 && app.history.npast == depth + 1);
     app.recording = 1;
     app_draw(&app, &fb);
     app_mouse_down(&app, type_x, row_y);

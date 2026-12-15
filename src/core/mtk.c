@@ -104,6 +104,16 @@ static void write_part(Buf *b, const Part *p) {
     put8(b, p->mute ? 1 : 0);
     put_string(b, p->name);
     end(b, at);
+    if (p->file[0]) {                                              /* an audio region: its file (by name, relative to the project) and where in it it begins */
+        at = begin(b, "PAUD");
+        size_t n = strnlen(p->file, AUDIO_FILE_MAX - 1);
+        put8(b, (int)n);
+        put(b, p->file, n);
+        uint64_t us = p->file_offset_us < 0 ? 0 : (uint64_t)p->file_offset_us;
+        put32(b, (uint32_t)(us >> 32));
+        put32(b, (uint32_t)(us & 0xFFFFFFFFu));
+        end(b, at);
+    }
     write_play(b, "PPLY", &p->play);
     write_filter(b, &p->filter);
     if (p->nnotes) {
@@ -203,6 +213,12 @@ uint8_t *mtk_write(const Song *song, const MtkMarks *marks, size_t *size) {
             put8(&b, (uint32_t)(d->base < 0 || d->base > 127 ? 0 : d->base));
         }
         put8(&b, (uint32_t)(track->swing_grid < 0 || track->swing_grid >= SWING_GRIDS ? 0 : track->swing_grid));      /* appended: the steps its swing pushes (0: none) */
+        put8(&b, (track->audio ? 1 : 0) | (track->audio_mono ? 2 : 0));                          /* appended: an audio track, and its settings */
+        put16(&b, (uint32_t)(int16_t)(track->volume < -600 ? -600 : track->volume > 60 ? 60 : track->volume));
+        put8(&b, (uint32_t)((track->pan < -100 ? -100 : track->pan > 100 ? 100 : track->pan) + 100));
+        put8(&b, (uint32_t)(track->monitor < 0 || track->monitor > 2 ? 0 : track->monitor));
+        put8(&b, (uint32_t)(track->audio_in < 0 || track->audio_in > 255 ? 0 : track->audio_in));
+        put8(&b, (uint32_t)(track->audio_out < 0 || track->audio_out > 255 ? 0 : track->audio_out));
         end(&b, at);
         write_play(&b, "TPLY", &track->play);
         for (int p = 0; p < track->nparts; p++) write_part(&b, &track->parts[p]);
@@ -264,6 +280,16 @@ static int read_name(const Span *body, size_t *pos, char out[NAME_MAX_LEN]) {
 
 static int in_ticks(int v) { return v >= 0 && v <= TICK_LIMIT; }
 
+/* A file name inside the project: relative, no ".." and no control characters, so a song cannot point outside its own folder. */
+static int audio_name_ok(const char *s) {
+    if (!s[0] || s[0] == '/' || s[0] == '\\') return 0;
+    for (const char *p = s; *p; p++) {
+        if ((unsigned char)*p < 32 || *p == '\\' || *p == ':') return 0;
+        if (p[0] == '.' && p[1] == '.' && (p == s || p[-1] == '/') && (p[2] == '/' || p[2] == 0)) return 0;
+    }
+    return 1;
+}
+
 /* Play parameters: each number in the range the program allows. A shorter list (an older file) leaves the rest off. */
 static int read_play(Span body, int ppqn, PlayParams *out, const char **err) {
     int v[PP_COUNT] = {0};
@@ -295,6 +321,18 @@ static int read_part(Span in, Track *track, int ppqn, int *parts_left, const cha
             part->mute = 0;
             if (pos < body.n) part->mute = body.p[pos++] & 1;
             if (!read_name(&body, &pos, part->name)) FAIL("truncated part name");
+        } else if (is(tag, "PAUD")) {
+            if (body.n < 1) FAIL("truncated audio region");
+            size_t len = body.p[0];
+            if (len == 0 || len >= AUDIO_FILE_MAX || len + 9 > body.n) FAIL("an audio region's file name is out of range");
+            char name[AUDIO_FILE_MAX];
+            memcpy(name, body.p + 1, len);
+            name[len] = 0;
+            if (!audio_name_ok(name)) FAIL("an audio region's file name is not allowed");
+            uint64_t us = ((uint64_t)rd32(body.p + 1 + len) << 32) | rd32(body.p + 5 + len);
+            if (us > (uint64_t)1 << 50) FAIL("an audio region's position in its file is out of range");
+            memcpy(part->file, name, len + 1);
+            part->file_offset_us = (int64_t)us;
         } else if (is(tag, "PFLT")) {
             if (body.n < 1) FAIL("truncated part filter");
             PartFilter f = {0};
@@ -387,6 +425,17 @@ static int read_track(Span in, Song *song, int *parts_left, const char **err) {
                 if (body.p[pos] >= SWING_GRIDS) FAIL("a track's swing grid is out of range");
                 track->swing_grid = body.p[pos++];
             } else if (track->swing > SWING_MIN) track->swing_grid = SWING_16;       /* a file from before live swing: the swing it had applies to sixteenths */
+            if (has_grid && pos + 7 <= body.n) {                                     /* an audio track's settings */
+                track->audio = body.p[pos] & 1;
+                track->audio_mono = (body.p[pos] >> 1) & 1;
+                track->volume = (int16_t)(body.p[pos + 1] << 8 | body.p[pos + 2]);
+                track->pan = (int)body.p[pos + 3] - 100;
+                track->monitor = body.p[pos + 4];
+                track->audio_in = body.p[pos + 5];
+                track->audio_out = body.p[pos + 6];
+                if (track->volume < -600 || track->volume > 60 || track->pan < -100 || track->pan > 100 || track->monitor > 2) FAIL("an audio track's settings are out of range");
+                pos += 7;
+            }
         } else if (is(tag, "TPLY")) {
             if (!read_play(body, song->ppqn, &track->play, err)) return 0;
         } else if (is(tag, "PART")) {

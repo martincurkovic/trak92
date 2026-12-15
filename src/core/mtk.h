@@ -18,11 +18,13 @@
  *             name), u8 swing (0 or 50-74), u16 output delay in ms (0-500), input name (u8 length, name), u8 depth (0-32), u8 flags (1 folder, 2 collapsed), then the duck: u8 amount
  *             (0-100), u8 source (0 off, 1 grid, 2 track), u8 grid (0-2), u16 source track index, u8 pitch plus one (0 any), u8 shape (0-3), u8 release (0-4),
  *             u8 flags (1: controller 11), u8 level (0-127; 0 the default), then u8 swing grid (0 off, 1 1/8, 2 1/16, 3 1/32;
- *             a file without it that has a swing above 50 swings 1/16)
+ *             a file without it that has a swing above 50 swings 1/16), then an audio track's
+ *             settings: u8 flags (1 audio, 2 mono), i16 volume (tenths of a dB, -600..60), u8 pan plus 100, u8 monitor (0-2), u8 input, u8 output
  *     TPLY    the track's play parameters: i32 transpose, velocity, compression, length, delay, bank, program, volume (left out when
  *             all off; the last three are the number sent plus one, 0 being off; an older, shorter list leaves the rest off)
  *     PART    one per part, in order:
  *       PINF    i32 start, i32 length, i32 loop_len, u8 flags (1 mute), u8 name length, name
+ *       PAUD    an audio region (a part of an audio track): u8 file name length, the name (relative to the project folder: no "..", no leading "/"), u64 offset into the file in microseconds
  *       PPLY    the part's play parameters, as TPLY
  *       PFLT    the part's filter: u8 kinds (1 poly aftertouch, 2 channel pressure, 4 pitch bend, 8 program change, 16 every
  *               controller), then four u8 controller numbers plus one (0: none); left out when it lets everything through

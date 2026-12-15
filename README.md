@@ -150,7 +150,7 @@ work, the other letters do nothing (so Q does not quantize), and Esc or the menu
 info strip shows `Keys C4 v100` while it is on.
 
 **Track Info.** At the left of the Arrange window is a column of settings for the selected track, as in Cubase's Trackinfo: its **name**, the MIDI
-**input** it records from, the **output** it plays to, its **channel**, its **type** (MIDI or Drum Track: a drop-down, the same one that drops from the type column of the track list), its own **swing**, its **delay** (how late its gear sounds, 0-500 ms;
+**input** it records from, the **output** it plays to, its **channel**, its **type** (MIDI, Drum or Audio Track, the last only for a track with no parts in it; audio regions arrive with recording and import, which are still to come: a drop-down, the same one that drops from the type column of the track list), its own **swing**, its **delay** (how late its gear sounds, 0-500 ms;
 the other tracks are held back to match) and its **duck** (Track Duck, below). Click a field to change it: the name, swing and delay ask for a value, and the duck opens its dialog; the input, output and channel are drop-down lists (the
 input and output list what the system has; Default is the one chosen in the MIDI menu; the current one is ticked). Each change is one undo step and, while the song
 plays, carries on into it. The small button at the top right of the column folds it away to a thin tab (the tab brings it back, as does
@@ -274,7 +274,8 @@ through a small audio buffer, so it can arrive a few milliseconds after a MIDI c
 **Options > Preferences**: **Beep output** lists the system's output devices (System Default first), and **Buffer size** is 32 to 4096 frames with what that is in
 milliseconds (256 frames, about 6 ms, is the usual; smaller is less delay and more risk of a dropout). Changing either moves the beep to it at once and plays one
 beep to hear it; if the device will not open the default is used and you are told. The choice is remembered by the device's name, and a device that is not connected
-at launch is kept in the list and the default is used meanwhile. The two rows are dimmed if there is no audio device at all.
+at launch is kept in the list and the default is used meanwhile. The two rows are dimmed if there is no audio device at all. A drop-down list that holds more than it shows (the buffer sizes, a long list of outputs, Track Duck's Follow list)
+has a scroll bar down its edge, as the Mac's own long pop-ups do: click its arrows or its trough, use the mouse wheel, or the Up and Down keys.
 
 **Metronome...** (Options) types what the MIDI click sends: its channel and a note and velocity for the first beat of a
 bar and for the others, five fields, with Cubase's own values to begin with (channel 10, 76 at 112 and 77 at 72). Tab

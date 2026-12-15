@@ -859,7 +859,7 @@ static void draw_pane(Arrange *a, const ArrangeView *v, Fb *fb, Rect r, int coll
     y += 17 + 9;
     int lw = text_width("Delay", 1) + 8, bx = x + lw;                          /* the small ones: a label, and a box beside it */
     p_text(p, x, y + 3, "Type", BLACK, 1);
-    pane_box(p, rect_make(bx, y, fw - lw, 17), t->drum ? "Drum" : "MIDI", PANE_TYPE, a, 1);
+    pane_box(p, rect_make(bx, y, fw - lw, 17), t->audio ? "Audio" : t->drum ? "Drum" : "MIDI", PANE_TYPE, a, 1);
     pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_TYPE));
     y += 17 + 5;
     snprintf(text, sizeof text, "%d", t->channel + 1);
@@ -1147,6 +1147,10 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         if (t->solo) p_text(p, COL_C + 4, y + (rh - 8) / 2, "S", ink, 1);   /* a soloed track shows an S where the note glyph is */
         else if (t->folder) folder_glyph(p, COL_C + 2, y + (rh - 10) / 2, ink);
         else if (t->drum) p_text(p, COL_C + 4, y + (rh - 8) / 2, "D", ink, 1);   /* and a Drum Track a D */
+        else if (t->audio) {                                                     /* an audio track a little waveform */
+            static const int bar[4] = {3, 8, 5, 2};
+            for (int k = 0; k < 4; k++) p_vline(p, COL_C + 3 + k * 2, y + (rh - bar[k]) / 2, bar[k], ink);
+        }
         else note_glyph(p, COL_C + 5, y + (rh - 10) / 2, ink);
         char label[NAME_MAX_LEN + 8], chn[8];
         if (t->folder) snprintf(label, sizeof label, "%s", t->name);

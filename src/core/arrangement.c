@@ -104,6 +104,8 @@ static int append_copy(Song *s, int src_index, int with_suffix) {
     copy->swing_grid = src->swing_grid;
     copy->latency_ms = src->latency_ms;
     copy->duck = src->duck;                                  /* (a copy is triggered by what the original is) */
+    copy->audio = src->audio; copy->audio_mono = src->audio_mono; copy->volume = src->volume; copy->pan = src->pan;
+    copy->monitor = src->monitor; copy->audio_in = src->audio_in; copy->audio_out = src->audio_out;
     memcpy(copy->port, src->port, sizeof copy->port);
     memcpy(copy->input, src->input, sizeof copy->input);
     for (int i = 0; i < src->nparts; i++) {
@@ -337,6 +339,8 @@ int arr_merge_song(Song *dst, const Song *src) {
         to->folder = from->folder;
         to->collapsed = from->collapsed;
         to->duck = from->duck;
+        to->audio = from->audio; to->audio_mono = from->audio_mono; to->volume = from->volume; to->pan = from->pan;
+        to->monitor = from->monitor; to->audio_in = from->audio_in; to->audio_out = from->audio_out;
         to->swing = from->swing;
         to->swing_grid = from->swing_grid;
         if (to->duck.source == DUCK_TRACK) to->duck.track += first;          /* the merged tracks are appended in order, so a source stays the same track */
@@ -384,6 +388,11 @@ int arr_move_parts(Song *s, const PartRef *refs, int n, int dtick, int dtrack, i
         if (to + 1 > need) need = to + 1;
     }
     (void)max_track;
+    for (int i = 0; i < count; i++) {                                /* audio regions stay on audio tracks, and notes on the others (a track that would be made is a MIDI one) */
+        int to = list[i].track + dtrack;
+        while (to < s->ntracks && s->tracks[to].folder) to++;
+        if (s->tracks[list[i].track].audio != (to < s->ntracks && s->tracks[to].audio)) { free(list); return 0; }
+    }
     if (!arr_ensure_tracks(s, need)) { free(list); return 0; }
 
     /* Clone first, so a failure leaves the song as it was; then drop the originals; then place. */
@@ -447,6 +456,21 @@ int arr_trim_parts(Song *s, const PartRef *refs, int n, int dstart) {
         long d = dstart;
         if (d < -p->start) d = -p->start;
         if (d > p->length - 1) d = p->length - 1;
+        if (s->tracks[list[i].track].audio) {                          /* an audio region: its start moves through the file, and cannot go before the file's own start */
+            if (part_is_looped(p)) continue;
+            double base = song_seconds_at(s, p->start);
+            if (p->file_offset_us + (song_seconds_at(s, p->start + (int)d) - base) * 1e6 < 0) {
+                long lowest = (long)ceil(song_tick_at(s, base - (double)p->file_offset_us / 1e6) - 1e-9);
+                if (d < lowest - p->start) d = lowest - p->start;
+            }
+            if (d == 0) continue;
+            double us = (double)p->file_offset_us + (song_seconds_at(s, p->start + (int)d) - base) * 1e6;
+            p->file_offset_us = us < 0 ? 0 : (int64_t)llround(us);
+            p->start += (int)d;
+            p->length -= (int)d;
+            changed++;
+            continue;
+        }
         if (d == 0) continue;
         if (part_is_looped(p) && !part_flatten(p)) continue;
         if (!part_is_looped(p)) p->loop_len = 0;
@@ -552,6 +576,23 @@ int arr_split_parts(Song *s, const PartRef *refs, int n, int tick) {
         Part *left = &t->parts[list[i].part];
         int cut = tick - left->start;
         if (cut <= 0 || cut >= left->length) continue;
+        if (t->audio) {                                              /* an audio region: the right half begins further into the same file */
+            if (part_is_looped(left)) continue;
+            Part right;
+            memset(&right, 0, sizeof right);
+            right.start = tick;
+            right.length = left->length - cut;
+            right.mute = left->mute;
+            memcpy(right.name, left->name, sizeof right.name);
+            memcpy(right.file, left->file, sizeof right.file);
+            right.file_offset_us = left->file_offset_us + (int64_t)llround((song_seconds_at(s, tick) - song_seconds_at(s, left->start)) * 1e6);
+            right.play = left->play;
+            if (adopt(t, &right, tick) < 0) break;
+            left = &t->parts[list[i].part];
+            left->length = cut;
+            split++;
+            continue;
+        }
         if (part_is_looped(left) && !part_flatten(left)) break;      /* a loop is cut into real notes first */
         Part right;
         memset(&right, 0, sizeof right);
@@ -599,7 +640,7 @@ int arr_glue_parts(Song *s, const PartRef *refs, int n) {
         while (j < count && list[j].track == list[i].track) j++;
         int run = j - i;
         Track *t = &s->tracks[list[i].track];
-        if (run >= 2) {
+        if (run >= 2 && !t->audio) {                                  /* (audio regions are not glued) */
             int base = list[i].part;                                  /* the earliest-starting becomes the result */
             for (int k = i; k < j; k++)
                 if (t->parts[list[k].part].start < t->parts[base].start) base = list[k].part;
