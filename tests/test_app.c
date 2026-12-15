@@ -8403,6 +8403,7 @@ static __attribute__((noinline)) void test_edge_scroll(void) {
     /* Arrange: the same for parts, along time and down the track list */
     Fb small = {0};
     CHECK(app_init(&app, &(AppOptions){NULL, NULL, NULL, 0, NULL, NULL}));
+    app.arrange.tempo_lane = 0;                                  /* (the global lanes would take the rows this window has to spare) */
     fb_resize(&small, 640, 300);
     app_draw(&app, &small);
     CHECK(arr_ensure_tracks(&app.song, 30));
