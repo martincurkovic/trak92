@@ -3,6 +3,8 @@
 #include <math.h>
 #include <string.h>
 
+#include "duck.h"                                      /* duck_envelope: the shape of a dip */
+
 #define CHUNK 256
 
 PanMatrix pan_matrix(int channels, float gain, float pan) {
@@ -88,6 +90,19 @@ static double lane_at(const MixLane *lane, double frame) {                      
     return p[lo].value + (p[hi].value - p[lo].value) * ((frame - (double)p[lo].frame) / span);
 }
 
+static double duck_level_at(const MixDuck *d, double frame) {                  /* 1 free, falling to 1 - amount where a dip is deepest */
+    int lo = 0, hi = d->n;                                                      /* the first trigger after the frame */
+    while (lo < hi) { int mid = (lo + hi) / 2; if ((double)d->start[mid] <= frame) lo = mid + 1; else hi = mid; }
+    double deepest = 0.0;
+    for (int i = lo - 1; i >= 0 && frame - (double)d->start[i] < (double)d->longest; i--) {
+        double x = (frame - (double)d->start[i]) / (double)d->len[i];
+        if (x >= 1.0) continue;
+        double e = duck_envelope(d->shape, x);
+        if (e > deepest) deepest = e;
+    }
+    return 1.0 - (double)d->amount * deepest;
+}
+
 static float tenths_to_gain(double tenths) { return tenths <= -600.0 ? 0.0f : (float)pow(10.0, tenths / 200.0); }
 
 void mix_tracks_peaks(const MixTrack *tracks, int ntracks, int rate, int64_t at, int frames, float *out, float *peaks) {
@@ -112,7 +127,7 @@ void mix_tracks_auto(const MixTrack *tracks, const MixAuto *autos, int ntracks, 
                     if (to <= from) continue;
                     int c = wav_channels(r->wav);
                     const MixAuto *au = autos ? &autos[t] : NULL;
-                    int moving = au && (au->volume.n > 0 || au->pan.n > 0);
+                    int moving = au && (au->volume.n > 0 || au->pan.n > 0 || au->duck.n > 0);
                     for (int64_t f0 = from, f1; f0 < to; f0 = f1) {                                                    /* (one slice for a track that is not automated) */
                         int64_t edge = (f0 / AUTO_SLICE + 1) * AUTO_SLICE;                                 /* (slices on a grid of the song's own frames, so that no block size changes them) */
                         f1 = moving && edge < to ? edge : to;
@@ -121,7 +136,9 @@ void mix_tracks_auto(const MixTrack *tracks, const MixAuto *autos, int ntracks, 
                             double mid = (double)(f0 / AUTO_SLICE) * AUTO_SLICE + AUTO_SLICE * 0.5;                         /* the middle of the grid cell, whatever part of it this block has */
                             if (au->volume.n > 0) gain = tenths_to_gain(lane_at(&au->volume, mid));
                             if (au->pan.n > 0) pan = (float)(lane_at(&au->pan, mid) / 100.0);
+                            if (au->duck.n > 0) gain *= (float)duck_level_at(&au->duck, mid);
                         }
+                        if (tr->invert) gain = -gain;
                         PanMatrix m = pan_matrix(tr->mono ? 1 : c, gain * r->gain, pan);
                         if (tr->mono && c > 1) { m.lr = m.ll = m.ll * 0.5f; m.rr = m.rl = m.rl * 0.5f; }          /* the stereo file's two channels, averaged into the mono pan */
                         mix_region(r, &m, rate, base, f0, f1, own);

@@ -104,7 +104,7 @@ static int append_copy(Song *s, int src_index, int with_suffix) {
     copy->swing_grid = src->swing_grid;
     copy->latency_ms = src->latency_ms;
     copy->duck = src->duck;                                  /* (a copy is triggered by what the original is) */
-    copy->audio = src->audio; copy->audio_mono = src->audio_mono; copy->volume = src->volume; copy->pan = src->pan;
+    copy->audio = src->audio; copy->audio_mono = src->audio_mono; copy->audio_invert = src->audio_invert; copy->volume = src->volume; copy->pan = src->pan;
     copy->monitor = src->monitor; copy->audio_in = src->audio_in; copy->audio_out = src->audio_out;
     memcpy(copy->port, src->port, sizeof copy->port);
     memcpy(copy->input, src->input, sizeof copy->input);
@@ -340,7 +340,7 @@ int arr_merge_song(Song *dst, const Song *src) {
         to->folder = from->folder;
         to->collapsed = from->collapsed;
         to->duck = from->duck;
-        to->audio = from->audio; to->audio_mono = from->audio_mono; to->volume = from->volume; to->pan = from->pan;
+        to->audio = from->audio; to->audio_mono = from->audio_mono; to->audio_invert = from->audio_invert; to->volume = from->volume; to->pan = from->pan;
         to->monitor = from->monitor; to->audio_in = from->audio_in; to->audio_out = from->audio_out;
         to->swing = from->swing;
         to->swing_grid = from->swing_grid;

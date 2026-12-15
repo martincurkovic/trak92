@@ -28,6 +28,7 @@ typedef struct {
     float pan;               /* -1 left .. +1 right */
     int mute;
     int mono;                /* a mono track: a stereo file is mixed down to one channel (the two halved and added) and panned as a mono source is */
+    int invert;              /* the polarity is inverted: the track's gain is negative */
 } MixTrack;
 
 /* The 2x2 matrix a source goes through to the two outputs: out_l = ll * s0 + lr * s1, out_r = rl * s0 + rr * s1, with s0 and s1 the source's channels
@@ -43,9 +44,12 @@ void mix_tracks(const MixTrack *tracks, int ntracks, int rate, int64_t at, int f
  * A lane with no points is not automated: the track's own gain or pan stands. While a lane is automated, its value replaces the track's. */
 typedef struct { int64_t frame; float value; } MixAutoPoint;
 typedef struct { const MixAutoPoint *points; int n; } MixLane;
-typedef struct { MixLane volume, pan; } MixAuto;
+/* A track's duck: its gain dips at each trigger and recovers along a curve (see duck.h). A trigger is a frame and the length of its dip in frames (the tempo can differ from one to the next); `start` is in order. The level at a frame
+ * is 1 - amount * (the deepest of the dips under way, each the curve `shape` of how far through it the frame is). No triggers: not ducked. */
+typedef struct { const int64_t *start, *len; int n; int64_t longest; float amount; int shape; } MixDuck;
+typedef struct { MixLane volume, pan; MixDuck duck; } MixAuto;
 
-/* The same, with the tracks' automation (`autos`, one for each track, or NULL for none): each region is mixed in short slices (32 frames), the gain and pan taken at the middle of each, so that a fader move is smooth. */
+/* The same, with the tracks' automation and ducks (`autos`, one for each track, or NULL for none): each region is mixed in short slices (32 frames), the gain and pan taken at the middle of each, so that a fader move is smooth. */
 void mix_tracks_auto(const MixTrack *tracks, const MixAuto *autos, int ntracks, int rate, int64_t at, int frames, float *out, float *peaks);
 
 /* The same, and for each track the loudest sample it put on each side in this call (peaks: 2 floats a track, left then right, absolute values, after its gain and pan; written for every track,

@@ -1338,7 +1338,7 @@ static void audio_sync(App *app) {
     for (int t = 0; t < app->song.ntracks; t++) {
         const Track *tr = &app->song.tracks[t];
         if (!tr->audio) continue;
-        MIX(t); MIX(tr->volume); MIX(tr->pan); MIX(tr->audio_mono); MIX(tr->audio_in); MIX(tr->mute); MIX(tr->solo);
+        MIX(t); MIX(tr->volume); MIX(tr->pan); MIX(tr->audio_mono); MIX(tr->audio_invert); MIX(tr->audio_in); MIX(tr->mute); MIX(tr->solo);
         MIX(strcmp(tr->input, PORT_NONE) == 0); MIX(strcmp(tr->port, PORT_NONE) == 0);
     }
 #undef MIX
@@ -4410,6 +4410,9 @@ static void handle_mouse_down(App *app, int x, int y) {
             break;
         }
         case PANE_MONITOR: open_combo(app, PICK_TRACK_MONITOR, t, app->arrange.pane_field[PANE_MONITOR]); break;
+        case PANE_INVERT:
+            if (app->song.tracks[t].audio && begin_edit(app)) { app->song.tracks[t].audio_invert = !app->song.tracks[t].audio_invert; end_edit(app, 1); audio_refresh(app); }
+            break;
         case PANE_MONO:
             if (app->song.tracks[t].audio && begin_edit(app)) { app->song.tracks[t].audio_mono = !app->song.tracks[t].audio_mono; end_edit(app, 1); audio_refresh(app); }
             break;

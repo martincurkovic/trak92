@@ -5,6 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "duck.h"
+
 struct AudioPlan {
     MixTrack *tracks;
     MixAuto *autos;
@@ -16,6 +18,8 @@ struct AudioPlan {
     MixRegion *regions;
     int ntracks, nregions, rate;
     int64_t end;
+    int64_t **ducks;                 /* the arrays of the ducks' triggers (start frames, then lengths), to free */
+    int nducks;
 };
 
 float audio_gain_of(int tenths_db) {
@@ -79,7 +83,7 @@ AudioPlan *audioplan_build(const Song *song, AudioFiles *files, int rate) {
             m->track = t;
             m->channels = tr->audio_mono ? 1 : 2;
             m->channel = tr->audio_mono ? pick : 2 * pick;
-            m->gain = audio_gain_of(tr->volume);
+            m->gain = audio_gain_of(tr->volume) * (tr->audio_invert ? -1.0f : 1.0f);
             m->pan = (float)(tr->pan < -100 ? -100 : tr->pan > 100 ? 100 : tr->pan) / 100.0f;
         }
         p->ids[p->ntracks] = t;
@@ -91,7 +95,30 @@ AudioPlan *audioplan_build(const Song *song, AudioFiles *files, int rate) {
             for (int i = 0; i < tr->nautom[k]; i++) p->apoints[p->napoints++] = (MixAutoPoint){audio_frame_at_tick(song, rate, tr->autom[k][i].tick), (float)tr->autom[k][i].value};
             lane->n = tr->nautom[k];
         }
+        if (duck_active(song, t) && (tr->duck.source == DUCK_GRID || !song->tracks[tr->duck.track].audio)) {                    /* the duck: its triggers and the length of each dip, in frames (a track source only; an audio one has no notes) */
+            int *trig = NULL, n = 0;
+            int64_t *block = NULL;
+            if (duck_triggers(song, t, &trig, &n) && n > 0) block = malloc((size_t)n * 2 * sizeof *block);
+            if (block) {
+                int release = duck_release_ticks(song, &tr->duck);
+                int64_t longest = 1;
+                for (int i = 0; i < n; i++) {
+                    int64_t s = audio_frame_at_tick(song, rate, trig[i]), e = audio_frame_at_tick(song, rate, (double)trig[i] + release);
+                    block[i] = s;
+                    block[n + i] = e - s < 1 ? 1 : e - s;
+                    if (block[n + i] > longest) longest = block[n + i];
+                }
+                int64_t **grown = realloc(p->ducks, (size_t)(p->nducks + 1) * sizeof *p->ducks);
+                if (grown) {
+                    p->ducks = grown;
+                    p->ducks[p->nducks++] = block;
+                    au->duck = (MixDuck){block, block + n, n, longest, (float)(tr->duck.amount < 0 ? 0 : tr->duck.amount > 100 ? 100 : tr->duck.amount) / 100.0f, tr->duck.shape};
+                } else free(block);
+            }
+            free(trig);
+        }
         MixTrack *mt = &p->tracks[p->ntracks++];
+        mt->invert = tr->audio_invert;
         mt->regions = &p->regions[p->nregions];
         mt->gain = audio_gain_of(tr->volume);
         mt->mono = tr->audio_mono;
@@ -132,6 +159,8 @@ void audioplan_free(AudioPlan *p) {
     free(p->ids);
     free(p->autos);
     free(p->apoints);
+    for (int i = 0; i < p->nducks; i++) free(p->ducks[i]);
+    free(p->ducks);
     free(p->mons);
     free(p->regions);
     free(p);

@@ -40,6 +40,7 @@ typedef struct {
     char (*track_label)[40];
     int pressed, inside, result;
     char title[NAME_MAX_LEN + 16];
+    int audio;                                            /* an audio track: it is ducked in the mixer, so there is no controller and no level to set */
 } DuckDialog;
 
 enum { BTN_NONE = 0, BTN_CANCEL, BTN_OK };
@@ -98,7 +99,7 @@ static Rect button_rect(int which, int w, int h) {
 }
 
 /* A field that does nothing now: the note is for a track to follow. */
-static int field_off(const DuckDialog *d, int f) { return f == F_NOTE && d->choice[F_FOLLOW] < GRID_ENTRIES; }
+static int field_off(const DuckDialog *d, int f) { return (f == F_NOTE && d->choice[F_FOLLOW] < GRID_ENTRIES) || (d->audio && (f == F_CC || f == F_LEVEL)); }
 
 static void draw(Panel *p, void *app, Pen *pen, Rect content) {
     (void)app;
@@ -276,10 +277,11 @@ Panel *duckdialog_new(int canvas_w, int canvas_h, const Song *song, int track) {
     d->track_label = calloc((size_t)(song->ntracks > 0 ? song->ntracks : 1), sizeof *d->track_label);
     if (!d->track_of || !d->track_label) { free(d->track_of); free(d->track_label); free(d); return NULL; }
     for (int t = 0; t < song->ntracks; t++) {
-        if (t == track || song->tracks[t].folder) continue;                     /* not itself, and a folder plays nothing */
+        if (t == track || song->tracks[t].folder || song->tracks[t].audio) continue;      /* not itself, a folder plays nothing, and an audio track has no notes to trigger from */
         snprintf(d->track_label[d->ntracks], sizeof d->track_label[0], "Track %d: %.26s", t + 1, song->tracks[t].name);
         d->track_of[d->ntracks++] = t;
     }
+    d->audio = song->tracks[track].audio != 0;
     const DuckSettings *s = &song->tracks[track].duck;
     snprintf(d->number[F_AMOUNT], sizeof d->number[0], "%d", s->amount < 0 ? 0 : s->amount > 100 ? 100 : s->amount);
     if (s->pitch > 0 && s->pitch <= 128) snprintf(d->number[F_NOTE], sizeof d->number[0], "%d", s->pitch - 1);

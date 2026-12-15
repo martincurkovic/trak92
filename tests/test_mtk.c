@@ -66,7 +66,7 @@ static Song make_song(void) {
     song_set_signature(&s, 4, 3, 4);                             /* the time signatures: 4/4, then 3/4, then 6/8 */
     song_set_signature(&s, 8, 6, 8);
     Track *vox = song_add_track(&s, "Vox", 0);                   /* an audio track: mono, quieter, panned, never monitored, on input 3 and output 4 */
-    vox->audio = 1; vox->audio_mono = 1; vox->volume = -35; vox->pan = 20; vox->monitor = 2; vox->audio_in = 3; vox->audio_out = 4;
+    vox->audio = 1; vox->audio_mono = 1; vox->audio_invert = 1; vox->duck.amount = 60; vox->duck.source = DUCK_GRID; vox->duck.grid = DUCK_GRID_8; vox->duck.shape = DUCK_SMOOTH; vox->volume = -35; vox->pan = 20; vox->monitor = 2; vox->audio_in = 3; vox->audio_out = 4;
     Part *take = track_add_part(vox, 1920, 3840, "take");
     snprintf(take->file, sizeof take->file, "Audio/take-001.wav");
     take->file_offset_us = 1234567;
@@ -88,7 +88,7 @@ static int same_song(const Song *a, const Song *b) {
     for (int t = 0; t < a->ntracks; t++) {
         const Track *x = &a->tracks[t], *y = &b->tracks[t];
         if (strcmp(x->name, y->name) || x->channel != y->channel || x->mute != y->mute || x->solo != y->solo) return 0;
-        if (x->drum != y->drum || memcmp(&x->play, &y->play, sizeof x->play) || strcmp(x->port, y->port) || strcmp(x->input, y->input) || x->folder != y->folder || x->depth != y->depth || x->collapsed != y->collapsed || x->swing != y->swing || x->swing_grid != y->swing_grid || x->audio != y->audio || x->audio_mono != y->audio_mono || x->volume != y->volume || x->pan != y->pan || x->monitor != y->monitor || x->audio_in != y->audio_in || x->audio_out != y->audio_out || x->latency_ms != y->latency_ms || memcmp(&x->duck, &y->duck, sizeof x->duck)) return 0;
+        if (x->drum != y->drum || memcmp(&x->play, &y->play, sizeof x->play) || strcmp(x->port, y->port) || strcmp(x->input, y->input) || x->folder != y->folder || x->depth != y->depth || x->collapsed != y->collapsed || x->swing != y->swing || x->swing_grid != y->swing_grid || x->audio != y->audio || x->audio_mono != y->audio_mono || x->audio_invert != y->audio_invert || x->volume != y->volume || x->pan != y->pan || x->monitor != y->monitor || x->audio_in != y->audio_in || x->audio_out != y->audio_out || x->latency_ms != y->latency_ms || memcmp(&x->duck, &y->duck, sizeof x->duck)) return 0;
         for (int k = 0; k < AUTO_PARAMS; k++) {
             if (x->nautom[k] != y->nautom[k]) return 0;
             if (x->nautom[k] && memcmp(x->autom[k], y->autom[k], (size_t)x->nautom[k] * sizeof *x->autom[k])) return 0;

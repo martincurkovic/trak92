@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "core/duck.h"
 #include "core/mixer.h"
 
 static void p32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
@@ -59,7 +60,7 @@ static void test_basics(void) {
 
     /* a region plays only between its start and its length, and the track's gain and pan apply */
     MixRegion r = region(wm, 10, 20);
-    MixTrack t = {&r, 1, 0.5f, 0.0f, 0, 0};
+    MixTrack t = {&r, 1, 0.5f, 0.0f, 0, 0, 0};
     float out[2 * 60];
     memset(out, 0, sizeof out);
     mix_tracks(&t, 1, 44100, 0, 60, out);
@@ -77,15 +78,15 @@ static void test_basics(void) {
     mix_tracks(&t, 1, 44100, 0, 60, out);
     CHECK(out[2 * 10] == 0.0f);
     MixRegion none[3] = {{NULL, 0, 50, 0, 0, 0, 1, 0}, region(wm, 0, 0), region(wm, 0, -5)};
-    MixTrack tn = {none, 3, 1.0f, 0.0f, 0, 0};
-    MixTrack empty = {NULL, 0, 1.0f, 0.0f, 0, 0};
+    MixTrack tn = {none, 3, 1.0f, 0.0f, 0, 0, 0};
+    MixTrack empty = {NULL, 0, 1.0f, 0.0f, 0, 0, 0};
     MixTrack both[2] = {tn, empty};
     mix_tracks(both, 2, 44100, 0, 60, out);
     CHECK(out[0] == 0.0f && out[2 * 10] == 0.0f);
 
     /* a stereo file keeps its sides (and a balance turns the far one down), and the start of a render may fall inside a region */
     MixRegion rs = region(ws, 0, 100);
-    MixTrack ts = {&rs, 1, 1.0f, 0.0f, 0, 0};
+    MixTrack ts = {&rs, 1, 1.0f, 0.0f, 0, 0, 0};
     memset(out, 0, sizeof out);
     mix_tracks(&ts, 1, 44100, 40, 10, out);
     CHECK(near_f(out[0], 1.0f, 1e-7f) && near_f(out[1], -0.5f, 1e-7f) && near_f(out[18], 1.0f, 1e-7f));
@@ -97,7 +98,7 @@ static void test_basics(void) {
     /* the region's own gain multiplies the track's; two tracks sum */
     MixRegion loud = region(wm, 0, 100);
     loud.gain = 2.0f;
-    MixTrack pair[2] = {{&loud, 1, 0.5f, -1.0f, 0, 0}, {&loud, 1, 1.0f, -1.0f, 0, 0}};
+    MixTrack pair[2] = {{&loud, 1, 0.5f, -1.0f, 0, 0, 0}, {&loud, 1, 1.0f, -1.0f, 0, 0, 0}};
     memset(out, 0, sizeof out);
     mix_tracks(pair, 2, 44100, 0, 4, out);
     CHECK(near_f(out[0], 0.5f * 2.0f * 0.5f + 1.0f * 2.0f * 0.5f, 1e-6f));                                  /* track gain * region gain * sample, summed: 0.5 + 1.0 */
@@ -115,7 +116,7 @@ static void test_offsets_loops_fades(void) {
     /* offset: the region begins at file frame 10 */
     MixRegion r = region(w, 5, 20);
     r.offset = 10;
-    MixTrack t = {&r, 1, 1.0f, -1.0f, 0, 0};                                                                  /* hard left: out_l = the sample */
+    MixTrack t = {&r, 1, 1.0f, -1.0f, 0, 0, 0};                                                                  /* hard left: out_l = the sample */
     memset(out, 0, sizeof out);
     mix_tracks(&t, 1, 44100, 0, 40, out);
     CHECK(near_f(out[2 * 5], ramp[10], 1e-7f) && near_f(out[2 * 6], ramp[11], 1e-7f) && near_f(out[2 * 24], ramp[29], 1e-7f) && out[2 * 25] == 0.0f);
@@ -154,7 +155,7 @@ static void test_offsets_loops_fades(void) {
     Wav *w1 = wav_open_memory(b1, size, NULL);
     MixRegion f = region(w1, 10, 40);
     f.fade = 4;
-    MixTrack tf = {&f, 1, 1.0f, -1.0f, 0, 0};
+    MixTrack tf = {&f, 1, 1.0f, -1.0f, 0, 0, 0};
     memset(out, 0, sizeof out);
     mix_tracks(&tf, 1, 44100, 0, 60, out);
     CHECK(near_f(out[2 * 10], 0.25f, 1e-6f) && near_f(out[2 * 11], 0.5f, 1e-6f) && near_f(out[2 * 12], 0.75f, 1e-6f) && near_f(out[2 * 13], 1.0f, 1e-6f) && near_f(out[2 * 30], 1.0f, 1e-6f));
@@ -174,7 +175,7 @@ static void test_resampling(void) {
     uint8_t *b = make(&size, 1, 22050, 100, ramp);
     Wav *w = wav_open_memory(b, size, NULL);
     MixRegion r = region(w, 0, 150);
-    MixTrack t = {&r, 1, 1.0f, -1.0f, 0, 0};
+    MixTrack t = {&r, 1, 1.0f, -1.0f, 0, 0, 0};
     float out[2 * 200];
     memset(out, 0, sizeof out);
     mix_tracks(&t, 1, 44100, 0, 200, out);
@@ -186,7 +187,7 @@ static void test_resampling(void) {
     uint8_t *b2 = make(&size, 1, 48000, 100, ramp);
     Wav *w2 = wav_open_memory(b2, size, NULL);
     MixRegion r2 = region(w2, 0, 80);
-    MixTrack t2 = {&r2, 1, 1.0f, -1.0f, 0, 0};
+    MixTrack t2 = {&r2, 1, 1.0f, -1.0f, 0, 0, 0};
     memset(out, 0, sizeof out);
     mix_tracks(&t2, 1, 44100, 0, 100, out);
     double ratio = 48000.0 / 44100.0;
@@ -217,7 +218,7 @@ static void test_block_independence(void) {
     r1[0].loop = 1; r1[0].content = 123; r1[0].offset = 17; r1[0].fade = 50;
     r1[1].offset = 20; r1[1].fade = 9;
     r2[0].loop = 1; r2[0].content = 300; r2[0].gain = 0.7f; r2[0].fade = 33;
-    MixTrack tracks[2] = {{r1, 2, 0.9f, -0.3f, 0, 0}, {r2, 1, 0.6f, 0.4f, 0, 0}};
+    MixTrack tracks[2] = {{r1, 2, 0.9f, -0.3f, 0, 0, 0}, {r2, 1, 0.6f, 0.4f, 0, 0, 0}};
     enum { N = 2400 };
     static float whole[N * 2], pieces[N * 2];
     mix_tracks(tracks, 2, 44100, 0, N, whole);
@@ -261,7 +262,7 @@ static void test_mono_track(void) {
     Wav *ws = wav_open_memory(bs, ss, NULL);
     MixRegion r = region(ws, 0, 50);
     float out[2 * 10], half = 0.5f * 0.70710678f;
-    MixTrack t = {&r, 1, 1.0f, 0.0f, 0, 1};
+    MixTrack t = {&r, 1, 1.0f, 0.0f, 0, 1, 0};
     memset(out, 0, sizeof out);
     mix_tracks(&t, 1, 44100, 0, 10, out);
     CHECK(near_f(out[0], half, 1e-6f) && near_f(out[1], half, 1e-6f));                                    /* left only in the file, in both ears: half of it, at -3 dB */
@@ -286,7 +287,7 @@ static void test_peaks(void) {
     uint8_t *bm = make(&sm, 1, 44100, 3000, mono), *bs = make(&ss, 2, 44100, 3000, stereo);
     Wav *wm = wav_open_memory(bm, sm, NULL), *ws = wav_open_memory(bs, ss, NULL);
     MixRegion rm = region(wm, 0, 3000), rs = region(ws, 100, 2000);
-    MixTrack tr[3] = {{&rm, 1, 1.0f, -1.0f, 0, 0}, {&rs, 1, 0.5f, 0.0f, 0, 0}, {&rm, 1, 1.0f, 0.0f, 1, 0}};         /* a mono one hard left; a stereo one at half; a muted one */
+    MixTrack tr[3] = {{&rm, 1, 1.0f, -1.0f, 0, 0, 0}, {&rs, 1, 0.5f, 0.0f, 0, 0, 0}, {&rm, 1, 1.0f, 0.0f, 1, 0, 0}};         /* a mono one hard left; a stereo one at half; a muted one */
     static float out[2 * 3000], plain[2 * 3000];
     float peaks[6];
     memset(out, 0, sizeof out);
@@ -328,10 +329,10 @@ static void test_automation(void) {
     Wav *wm = wav_open_memory(bm, sm, NULL);
     MixRegion r = region(wm, 0, 4000);
     r.fade = 0;
-    MixTrack t = {&r, 1, 0.5f, 0.0f, 0, 0};
+    MixTrack t = {&r, 1, 0.5f, 0.0f, 0, 0, 0};
     static const MixAutoPoint vol[] = {{0, 0.0f}, {1000, -200.0f}, {2000, -200.0f}, {3000, -600.0f}};         /* 0 dB, down to -20 dB, held, then off */
-    static const MixAutoPoint pan[] = {{0, -100.0f}, {2000, 100.0f}};
-    MixAuto none = {{NULL, 0}, {NULL, 0}}, both = {{vol, 4}, {pan, 2}}, vol_only = {{vol, 4}, {NULL, 0}};
+    static const MixAutoPoint pan[] = {{0, -100.0f}, {2000, 100.0f}, {0}};
+    MixAuto none = {{NULL, 0}, {NULL, 0}, {0}}, both = {{vol, 4}, {pan, 2}, {0}}, vol_only = {{vol, 4}, {NULL, 0}, {0}};
     static float out[2 * 4000], ref[2 * 4000];
 
     /* no automation: the track's own gain and pan, as before */
@@ -353,7 +354,7 @@ static void test_automation(void) {
     mix_tracks_auto(&t, &both, 1, 44100, 0, 4000, out, NULL);
     CHECK(out[2 * 16 + 1] < out[2 * 16] * 0.05f);
     memset(out, 0, sizeof out);
-    MixAuto pan_only = {{NULL, 0}, {pan, 2}};
+    MixAuto pan_only = {{NULL, 0}, {pan, 2}, {0}};
     mix_tracks_auto(&t, &pan_only, 1, 44100, 0, 4000, out, NULL);
     CHECK(out[0] > 0.45f && out[1] < 0.01f);                                                              /* all left at the start, at the track's 0.5 */
     CHECK(near_f(out[2 * 1008], out[2 * 1008 + 1], 0.02f));                                               /* the middle of the lane */
@@ -385,8 +386,66 @@ static void test_automation(void) {
     free(bm);
 }
 
+/* Phase invert: the track's samples are turned upside down, exactly. A duck dips the track's gain at each trigger and recovers along its curve, the same whatever the block size. */
+static void test_invert_and_duck(void) {
+    float mono[6000];
+    for (int i = 0; i < 6000; i++) mono[i] = 0.5f;
+    size_t sm;
+    uint8_t *bm = make(&sm, 1, 44100, 6000, mono);
+    Wav *wm = wav_open_memory(bm, sm, NULL);
+    MixRegion r = region(wm, 0, 6000);
+    r.fade = 0;
+    MixTrack t = {0};
+    t.regions = &r; t.nregions = 1; t.gain = 1.0f;
+    static float out[2 * 6000], inv[2 * 6000], ref[2 * 6000];
+    mix_tracks_auto(&t, NULL, 1, 44100, 0, 6000, out, NULL);
+    t.invert = 1;
+    mix_tracks_auto(&t, NULL, 1, 44100, 0, 6000, inv, NULL);
+    int exact = 1;
+    for (int i = 0; i < 2 * 6000; i++) if (inv[i] != -out[i]) exact = 0;
+    CHECK(exact && out[100] > 0.3f && inv[100] < -0.3f);
+
+    /* a duck: triggers at frames 1000 and 4000, each dip 1000 frames long, to 25% of the level; the hard shape is a straight way back */
+    t.invert = 0;
+    static const int64_t start[] = {1000, 4000}, len[] = {1000, 1000};
+    MixAuto au = {{NULL, 0}, {NULL, 0}, {start, len, 2, 1000, 0.75f, DUCK_HARD}};
+    memset(out, 0, sizeof out);
+    mix_tracks_auto(&t, &au, 1, 44100, 0, 6000, out, NULL);
+    float free_level = out[2 * 500];
+    CHECK(near_f(out[2 * 500], out[2 * 3500], 1e-6f) && free_level > 0.3f);                              /* between the dips: untouched */
+    CHECK(near_f(out[2 * 1000 + 2 * 16] / free_level, 0.25f + 0.75f * 0.016f, 0.03f));                     /* at the trigger: down to 25% (the slice's middle is a little into it) */
+    CHECK(near_f(out[2 * 1500] / free_level, 0.25f + 0.75f * 0.5f, 0.03f));                               /* half way back */
+    CHECK(near_f(out[2 * 1990] / free_level, 1.0f, 0.05f) && near_f(out[2 * 2100] / free_level, 1.0f, 1e-3f));        /* recovered by the end of the dip */
+    CHECK(near_f(out[2 * 4016] / free_level, 0.25f + 0.75f * 0.016f, 0.03f));                             /* the second one is the same */
+    /* the same in odd blocks, with the duck and the inversion both on */
+    t.invert = 1;
+    memset(ref, 0, sizeof ref);
+    mix_tracks_auto(&t, &au, 1, 44100, 0, 6000, ref, NULL);
+    memset(inv, 0, sizeof inv);
+    int sizes[] = {1, 7, 31, 32, 33, 500, 513, 100}, at = 0, k = 0;
+    while (at < 6000) {
+        int n = sizes[k++ % 8] < 6000 - at ? sizes[(k - 1) % 8] : 6000 - at;
+        mix_tracks_auto(&t, &au, 1, 44100, at, n, inv + 2 * at, NULL);
+        at += n;
+    }
+    int same = 1;
+    for (int i = 0; i < 2 * 6000; i++) if (!near_f(inv[i], ref[i], 1e-6f)) same = 0;
+    CHECK(same && ref[2 * 1016] < 0.0f && near_f(ref[2 * 2500], -free_level, 1e-6f));
+    /* a full-depth duck goes to silence at the trigger; overlapping dips take the deeper */
+    static const int64_t s2[] = {500, 700}, l2[] = {1000, 1000};
+    MixAuto deep = {{NULL, 0}, {NULL, 0}, {s2, l2, 2, 1000, 1.0f, DUCK_HARD}};
+    t.invert = 0;
+    memset(out, 0, sizeof out);
+    mix_tracks_auto(&t, &deep, 1, 44100, 0, 6000, out, NULL);
+    CHECK(fabsf(out[2 * 516]) < 0.5f * 0.05f && fabsf(out[2 * 716]) < 0.5f * 0.05f);                       /* (the second trigger drops it again) */
+    CHECK(near_f(out[2 * 1000] / free_level, 0.3f, 0.04f));                          /* at frame 1000 the first dip is half way back (a 50% dip) and the second 30% through (a 70% dip): the deeper one, so the level is 30% */
+    wav_close(wm);
+    free(bm);
+}
+
 int main(void) {
     test_automation();
+    test_invert_and_duck();
     test_peaks();
     test_mono_track();
     test_pan();

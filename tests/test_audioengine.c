@@ -163,6 +163,26 @@ static void test_plan(void) {
     track_auto_remove(&s.tracks[0], AUTO_VOLUME, 0);
     track_auto_remove(&s.tracks[0], AUTO_PAN, 0);
 
+    /* phase invert and the duck: the plan carries them (the duck's triggers and dip lengths in frames through the tempo map, here a grid of quarter notes at 120 bpm, each dip an eighth note long),
+     * and the monitoring of the track's input is turned over too */
+    s.tracks[0].audio_invert = 1;
+    s.tracks[0].duck = (DuckSettings){.amount = 50, .source = DUCK_GRID, .grid = DUCK_GRID_4, .shape = DUCK_HARD, .release = DUCK_REL_8};
+    p = audioplan_build(&s, af, RATE);
+    au = audioplan_autos(p);
+    tr = audioplan_tracks(p, &n);
+    CHECK(n == 2 && tr[0].invert == 1 && tr[1].invert == 0 && au[1].duck.n == 0);
+    CHECK(au[0].duck.n >= 2 && au[0].duck.start[0] == 0 && au[0].duck.start[1] == RATE / 2 && au[0].duck.len[0] == RATE / 4 && au[0].duck.longest == RATE / 4 && au[0].duck.amount == 0.5f && au[0].duck.shape == DUCK_HARD);
+    int nm = 0;
+    const MonitorSource *ms = audioplan_monitors(p, &nm);
+    CHECK(nm >= 1 && ms[0].track == 0 && ms[0].gain < 0.0f && (nm < 2 || ms[1].gain > 0.0f));
+    audioplan_free(p);
+    s.tracks[0].duck.amount = 0;                                                           /* an amount of nothing: no duck */
+    p = audioplan_build(&s, af, RATE);
+    CHECK(audioplan_autos(p)[0].duck.n == 0);
+    audioplan_free(p);
+    s.tracks[0].audio_invert = 0;
+    memset(&s.tracks[0].duck, 0, sizeof s.tracks[0].duck);
+
     /* the volume scale */
     CHECK(audio_gain_of(0) == 1.0f && near_f(audio_gain_of(-60), 0.5011872, 1e-5) && near_f(audio_gain_of(60), 1.9952623, 1e-5) && audio_gain_of(-600) == 0.0f && audio_gain_of(-1000) == 0.0f && near_f(audio_gain_of(500), 1.9952623, 1e-5));
     audioplan_free(NULL);

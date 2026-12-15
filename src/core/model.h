@@ -123,6 +123,7 @@ typedef struct {
     DuckSettings duck;
     int audio;                   /* an audio track: its parts are regions that play files (Part.file), with no notes; see AUDIO_PLAN.md */
     int audio_mono;              /* (audio) one channel instead of two */
+    int audio_invert;            /* (audio) the polarity is inverted: every sample is turned upside down (before the fader), for a microphone that is out of phase with another */
     int volume;                  /* (audio) in tenths of a dB, -600 (off) to +60; 0 is 0 dB */
     int pan;                     /* (audio) -100 (left) to +100 (right) */
     int monitor;                 /* (audio) hear the input while armed: 0 Auto, 1 On, 2 Off */

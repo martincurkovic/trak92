@@ -266,3 +266,5 @@ Chosen not to build, because they do not fit a MIDI-only, no-notation, simple to
 - [ ] **Audio track Input and Output as the device's channel pairs, and Monitor, in the Track Info pane** (with recording, phase 5; today they are Default or None), a per-track audio delay, and level meters.
 - [ ] **Audio, still to do:** output channel pairs for audio tracks (the unit is a stereo output today); punch in/out and several armed tracks for audio recording; check the monitoring and recording latency compensation against real hardware; a way to tell when macOS has refused the audio input; a progress dialog for long exports (it blocks the window for a few seconds now); clean-up of unused files in a project's Audio folder.
 - [ ] **Automation, still to do:** writing it by moving the fader or knob while playing (Touch / Latch), a smooth curve option, automation of the MIDI tracks' controllers as lanes, and copying points with clips.
+- [ ] **Audio ducking from audio:** a real sidechain, triggered by another audio track's level (an envelope follower) instead of a MIDI track's notes or a grid.
+

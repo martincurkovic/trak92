@@ -236,7 +236,7 @@ uint8_t *mtk_write(const Song *song, const MtkMarks *marks, size_t *size) {
             put8(&b, (uint32_t)(d->base < 0 || d->base > 127 ? 0 : d->base));
         }
         put8(&b, (uint32_t)(track->swing_grid < 0 || track->swing_grid >= SWING_GRIDS ? 0 : track->swing_grid));      /* appended: the steps its swing pushes (0: none) */
-        put8(&b, (track->audio ? 1 : 0) | (track->audio_mono ? 2 : 0));                          /* appended: an audio track, and its settings */
+        put8(&b, (track->audio ? 1 : 0) | (track->audio_mono ? 2 : 0) | (track->audio_invert ? 4 : 0));                          /* appended: an audio track, and its settings */
         put16(&b, (uint32_t)(int16_t)(track->volume < -600 ? -600 : track->volume > 60 ? 60 : track->volume));
         put8(&b, (uint32_t)((track->pan < -100 ? -100 : track->pan > 100 ? 100 : track->pan) + 100));
         put8(&b, (uint32_t)(track->monitor < 0 || track->monitor > 2 ? 0 : track->monitor));
@@ -483,6 +483,7 @@ static int read_track(Span in, Song *song, int *parts_left, const char **err) {
             if (has_grid && pos + 7 <= body.n) {                                     /* an audio track's settings */
                 track->audio = body.p[pos] & 1;
                 track->audio_mono = (body.p[pos] >> 1) & 1;
+                track->audio_invert = (body.p[pos] >> 2) & 1;
                 track->volume = (int16_t)(body.p[pos + 1] << 8 | body.p[pos + 2]);
                 track->pan = (int)body.p[pos + 3] - 100;
                 track->monitor = body.p[pos + 4];

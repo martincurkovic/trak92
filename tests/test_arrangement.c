@@ -815,7 +815,7 @@ static Song audio_song(void) {
     for (int i = 0; i < 3; i++) song_add_track(&s, i == 1 ? "Midi" : "Audio", i);
     s.tracks[0].audio = 1;
     s.tracks[2].audio = 1;
-    s.tracks[0].volume = -60; s.tracks[0].pan = 35; s.tracks[0].monitor = 1; s.tracks[0].audio_mono = 1; s.tracks[0].audio_in = 2; s.tracks[0].audio_out = 3;
+    s.tracks[0].volume = -60; s.tracks[0].pan = 35; s.tracks[0].monitor = 1; s.tracks[0].audio_mono = 1; s.tracks[0].audio_invert = 1; s.tracks[0].duck.amount = 40; s.tracks[0].audio_in = 2; s.tracks[0].audio_out = 3;
     Part *r = track_add_part(&s.tracks[0], 1920, 3840, "take");
     snprintf(r->file, sizeof r->file, "Audio/x.wav");
     part_add_note(track_add_part(&s.tracks[1], 0, 1920, "notes"), (Note){0, 100, 60, 100, 1});
@@ -903,7 +903,7 @@ static void test_audio_regions(void) {
 
     /* a track copy and a merged song keep the audio settings and regions */
     int dup = arr_duplicate_track(&s, 0);
-    CHECK(dup >= 0 && s.tracks[dup].audio && s.tracks[dup].audio_mono && s.tracks[dup].volume == -60 && s.tracks[dup].pan == 35 && s.tracks[dup].monitor == 1 && s.tracks[dup].audio_in == 2 && s.tracks[dup].audio_out == 3);
+    CHECK(dup >= 0 && s.tracks[dup].audio && s.tracks[dup].audio_mono && s.tracks[dup].audio_invert && s.tracks[dup].duck.amount == 40 && s.tracks[dup].volume == -60 && s.tracks[dup].pan == 35 && s.tracks[dup].monitor == 1 && s.tracks[dup].audio_in == 2 && s.tracks[dup].audio_out == 3);
     CHECK(s.tracks[dup].nparts == 2 && strcmp(s.tracks[dup].parts[0].file, "Audio/x.wav") == 0);
     Song other = audio_song();
     int first = s.ntracks;

@@ -1111,6 +1111,14 @@ static void meter_bar(Pen *p, int x, int w, int top, int bottom, float db, float
     p_frame(p, lamp, BLACK);
 }
 
+/* The duck as the pane shows it: what it follows, and how far it dips ("Off" when it follows nothing). */
+static void duck_text(const Track *t, const Song *song, char *text, size_t size) {
+    const DuckSettings *dk = &t->duck;
+    if (dk->source == DUCK_GRID && dk->grid >= 0 && dk->grid < DUCK_GRIDS) snprintf(text, size, "%d%%  %s", dk->amount, duck_grid_name(dk->grid));
+    else if (dk->source == DUCK_TRACK && dk->track >= 0 && dk->track < song->ntracks) snprintf(text, size, "%d%% < %s", dk->amount, song->tracks[dk->track].name);
+    else snprintf(text, size, "Off");
+}
+
 static void draw_audio_pane(Arrange *a, const ArrangeView *v, Pen *p, Rect r, const Track *t, int x, int y, int fw) {
     int lw = text_width("Delay", 1) + 8, bx = x + lw;
     p_text(p, x, y + 3, "In", BLACK, 1);                                         /* where it records from and plays to: the default, or nowhere (the device's channels come with recording) */
@@ -1126,12 +1134,25 @@ static void draw_audio_pane(Arrange *a, const ArrangeView *v, Pen *p, Rect r, co
     pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_TYPE));
     y += 17 + 5;
     p_text(p, x, y + 3, "Chan", BLACK, 1);
-    pane_box(p, rect_make(bx, y, fw - lw, 17), t->audio_mono ? "Mono" : "Stereo", PANE_MONO, a, 0);
-    pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_MONO));
+    int inv_w = text_width("Inv", 1) + 10, chan_w = fw - lw - inv_w - 3;
+    pane_box(p, rect_make(bx, y, chan_w, 17), t->audio_mono ? "Mono" : "Stereo", PANE_MONO, a, 0);
+    pen_tip(p, rect_make(x, y, lw + chan_w, 17), tip_text(TIP_PANE_MONO));
+    Rect inv = rect_make(bx + chan_w + 3, y, inv_w, 17);                        /* beside it, the phase: a button that is black while the polarity is inverted */
+    pane_box(p, inv, "Inv", PANE_INVERT, a, 0);
+    if (t->audio_invert) { p_fillr(p, inv, BLACK); p_text(p, inv.x + 4, inv.y + (inv.h - FONT_CAP) / 2, "Inv", WHITE, 1); }
+    pen_tip(p, inv, tip_text(TIP_PANE_INVERT));
     y += 17 + 5;
     p_text(p, x, y + 3, "Mon", BLACK, 1);                                       /* whether its input is heard through it: Auto, On or Off */
     pane_box(p, rect_make(bx, y, fw - lw, 17), t->monitor == 1 ? "On" : t->monitor == 2 ? "Off" : "Auto", PANE_MONITOR, a, 1);
     pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_MONITOR));
+    y += 17 + 5;
+    {                                                                            /* the duck: what it follows (a MIDI track's notes, or the grid) and how far it dips */
+        char dtext[48];
+        duck_text(t, v->song, dtext, sizeof dtext);
+        p_text(p, x, y + 3, "Duck", BLACK, 1);
+        pane_box(p, rect_make(bx, y, fw - lw, 17), dtext, PANE_DUCK, a, 0);
+        pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_DUCK));
+    }
     y += 17 + 5;
     {                                                                            /* the selected clips' own gain, as Logic's region inspector has: "--" with none selected, "Mixed" when they differ */
         PartRef refs[ARR_MAX_SEL + 1];
@@ -1285,10 +1306,7 @@ static void draw_pane(Arrange *a, const ArrangeView *v, Fb *fb, Rect r, int coll
     pane_box(p, rect_make(bx, y, 56, 17), text, PANE_DELAY, a, 0);
     pen_tip(p, rect_make(x, y, lw + 56, 17), tip_text(TIP_PANE_DELAY));
     y += 17 + 5;
-    const DuckSettings *dk = &t->duck;                                         /* the duck: what it follows, and how far it dips */
-    if (dk->source == DUCK_GRID && dk->grid >= 0 && dk->grid < DUCK_GRIDS) snprintf(text, sizeof text, "%d%%  %s", dk->amount, duck_grid_name(dk->grid));
-    else if (dk->source == DUCK_TRACK && dk->track >= 0 && dk->track < song->ntracks) snprintf(text, sizeof text, "%d%% < %s", dk->amount, song->tracks[dk->track].name);
-    else snprintf(text, sizeof text, "Off");
+    duck_text(t, song, text, sizeof text);
     p_text(p, x, y + 3, "Duck", BLACK, 1);
     pane_box(p, rect_make(bx, y, fw - lw, 17), text, PANE_DUCK, a, 0);
     pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_DUCK));

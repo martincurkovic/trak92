@@ -4310,7 +4310,7 @@ static __attribute__((noinline)) void test_track_info(void) {
     app_draw(&app, &fb);
     CHECK(app.arrange.pane.w == PANE_W && app.arrange.content.x == app.arrange.pane.x + PANE_W);
     for (int i = 0; i < PANE_FIELDS; i++) {
-        if (i == PANE_MONO || i == PANE_PAN || i == PANE_VOLUME || i == PANE_MONITOR || i == PANE_CLIP) { CHECK(app.arrange.pane_field[i].w == 0); continue; }      /* (an audio track's) */
+        if (i == PANE_MONO || i == PANE_PAN || i == PANE_VOLUME || i == PANE_MONITOR || i == PANE_CLIP || i == PANE_INVERT) { CHECK(app.arrange.pane_field[i].w == 0); continue; }      /* (an audio track's) */
         CHECK(app.arrange.pane_field[i].w > 0 && rect_right(app.arrange.pane_field[i]) <= rect_right(app.arrange.pane));
     }
 
@@ -5644,6 +5644,74 @@ static __attribute__((noinline)) void test_clip_gain(void) {
     app_key(&app, SDLK_SPACE, 0);
     app_close(&app);
     audio_engine_free(e);
+    fb_free(&fb);
+    remove_files_dir();
+}
+
+/* Phase and Duck in an audio track's pane: Phase is one click and one undo step and turns the track's samples over in the plan; Duck opens the same dialog as a MIDI track's, without the controller and the level (a mixer
+ * gain has neither), and following only a MIDI track or the grid; what it sets is in the plan as the triggers and the dip lengths. */
+static __attribute__((noinline)) void test_audio_phase_duck(void) {
+    make_files_dir();
+    write_test_wav("tone.wav", 4 * 44100, 1);
+    App app;
+    Fb fb = {0};
+    fresh_in_files(&app, &fb, NULL);
+    app.arrange.pane_collapsed = 0;
+    int base = app.song.ntracks;
+    app_action(&app, A_IMPORT_AUDIO);
+    type(&app, "t");
+    app_key(&app, SDLK_RETURN, 0);
+    app_draw(&app, &fb);
+    CHECK(app.song.tracks[base].audio && app.arrange.pane_field[PANE_INVERT].w > 0 && app.arrange.pane_field[PANE_DUCK].w > 0);
+
+    int depth = app.history.npast;
+    click_abs(&app, app.arrange.pane_field[PANE_INVERT]);
+    CHECK(app.song.tracks[base].audio_invert == 1 && app.history.npast == depth + 1);
+    AudioPlan *plan = audioplan_build(&app.song, app.audio, 44100);
+    int n = 0;
+    const MixTrack *mt = audioplan_tracks(plan, &n);
+    CHECK(n == 1 && mt[0].invert == 1);
+    audioplan_free(plan);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[base].audio_invert == 0);
+    app_action(&app, A_REDO);
+    CHECK(app.song.tracks[base].audio_invert == 1);
+
+    /* Duck: the dialog opens for an audio track */
+    app_draw(&app, &fb);
+    click_abs(&app, app.arrange.pane_field[PANE_DUCK]);
+    Panel *pd = wm_find(&app.wm, PANEL_DUCK);
+    CHECK(pd && wm_modal(&app.wm));
+    app_draw(&app, &fb);
+    for (int i = 0; i < 3; i++) app_key(&app, SDLK_BACKSPACE, 0);
+    app_key(&app, SDLK_6, 0);
+    app_key(&app, SDLK_0, 0);
+    app_key(&app, SDLK_TAB, 0);                                              /* Follow: past the grids the list holds only MIDI tracks (the audio track is not in it) */
+    for (int i = 0; i < 30; i++) app_key(&app, SDLK_DOWN, 0);
+    DuckSettings got;
+    duckdialog_values(pd, &got);
+    CHECK(got.source == DUCK_TRACK && got.track >= 0 && got.track < base && !app.song.tracks[got.track].audio);
+    for (int i = 0; i < 30; i++) app_key(&app, SDLK_UP, 0);
+    app_key(&app, SDLK_DOWN, 0);                                             /* the quarter-note grid */
+    duckdialog_values(pd, &got);
+    CHECK(got.source == DUCK_GRID && got.grid == DUCK_GRID_4 && got.amount == 60);
+    app_key(&app, SDLK_TAB, 0);                                              /* (Note is for a track to follow: Shape) */
+    app_key(&app, SDLK_DOWN, 0);                                             /* Hard */
+    app_key(&app, SDLK_TAB, 0);                                              /* Release: an eighth note */
+    app_key(&app, SDLK_DOWN, 0);
+    app_key(&app, SDLK_TAB, 0);                                              /* Controller and Level are not there: on to Amount */
+    duckdialog_values(pd, &got);
+    CHECK(got.base == 0 && got.cc11 == 0);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(wm_find(&app.wm, PANEL_DUCK) == NULL);
+    const DuckSettings *d = &app.song.tracks[base].duck;
+    CHECK(d->source == DUCK_GRID && d->grid == DUCK_GRID_4 && d->shape == DUCK_HARD && d->release == DUCK_REL_8 && d->amount == 60);
+    plan = audioplan_build(&app.song, app.audio, 44100);
+    const MixAuto *au = audioplan_autos(plan);
+    CHECK(au[0].duck.n > 2 && au[0].duck.start[0] == 0 && au[0].duck.shape == DUCK_HARD);
+    audioplan_free(plan);
+    app_draw(&app, &fb);
+    app_close(&app);
     fb_free(&fb);
     remove_files_dir();
 }
@@ -12674,6 +12742,7 @@ int main(int argc, char **argv) {
     if (WANT("exportaudio")) test_export_audio();
     if (WANT("clipgain")) test_clip_gain();
     if (WANT("automation")) test_automation_view();
+    if (WANT("phaseduck")) test_audio_phase_duck();
     if (WANT("duck")) test_track_duck();
     if (WANT("folders")) test_folders_ui();
     if (WANT("gap")) test_play_from_gap();
