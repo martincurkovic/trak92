@@ -3,7 +3,7 @@
 - [x] When dragging a midi clip outside the bounds of the window, it correctly scrolls the window (albeit a bit too fast), but when dragging it back after dragging it far, it basically immediately snaps is back to the original position of the clip end
 - [x] Velocity editor section needs to be able to be dragged up or down to expand the view vertically
 - [x] Velocity editor also needs a pencil tool and a way to create a slope up or down
-- [ ] Some of the dialogs have long text that gets cut off, maybe switch some to have either the thinner type font or shorten the text displayed (should this text also be extracted to a strings file somewhere?)
+- [x] Some of the dialogs have long text that gets cut off, maybe switch some to have either the thinner type font or shorten the text displayed (should this text also be extracted to a strings file somewhere?)
 - [x] Tooltips should probably be in the thinner type font
 - [x] BPM to 2 decimal places pleaseeeee
 - [x] Smart grid snapping amount (coarser snapping when zoomed out, finer snapping when zoomed in)
@@ -50,6 +50,7 @@
 - [x] Accented/greyed out vertical lines in drum editor to distinguish between beats, bars and subdivisions
 - [x] Track/channel list on the left of the arrange window doesnt stretch all the way down to transport bar. i suspect the scroll bar is cutting it off
 - [x] Make playhead a tad thicker so it can easily be seen when it overlaps a bar line
+- [ ] Check how swing is applied. is the amount fixed at 16th note swing? does it follow the grid setting? or does it use its own independent setting somewhere?
 - [ ] Decide the license (probably GPL)
 - [ ] macOS app bundle packaging
 - [ ] macOS dmg packaging

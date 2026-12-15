@@ -410,7 +410,7 @@ static int key_down(Panel *p, void *vapp, int key, int mods) {
     case SDLK_DOWN: d->sel_row = imin(nrows - 1, d->sel_row + 1); return 1;
     case SDLK_LEFT: d->sel_step = imax(0, d->sel_step - 1); return 1;
     case SDLK_RIGHT: d->sel_step = imin(steps - 1, d->sel_step + 1); return 1;
-    case SDLK_SPACE: case SDLK_RETURN: case SDLK_KP_ENTER: toggle(app, d); return 1;
+    case SDLK_RETURN: case SDLK_KP_ENTER: toggle(app, d); return 1;                /* (Space is left to the transport, as in Key Edit) */
     default: return 0;
     }
 }

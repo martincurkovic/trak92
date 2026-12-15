@@ -1744,8 +1744,12 @@ static __attribute__((noinline)) void test_drum_edit(void) {
     CHECK(d->sel_step == 0);
     before = part->nnotes;
     app_key(&app, SDLK_RIGHT, 0);
-    app_key(&app, SDLK_SPACE, 0);                                     /* in a drum editor Space toggles a cell */
+    app_key(&app, SDLK_RETURN, 0);                                    /* in a drum editor Return toggles a cell... */
     CHECK(app.song.tracks[3].parts[0].nnotes == before + 1 && !app.player.playing);
+    app_key(&app, SDLK_SPACE, 0);                                     /* ...and Space plays, as in Key Edit */
+    CHECK(app.player.playing && app.song.tracks[3].parts[0].nnotes == before + 1);
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(!app.player.playing);
 
     /* far past the last step and the last row is not a click on anything */
     int count = app.song.tracks[3].parts[0].nnotes;
