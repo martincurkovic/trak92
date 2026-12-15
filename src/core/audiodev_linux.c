@@ -27,6 +27,7 @@ struct AudioDev {
     char name[AUDIODEV_NAME], in_name[AUDIODEV_NAME];
     int rate, frames, buffer, latency, in_latency;
     int in_channels;                                     /* 0: no input side */
+    int out_channels;                                    /* the playback buffer's channels: all a card has (up to AUDIO_OUTPUTS), or 2 */
     int play_fmt, cap_fmt, cap_hw_channels;
     float *in_buf;                                       /* what the render thread takes from the ring for one period */
     float *ring;                                         /* what the capture thread read: interleaved floats, a frame counted in `in_channels` */
@@ -105,9 +106,9 @@ static int power_of_two(int frames) {
 
 enum { FMT_FLOAT, FMT_S32, FMT_S16 };
 
-/* Open `name` for playback or capture with interleaved samples (float if it takes them, else 32 or 16 bits), `channels` of them (0: as many as it has, up to AUDIO_INPUTS), near `*rate` and with periods
+/* Open `name` for playback or capture with interleaved samples (float if it takes them, else 32 or 16 bits), `channels` of them (0: as many as it has, up to `cap`), near `*rate` and with periods
  * near `period` frames. What it gave is put back in the arguments. 0 on success. */
-static int open_pcm(snd_pcm_t **out, const char *name, snd_pcm_stream_t stream, int *channels, unsigned *rate, snd_pcm_uframes_t *period, snd_pcm_uframes_t *buffer, int *fmt) {
+static int open_pcm(snd_pcm_t **out, const char *name, snd_pcm_stream_t stream, int *channels, int cap, unsigned *rate, snd_pcm_uframes_t *period, snd_pcm_uframes_t *buffer, int *fmt) {
     snd_pcm_t *pcm;
     int r = snd_pcm_open(&pcm, name, stream, 0);
     if (r < 0) return r;
@@ -122,7 +123,7 @@ static int open_pcm(snd_pcm_t **out, const char *name, snd_pcm_stream_t stream, 
     if (ch == 0) {
         unsigned most = 0;
         snd_pcm_hw_params_get_channels_max(hw, &most);
-        ch = most > AUDIO_INPUTS ? AUDIO_INPUTS : most;
+        ch = most > (unsigned)cap ? (unsigned)cap : most;
         if (ch == 0) { r = -EINVAL; goto fail; }
     }
     if ((r = snd_pcm_hw_params_set_channels(pcm, hw, ch)) < 0) goto fail;
@@ -204,8 +205,9 @@ static void *render_loop(void *arg) {
     AudioDev *d = arg;
     realtime();
     int n = d->frames;
-    float *out = calloc((size_t)n * 2, sizeof *out);
-    void *raw = calloc((size_t)n * 2, sample_bytes(d->play_fmt));
+    int oc = d->out_channels;
+    float *out = calloc((size_t)n * (size_t)oc, sizeof *out);
+    void *raw = calloc((size_t)n * (size_t)oc, sample_bytes(d->play_fmt));
     double next = clock_now(), began = next;
     long done = 0;
     if (!out || !raw) { free(out); free(raw); return NULL; }
@@ -225,9 +227,8 @@ static void *render_loop(void *arg) {
         snd_pcm_sframes_t avail = snd_pcm_avail_update(d->play);
         long queued = avail >= 0 && avail <= d->buffer ? d->buffer - avail : 0;       /* what is still to play before this period does */
         when += (double)queued / (double)d->rate;
-        memset(out, 0, (size_t)n * 2 * sizeof *out);
-        audio_engine_render_in(d->engine, out, in, in ? d->in_channels : 0, n, when);
-        to_device(out, raw, n * 2, d->play_fmt);
+        audio_engine_render_out(d->engine, out, oc, in, in ? d->in_channels : 0, n, when);
+        to_device(out, raw, n * oc, d->play_fmt);
         atomic_fetch_add(&d->callbacks, 1);
         if (d->paced) {
             next += (double)n / (double)d->rate;
@@ -245,7 +246,7 @@ static void *render_loop(void *arg) {
                 if (snd_pcm_recover(d->play, (int)put, 1) < 0) { struct timespec ts = {0, 2 * 1000 * 1000}; nanosleep(&ts, NULL); }
                 continue;
             }
-            p += (size_t)put * 2 * sample_bytes(d->play_fmt);
+            p += (size_t)put * (size_t)oc * sample_bytes(d->play_fmt);
             left -= (int)put;
         }
     }
@@ -273,7 +274,7 @@ static int open_capture(AudioDev *d, const char *name, int frames) {
     int ch = 0, fmt = 0;
     unsigned rate = (unsigned)d->rate;
     snd_pcm_uframes_t period = (snd_pcm_uframes_t)frames, buffer = 0;
-    if (open_pcm(&d->cap, name, SND_PCM_STREAM_CAPTURE, &ch, &rate, &period, &buffer, &fmt) < 0) { d->cap = NULL; return 0; }
+    if (open_pcm(&d->cap, name, SND_PCM_STREAM_CAPTURE, &ch, AUDIO_INPUTS, &rate, &period, &buffer, &fmt) < 0) { d->cap = NULL; return 0; }
     if ((int)rate != d->rate) { snd_pcm_close(d->cap); d->cap = NULL; return 0; }            /* (the engine runs at one rate: an input at another is not joined) */
     d->cap_hw_channels = ch;
     d->cap_fmt = fmt;
@@ -292,10 +293,14 @@ static int own_inputs_wanted(const char *output) {          /* the output's own 
 }
 
 static int start(AudioDev *d, const char *output, const char *input, int frames) {
-    int ch = 2, fmt = 0;
+    int fmt = 0, ch = own_inputs_wanted(output) ? 0 : 2;                                   /* a card of its own: all its channels (the audio tracks are routed among them); through a sound server: two */
     unsigned rate = 48000;
     snd_pcm_uframes_t period = (snd_pcm_uframes_t)frames, buffer = 0;
-    if (open_pcm(&d->play, output, SND_PCM_STREAM_PLAYBACK, &ch, &rate, &period, &buffer, &fmt) < 0) { d->play = NULL; return 0; }
+    int r = open_pcm(&d->play, output, SND_PCM_STREAM_PLAYBACK, &ch, AUDIO_OUTPUTS, &rate, &period, &buffer, &fmt);
+    if (r < 0 && ch != 2) { ch = 2; r = open_pcm(&d->play, output, SND_PCM_STREAM_PLAYBACK, &ch, AUDIO_OUTPUTS, &rate, &period, &buffer, &fmt); }       /* (a card that will not give all its channels gives two) */
+    if (r < 0) { d->play = NULL; return 0; }
+    if (ch < 2) { snd_pcm_close(d->play); d->play = NULL; return 0; }
+    d->out_channels = ch;
     d->play_fmt = fmt;
     d->rate = (int)rate;
     d->frames = (int)period;
@@ -309,6 +314,7 @@ static int start(AudioDev *d, const char *output, const char *input, int frames)
     if (input && input[0]) { if (!open_capture(d, input, d->frames)) d->input_as_asked = 0; }
     else if (own_inputs_wanted(output)) open_capture(d, output, d->frames);
     audio_engine_set_inputs(d->engine, d->in_channels);
+    audio_engine_set_outputs(d->engine, d->out_channels);
     atomic_store(&d->running, 1);
     if (d->in_channels > 0) {
         if (pthread_create(&d->cap_thread, NULL, capture_loop, d) != 0) { atomic_store(&d->running, 0); shut(d); audio_engine_free(d->engine); d->engine = NULL; return 0; }
@@ -350,6 +356,7 @@ int audiodev_as_asked(const AudioDev *d) { return d->as_asked; }
 int audiodev_input_as_asked(const AudioDev *d) { return d->input_as_asked; }
 const char *audiodev_input_name_in_use(const AudioDev *d) { return d->in_name; }
 int audiodev_rate(const AudioDev *d) { return d->rate; }
+int audiodev_output_channels(const AudioDev *d) { return d->out_channels; }
 int audiodev_input_channels(const AudioDev *d) { return d->in_channels; }
 int audiodev_input_latency_frames(const AudioDev *d) { return d->in_latency; }
 int audiodev_frames(const AudioDev *d) { return d->frames; }

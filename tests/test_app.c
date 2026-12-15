@@ -5797,6 +5797,75 @@ static __attribute__((noinline)) void test_tools(void) {
     remove_files_dir();
 }
 
+/* An audio track's Out: with a device that has four outputs a stereo track can go to the second pair, a mono track to any one output; one undo step; the boxes say what is picked (In as well); the plan has the route. */
+static __attribute__((noinline)) void test_audio_outputs(void) {
+    make_files_dir();
+    write_test_wav("tone.wav", 4 * 44100, 1);
+    App app;
+    Fb fb = {0};
+    fresh_in_files(&app, &fb, NULL);
+    app.arrange.pane_collapsed = 0;
+    int base = app.song.ntracks;
+    app_action(&app, A_IMPORT_AUDIO);
+    type(&app, "t");
+    app_key(&app, SDLK_RETURN, 0);
+    app_set_audio_outputs(&app, 4);
+    app_set_audio_inputs(&app, 4);
+    app.song.tracks[base].audio_mono = 0;
+    app_draw(&app, &fb);
+    int combo = menubar_find(&app.menubar, "Combo");
+    click_abs(&app, app.arrange.pane_field[PANE_OUTPUT]);
+    CHECK(app.menubar.menus[combo].n == 3 && strcmp(app.menubar.menus[combo].items[0].label, "Default") == 0 && strcmp(app.menubar.menus[combo].items[1].label, "None") == 0 && strcmp(app.menubar.menus[combo].items[2].label, "Outputs 3-4") == 0 && app.menubar.menus[combo].items[0].checked);
+    int depth = app.history.npast;
+    app_action(&app, A_COMBO0 + 2);
+    app.menubar.open = -1;
+    app_update(&app);
+    CHECK(app.song.tracks[base].audio_out == 2 && app.song.tracks[base].port[0] == 0 && app.history.npast == depth + 1);
+    AudioPlan *plan = audioplan_build(&app.song, app.audio, 44100);
+    CHECK(audioplan_routes(plan)[0].first == 2 && !audioplan_routes(plan)[0].single);
+    audioplan_free(plan);
+    app_draw(&app, &fb);
+    click_abs(&app, app.arrange.pane_field[PANE_OUTPUT]);
+    CHECK(app.menubar.menus[combo].items[2].checked && !app.menubar.menus[combo].items[0].checked);          /* what is picked is ticked */
+    app_action(&app, A_COMBO0 + 1);                                                        /* None */
+    app.menubar.open = -1;
+    app_update(&app);
+    CHECK(strcmp(app.song.tracks[base].port, PORT_NONE) == 0);
+    app_action(&app, A_UNDO);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[base].audio_out == 0 && app.song.tracks[base].port[0] == 0);
+
+    /* a mono track: Default, None, then each output on its own; the box and the plan say which */
+    app.song.tracks[base].audio_mono = 1;
+    app_draw(&app, &fb);
+    click_abs(&app, app.arrange.pane_field[PANE_OUTPUT]);
+    CHECK(app.menubar.menus[combo].n == 6 && strcmp(app.menubar.menus[combo].items[2].label, "Output 1") == 0 && strcmp(app.menubar.menus[combo].items[5].label, "Output 4") == 0);
+    app_action(&app, A_COMBO0 + 4);                                                        /* Output 3 */
+    app.menubar.open = -1;
+    app_update(&app);
+    CHECK(app.song.tracks[base].audio_out == 3);
+    plan = audioplan_build(&app.song, app.audio, 44100);
+    CHECK(audioplan_routes(plan)[0].first == 2 && audioplan_routes(plan)[0].single == 1);
+    audioplan_free(plan);
+    app_draw(&app, &fb);
+    int dark = 0;                                                                         /* the Out box reads "Output 3" (it is drawn: some ink in the box) */
+    Rect ob = app.arrange.pane_field[PANE_OUTPUT];
+    for (int y = ob.y + 3; y < ob.y + ob.h - 3; y++) for (int x = ob.x + 4; x < ob.x + 50; x++) dark += fb.px[y * fb.w + x] == BLACK;
+    CHECK(dark > 20);
+    /* a device with only two outputs offers none of those */
+    app_set_audio_outputs(&app, 2);
+    click_abs(&app, app.arrange.pane_field[PANE_OUTPUT]);
+    CHECK(app.menubar.menus[combo].n == 4 && strcmp(app.menubar.menus[combo].items[2].label, "Output 1") == 0);
+    app.menubar.open = -1;
+    app.song.tracks[base].audio_mono = 0;
+    click_abs(&app, app.arrange.pane_field[PANE_OUTPUT]);
+    CHECK(app.menubar.menus[combo].n == 2);                                                /* a stereo track on a two-output device: just Default and None */
+    app.menubar.open = -1;
+    app_close(&app);
+    fb_free(&fb);
+    remove_files_dir();
+}
+
 /* Phase and Duck in an audio track's pane: Phase is one click and one undo step and turns the track's samples over in the plan; Duck opens the same dialog as a MIDI track's, without the controller and the level (a mixer
  * gain has neither), and following only a MIDI track or the grid; what it sets is in the plan as the triggers and the dip lengths. */
 static __attribute__((noinline)) void test_audio_phase_duck(void) {
@@ -12936,6 +13005,7 @@ int main(int argc, char **argv) {
     if (WANT("clipgain")) test_clip_gain();
     if (WANT("automation")) test_automation_view();
     if (WANT("phaseduck")) test_audio_phase_duck();
+    if (WANT("audiooutputs")) test_audio_outputs();
     if (WANT("tools")) test_tools();
     if (WANT("highlight")) test_text_highlight();
     if (WANT("duck")) test_track_duck();

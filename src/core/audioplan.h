@@ -18,12 +18,13 @@ AudioPlan *audioplan_build(const Song *song, AudioFiles *files, int rate);
 void       audioplan_free(AudioPlan *p);                  /* NULL is fine */
 
 const MixTrack *audioplan_tracks(const AudioPlan *p, int *n);
+const MixRoute *audioplan_routes(const AudioPlan *p);        /* for each of those tracks, which of the device's output channels it plays to (Track.audio_out: a pair for a stereo track, one channel for a mono one; 0 is the first two) */
 const MixAuto *audioplan_autos(const AudioPlan *p);          /* for each of those tracks, its volume and pan automation in frames (the lanes with no points are not automated) */
 const int  *audioplan_ids(const AudioPlan *p);              /* for each of those tracks, the index of the song track it came from (for the meters) */
 
 /* Where each audible audio track would be monitored from, if monitoring were on: the song track, the first device input channel it listens to, how many (1 for a mono track, 2 for a stereo one), and
  * the level and pan the input goes through (the track's own). Tracks whose input is None, that are muted or not heard with the solos, or whose output is None are not listed. */
-typedef struct { int track, channel, channels; float gain, pan; } MonitorSource;
+typedef struct { int track, channel, channels; float gain, pan; MixRoute route; } MonitorSource;
 const MonitorSource *audioplan_monitors(const AudioPlan *p, int *n);
 int         audioplan_rate(const AudioPlan *p);
 int64_t     audioplan_end(const AudioPlan *p);            /* the frame the last region ends at (0 if there is none) */

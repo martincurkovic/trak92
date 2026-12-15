@@ -64,6 +64,7 @@ static void audio_open_device(AudioCtx *c, const char *device, const char *input
     c->dev = audiodev_open(device, input, frames);
     app_set_audio_engine(c->app, c->dev ? audiodev_engine(c->dev) : NULL);
     app_set_audio_inputs(c->app, c->dev ? audiodev_input_channels(c->dev) : 0);
+    app_set_audio_outputs(c->app, c->dev ? audiodev_output_channels(c->dev) : 0);
     app_set_audio_latency(c->app, c->dev ? audiodev_latency_frames(c->dev) + audiodev_input_latency_frames(c->dev) : 0);
 }
 
@@ -396,7 +397,7 @@ int main(int argc, char **argv) {
     }
     g_audio.app = &app;
     g_audio.dev = audiodev_open(app.prefs.audio_device, app.prefs.audio_input, app.prefs.audio_frames);        /* where the audio tracks play */
-    if (g_audio.dev) { app_set_audio_engine(&app, audiodev_engine(g_audio.dev)); app_set_audio_inputs(&app, audiodev_input_channels(g_audio.dev)); app_set_audio_latency(&app, audiodev_latency_frames(g_audio.dev) + audiodev_input_latency_frames(g_audio.dev)); }
+    if (g_audio.dev) { app_set_audio_engine(&app, audiodev_engine(g_audio.dev)); app_set_audio_inputs(&app, audiodev_input_channels(g_audio.dev)); app_set_audio_outputs(&app, audiodev_output_channels(g_audio.dev)); app_set_audio_latency(&app, audiodev_latency_frames(g_audio.dev) + audiodev_input_latency_frames(g_audio.dev)); }
     else fprintf(stderr, "no audio output for the audio tracks\n");
     if (g_audio.dev && !audiodev_input_as_asked(g_audio.dev)) fprintf(stderr, "audio input \"%s\" is not available: the output's own inputs are in use\n", app.prefs.audio_input);
     if (!beep) {

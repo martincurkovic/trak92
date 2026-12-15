@@ -35,6 +35,7 @@ int       audiodev_input_as_asked(const AudioDev *d);     /* 0 if an input was a
 const char *audiodev_input_name_in_use(const AudioDev *d);   /* the device the inputs come from, by its name ("" if there are none) */
 int       audiodev_rate(const AudioDev *d);
 int       audiodev_frames(const AudioDev *d);             /* the buffer the device granted */
+int       audiodev_output_channels(const AudioDev *d);    /* how many channels the output buffer has: all the device's (an audio track is routed among them), or 2 */
 int       audiodev_input_channels(const AudioDev *d);     /* how many input channels the device has, which are open for monitoring (0: it has none, or they would not open) */
 int       audiodev_input_latency_frames(const AudioDev *d);   /* from the microphone to the engine's buffer: the device's input latency, its safety offset and the buffer; 0 with no input */
 int       audiodev_latency_frames(const AudioDev *d);     /* from the engine's buffer to the speaker: device latency, safety offset and the buffer itself */

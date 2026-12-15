@@ -1142,14 +1142,25 @@ static void duck_text(const Track *t, const Song *song, char *text, size_t size)
     else snprintf(text, size, "Off");
 }
 
+/* What an audio track's In or Out box says: None, Default, or the channel (a mono track) or pair (a stereo one) picked. */
+static void audio_io_text(const Track *t, int none, int pick, const char *what, char *text, size_t size) {
+    if (none) snprintf(text, size, "None");
+    else if (pick <= 0) snprintf(text, size, "Default");
+    else if (t->audio_mono) snprintf(text, size, "%s %d", what, pick);
+    else snprintf(text, size, "%ss %d-%d", what, 2 * pick - 1, 2 * pick);
+}
+
 static void draw_audio_pane(Arrange *a, const ArrangeView *v, Pen *p, Rect r, const Track *t, int x, int y, int fw) {
     int lw = text_width("Delay", 1) + 8, bx = x + lw;
     p_text(p, x, y + 3, "In", BLACK, 1);                                         /* where it records from and plays to: the default, or nowhere (the device's channels come with recording) */
-    pane_box(p, rect_make(bx, y, fw - lw, 17), strcmp(t->input, PORT_NONE) == 0 ? "None" : "Default", PANE_INPUT, a, 1);
+    char io_text[24];
+    audio_io_text(t, strcmp(t->input, PORT_NONE) == 0, t->audio_in, "Input", io_text, sizeof io_text);
+    pane_box(p, rect_make(bx, y, fw - lw, 17), io_text, PANE_INPUT, a, 1);
     pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_INPUT));
     y += 17 + 5;
     p_text(p, x, y + 3, "Out", BLACK, 1);
-    pane_box(p, rect_make(bx, y, fw - lw, 17), strcmp(t->port, PORT_NONE) == 0 ? "None" : "Default", PANE_OUTPUT, a, 1);
+    audio_io_text(t, strcmp(t->port, PORT_NONE) == 0, t->audio_out, "Output", io_text, sizeof io_text);
+    pane_box(p, rect_make(bx, y, fw - lw, 17), io_text, PANE_OUTPUT, a, 1);
     pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_OUTPUT));
     y += 17 + 5;
     p_text(p, x, y + 3, "Type", BLACK, 1);

@@ -122,10 +122,21 @@ void mix_tracks_peaks(const MixTrack *tracks, int ntracks, int rate, int64_t at,
 }
 
 void mix_tracks_auto(const MixTrack *tracks, const MixAuto *autos, int ntracks, int rate, int64_t at, int frames, float *out, float *peaks) {
+    mix_tracks_route(tracks, autos, NULL, ntracks, rate, at, frames, out, 2, peaks);
+}
+
+void mix_tracks_route(const MixTrack *tracks, const MixAuto *autos, const MixRoute *routes, int ntracks, int rate, int64_t at, int frames, float *out, int out_channels, float *peaks) {
     float own[METER_BLOCK * 2];
+    if (out_channels < 2) out_channels = 2;
     for (int t = 0; t < ntracks; t++) {
         const MixTrack *tr = &tracks[t];
         float pl = 0, pr = 0;
+        int first = 0, single = 0;
+        if (routes) {
+            first = routes[t].first;
+            single = routes[t].single;
+            if (first < 0 || first + (single ? 1 : 2) > out_channels) { first = 0; single = 0; }
+        }
         if (!tr->mute)
             for (int off = 0; off < frames; off += METER_BLOCK) {                    /* the track on its own, a block at a time, then added to the mix */
                 int n = frames - off < METER_BLOCK ? frames - off : METER_BLOCK;
@@ -151,6 +162,7 @@ void mix_tracks_auto(const MixTrack *tracks, const MixAuto *autos, int ntracks, 
                             if (au->duck.n > 0) gain *= (float)duck_level_at(&au->duck, mid);
                         }
                         if (tr->invert) gain = -gain;
+                        if (single) pan = 0.0f;                                                                       /* one output: no pan */
                         PanMatrix m = pan_matrix(tr->mono ? 1 : c, gain * r->gain, pan);
                         if (tr->mono && c > 1) { m.lr = m.ll = m.ll * 0.5f; m.rr = m.rl = m.rl * 0.5f; }          /* the stereo file's two channels, averaged into the mono pan */
                         mix_region(r, &m, rate, base, f0, f1, own);
@@ -160,8 +172,9 @@ void mix_tracks_auto(const MixTrack *tracks, const MixAuto *autos, int ntracks, 
                 if (!any) continue;
                 for (int i = 0; i < n; i++) {
                     float l = own[2 * i], r = own[2 * i + 1];
-                    out[(off + i) * 2] += l;
-                    out[(off + i) * 2 + 1] += r;
+                    float *dst = &out[(size_t)(off + i) * (size_t)out_channels + (size_t)first];
+                    if (single) dst[0] += (l + r) * 0.70710678f;                                                      /* (a centred mono track has l = r = 0.7071 of the signal: back to the signal) */
+                    else { dst[0] += l; dst[1] += r; }
                     if (fabsf(l) > pl) pl = fabsf(l);
                     if (fabsf(r) > pr) pr = fabsf(r);
                 }

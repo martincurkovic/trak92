@@ -191,6 +191,22 @@ static void test_plan(void) {
     s.tracks[0].audio_invert = 0;
     memset(&s.tracks[0].duck, 0, sizeof s.tracks[0].duck);
 
+    /* where a track plays: nothing set is the first two; a stereo track's pair or a mono track's one output; the monitored input goes the same way */
+    s.tracks[0].audio_out = 0;
+    p = audioplan_build(&s, af, RATE);
+    const MixRoute *rt = audioplan_routes(p);
+    CHECK(rt[0].first == 0 && rt[0].single == 0 && rt[1].first == 0 && rt[1].single == 0);
+    audioplan_free(p);
+    s.tracks[0].audio_mono = 0; s.tracks[0].audio_out = 3;                                   /* a stereo track: the third pair, outputs 5-6 */
+    s.tracks[2].audio_mono = 1; s.tracks[2].audio_out = 4;                                   /* a mono one (track 2 is the second audio track; track 1 is MIDI): output 4 alone */
+    p = audioplan_build(&s, af, RATE);
+    rt = audioplan_routes(p);
+    ms = audioplan_monitors(p, &nm);
+    CHECK(rt[0].first == 4 && rt[0].single == 0 && rt[1].first == 3 && rt[1].single == 1);
+    CHECK(nm >= 2 && ms[0].route.first == 4 && !ms[0].route.single && ms[1].route.first == 3 && ms[1].route.single && ms[1].pan == 0.0f);
+    audioplan_free(p);
+    s.tracks[0].audio_out = 0; s.tracks[2].audio_out = 0; s.tracks[2].audio_mono = 0;
+
     /* the volume scale */
     CHECK(audio_gain_of(0) == 1.0f && near_f(audio_gain_of(-60), 0.5011872, 1e-5) && near_f(audio_gain_of(60), 1.9952623, 1e-5) && audio_gain_of(-600) == 0.0f && audio_gain_of(-1000) == 0.0f && near_f(audio_gain_of(500), 1.9952623, 1e-5));
     audioplan_free(NULL);
@@ -553,12 +569,54 @@ static void test_recording(void) {
     #undef FEED
 }
 
+/* The engine into a device with more than two outputs: each track on its own pair or output, the first two when the device has no such place, and the monitored input routed like the track. */
+static void test_outputs(void) {
+    AudioFiles *af = af_new();
+    char name[AUDIO_FILE_MAX];
+    make_file(af, "const", 2 * RATE, 1.0f, 1, RATE, name);
+    Song s;
+    song_init(&s, 480);
+    Track *a = add_audio(&s, "A"), *b = add_audio(&s, "B");
+    a->audio_mono = 0; a->pan = -100;
+    add_region(a, 0, 1920, name);
+    b->audio_mono = 1;
+    b->audio_out = 4;                                                                 /* output 4 alone */
+    add_region(b, 0, 1920, name);
+    a->audio_out = 2;                                                                 /* a stereo track: the second pair, outputs 3 and 4 */
+    AudioPlan *plan = audioplan_build(&s, af, RATE);
+    AudioEngine *e = audio_engine_new(RATE);
+    CHECK(audio_engine_outputs(e) == 2);
+    audio_engine_set_outputs(e, 1);
+    CHECK(audio_engine_outputs(e) == 2);                                              /* never less than two */
+    audio_engine_set_outputs(e, 4);
+    CHECK(audio_engine_outputs(e) == 4);
+    audio_engine_set_outputs(e, 99);
+    CHECK(audio_engine_outputs(e) == AUDIO_OUTPUTS);
+    audio_engine_set_outputs(e, 4);
+    audio_engine_set_plan(e, plan);
+    audio_engine_play(e, 0, 0.0, 0, 0, 0);
+    float out[4 * 256];
+    audio_engine_render_out(e, out, 4, NULL, 0, 256, 1.0);
+    /* the stereo track (hard left, as a mono file panned: 1.0 left) is on 3, and the mono one on 4 alone: nothing on 1 or 2 */
+    CHECK(out[4 * 200] == 0.0f && out[4 * 200 + 1] == 0.0f && near_f(out[4 * 200 + 2], 1.0, 1e-5) && near_f(out[4 * 200 + 3], 1.0, 1e-5));        /* (A: all left, on 3; B: its signal as it is, on 4, with A's silent right) */
+    /* the same song on a two-channel device: both fold into the first two */
+    audio_engine_set_outputs(e, 2);
+    audio_engine_play(e, 0, 0.0, 0, 0, 0);
+    float st[2 * 256];
+    audio_engine_render_out(e, st, 2, NULL, 0, 256, 2.0);
+    CHECK(near_f(st[2 * 200], 1.0 + 0.70710678, 1e-5) && near_f(st[2 * 200 + 1], 0.70710678, 1e-5));          /* (A left; B, no longer a single output, centred) */
+    audio_engine_free(e);
+    song_free(&s);
+    af_free(af);
+}
+
 int main(void) {
     test_plan();
     test_engine_basics();
     test_engine_timing();
     test_engine_loop_and_swap();
     test_monitoring();
+    test_outputs();
     test_recording();
     return finish();
 }

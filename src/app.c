@@ -1305,6 +1305,7 @@ void app_set_audio_engine(App *app, AudioEngine *engine) {
 }
 void app_set_audio_latency(App *app, int round_trip_frames) { app->audio_rt_frames = round_trip_frames < 0 ? 0 : round_trip_frames; }
 void app_set_audio_inputs(App *app, int channels) { app->audio_inputs = channels < 0 ? 0 : channels; }
+void app_set_audio_outputs(App *app, int channels) { app->audio_outputs = channels < 0 ? 0 : channels; }
 
 static int song_has_audio_regions(const Song *s) {                   /* an audio region exists (a track alone makes no sound) */
     for (int t = 0; t < s->ntracks; t++) if (s->tracks[t].audio) for (int j = 0; j < s->tracks[t].nparts; j++) if (s->tracks[t].parts[j].file[0]) return 1;
@@ -1354,7 +1355,7 @@ static void audio_sync(App *app) {
     for (int t = 0; t < app->song.ntracks; t++) {
         const Track *tr = &app->song.tracks[t];
         if (!tr->audio) continue;
-        MIX(t); MIX(tr->volume); MIX(tr->pan); MIX(tr->audio_mono); MIX(tr->audio_invert); MIX(tr->audio_in); MIX(tr->mute); MIX(tr->solo);
+        MIX(t); MIX(tr->volume); MIX(tr->pan); MIX(tr->audio_mono); MIX(tr->audio_invert); MIX(tr->audio_in); MIX(tr->audio_out); MIX(tr->mute); MIX(tr->solo);
         MIX(strcmp(tr->input, PORT_NONE) == 0); MIX(strcmp(tr->port, PORT_NONE) == 0);
     }
 #undef MIX
@@ -1720,6 +1721,24 @@ static void open_combo(App *app, int kind, int track, Rect field) {
         }
         for (int i = 0; i < n; i++) labels[i] = label[i];
         selected = strcmp(tr->input, PORT_NONE) == 0 ? 1 : tr->audio_in > 0 && tr->audio_in <= choices ? tr->audio_in + 1 : 0;
+    } else if (kind == PICK_TRACK && app->song.tracks[track].audio) {                       /* an audio track's output: the default (the first two), none, or one of the device's other outputs (one for a mono track, a pair for a stereo one) */
+        const Track *tr = &app->song.tracks[track];
+        int choices = tr->audio_mono ? app->audio_outputs : app->audio_outputs / 2 - 1;          /* (a stereo track's first pair is the default) */
+        if (choices < 0) choices = 0;
+        if (choices > 37) choices = 37;
+        n = 2 + choices;
+        snprintf(label[0], sizeof label[0], "Default"); snprintf(label[1], sizeof label[1], "None");
+        app->pick_name[0][0] = 0;
+        snprintf(app->pick_name[1], MIDI_NAME_MAX, "%s", PORT_NONE);
+        for (int i = 0; i < choices; i++) {
+            int pick = tr->audio_mono ? i + 1 : i + 2;                                           /* the output (mono) or the pair (stereo) it stands for */
+            if (tr->audio_mono) snprintf(label[2 + i], sizeof label[2 + i], "Output %d", pick);
+            else snprintf(label[2 + i], sizeof label[2 + i], "Outputs %d-%d", 2 * pick - 1, 2 * pick);
+            snprintf(app->pick_name[2 + i], MIDI_NAME_MAX, "#%d", pick);
+        }
+        for (int i = 0; i < n; i++) labels[i] = label[i];
+        int shown = strcmp(tr->port, PORT_NONE) == 0 ? 1 : tr->audio_out > 0 ? 2 + (tr->audio_mono ? tr->audio_out - 1 : tr->audio_out - 2) : 0;
+        selected = shown >= 0 && shown < n ? shown : 0;
     } else if (kind == PICK_SWING_GRID) {
         n = SWING_GRIDS;
         for (int i = 0; i < n; i++) { snprintf(label[i], sizeof label[i], "%s", i == SWING_OFF ? "No swing" : swing_grid_name(i)); labels[i] = label[i]; }
@@ -1738,7 +1757,7 @@ static void open_combo(App *app, int kind, int track, Rect field) {
     }
     m->n = 0;
     for (int i = 0; i < n; i++) {
-        if (kind != PICK_CHANNEL && kind != PICK_SWING_GRID && kind != PICK_TRACK_TYPE && kind != PICK_TRACK_MONITOR && !(kind == PICK_TRACK_IN && app->song.tracks[track].audio)) snprintf(label[i], sizeof label[i], "%s", labels[i]);
+        if (kind != PICK_CHANNEL && kind != PICK_SWING_GRID && kind != PICK_TRACK_TYPE && kind != PICK_TRACK_MONITOR && !(kind == PICK_TRACK_IN && app->song.tracks[track].audio) && !(kind == PICK_TRACK && app->song.tracks[track].audio)) snprintf(label[i], sizeof label[i], "%s", labels[i]);
         menu_add(m, label[i], "", A_COMBO0 + i);
         m->items[m->n - 1].checked = i == selected;
     }
@@ -1761,6 +1780,22 @@ static int monitor_edit_fn(Song *s, const void *arg) {
 }
 
 /* An audio track's input chosen from its list: channel < 0 is the default or None by name (the channel pick is kept for None, cleared for the default); else the 1-based input or pair. */
+typedef struct { int track, output; const char *name; } AudioOutEdit;                 /* output: the pair or channel picked, or -1 for the default / none by name */
+static int audio_output_edit_fn(Song *s, const void *arg) {
+    const AudioOutEdit *e = arg;
+    if (e->track < 0 || e->track >= s->ntracks) return 0;
+    Track *t = &s->tracks[e->track];
+    char name[NAME_MAX_LEN] = "";
+    int pick = t->audio_out;
+    if (e->output >= 1) pick = e->output;
+    else if (strcmp(e->name, PORT_NONE) == 0) snprintf(name, sizeof name, "%s", PORT_NONE);
+    else pick = 0;                                                                  /* the default */
+    if (strcmp(t->port, name) == 0 && t->audio_out == pick) return 0;
+    snprintf(t->port, NAME_MAX_LEN, "%s", name);
+    t->audio_out = pick;
+    return 1;
+}
+
 typedef struct { int track, channel; const char *name; } AudioInEdit;
 static int audio_input_edit_fn(Song *s, const void *arg) {
     const AudioInEdit *e = arg;
@@ -1786,6 +1821,8 @@ static void apply_combo(App *app, int row) {
     else if (app->pick_kind == PICK_TRACK_IN && app->pick_track >= 0 && app->pick_track < app->song.ntracks && app->song.tracks[app->pick_track].audio)
         edit_map(app, audio_input_edit_fn, &(AudioInEdit){app->pick_track, app->pick_name[row][0] == '#' ? atoi(app->pick_name[row] + 1) : -1, app->pick_name[row]});
     else if (app->pick_kind == PICK_TRACK_IN) app_set_track_input(app, app->pick_track, app->pick_name[row]);
+    else if (app->pick_kind == PICK_TRACK && app->pick_track >= 0 && app->pick_track < app->song.ntracks && app->song.tracks[app->pick_track].audio)
+        edit_map(app, audio_output_edit_fn, &(AudioOutEdit){app->pick_track, app->pick_name[row][0] == '#' ? atoi(app->pick_name[row] + 1) : -1, app->pick_name[row]});
     else if (app->pick_kind == PICK_TRACK) app_set_track_port(app, app->pick_track, app->pick_name[row]);
 }
 

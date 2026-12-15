@@ -54,6 +54,11 @@ typedef struct { MixLane volume, pan; MixDuck duck; } MixAuto;
 /* The same, with the tracks' automation and ducks (`autos`, one for each track, or NULL for none): each region is mixed in short slices (32 frames), the gain and pan taken at the middle of each, so that a fader move is smooth. */
 void mix_tracks_auto(const MixTrack *tracks, const MixAuto *autos, int ntracks, int rate, int64_t at, int frames, float *out, float *peaks);
 
+/* Where a track's output goes among the device's output channels (the engine's buffer has `out_channels` interleaved): `first` is the 0-based channel its left side goes to (its right goes to the next), `single` sends a mono track to
+ * that one channel alone, with no pan (its two sides are added). A route that does not fit the channels there are (or none: routes NULL) plays on the first two. */
+typedef struct { int first; int single; } MixRoute;
+void mix_tracks_route(const MixTrack *tracks, const MixAuto *autos, const MixRoute *routes, int ntracks, int rate, int64_t at, int frames, float *out, int out_channels, float *peaks);
+
 /* The same, and for each track the loudest sample it put on each side in this call (peaks: 2 floats a track, left then right, absolute values, after its gain and pan; written for every track,
  * 0 for a silent or muted one). Each track is mixed on its own and then added, which is all that differs from mix_tracks (up to the last bit of a float). */
 void mix_tracks_peaks(const MixTrack *tracks, int ntracks, int rate, int64_t at, int frames, float *out, float *peaks);

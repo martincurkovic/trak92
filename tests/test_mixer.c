@@ -498,10 +498,60 @@ static void test_region_fades(void) {
     free(bm);
 }
 
+/* Routing: a stereo track goes to the pair it is routed to, a mono track to one channel alone (no pan, the signal as it is), anything that does not fit the buffer to the first two. */
+static void test_routes(void) {
+    float mono[1000];
+    for (int i = 0; i < 1000; i++) mono[i] = 0.5f;
+    size_t sm;
+    uint8_t *bm = make(&sm, 1, 44100, 1000, mono);
+    Wav *wm = wav_open_memory(bm, sm, NULL);
+    MixRegion r = region(wm, 0, 1000);
+    r.fade = 0;
+    MixTrack t = {0};
+    t.regions = &r; t.nregions = 1; t.gain = 1.0f; t.mono = 1;
+    static float out[4 * 1000];
+    const float c = 0.70710678f;
+    MixRoute to_pair2 = {2, 0}, to_one = {3, 1}, too_far = {6, 0}, one_too_far = {4, 1};
+    memset(out, 0, sizeof out);
+    mix_tracks_route(&t, NULL, &to_pair2, 1, 44100, 0, 1000, out, 4, NULL);
+    CHECK(out[4 * 100] == 0.0f && out[4 * 100 + 1] == 0.0f && near_f(out[4 * 100 + 2], 0.5f * c, 1e-6f) && near_f(out[4 * 100 + 3], 0.5f * c, 1e-6f));      /* the second pair, centred */
+    memset(out, 0, sizeof out);
+    t.pan = -1.0f;                                                                                         /* a single output ignores the pan: the signal itself, on that channel alone */
+    mix_tracks_route(&t, NULL, &to_one, 1, 44100, 0, 1000, out, 4, NULL);
+    CHECK(near_f(out[4 * 100 + 3], 0.5f, 1e-5f) && out[4 * 100] == 0.0f && out[4 * 100 + 1] == 0.0f && out[4 * 100 + 2] == 0.0f);
+    memset(out, 0, sizeof out);
+    mix_tracks_route(&t, NULL, &to_pair2, 1, 44100, 0, 1000, out, 4, NULL);
+    CHECK(near_f(out[4 * 100 + 2], 0.5f, 1e-5f) && out[4 * 100 + 3] < 1e-6f);                              /* a pair keeps its pan (hard left) */
+    t.pan = 0.0f;
+    memset(out, 0, sizeof out);
+    mix_tracks_route(&t, NULL, &too_far, 1, 44100, 0, 1000, out, 4, NULL);                                 /* not on this device: the first two */
+    CHECK(near_f(out[4 * 100], 0.5f * c, 1e-6f) && near_f(out[4 * 100 + 1], 0.5f * c, 1e-6f) && out[4 * 100 + 2] == 0.0f && out[4 * 100 + 3] == 0.0f);
+    memset(out, 0, sizeof out);
+    mix_tracks_route(&t, NULL, &one_too_far, 1, 44100, 0, 1000, out, 4, NULL);
+    CHECK(near_f(out[4 * 100], 0.5f * c, 1e-6f) && out[4 * 100 + 2] == 0.0f);
+    /* with two channels (or no routes) it is the stereo mix it always was, and two tracks to different places do not touch each other */
+    static float st[2 * 1000], ref[2 * 1000];
+    memset(st, 0, sizeof st); memset(ref, 0, sizeof ref);
+    mix_tracks_route(&t, NULL, &to_pair2, 1, 44100, 0, 1000, st, 2, NULL);
+    mix_tracks_auto(&t, NULL, 1, 44100, 0, 1000, ref, NULL);
+    int same = 1;
+    for (int i = 0; i < 2000; i++) if (st[i] != ref[i]) same = 0;
+    CHECK(same);
+    MixTrack both[2] = {t, t};
+    MixRoute routes[2] = {{0, 0}, {2, 0}};
+    float pk[4];
+    memset(out, 0, sizeof out);
+    mix_tracks_route(both, NULL, routes, 2, 44100, 0, 1000, out, 4, pk);
+    CHECK(near_f(out[4 * 10], out[4 * 10 + 2], 1e-6f) && near_f(out[4 * 10 + 1], out[4 * 10 + 3], 1e-6f) && pk[0] > 0.3f && near_f(pk[0], pk[2], 1e-6f));
+    wav_close(wm);
+    free(bm);
+}
+
 int main(void) {
     test_automation();
     test_invert_and_duck();
     test_region_fades();
+    test_routes();
     test_peaks();
     test_mono_track();
     test_pan();

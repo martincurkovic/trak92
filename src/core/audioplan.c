@@ -10,6 +10,7 @@
 struct AudioPlan {
     MixTrack *tracks;
     MixAuto *autos;
+    MixRoute *routes;
     MixAutoPoint *apoints;
     int napoints;
     int *ids;
@@ -21,6 +22,12 @@ struct AudioPlan {
     int64_t **ducks;                 /* the arrays of the ducks' triggers (start frames, then lengths), to free */
     int nducks;
 };
+
+/* Where a track's output goes: its Output choice is a pair for a stereo track (1 is the first two outputs, 2 the next two...) and one output for a mono track (1, 2, 3...); 0 is the first two, panned. */
+static MixRoute route_of(const Track *tr) {
+    if (tr->audio_out <= 0) return (MixRoute){0, 0};
+    return tr->audio_mono ? (MixRoute){tr->audio_out - 1, 1} : (MixRoute){2 * (tr->audio_out - 1), 0};
+}
 
 float audio_gain_of(int tenths_db) {
     if (tenths_db <= -600) return 0.0f;
@@ -68,11 +75,12 @@ AudioPlan *audioplan_build(const Song *song, AudioFiles *files, int rate) {
     p->regions = calloc((size_t)(parts ? parts : 1), sizeof *p->regions);
     p->ids = calloc((size_t)(audio_tracks ? audio_tracks : 1), sizeof *p->ids);
     p->autos = calloc((size_t)(audio_tracks ? audio_tracks : 1), sizeof *p->autos);
+    p->routes = calloc((size_t)(audio_tracks ? audio_tracks : 1), sizeof *p->routes);
     int apoints = 0;
     for (int t = 0; t < song->ntracks; t++) if (song->tracks[t].audio) apoints += song->tracks[t].nautom[AUTO_VOLUME] + song->tracks[t].nautom[AUTO_PAN];
     p->apoints = calloc((size_t)(apoints ? apoints : 1), sizeof *p->apoints);
     p->mons = calloc((size_t)(audio_tracks ? audio_tracks : 1), sizeof *p->mons);
-    if (!p->tracks || !p->regions || !p->ids || !p->mons || !p->autos || !p->apoints) { audioplan_free(p); return NULL; }
+    if (!p->tracks || !p->regions || !p->ids || !p->mons || !p->autos || !p->routes || !p->apoints) { audioplan_free(p); return NULL; }
     int fade = rate * AUDIO_FADE_MS / 1000;
     for (int t = 0; t < song->ntracks; t++) {
         const Track *tr = &song->tracks[t];
@@ -85,8 +93,11 @@ AudioPlan *audioplan_build(const Song *song, AudioFiles *files, int rate) {
             m->channel = tr->audio_mono ? pick : 2 * pick;
             m->gain = audio_gain_of(tr->volume) * (tr->audio_invert ? -1.0f : 1.0f);
             m->pan = (float)(tr->pan < -100 ? -100 : tr->pan > 100 ? 100 : tr->pan) / 100.0f;
+            m->route = route_of(tr);
+            if (m->route.single) m->pan = 0.0f;                                     /* one output: no pan */
         }
         p->ids[p->ntracks] = t;
+        p->routes[p->ntracks] = route_of(tr);
         MixAuto *au = &p->autos[p->ntracks];
         for (int k = 0; k < AUTO_PARAMS; k++) {                                     /* the automation, in frames */
             MixLane *lane = k == AUTO_VOLUME ? &au->volume : &au->pan;
@@ -167,6 +178,7 @@ void audioplan_free(AudioPlan *p) {
     free(p->tracks);
     free(p->ids);
     free(p->autos);
+    free(p->routes);
     free(p->apoints);
     for (int i = 0; i < p->nducks; i++) free(p->ducks[i]);
     free(p->ducks);
@@ -178,6 +190,7 @@ void audioplan_free(AudioPlan *p) {
 const MixTrack *audioplan_tracks(const AudioPlan *p, int *n) { *n = p->ntracks; return p->tracks; }
 const int *audioplan_ids(const AudioPlan *p) { return p->ids; }
 const MixAuto *audioplan_autos(const AudioPlan *p) { return p->autos; }
+const MixRoute *audioplan_routes(const AudioPlan *p) { return p->routes; }
 const MonitorSource *audioplan_monitors(const AudioPlan *p, int *n) { *n = p->nmons; return p->mons; }
 int audioplan_rate(const AudioPlan *p) { return p->rate; }
 int64_t audioplan_end(const AudioPlan *p) { return p->end; }

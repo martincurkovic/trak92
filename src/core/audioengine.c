@@ -14,6 +14,7 @@ struct AudioEngine {
     atomic_int rec_first, rec_channels;
     int rec_wrapped;                       /* (the callback's) the position has gone round a loop since the song began: the take is over */
     atomic_int inputs;                     /* the device's input channels */
+    atomic_int outputs;                    /* ...and output channels (2 until it says) */
     atomic_uchar monitor_on[AUDIO_METERS]; /* per song track: its input is being sent to the output */
     atomic_uint in_peak[AUDIO_INPUTS];     /* per device input channel, as the meters */
     atomic_int busy;                       /* 1 while a callback is running (so a plan being replaced is not freed under it) */
@@ -40,6 +41,7 @@ AudioEngine *audio_engine_new(int rate) {
     if (!e) return NULL;
     e->rate = rate > 0 ? rate : 44100;
     atomic_init(&e->plan, NULL);
+    atomic_init(&e->outputs, 2);
     return e;
 }
 
@@ -76,6 +78,8 @@ void audio_engine_record_detach(AudioEngine *e) {
 
 void audio_engine_set_inputs(AudioEngine *e, int n) { atomic_store(&e->inputs, n < 0 ? 0 : n > AUDIO_INPUTS ? AUDIO_INPUTS : n); }
 int audio_engine_inputs(const AudioEngine *e) { return atomic_load(&e->inputs); }
+void audio_engine_set_outputs(AudioEngine *e, int n) { atomic_store(&e->outputs, n < 2 ? 2 : n > AUDIO_OUTPUTS ? AUDIO_OUTPUTS : n); }
+int audio_engine_outputs(const AudioEngine *e) { return atomic_load(&e->outputs); }
 void audio_engine_set_monitor(AudioEngine *e, int track, int on) { if (track >= 0 && track < AUDIO_METERS) atomic_store(&e->monitor_on[track], on ? 1 : 0); }
 void audio_engine_input_peak(AudioEngine *e, int channel, float *peak) {
     *peak = 0;
@@ -111,7 +115,7 @@ int64_t audio_engine_position(const AudioEngine *e) { return atomic_load(&e->cur
 
 /* The input channels of the tracks that are being monitored, through their volume and pan, added to the output; and the raw level of every input channel. */
 #define MON_BLOCK 512
-static void monitor_inputs(AudioEngine *e, const AudioPlan *plan, float *out, const float *in, int in_channels, int frames) {
+static void monitor_inputs(AudioEngine *e, const AudioPlan *plan, float *out, int oc, const float *in, int in_channels, int frames) {
     if (!in || in_channels <= 0) return;
     for (int c = 0; c < in_channels && c < AUDIO_INPUTS; c++) {
         float pk = 0;
@@ -132,10 +136,13 @@ static void monitor_inputs(AudioEngine *e, const AudioPlan *plan, float *out, co
                 for (int c = 0; c < m->channels; c++) src[i * m->channels + c] = in[(size_t)(off + i) * in_channels + m->channel + c];
             memset(own, 0, (size_t)count * 2 * sizeof *own);
             mix_monitor(src, m->channels, count, m->gain, m->pan, own);
+            int first = m->route.first, single = m->route.single;
+            if (first < 0 || first + (single ? 1 : 2) > oc) { first = 0; single = 0; }
             for (int i = 0; i < count; i++) {
                 float l = own[2 * i], r = own[2 * i + 1];
-                out[(size_t)(off + i) * 2] += l;
-                out[(size_t)(off + i) * 2 + 1] += r;
+                float *dst = &out[(size_t)(off + i) * (size_t)oc + (size_t)first];
+                if (single) dst[0] += (l + r) * 0.70710678f;
+                else { dst[0] += l; dst[1] += r; }
                 if (fabsf(l) > pl) pl = fabsf(l);
                 if (fabsf(r) > pr) pr = fabsf(r);
             }
@@ -164,7 +171,12 @@ static void record_frames(AudioEngine *e, AudioRec *rec, const float *in, int in
 }
 
 void audio_engine_render_in(AudioEngine *e, float *out, const float *in, int in_channels, int frames, double buffer_time) {
-    memset(out, 0, (size_t)frames * 2 * sizeof *out);
+    audio_engine_render_out(e, out, 2, in, in_channels, frames, buffer_time);
+}
+
+void audio_engine_render_out(AudioEngine *e, float *out, int oc, const float *in, int in_channels, int frames, double buffer_time) {
+    if (oc < 2) oc = 2;
+    memset(out, 0, (size_t)frames * (size_t)oc * sizeof *out);
     atomic_store(&e->busy, 1);
     AudioPlan *plan = atomic_load(&e->plan);
     int seq = atomic_load(&e->req_seq);
@@ -202,6 +214,7 @@ void audio_engine_render_in(AudioEngine *e, float *out, const float *in, int in_
         const MixTrack *tracks = plan ? audioplan_tracks(plan, &ntracks) : NULL;
         const int *ids = plan ? audioplan_ids(plan) : NULL;
         const MixAuto *autos = plan ? audioplan_autos(plan) : NULL;
+        const MixRoute *routes = plan ? audioplan_routes(plan) : NULL;
         AudioRec *rec = atomic_load(&e->rec);
         float peaks[2 * AUDIO_METERS];
         while (n > 0) {
@@ -210,7 +223,7 @@ void audio_engine_render_in(AudioEngine *e, float *out, const float *in, int in_
             if (e->loop && cursor + chunk > e->loop_end) chunk = (int)(e->loop_end - cursor);
             if (ntracks > 0) {
                 int metered = ntracks <= AUDIO_METERS;
-                mix_tracks_auto(tracks, autos, ntracks, e->rate, cursor, chunk, out + (size_t)done * 2, metered ? peaks : NULL);
+                mix_tracks_route(tracks, autos, routes, ntracks, e->rate, cursor, chunk, out + (size_t)done * (size_t)oc, oc, metered ? peaks : NULL);
                 for (int i = 0; metered && i < ntracks; i++)
                     if (ids[i] >= 0 && ids[i] < AUDIO_METERS) { peak_max(&e->meter[ids[i]][0], peaks[2 * i]); peak_max(&e->meter[ids[i]][1], peaks[2 * i + 1]); }
             }
@@ -222,6 +235,6 @@ void audio_engine_render_in(AudioEngine *e, float *out, const float *in, int in_
         }
         if (lead < frames) atomic_store(&e->cursor, cursor);
     }
-    monitor_inputs(e, plan, out, in, in_channels, frames);
+    monitor_inputs(e, plan, out, oc, in, in_channels, frames);
     atomic_store(&e->busy, 0);
 }

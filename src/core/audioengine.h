@@ -31,6 +31,10 @@ int          audio_engine_playing(const AudioEngine *e);
  * and the transport): its input channels go to the output through its volume and pan, and show on its meter. Each device input channel also has a meter of its own (the raw level, before any fader). */
 #define AUDIO_INPUTS 64
 void         audio_engine_set_inputs(AudioEngine *e, int n);
+#define AUDIO_OUTPUTS 32
+/* How many interleaved channels the device's output buffer has (2 until it says: a track routed past them plays on the first two). */
+void         audio_engine_set_outputs(AudioEngine *e, int n);
+int          audio_engine_outputs(const AudioEngine *e);
 int          audio_engine_inputs(const AudioEngine *e);
 void         audio_engine_set_monitor(AudioEngine *e, int track, int on);
 void         audio_engine_input_peak(AudioEngine *e, int channel, float *peak);      /* since last asked, as audio_engine_meter */
@@ -41,6 +45,8 @@ void         audio_engine_record_attach(AudioEngine *e, AudioRec *rec, int first
 void         audio_engine_record_detach(AudioEngine *e);
 /* As audio_engine_render, with the device's input for the same buffer: `in` is interleaved, `in_channels` wide (NULL, 0: none). */
 void         audio_engine_render_in(AudioEngine *e, float *out, const float *in, int in_channels, int frames, double buffer_time);
+/* The same into a buffer of `out_channels` interleaved channels (the device's, up to AUDIO_OUTPUTS): each audio track goes to the pair or the single channel it is routed to. render_in is this with 2. */
+void         audio_engine_render_out(AudioEngine *e, float *out, int out_channels, const float *in, int in_channels, int frames, double buffer_time);
 void         audio_engine_meter(AudioEngine *e, int track, float *left, float *right);
 int64_t      audio_engine_position(const AudioEngine *e);  /* where the cursor is, as of the last callback */
 

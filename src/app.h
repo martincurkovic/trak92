@@ -148,6 +148,7 @@ typedef struct App {
     int arec_track, arec_start;
     int64_t arec_comp;           /* frames the take is moved earlier by */
     int audio_rt_frames;         /* the device's round-trip latency (app_set_audio_latency) */
+    int audio_outputs;           /* how many output channels the audio device has (app_set_audio_outputs): the choices in an audio track's Out list */
     int audio_inputs;            /* how many input channels the audio device has (app_set_audio_inputs): the choices in an audio track's In list */
     struct AudioEngine *engine;  /* where the audio tracks play (set by app_set_audio_engine; NULL: no audio output, they are silent) */
     struct AudioFiles *audio;   /* the song's audio files: where they are and which are open (core/audiofiles.h) */
@@ -267,6 +268,7 @@ struct AudioEngine;
 void app_set_audio_engine(App *app, struct AudioEngine *engine);
 /* The audio device's input channels (0: none), for the In list of audio tracks; set with the engine, and again when the device changes. */
 void app_set_audio_inputs(App *app, int channels);
+void app_set_audio_outputs(App *app, int channels);
 /* The round trip through the device, in frames: from the engine to the speaker plus from the microphone to the engine. A take is moved earlier by this (and the Preferences offset). */
 void app_set_audio_latency(App *app, int round_trip_frames);
 void app_mouse_down(App *app, int x, int y);
