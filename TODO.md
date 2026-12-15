@@ -14,7 +14,7 @@ In progress, in this order:
 
 1. ~~Tempo / signature lane~~ (done).
 2. ~~Track folders~~ (done).
-3. **Remappable keyboard shortcuts** with presets (Miditrak, Cubase 1.x / 2.x, Ableton-style, Logic-style) and a custom set.
+3. ~~Remappable keyboard shortcuts~~ (done).
 
 After those, the largest open items are Merge parts and the Toolbox, Mix / Punch cycle, Analytic / Match / Groove Quantize, input filters,
 the Logical Editor and the MIDI Mixer (sections below), and the non-code decisions in `bugs.md` (licence, name, icon, Linux, Windows).
@@ -226,7 +226,7 @@ the Logical Editor and the MIDI Mixer (sections below), and the non-code decisio
 
 - [x] **Live edits**, **Undo Quantize**, **tempo bend**, **MIDI clock in and out**, **step input**, **musical typing**, controller
   lanes, List Edit's filter and insert: see their entries above.
-- [ ] **Remappable keyboard shortcuts** with presets (Miditrak, Cubase 1.x / 2.x, Ableton-style, Logic-style) and a custom set. (in progress) **M**
+- [x] **Remappable keyboard shortcuts**: Options > Keyboard Shortcuts... (a drop-down of Miditrak, Cubase 1.x / 2.x, Ableton style and Logic style, then your own custom sets). Still to do: renaming a custom set, shortcuts for more commands (folder in / out, the Key Edit tools), importing and exporting a set as a file.
 - [x] **A macOS app bundle**: `make app` (universal arm64 + x86_64, macOS 10.13+ on Intel and 11+ on Apple Silicon, official SDL2
   inside, ad hoc signed, temporary icon; the older CoreMIDI calls are used where the newer ones do not exist). Still to do: a real
   icon (drop a 1024x1024 `tools/icon.png`), a Developer ID signature and notarisation, a `.dmg`; trying it on a real 10.13-10.15 Mac.

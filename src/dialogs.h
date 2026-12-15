@@ -9,7 +9,7 @@
 #include "core/model.h"
 #include "wm.h"
 
-enum { PANEL_FILE = 10, PANEL_ALERT = 11, PANEL_PROMPT = 12, PANEL_PREFS = 13, PANEL_PARTINFO = 14, PANEL_PICKER = 15 };
+enum { PANEL_FILE = 10, PANEL_ALERT = 11, PANEL_PROMPT = 12, PANEL_PREFS = 13, PANEL_PARTINFO = 14, PANEL_PICKER = 15, PANEL_KEYS = 16 };
 
 /* The character a key types in a text field, or 0: letters (shifted for capitals), digits, space and a few
  * safe symbols (. - _ ( ) # + '), never '/' or ':'. The keyboard is assumed US, as SDL keycodes are. */
@@ -97,5 +97,17 @@ const char *filedialog_name(const Panel *p);          /* the text typed in the S
 int    filedialog_is_midi_name(const char *name);
 int    filedialog_is_song_name(const char *name);       /* ends in .mtk */
 void   filedialog_join(char *out, size_t size, const char *dir, const char *name);
+
+/* -- Keyboard shortcuts --------------------------------------------------------------- */
+
+#include "keymap.h"
+
+/* A list of every command with its shortcut. Click a row to choose it, double-click it (or press Return) and then the key you want: it becomes the
+ * shortcut, taken from any command that had it (Esc gives up; Delete or Backspace clears the chosen one). The drop-down at the top lists the
+ * built-in sets and the user's own; New copies the set shown into a custom one, and changing a key in a built-in set does that first. The
+ * dialog works on a copy: only OK hands it back. */
+Panel *keysdialog_new(int canvas_w, int canvas_h, const Keymap *current, const KeySets *sets);
+int    keysdialog_result(const Panel *p);           /* 0 while open, 1 OK, -1 cancelled */
+void   keysdialog_keymap(const Panel *p, Keymap *out, KeySets *out_sets);
 
 #endif

@@ -82,6 +82,52 @@ static void sync_recent_menu(App *app) {
     menu_add(file, "Quit", "Cmd Q", A_QUIT);
 }
 
+/* The shortcuts in the preferences: the custom sets, and the one in use by name (a built-in or a custom one). */
+static void keys_from_prefs(App *app) {
+    app->keysets.n = 0;
+    for (int s = 0; s < app->prefs.nkeysets && s < KM_MAX_SETS; s++) {
+        const PrefKeySet *ps = &app->prefs.keysets[s];
+        if (!ps->name[0] || keysets_index_by_name(&app->keysets, ps->name) >= 0) continue;      /* a name taken by a built-in or an earlier set */
+        KeySet *set = &app->keysets.set[app->keysets.n++];
+        memset(set, 0, sizeof *set);
+        snprintf(set->name, sizeof set->name, "%s", ps->name);
+        for (int i = 0; i < ps->nbinds; i++) {
+            int c = keymap_index_of(ps->binds[i].id);
+            if (c >= 0) set->chord[c] = (Chord){ps->binds[i].key, ps->binds[i].mods};
+        }
+    }
+    int at = app->prefs.keys_preset[0] ? keysets_index_by_name(&app->keysets, app->prefs.keys_preset) : PRESET_MIDITRAK;
+    keysets_select(&app->keys, &app->keysets, at);
+}
+
+static void keys_to_prefs(App *app) {
+    snprintf(app->prefs.keys_preset, sizeof app->prefs.keys_preset, "%s", keysets_name(&app->keysets, app->keys.preset));
+    app->prefs.nkeysets = 0;
+    for (int s = 0; s < app->keysets.n; s++) {
+        PrefKeySet *ps = &app->prefs.keysets[app->prefs.nkeysets++];
+        snprintf(ps->name, sizeof ps->name, "%s", app->keysets.set[s].name);
+        ps->nbinds = 0;
+        for (int i = 0; i < keymap_count() && ps->nbinds < PREFS_MAX_BINDS; i++) {          /* the whole set, cleared commands too */
+            PrefBind *b = &ps->binds[ps->nbinds++];
+            snprintf(b->id, sizeof b->id, "%s", keymap_command(i)->id);
+            b->key = app->keysets.set[s].chord[i].key;
+            b->mods = app->keysets.set[s].chord[i].mods;
+        }
+    }
+}
+
+/* The menus show each command's key as it is now set; an item whose command has no key shows none. */
+static void sync_shortcut_text(App *app) {
+    for (int i = 0; i < keymap_count(); i++) keymap_chord_text(app->keys.chord[i], app->shortcut_text[i], sizeof app->shortcut_text[i]);
+    MenuBar *mb = &app->menubar;
+    for (int m = 0; m < mb->n; m++)
+        for (int k = 0; k < mb->menus[m].n; k++) {
+            MenuItem *it = &mb->menus[m].items[k];
+            int c = it->separator ? -1 : keymap_index_of_action(it->action);
+            if (c >= 0) it->shortcut = app->shortcut_text[c];
+        }
+}
+
 void app_save_prefs(App *app) {
     if (!app->prefs_path[0]) return;
     app->prefs.tips = app->tips.enabled;
@@ -244,6 +290,7 @@ int app_init(App *app, const AppOptions *options) {
     }
     app->arrange.pane_collapsed = app->prefs.pane_collapsed;
     app->arrange.tempo_lane = app->prefs.tempo_lane;
+    keys_from_prefs(app);
     if (options->backup_path) snprintf(app->backup_path, sizeof app->backup_path, "%s", options->backup_path);
     app->canvas_w = 1024;
     app->canvas_h = 768;
@@ -389,6 +436,7 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(opt, "Zoom 3x", "Cmd 3", A_ZOOM3);
     menu_add_separator(opt);
     menu_add(opt, "Preferences...", "", A_PREFS);
+    menu_add(opt, "Keyboard Shortcuts...", "", A_KEYS_DIALOG);
 
     Menu *tr = menubar_add(mb, "Transport");
     menu_add(tr, "Cycle", "C", A_CYCLE);
@@ -541,6 +589,7 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(about, "About Miditrak...", "", A_ABOUT);
 
     sync_recent_menu(app);
+    sync_shortcut_text(app);
     app->tips.enabled = app->prefs.tips != 0;
     if (app->prefs.remember_zoom && app->prefs.arrange_zoom > 0)
         arrange_restore_zoom(&app->arrange, app->prefs.arrange_zoom);
@@ -2141,6 +2190,12 @@ static void preferences_dialog(App *app) {
     wm_add(&app->wm, prefsdialog_new(app->canvas_w, app->canvas_h, &now));
 }
 
+static void keys_dialog(App *app) {
+    app->editing_tempo = 0;
+    app->menubar.open = -1;
+    wm_add(&app->wm, keysdialog_new(app->canvas_w, app->canvas_h, &app->keys, &app->keysets));
+}
+
 static void apply_drum_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]);
 static void apply_tempo_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]);
 static void apply_signature_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]);
@@ -3153,6 +3208,17 @@ static void pump(App *app) {
         if (answer > 0) apply_prompt(app, text);
         app->prompt_kind = PK_NONE;
     }
+    Panel *keys = wm_find(&app->wm, PANEL_KEYS);
+    int keys_answer = keys ? keysdialog_result(keys) : 0;
+    if (keys_answer) {
+        if (keys_answer > 0) {
+            keysdialog_keymap(keys, &app->keys, &app->keysets);
+            keys_to_prefs(app);
+            sync_shortcut_text(app);
+            app_save_prefs(app);
+        }
+        wm_remove(&app->wm, keys);
+    }
     Panel *prefs = wm_find(&app->wm, PANEL_PREFS);
     int prefs_answer = prefs ? prefsdialog_result(prefs) : 0;
     if (prefs_answer) {
@@ -3341,6 +3407,12 @@ void app_action(App *app, int action) {
     case A_NEW_TRACK: new_track(app); break;
     case A_DELETE_TRACK: delete_track(app); break;
     case A_DUPLICATE_TRACK: duplicate_track(app); break;
+    case A_PLAY_STOP: button(app, BTN_PLAY); break;
+    case A_PLAY: if (!app->player.playing) play_pressed(app); break;
+    case A_STOP: app->sync_armed = 0; stop(app, 0); break;
+    case A_REWIND: stop(app, 1); break;
+    case A_MUTE_TRACK: toggle_mute(app, app->arrange.selected); break;
+    case A_KEYS_DIALOG: keys_dialog(app); break;
     case A_NEW_FOLDER: new_folder(app); break;
     case A_TRACK_INDENT: shift_track(app, 1); break;
     case A_TRACK_OUTDENT: shift_track(app, -1); break;
@@ -3608,35 +3680,9 @@ static int handle_key(App *app, int key, int mods) {
         app_delete_tempo(app, i);
         return 1;
     }
-    if (mods & MOD_CMD) {
-        switch (key) {
-        case SDLK_n: app_action(app, A_NEW); return 1;
-        case SDLK_o: app_action(app, A_OPEN); return 1;
-        case SDLK_d: app_action(app, A_DRUM_EDIT); return 1;
-        case SDLK_l: app_action(app, A_LIST_EDIT); return 1;
-        case SDLK_m: app_action(app, A_MASTER); return 1;
-        case SDLK_i: app_action(app, A_PART_INFO); return 1;
-        /* + and - zoom along time (and across a Key Edit); with Shift they change the height (of the tracks, or of Key Edit's rows) */
-        case SDLK_EQUALS: case SDLK_PLUS: case SDLK_KP_PLUS: app_action(app, (mods & MOD_SHIFT) ? A_TALLER : A_ZOOM_IN); return 1;
-        case SDLK_MINUS: case SDLK_KP_MINUS: app_action(app, (mods & MOD_SHIFT) ? A_SHORTER : A_ZOOM_OUT); return 1;
-        case SDLK_q: app_action(app, A_QUIT); return 1;
-        case SDLK_s: app_action(app, (mods & MOD_SHIFT) ? A_SAVE_AS : A_SAVE); return 1;
-        case SDLK_z: app_action(app, (mods & MOD_SHIFT) ? A_REDO : A_UNDO); return 1;
-        case SDLK_1: app_action(app, A_ZOOM1); return 1;
-        case SDLK_2: app_action(app, A_ZOOM2); return 1;
-        case SDLK_3: app_action(app, A_ZOOM3); return 1;
-        case SDLK_x: app_action(app, A_CUT); return 1;
-        case SDLK_c: app_action(app, A_COPY); return 1;
-        case SDLK_v: app_action(app, A_PASTE); return 1;
-        case SDLK_a: app_action(app, A_SELECT_ALL); return 1;
-        case SDLK_t: app_action(app, A_NEW_TRACK); return 1;
-        case SDLK_k: app_action(app, A_REPEAT); return 1;
-        case SDLK_p: app_action(app, A_NEW_PART); return 1;
-        case SDLK_b: app_action(app, A_SPLIT); return 1;
-        case SDLK_j: app_action(app, A_GLUE); return 1;
-        default: return 0;
-        }
-    }
+    int command = keymap_find(&app->keys, key, mods);                          /* the shortcuts, as set in the Keyboard Shortcuts dialog */
+    if (command >= 0) { app_action(app, keymap_command(command)->action); return 1; }
+    if (mods & MOD_CMD) return 0;                                              /* (every Cmd key the app has is a command in keymap.c) */
     if (app->wm.n == 0) {                                   /* with no editor open, the keys are Arrange's */
         switch (key) {
         case SDLK_UP: arrange_step_track(&app->arrange, &app->song, -1); return 1;
@@ -3655,26 +3701,11 @@ static int handle_key(App *app, int key, int mods) {
             break;
         }
     }
-    switch (key) {
+    switch (key) {                                         /* what is left cannot be moved: the keypad, and the bend, which needs to know when the key comes up */
     case SDLK_KP_MULTIPLY: toggle_record(app); return 1;
-    case SDLK_RETURN: case SDLK_KP_ENTER: if (!app->player.playing) play_pressed(app); return 1;
     case SDLK_KP_DIVIDE: case SDLK_SLASH: toggle_cycle(app); return 1;
-    case SDLK_SPACE: button(app, BTN_PLAY); return 1;
-    case SDLK_ESCAPE: app->sync_armed = 0; stop(app, 0); return 1;
-    case SDLK_HOME: stop(app, 1); return 1;
-    case SDLK_r: app_action(app, A_ARM); return 1;
-    case SDLK_m: app_action(app, A_METRO); return 1;
-    case SDLK_c: app_action(app, A_CYCLE); return 1;
-    case SDLK_i: app_action(app, A_PUNCH_IN); return 1;
     case SDLK_COMMA: app_bend(app, -1); return 1;
     case SDLK_PERIOD: app_bend(app, 1); return 1;
-    case SDLK_o: app_action(app, A_PUNCH_OUT); return 1;
-    case SDLK_s: app_action(app, A_SOLO); return 1;
-    case SDLK_q: app_action(app, A_OVER_QUANTIZE); return 1;
-    case SDLK_w: app_action(app, A_NOTE_ON_QUANTIZE); return 1;
-    case SDLK_e: app_action(app, A_ITERATIVE_QUANTIZE); return 1;
-    case SDLK_LEFTBRACKET: app_action(app, A_SET_LEFT); return 1;
-    case SDLK_RIGHTBRACKET: app_action(app, A_SET_RIGHT); return 1;
     default: return 0;
     }
 }

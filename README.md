@@ -63,6 +63,15 @@ Options > **Hover Help** turns them off and on (it has a check mark when they ar
 Cmd+Z / Shift+Cmd+Z undo/redo, Cmd+N/O/S/Shift+S new/open/save/save as,
 Cmd+1/2/3 zoom, Cmd+Q quit. Esc also closes a menu.
 
+**Keyboard shortcuts** are yours to change: *Options > Keyboard Shortcuts...* lists every command with its key. Choose one and press Return
+(or double-click it, or *Set Key...*), then press the key or combination you want; it is taken from whichever command had it. Delete or *Clear*
+leaves a command with none. The drop-down at the top picks the set: **Miditrak** (the keys above), **Cubase 1.x / 2.x** (the handbook's:
+Cmd where the book says Control, S solo, Q quantize, Space and Enter to play), **Ableton style** (Cmd+E split, Cmd+D repeat, Cmd+U quantize,
+Cmd+L cycle, F9 arm, 0 mute) and **Logic style** (R arm, C cycle, K click, S solo, M mute, I / O punch, Q quantize, Cmd+R repeat, Cmd+T split),
+and then your own. Those four cannot be changed: changing a key in one makes a copy, "Custom 1", for your changes (*New* makes a copy by hand,
+up to eight, and *Delete Set* removes one of yours). The menus show the keys in force; OK keeps them, and they are remembered. The arrows,
+the cue digits, the numeric keypad and `,` `.` (tempo bend) stay where they are.
+
 **The numeric keypad** (with no editor in front) is the book's transport table: `*` begins a take where the song is
 (it arms the track first) and, with the song going, punches in and out (see below); Enter plays; `0` stops, and pressed again goes to the left locator and then to
 bar 1; `1` / `2` go to the left / right locator, and Shift+`1` / `2` set them there; `3`-`8` go to cue points 3-8

@@ -28,6 +28,7 @@
 #include "core/playparams.h"
 #include "core/smf.h"
 #include "dialogs.h"
+#include "keymap.h"
 
 /* Geometry mirrored from arrange.c: rows start below the info strip and header. */
 #define ROWS_Y (15 + 16)
@@ -4443,6 +4444,159 @@ static __attribute__((noinline)) void test_view_survives_new(void) {
     app_draw(&app, &fb);
     fb_free(&fb);
     app_close(&app);
+}
+
+/* -- keyboard shortcuts ------------------------------------------------------------------------------------------------------ */
+
+static __attribute__((noinline)) void test_shortcuts(void) {
+    /* every preset: no chord on two commands, every id found, and the key finds the command it was given to */
+    for (int preset = 0; preset < PRESET_COUNT; preset++) {
+        Keymap k;
+        keymap_load_preset(&k, preset);
+        int bound = 0;
+        for (int i = 0; i < keymap_count(); i++) {
+            if (!k.chord[i].key) continue;
+            bound++;
+            CHECK(keymap_find(&k, k.chord[i].key, k.chord[i].mods) == i);
+        }
+        CHECK(bound >= 25 && k.preset == preset && keymap_preset_by_name(keymap_preset_name(preset)) == preset);
+    }
+    for (int i = 0; i < keymap_count(); i++) CHECK(keymap_index_of(keymap_command(i)->id) == i);
+    CHECK(keymap_index_of("no-such-command") == -1 && keymap_preset_by_name("nothing") == -1);
+
+    /* assigning a chord takes it from its old owner; a key of 0 clears */
+    Keymap k;
+    keymap_load_preset(&k, PRESET_MIDITRAK);
+    int undo = keymap_index_of("undo"), redo = keymap_index_of("redo");
+    CHECK(keymap_find(&k, SDLK_z, KM_CMD) == undo && keymap_find(&k, SDLK_z, KM_CMD | KM_SHIFT) == redo && keymap_find(&k, SDLK_z, 0) == -1);
+    CHECK(keymap_assign(&k, redo, (Chord){SDLK_z, KM_CMD}) == undo);
+    CHECK(k.chord[undo].key == 0 && keymap_find(&k, SDLK_z, KM_CMD) == redo);
+    CHECK(keymap_assign(&k, redo, (Chord){0, 0}) == -1 && keymap_find(&k, SDLK_z, KM_CMD) == -1);
+    CHECK(keymap_find(&k, SDLK_KP_PLUS, KM_CMD) == keymap_index_of("zoom-in") && keymap_find(&k, SDLK_KP_ENTER, 0) == keymap_index_of("play"));
+    CHECK(keymap_chord_refused((Chord){SDLK_LSHIFT, 0}) && keymap_chord_refused((Chord){0, 0}) && !keymap_chord_refused((Chord){SDLK_a, 0}));
+    char text[40];
+    keymap_chord_text((Chord){SDLK_s, KM_CMD | KM_SHIFT}, text, sizeof text);
+    CHECK(strcmp(text, "Shift Cmd S") == 0);
+    keymap_chord_text((Chord){SDLK_SPACE, 0}, text, sizeof text);
+    CHECK(strcmp(text, "Space") == 0);
+
+    /* custom sets: a copy of the keys in force, named in turn, written back when changed, and deleted without disturbing the others */
+    KeySets sets = {0};
+    keymap_load_preset(&k, PRESET_LOGIC);
+    CHECK(keysets_total(&sets) == PRESET_COUNT && strcmp(keysets_name(&sets, PRESET_CUBASE), "Cubase 1.x / 2.x") == 0);
+    CHECK(keysets_fork(&sets, &k) == PRESET_COUNT && k.preset == PRESET_COUNT && strcmp(keysets_name(&sets, k.preset), "Custom 1") == 0);
+    keymap_assign(&k, keymap_index_of("solo"), (Chord){SDLK_F6, 0});
+    keysets_store(&sets, &k);
+    Keymap other;
+    keymap_load_preset(&other, PRESET_ABLETON);
+    CHECK(keysets_fork(&sets, &other) == PRESET_COUNT + 1 && strcmp(keysets_name(&sets, other.preset), "Custom 2") == 0);
+    keysets_select(&other, &sets, PRESET_COUNT);
+    CHECK(other.preset == PRESET_COUNT && other.chord[keymap_index_of("solo")].key == SDLK_F6 && other.chord[keymap_index_of("mute-track")].key == SDLK_m);
+    CHECK(keysets_index_by_name(&sets, "Custom 2") == PRESET_COUNT + 1 && keysets_index_by_name(&sets, "Logic style") == PRESET_LOGIC && keysets_index_by_name(&sets, "Custom 3") == -1);
+    CHECK(!keysets_delete(&sets, &other, PRESET_CUBASE));                                    /* a built-in set stays */
+    CHECK(keysets_delete(&sets, &other, PRESET_COUNT) && sets.n == 1 && other.preset == PRESET_MIDITRAK);
+    CHECK(strcmp(keysets_name(&sets, PRESET_COUNT), "Custom 2") == 0 && other.chord[keymap_index_of("undo")].key == SDLK_z);
+    keysets_select(&other, &sets, PRESET_COUNT);
+    CHECK(keysets_fork(&sets, &other) == PRESET_COUNT + 1 && strcmp(keysets_name(&sets, other.preset), "Custom 1") == 0);       /* the freed name comes back first */
+    keysets_delete(&sets, &other, PRESET_COUNT);                                          /* deleting a set before the one in use moves its index down */
+    CHECK(other.preset == PRESET_COUNT && sets.n == 1);
+    while (keysets_fork(&sets, &other) >= 0) {}
+    CHECK(sets.n == KM_MAX_SETS && keysets_fork(&sets, &other) == -1);
+
+    /* the app: the menus show what is set, and the keys do it */
+    char prefs[400];
+    make_files_dir();
+    in_dir(prefs, sizeof prefs, "keys-preferences");
+    remove(prefs);
+    App app;
+    Fb fb = {0};
+    AppOptions opt = {NULL, NULL, NULL, 0, prefs, NULL};
+    CHECK(app_init(&app, &opt));
+    fb_resize(&fb, 1024, 768);
+    app_draw(&app, &fb);
+    CHECK(app.keys.preset == PRESET_MIDITRAK);
+    CHECK(strcmp(menu_item(&app, A_REDO)->shortcut, "Shift Cmd Z") == 0 && strcmp(menu_item(&app, A_ARM)->shortcut, "R") == 0);
+    CHECK(strcmp(menu_item(&app, A_ZOOM_IN)->shortcut, "Cmd +") == 0 && menu_item(&app, A_TEMPO_LANE)->shortcut[0] == 0);
+    CHECK(!app.player.playing);
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.player.playing);
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(!app.player.playing);
+
+    /* the dialog: choose "Metronome" with Down, give it F5, OK. Miditrak's set cannot change, so the change lands in a copy, "Custom 1" */
+    app_action(&app, A_KEYS_DIALOG);
+    Panel *pd = wm_find(&app.wm, PANEL_KEYS);
+    CHECK(pd && pd->modal);
+    app_draw(&app, &fb);
+    int metro = keymap_index_of("metronome");
+    for (int i = 0; i < metro; i++) app_key(&app, SDLK_DOWN, 0);
+    app_key(&app, SDLK_RETURN, 0);                                           /* wait for a key */
+    app_key(&app, SDLK_LSHIFT, 0);                                           /* a modifier on its own does not count */
+    CHECK(wm_find(&app.wm, PANEL_KEYS) != NULL);
+    app_key(&app, SDLK_F5, 0);
+    Keymap in_dialog;
+    KeySets sets_in_dialog;
+    keysdialog_keymap(pd, &in_dialog, &sets_in_dialog);
+    CHECK(in_dialog.chord[metro].key == SDLK_F5 && in_dialog.preset == PRESET_COUNT && sets_in_dialog.n == 1);
+    CHECK(app.keys.chord[metro].key == SDLK_m && app.keys.preset == PRESET_MIDITRAK && app.keysets.n == 0);     /* a copy until OK */
+    app_draw(&app, &fb);
+    Rect c = chrome_content(pd->rect);
+    app_mouse_down(&app, c.x + c.w - 12 - 40, c.y + c.h - 12 - 11);
+    app_mouse_up(&app, c.x + c.w - 12 - 40, c.y + c.h - 12 - 11);
+    CHECK(wm_find(&app.wm, PANEL_KEYS) == NULL);
+    CHECK(app.keys.preset == PRESET_COUNT && app.keysets.n == 1 && strcmp(app.keysets.set[0].name, "Custom 1") == 0);
+    CHECK(app.keys.chord[metro].key == SDLK_F5 && keymap_find(&app.keys, SDLK_m, 0) == -1 && strcmp(menu_item(&app, A_METRO)->shortcut, "F5") == 0);
+    int metronome_was = app.metronome;
+    app_key(&app, SDLK_F5, 0);
+    CHECK(app.metronome != metronome_was);
+    app_key(&app, SDLK_m, 0);                                                /* M does nothing now */
+    CHECK(app.metronome != metronome_was);
+    Keymap pristine;
+    keymap_load_preset(&pristine, PRESET_MIDITRAK);
+    CHECK(pristine.chord[metro].key == SDLK_m);                              /* the built-in set is as it was */
+
+    /* it was saved: the set in use and the custom sets, whole */
+    CHECK(strcmp(app.prefs.keys_preset, "Custom 1") == 0 && app.prefs.nkeysets == 1 && app.prefs.keysets[0].nbinds == keymap_count());
+    app_close(&app);
+    CHECK(app_init(&app, &opt));
+    CHECK(app.keys.chord[metro].key == SDLK_F5 && app.keys.preset == PRESET_COUNT && app.keysets.n == 1);
+    CHECK(strcmp(menu_item(&app, A_METRO)->shortcut, "F5") == 0);
+    CHECK(app.keys.chord[keymap_index_of("undo")].key == SDLK_z);
+
+    /* the drop-down: pick Cubase, then New copies it; Delete Set is for custom sets only; Esc closes the drop-down, then the dialog */
+    app_action(&app, A_KEYS_DIALOG);
+    pd = wm_find(&app.wm, PANEL_KEYS);
+    app_draw(&app, &fb);
+    c = chrome_content(pd->rect);
+    app_mouse_down(&app, c.x + 100, c.y + 8 + 11);                           /* the field opens the list */
+    app_mouse_up(&app, c.x + 100, c.y + 8 + 11);
+    app_draw(&app, &fb);
+    app_mouse_down(&app, c.x + 100, c.y + 30 + PRESET_CUBASE * 16 + 8);
+    app_mouse_up(&app, c.x + 100, c.y + 30 + PRESET_CUBASE * 16 + 8);
+    keysdialog_keymap(pd, &in_dialog, &sets_in_dialog);
+    CHECK(in_dialog.preset == PRESET_CUBASE);
+    app_mouse_down(&app, c.x + 400, c.y + 8 + 11);                           /* Delete Set: not for a built-in one */
+    app_mouse_up(&app, c.x + 400, c.y + 8 + 11);
+    keysdialog_keymap(pd, &in_dialog, &sets_in_dialog);
+    CHECK(in_dialog.preset == PRESET_CUBASE && sets_in_dialog.n == 1);
+    app_mouse_down(&app, c.x + 320, c.y + 8 + 11);                           /* New */
+    app_mouse_up(&app, c.x + 320, c.y + 8 + 11);
+    keysdialog_keymap(pd, &in_dialog, &sets_in_dialog);
+    CHECK(in_dialog.preset == PRESET_COUNT + 1 && sets_in_dialog.n == 2 && strcmp(sets_in_dialog.set[1].name, "Custom 2") == 0);
+    CHECK(in_dialog.chord[metro].key == 0);                                  /* Cubase's set has no key for it */
+    app_mouse_down(&app, c.x + 400, c.y + 8 + 11);                           /* Delete Set */
+    app_mouse_up(&app, c.x + 400, c.y + 8 + 11);
+    keysdialog_keymap(pd, &in_dialog, &sets_in_dialog);
+    CHECK(in_dialog.preset == PRESET_MIDITRAK && sets_in_dialog.n == 1);
+    app_mouse_down(&app, c.x + 100, c.y + 8 + 11);
+    app_mouse_up(&app, c.x + 100, c.y + 8 + 11);
+    app_key(&app, SDLK_ESCAPE, 0);                                           /* closes the list only */
+    CHECK(wm_find(&app.wm, PANEL_KEYS) != NULL);
+    app_key(&app, SDLK_ESCAPE, 0);                                           /* Cancel: none of it happened */
+    CHECK(wm_find(&app.wm, PANEL_KEYS) == NULL && app.keys.preset == PRESET_COUNT && app.keysets.n == 1 && app.keys.chord[metro].key == SDLK_F5);
+    app_close(&app);
+    fb_free(&fb);
+    remove(prefs);
 }
 
 static __attribute__((noinline)) void test_tempo_lane(void) {
@@ -9831,6 +9985,7 @@ int main(int argc, char **argv) {
     if (WANT("typing")) test_musical_typing();
     if (WANT("lanes")) test_controller_lanes();
     if (WANT("viewnew")) test_view_survives_new();
+    if (WANT("keys")) test_shortcuts();
     if (WANT("folders")) test_folders_ui();
     if (WANT("tempolane")) test_tempo_lane();
     if (WANT("playhead")) test_playhead_and_list();

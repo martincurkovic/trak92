@@ -30,7 +30,7 @@ CORE_ALL := src/core/model.c src/core/fileio.c src/core/smf.c src/core/mtk.c src
             src/core/midiout_macos.c src/core/midiin_macos.c
 APP_SRC := src/main.c src/app.c src/demo.c src/arrange.c src/menu.c src/screen.c src/gfx.c src/font.c src/font_small.c \
            src/chrome.c src/wm.c src/keyedit.c src/drumedit.c src/listedit.c src/masteredit.c src/inspector.c \
-           src/alert.c src/filedialog.c src/prompt.c src/prefs.c src/prefsdialog.c src/partinfo.c src/picker.c src/tips.c src/tip_text.c src/cursorart.c \
+           src/alert.c src/filedialog.c src/prompt.c src/prefs.c src/prefsdialog.c src/keysdialog.c src/keymap.c src/partinfo.c src/picker.c src/tips.c src/tip_text.c src/cursorart.c \
            src/beep.c src/beepvoice.c src/geometry.c $(CORE_ALL)
 APP_OBJ := $(APP_SRC:src/%.c=$(BUILD)/%.o)
 
@@ -77,7 +77,7 @@ $(BUILD)/test_dialogs: tests/test_dialogs.c src/alert.c src/filedialog.c src/pro
 # The app layer, headless: UI + engine, no window and no screen.c.
 APP_LIB := src/app.c src/demo.c src/arrange.c src/menu.c src/gfx.c src/font.c src/font_small.c \
           src/chrome.c src/wm.c src/keyedit.c src/drumedit.c src/listedit.c src/masteredit.c src/inspector.c src/alert.c src/filedialog.c src/prompt.c \
-          src/prefs.c src/prefsdialog.c src/partinfo.c src/picker.c src/tips.c src/tip_text.c $(CORE_SRC) \
+          src/prefs.c src/prefsdialog.c src/keysdialog.c src/keymap.c src/partinfo.c src/picker.c src/tips.c src/tip_text.c $(CORE_SRC) \
           src/core/midiout_macos.c src/core/midiin_macos.c
 $(BUILD)/test_app: tests/test_app.c tests/coremidi_probe.c $(APP_LIB) $(wildcard src/*.h src/core/*.h tests/check.h) | $(BUILD)
 	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc $(SDL_CFLAGS) -o $@ tests/test_app.c tests/coremidi_probe.c $(APP_LIB) -framework CoreMIDI -framework CoreFoundation

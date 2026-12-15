@@ -56,8 +56,42 @@ int main(void) {
     CHECK(q.tips == 0 && q.remember_zoom == 1 && q.reverse_scroll == 1 && q.play_last == 1 && q.play_selection == 1 && q.frame_rate == 30 && q.clock_out == 1);
     CHECK(strcmp(q.midi_out, "IAC Driver Bus 1") == 0 && strcmp(q.midi_in, "Keystation 49") == 0 && strcmp(q.midi_sync, "Drum Machine") == 0);
     CHECK(q.arrange_zoom == 0.08 && q.autosave_minutes == 10);
+    CHECK(q.keys_preset[0] == 0 && q.nkeysets == 0);
     CHECK(q.nrecent == 2 && strcmp(q.recent[0], "/two/song2.mid") == 0);
     CHECK(strcmp(q.recent[1], "/one/song one.mid") == 0);
+
+    /* custom shortcut sets, whole, and the one in use; a hostile line is ignored */
+    snprintf(p.keys_preset, sizeof p.keys_preset, "Custom 2");
+    p.nkeysets = 2;
+    snprintf(p.keysets[0].name, sizeof p.keysets[0].name, "Custom 1");
+    p.keysets[0].nbinds = 1;
+    snprintf(p.keysets[0].binds[0].id, sizeof p.keysets[0].binds[0].id, "metronome");
+    p.keysets[0].binds[0].key = 1073741886;              /* SDLK_F5 */
+    snprintf(p.keysets[1].name, sizeof p.keysets[1].name, "Custom 2");
+    p.keysets[1].nbinds = 2;
+    snprintf(p.keysets[1].binds[0].id, sizeof p.keysets[1].binds[0].id, "save-as");
+    p.keysets[1].binds[0].key = 0;                       /* cleared */
+    snprintf(p.keysets[1].binds[1].id, sizeof p.keysets[1].binds[1].id, "undo");
+    p.keysets[1].binds[1].key = 122;
+    p.keysets[1].binds[1].mods = 1;
+    CHECK(prefs_save(&p, path));
+    FILE *extra = fopen(path, "a");
+    CHECK(extra != NULL);
+    if (extra) { fputs("bind broken\nbind x -5 1\nbind y 5 99\nbind\nkeyset\n", extra); fclose(extra); }
+    prefs_init(&q);
+    CHECK(prefs_load(&q, path) == 1);
+    CHECK(strcmp(q.keys_preset, "Custom 2") == 0 && q.nkeysets == 2);
+    CHECK(strcmp(q.keysets[0].name, "Custom 1") == 0 && q.keysets[0].nbinds == 1 && strcmp(q.keysets[0].binds[0].id, "metronome") == 0 && q.keysets[0].binds[0].key == 1073741886);
+    CHECK(strcmp(q.keysets[1].name, "Custom 2") == 0 && q.keysets[1].nbinds == 2 && q.keysets[1].binds[0].key == 0 && q.keysets[1].binds[1].key == 122 && q.keysets[1].binds[1].mods == 1);
+    p.keys_preset[0] = 0;
+    p.nkeysets = 0;
+    CHECK(prefs_save(&p, path));
+    prefs_init(&q);
+    prefs_load(&q, path);
+    CHECK(q.keys_preset[0] == 0 && q.nkeysets == 0);
+    CHECK(q.keys_preset[0] == 0 && q.nkeysets == 0);
+    prefs_init(&q);
+    prefs_load(&q, path);
 
     /* the zoom is only kept while it is being remembered */
     q.remember_zoom = 0;

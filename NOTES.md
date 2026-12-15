@@ -423,3 +423,10 @@ appended to the track's TINF (after the output name; 0 is "the Quantize menu's",
   with the song, and Arrange works in *rows*: `arrange_refresh` makes `vis[row] = track`, and `first_track`, drag distances and the scroll
   bar are in rows; with no closed folder a row is a track, which is what the older code and tests assume. `track_audible` looks up the
   folders around a track for mute and solo.
+- **Shortcuts are a table of commands with chords, not a switch.** `keymap.c` holds a fixed list of commands (a stable string id, a label, the
+  menu action it runs) and four built-in sets that fill in a chord for each; `handle_key` asks `keymap_find` first and only what cannot be moved is
+  left in its switch (the keypad, `/`, and `,` `.` for the bend, which needs to know when the key comes up). The menus read their shortcut text from
+  the table (`sync_shortcut_text`), so a menu item can never say a key that is not its. Built-in sets are read-only: changing a key in one copies it
+  into a custom set ("Custom 1"...), so a later release can improve a preset without overwriting anyone's choices. A custom set is saved whole
+  (`keyset <name>` and a `bind <id> <key> <mods>` line for every command, by id, so adding a command later leaves old sets valid, with none for it);
+  the one in use is `keys_preset`. The dialog works on a copy of the keys and the custom sets, and only OK hands them back.

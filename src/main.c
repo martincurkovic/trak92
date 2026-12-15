@@ -98,6 +98,7 @@ static int shot(const char *file, const char *path, int w, int h, int menu, int 
     if (editors & 32) { app_push_undo(&app); app_action(&app, A_QUIT); }
     if (editors & 256) app_action(&app, A_METRONOME_DIALOG);
     if (editors & 1024) app_action(&app, A_PREFS);
+    if (editors & 268435456) { app_action(&app, A_KEYS_DIALOG); app_draw(&app, &fb); app_key(&app, SDLK_DOWN, 0); app_key(&app, SDLK_RETURN, 0); app_key(&app, SDLK_F5, 0); }    /* keys: the shortcuts dialog, with one key changed */
     if (editors & 2048) app_open_master(&app);
     if (editors & 8192) { app.arrange.selected_part = 0; app_open_inspector(&app); }
     if (editors & 16777216) { app_draw(&app, &fb); menubar_popup(&app.menubar, menubar_find(&app.menubar, "Quantize"), app.arrange.content.x + app.arrange.info_field[2].x, app.arrange.content.y + app.arrange.info_field[2].h); app.swing = 66; }   /* popup: the Quantize pop-up */
@@ -214,6 +215,7 @@ int main(int argc, char **argv) {
                 else if (strcmp(argv[j], "folder") == 0) editors |= 67108864;
                 else if (strcmp(argv[j], "folderclosed") == 0) editors |= 67108864 | 134217728;
                 else if (strcmp(argv[j], "prefs") == 0) editors |= 1024;
+                else if (strcmp(argv[j], "keys") == 0) editors |= 268435456;
                 else if (strcmp(argv[j], "master") == 0) editors |= 2048;
                 else if (strcmp(argv[j], "punch") == 0) editors |= 4096;
                 else if (strcmp(argv[j], "inspector") == 0) editors |= 8192;

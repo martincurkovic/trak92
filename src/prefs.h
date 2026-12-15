@@ -9,6 +9,12 @@
 #define PREFS_MAX_RECENT 5
 #define PREFS_PATH_MAX 1024
 
+/* A custom keyboard shortcut set (see keymap.h): its name and a binding for each command, by id (key 0: none). */
+#define PREFS_MAX_BINDS 96
+#define PREFS_MAX_SETS 8
+typedef struct { char id[24]; int key, mods; } PrefBind;
+typedef struct { char name[24]; PrefBind binds[PREFS_MAX_BINDS]; int nbinds; } PrefKeySet;
+
 typedef struct {
     int tips;                       /* hover help on */
     int remember_zoom;              /* keep the Arrange zoom for next time */
@@ -26,6 +32,9 @@ typedef struct {
     int autosave_minutes;           /* 0 off, else 2-30 (the book's range) */
     char recent[PREFS_MAX_RECENT][PREFS_PATH_MAX];   /* newest first */
     int nrecent;
+    char keys_preset[24];           /* the name of the keyboard shortcut set in use (empty: Miditrak's), built in or one of the custom ones */
+    PrefKeySet keysets[PREFS_MAX_SETS];
+    int nkeysets;
 } Prefs;
 
 void prefs_init(Prefs *p);

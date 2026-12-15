@@ -12,6 +12,7 @@
 #include "core/midiin.h"
 #include "core/midiout.h"
 #include "core/clocksync.h"
+#include "keymap.h"
 #include "core/model.h"
 #include "core/arrangement.h"
 #include "core/player.h"
@@ -86,6 +87,9 @@ enum { A_LANE_VELOCITY = 300, A_LANE_BEND, A_LANE_PRESSURE, A_LANE_CC0, A_LANE_C
 
 enum { A_ABOUT = 260, A_MIDI_OUTPUT, A_MIDI_INPUT, A_TRACK_OUTPUT, A_TRACK_SWING, A_TRACK_DELAY, A_ZOOM_FIT, A_CLOCK_OUT, A_SYNC_CLOCK, A_SYNC_INPUT, A_TRACK_INFO, A_TRACK_INPUT, A_TEMPO_LANE, A_NEW_FOLDER, A_TRACK_INDENT, A_TRACK_OUTDENT, A_UNGROUP_FOLDER };
 
+/* Commands that the keyboard shortcuts (keymap.c) can reach: the transport, and the dialog that sets them. */
+enum { A_PLAY_STOP = 360, A_PLAY, A_STOP, A_REWIND, A_MUTE_TRACK, A_KEYS_DIALOG };
+
 /* The drop-down lists of the Track Info pane: A_COMBO0 + the row chosen (see open_combo). */
 enum { A_COMBO0 = 400, A_COMBO_LAST = A_COMBO0 + 38 };
 
@@ -123,6 +127,9 @@ typedef struct App {
     int step_track, step_part;  /* and into which part (the first note of a chord decides) */
     struct QuantSlot { int track, part; QuantMemory mem; } *qmem;   /* Undo Quantize: what each part's quantizes moved, by (track, part) */
     int nqmem;
+    Keymap keys;                /* the keyboard shortcuts in force (keymap.h) */
+    KeySets keysets;            /* the user's own sets of them */
+    char shortcut_text[KM_MAX_COMMANDS][24];   /* each command's chord as the menus show it */
     int typing;                 /* Musical Typing is on */
     int typing_octave, typing_velocity;   /* the octave A is the C of (C4 is middle C: note 60), and the velocity of what is typed */
     int typing_pitch[128];      /* per key (its ASCII code): the note it started, or -1, so a key up ends the right one even after an octave change */

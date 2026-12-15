@@ -22,7 +22,7 @@
 - [x] Pitch bend + or - buttons to allow "beat matching" with an external source
 - [x] Speaking of external sources, maybe have a way to sync to other hardware/software (eg SMPTE). If its too hard then don't worry about it
 - [x] Hardware delay compensation (will have to be a manual millisecond setting or something i reckon)
-- [ ] Remappable keyboard shortcuts with presets
+- [x] Remappable keyboard shortcuts with presets
 - [x] Thicker outline of MIDI regions or maybe some shading, just so its clearer to see where a midi region is in the arrangement window
 - [x] Song markers and marker names?? Maybe above bar ruler??
 - [x] Zoom in on midi region and see little dashes for the midi note contents??
