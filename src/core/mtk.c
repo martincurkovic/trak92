@@ -179,6 +179,7 @@ uint8_t *mtk_write(const Song *song, const MtkMarks *marks, size_t *size) {
         put_string(&b, track->port);                             /* appended: the output it plays to (empty: the default) */
         put8(&b, track->swing >= SWING_MIN && track->swing <= SWING_MAX ? track->swing : 0);   /* appended: its own swing (0: the Quantize menu's) */
         put16(&b, (uint32_t)(track->latency_ms < 0 ? 0 : track->latency_ms > 500 ? 500 : track->latency_ms));   /* appended: its output's delay */
+        put_string(&b, track->input);                            /* appended: the input it records from (empty: the default) */
         end(&b, at);
         write_play(&b, "TPLY", &track->play);
         for (int p = 0; p < track->nparts; p++) write_part(&b, &track->parts[p]);
@@ -335,6 +336,8 @@ static int read_track(Span in, Song *song, int *parts_left, const char **err) {
                 if (ms > 500) FAIL("a track's output delay is out of range");
                 track->latency_ms = ms;
             }
+            if (pos < body.n && !read_name(&body, &pos, track->input)) FAIL("truncated track input");
+            for (char *c = track->input; *c; c++) if ((unsigned char)*c < 32) *c = ' ';
         } else if (is(tag, "TPLY")) {
             if (!read_play(body, song->ppqn, &track->play, err)) return 0;
         } else if (is(tag, "PART")) {

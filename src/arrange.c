@@ -524,12 +524,81 @@ static void draw_part_notes(Pen *p, const Arrange *a, const Part *part, Rect blo
     }
 }
 
+/* One value in the pane: a white box with the text in it, cut to fit. */
+static void pane_box(Pen *p, Rect r, const char *text, int field_id, Arrange *a) {
+    p_fillr(p, r, WHITE);
+    p_frame(p, r, BLACK);
+    char shown[96];
+    snprintf(shown, sizeof shown, "%s", text);
+    int fit = text_fit(shown, r.w - 8);
+    shown[fit] = 0;
+    p_text(p, r.x + 4, r.y + (r.h - FONT_CAP) / 2, shown, BLACK, 1);
+    a->pane_field[field_id] = rect_make(p->ox + r.x, p->oy + r.y, r.w, r.h);
+}
+
+/* The Track Info pane for the selected track: its name, where it records from and plays to, its channel, swing and delay. */
+static void draw_pane(Arrange *a, const ArrangeView *v, Fb *fb, Rect r, int collapsed) {
+    Pen pen = {fb, r.x, r.y, v->tips}, *p = &pen;
+    for (int i = 0; i < PANE_FIELDS; i++) a->pane_field[i] = rect_make(0, 0, 0, 0);
+    p_fill(p, 0, 0, r.w, r.h, FACE);
+    p_vline(p, r.w - 1, 0, r.h, BLACK);
+    Rect tab = rect_make(collapsed ? 2 : r.w - 15, 3, 11, 11);                    /* the button that folds it away */
+    p_fillr(p, tab, WHITE);
+    p_frame(p, tab, BLACK);
+    for (int k = 0; k < 3; k++) p_vline(p, collapsed ? tab.x + 4 + k : tab.x + 6 - k, tab.y + 5 - k, 1 + 2 * k, BLACK);   /* > open it, < fold it */
+    a->pane_field[PANE_TOGGLE] = rect_make(p->ox + tab.x, p->oy + tab.y, tab.w, tab.h);
+    pen_tip(p, tab, tip_text(TIP_PANE_TOGGLE));
+    if (collapsed) return;
+    p_text(p, 5, 3, "Track Info", BLACK, 1);
+    p_hline(p, 0, 17, r.w - 1, BLACK);
+    const Song *song = v->song;
+    if (a->selected < 0 || a->selected >= song->ntracks) { p_text(p, 6, 26, "No track", BLACK, 1); return; }
+    const Track *t = &song->tracks[a->selected];
+    int fw = r.w - 11, x = 5, y = 22;
+    char text[96];
+    snprintf(text, sizeof text, "%02d  %s", a->selected + 1, t->name);
+    pane_box(p, rect_make(x, y, fw, 17), text, PANE_NAME, a);
+    pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_NAME));
+    y += 17 + 8;
+    p_text(p, x, y, "Input", BLACK, 1);
+    y += 12;
+    pane_box(p, rect_make(x, y, fw, 17), t->input[0] ? t->input : "Default input", PANE_INPUT, a);
+    pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_INPUT));
+    y += 17 + 7;
+    p_text(p, x, y, "Output", BLACK, 1);
+    y += 12;
+    pane_box(p, rect_make(x, y, fw, 17), t->port[0] ? t->port : "Default output", PANE_OUTPUT, a);
+    pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_OUTPUT));
+    y += 17 + 9;
+    int lw = text_width("Delay", 1) + 8, bx = x + lw;                          /* the small ones: a label, and a box beside it */
+    snprintf(text, sizeof text, "%d", t->channel + 1);
+    p_text(p, x, y + 3, "Chn", BLACK, 1);
+    pane_box(p, rect_make(bx, y, 44, 17), text, PANE_CHANNEL, a);
+    pen_tip(p, rect_make(x, y, lw + 44, 17), tip_text(TIP_PANE_CHANNEL));
+    y += 17 + 5;
+    if (t->swing) snprintf(text, sizeof text, "%d%%", t->swing); else snprintf(text, sizeof text, "Menu");
+    p_text(p, x, y + 3, "Swing", BLACK, 1);
+    pane_box(p, rect_make(bx, y, 44, 17), text, PANE_SWING, a);
+    pen_tip(p, rect_make(x, y, lw + 44, 17), tip_text(TIP_PANE_SWING));
+    y += 17 + 5;
+    snprintf(text, sizeof text, "%d ms", t->latency_ms);
+    p_text(p, x, y + 3, "Delay", BLACK, 1);
+    pane_box(p, rect_make(bx, y, 56, 17), text, PANE_DELAY, a);
+    pen_tip(p, rect_make(x, y, lw + 56, 17), tip_text(TIP_PANE_DELAY));
+}
+
 void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mouse_x) {
     const Song *song = v->song;
     char title[96];
     snprintf(title, sizeof title, "Arrange - %s", v->title ? v->title : "Untitled");
     chrome_window(fb, window, title, v->active, 0, 0);
-    Rect c = chrome_content(window);
+    Rect whole = chrome_content(window);
+    int tab_only = a->pane_collapsed || whole.w < PANE_W + 560;                 /* it folds itself away in a window too narrow to spare it */
+    int pw = tab_only ? PANE_TAB_W : PANE_W;
+    a->pane = rect_make(whole.x, whole.y, pw, whole.h);
+    fb_set_clip(fb, a->pane);
+    draw_pane(a, v, fb, a->pane, tab_only);
+    Rect c = rect_make(whole.x + pw, whole.y, whole.w - pw, whole.h);           /* everything else is drawn beside it, as a window of its own */
     a->content = c;
     fb_set_clip(fb, c);
     Pen pen = {fb, c.x, c.y, v->tips}, *p = &pen;
@@ -1091,6 +1160,12 @@ static void scroll_bar_press(Arrange *a, const Song *song, const Layout *l, int 
 
 ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int mods) {
     ArrangeEvent none = none_event();
+    for (int i = 0; i < PANE_FIELDS; i++)
+        if (a->pane_field[i].w > 0 && rect_contains(a->pane_field[i], x, y)) {
+            if (i == PANE_TOGGLE) a->pane_collapsed = !a->pane_collapsed;
+            return (ArrangeEvent){AR_PANE, i, 0, 0, 0};
+        }
+    if (rect_contains(a->pane, x, y)) return none;                              /* the rest of the pane is only paper */
     Rect c = a->content;
     if (!rect_contains(c, x, y)) return none;
     a->drag = DRAG_NONE;

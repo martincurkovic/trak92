@@ -1272,6 +1272,7 @@ static int count_kind(App *app, int kind) {
 
 static void fresh_app(App *app, Fb *fb) {
     CHECK(app_init(app, &(AppOptions){NULL, NULL, NULL, 0, NULL, NULL}));
+    app->arrange.pane_collapsed = 1;                         /* most tests lay Arrange out by pixels (the Track Info pane has its own test, which opens it) */
     fb_resize(fb, 1024, 768);
     app_draw(app, fb);
 }
@@ -4168,6 +4169,95 @@ static __attribute__((noinline)) void test_sync_clock(void) {
     app_close(&app);
 }
 
+/* The Track Info pane: the selected track's name, input, output, channel, swing and delay, in a column at the left of Arrange. */
+static void click_abs(App *app, Rect r) { app_mouse_down(app, r.x + r.w / 2, r.y + r.h / 2); app_mouse_up(app, r.x + r.w / 2, r.y + r.h / 2); }
+
+static __attribute__((noinline)) void test_track_info(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app.arrange.pane_collapsed = 0;                                        /* (the shared fixture folds it away) */
+    app_draw(&app, &fb);
+    CHECK(app.arrange.pane.w == PANE_W && app.arrange.content.x == app.arrange.pane.x + PANE_W);
+    for (int i = 0; i < PANE_FIELDS; i++) CHECK(app.arrange.pane_field[i].w > 0 && rect_right(app.arrange.pane_field[i]) <= rect_right(app.arrange.pane));
+
+    /* it shows the selected track: choosing another track by its name changes what the fields act on */
+    app.arrange.selected = 1;
+    app.song.tracks[1].swing = 62;
+    app.song.tracks[1].latency_ms = 40;
+    app_draw(&app, &fb);
+    int depth = app.history.npast;
+    click_abs(&app, app.arrange.pane_field[PANE_CHANNEL]);
+    CHECK(wm_modal(&app.wm));
+    app_key(&app, SDLK_BACKSPACE, 0); app_key(&app, SDLK_BACKSPACE, 0);
+    type(&app, "7");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[1].channel == 6 && app.history.npast == depth + 1);
+    click_abs(&app, app.arrange.pane_field[PANE_SWING]);
+    CHECK(wm_modal(&app.wm));
+    app_key(&app, SDLK_ESCAPE, 0);
+    click_abs(&app, app.arrange.pane_field[PANE_DELAY]);
+    CHECK(wm_modal(&app.wm));
+    app_key(&app, SDLK_ESCAPE, 0);
+    click_abs(&app, app.arrange.pane_field[PANE_NAME]);
+    CHECK(wm_modal(&app.wm));
+    app_key(&app, SDLK_ESCAPE, 0);
+    click_abs(&app, app.arrange.pane_field[PANE_OUTPUT]);
+    CHECK(wm_modal(&app.wm) && app.pick_kind != 0);
+    app_key(&app, SDLK_ESCAPE, 0);
+    click_abs(&app, app.arrange.pane_field[PANE_INPUT]);
+    CHECK(wm_modal(&app.wm) && app.pick_kind != 0);
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(!wm_modal(&app.wm));
+
+    /* folding it away leaves a tab, which brings it back; View > Track Info does the same, and it is remembered */
+    click_abs(&app, app.arrange.pane_field[PANE_TOGGLE]);
+    app_draw(&app, &fb);
+    CHECK(app.arrange.pane_collapsed && app.prefs.pane_collapsed && app.arrange.pane.w == PANE_TAB_W && app.arrange.pane_field[PANE_NAME].w == 0);
+    CHECK(!menu_item(&app, A_TRACK_INFO)->checked);
+    click_abs(&app, app.arrange.pane_field[PANE_TOGGLE]);
+    CHECK(!app.arrange.pane_collapsed && !app.prefs.pane_collapsed);
+    app_action(&app, A_TRACK_INFO);
+    CHECK(app.arrange.pane_collapsed);
+    app_action(&app, A_TRACK_INFO);
+    app_draw(&app, &fb);
+    CHECK(menu_item(&app, A_TRACK_INFO)->checked && app.arrange.pane.w == PANE_W);
+
+    /* a track that has an input of its own records only what comes from it (and the computer's keys); one that names an input that is not
+     * there records nothing from the others */
+    depth = app.history.npast;
+    CHECK(app_set_track_input(&app, 1, "No Such Keyboard Anywhere") && app.history.npast == depth + 1);
+    CHECK(strcmp(app.song.tracks[1].input, "No Such Keyboard Anywhere") == 0 && app.ninports == 1 && app.inports[0].in == NULL);
+    CHECK(!app_set_track_input(&app, 1, "No Such Keyboard Anywhere") && app.history.npast == depth + 1);       /* the same: no step */
+    app.arrange.selected = 1;
+    app.step_input = 1;
+    Part *bass = &app.song.tracks[1].parts[0];
+    int notes = bass->nnotes;
+    app.player.playhead = bass->start;
+    push_midi(&app, 0x90, 60, 100);                                        /* from the default input: not this track's */
+    push_midi(&app, 0x80, 60, 0);
+    CHECK(bass->nnotes == notes);
+    uint8_t on[3] = {0x90, 61, 100}, off[3] = {0x80, 61, 0};
+    CHECK(inbox_push_from(&app.inbox, SRC_KEYBOARD, clock_now(), on, 3) && inbox_push_from(&app.inbox, SRC_KEYBOARD, clock_now(), off, 3));
+    app_update(&app);
+    CHECK(bass->nnotes == notes + 1);                                      /* the computer's keys go to every track */
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app_set_track_input(&app, 1, ""));                               /* back to the default input */
+    bass = &app.song.tracks[1].parts[0];
+    app.player.playhead = bass->start;
+    notes = bass->nnotes;
+    push_midi(&app, 0x90, 60, 100);
+    push_midi(&app, 0x80, 60, 0);
+    CHECK(app.song.tracks[1].parts[0].nnotes == notes + 1);
+    app.step_input = 0;
+    CHECK(app.song.tracks[1].input[0] == 0);
+    app_key(&app, SDLK_z, MOD_CMD);                                        /* undo: the note */
+    app_key(&app, SDLK_z, MOD_CMD);                                        /* and the input is the one that does not exist again */
+    CHECK(strcmp(app.song.tracks[1].input, "No Such Keyboard Anywhere") == 0);
+    fb_free(&fb);
+    app_close(&app);
+}
+
 /* -- Key Edit: controller lanes ------------------------------------------------------------------- */
 
 static int lane_count(const Part *part, Lane lane) {
@@ -5996,6 +6086,7 @@ static __attribute__((noinline)) void test_inspector(void) {
     click_part(&app, 1, 0);                                       /* the Bass track's one part */
     app_action(&app, A_INSPECTOR);
     Panel *p = wm_find(&app.wm, PANEL_INSPECTOR);
+    p->rect.x += 380;                                              /* off to one side, so that it is not over the parts the test clicks */
     CHECK(p != NULL);
     app_action(&app, A_INSPECTOR);
     CHECK(count_kind(&app, PANEL_INSPECTOR) == 1);
@@ -9386,6 +9477,7 @@ int main(int argc, char **argv) {
     if (WANT("about")) test_about();
     if (WANT("typing")) test_musical_typing();
     if (WANT("lanes")) test_controller_lanes();
+    if (WANT("trackinfo")) test_track_info();
     if (WANT("sync")) test_sync_clock();
     if (WANT("bend")) test_tempo_bend();
     if (WANT("live")) test_live_edit();

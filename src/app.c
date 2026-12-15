@@ -138,6 +138,45 @@ static MidiOut *port_cached(const App *app, const char *name) {          /* only
     return NULL;
 }
 
+/* -- MIDI inputs: the default one, and the others tracks record from --------------------------------------------------------- */
+
+/* What source id a track's input has in the inbox: 0 for the default input (a track with none of its own, or one that names it), the number of
+ * its own port otherwise (1 and up), and SRC_NOTHING when it names an input that is not known, which then records nothing. */
+#define SRC_NOTHING 254
+static int inport_index(const App *app, const char *name) {
+    for (int i = 0; i < app->ninports; i++) if (strcmp(app->inports[i].name, name) == 0) return i;
+    return -1;
+}
+
+static int track_source(const App *app, int track) {
+    if (track < 0 || track >= app->song.ntracks) return 0;
+    const char *name = app->song.tracks[track].input;
+    if (!name[0] || (app->in_name[0] && strcmp(name, app->in_name) == 0)) return 0;
+    int i = inport_index(app, name);
+    return i >= 0 ? i + 1 : SRC_NOTHING;
+}
+
+/* Note the inputs the tracks ask for, and open the ones that are not open (a missing device is looked for again every couple of seconds, so
+ * plugging a keyboard in after the song was loaded works). */
+static void inports_sync(App *app, int force) {
+    double now = clock_now();
+    for (int t = 0; t < app->song.ntracks; t++) {
+        const char *name = app->song.tracks[t].input;
+        if (!name[0] || (app->in_name[0] && strcmp(name, app->in_name) == 0) || inport_index(app, name) >= 0) continue;
+        if (app->ninports >= MAX_PORTS) break;
+        snprintf(app->inports[app->ninports].name, MIDI_NAME_MAX, "%s", name);
+        app->inports[app->ninports].in = NULL;
+        app->inports[app->ninports].retry = 0;
+        app->ninports++;
+    }
+    for (int i = 0; i < app->ninports; i++) {
+        if (app->inports[i].in || (!force && now < app->inports[i].retry)) continue;
+        app->inports[i].in = midiin_open_port(app->inports[i].name, &app->inbox);
+        if (app->inports[i].in) midiin_set_source(app->inports[i].in, i + 1);
+        else app->inports[i].retry = now + 2.0;
+    }
+}
+
 /* Say where each track's messages go before a play starts (copied by the player). */
 static void build_routes(App *app) {
     int n = app->song.ntracks;
@@ -185,6 +224,9 @@ static void update_thru(App *app) {
     int t = app->arrange.selected;
     if (t >= 0 && t < app->song.ntracks && app->song.tracks[t].port[0]) to = port_cached(app, app->song.tracks[t].port);
     atomic_store(&app->thru_out, to);
+    int from = track_source(app, t);                                   /* only the input the selected track records from is heard through */
+    if (app->midi_in) midiin_set_thru(app->midi_in, from == 0 ? thru_send : NULL, &app->thru_out);
+    for (int i = 0; i < app->ninports; i++) midiin_set_thru(app->inports[i].in, from == i + 1 ? thru_send : NULL, &app->thru_out);
 }
 
 int app_init(App *app, const AppOptions *options) {
@@ -200,6 +242,7 @@ int app_init(App *app, const AppOptions *options) {
         snprintf(app->prefs_path, sizeof app->prefs_path, "%s", options->prefs_path);
         prefs_load(&app->prefs, app->prefs_path);
     }
+    app->arrange.pane_collapsed = app->prefs.pane_collapsed;
     if (options->backup_path) snprintf(app->backup_path, sizeof app->backup_path, "%s", options->backup_path);
     app->canvas_w = 1024;
     app->canvas_h = 768;
@@ -317,6 +360,7 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(view, "Zoom In", "Cmd +", A_ZOOM_IN);
     menu_add(view, "Zoom Out", "Cmd -", A_ZOOM_OUT);
     menu_add(view, "Zoom to Fit", "", A_ZOOM_FIT);
+    menu_add(view, "Track Info", "", A_TRACK_INFO);
     menu_add(view, "Taller Tracks", "Shift Cmd +", A_TALLER);
     menu_add(view, "Shorter Tracks", "Shift Cmd -", A_SHORTER);
 
@@ -516,6 +560,8 @@ void app_close(App *app) {
     app->midi_in = NULL;
     midiin_close(app->sync_in);
     app->sync_in = NULL;
+    for (int i = 0; i < app->ninports; i++) midiin_close(app->inports[i].in);
+    app->ninports = 0;
     free(app->capture);
     app->capture = NULL;
     midiout_close(app->midi);
@@ -638,7 +684,9 @@ static void live_sync(App *app) {
 
 static void drain_input(App *app) {
     InMsg m;
+    int want = track_source(app, app->arrange.selected);                  /* a track takes what comes from its own input, and the computer's keys */
     while (inbox_pop(&app->inbox, &m)) {
+        if (m.src != SRC_KEYBOARD && m.src != want) continue;
         if (!app->recording) {
             if (app->step_input && !app->player.playing) step_message(app, &m);
             continue;
@@ -683,6 +731,7 @@ static void poll_midi(App *app);
 
 void app_update(App *app) {
     poll_midi(app);
+    inports_sync(app, 0);
     update_thru(app);
     sync_update(app);
     drain_input(app);
@@ -722,6 +771,7 @@ void app_update(App *app) {
 static void poll_midi(App *app) {
     double now = clock_now(), lit = app->lamp_seconds > 0 ? app->lamp_seconds : MIDI_LAMP_SECONDS;
     unsigned long out = midiout_count(app->midi), in = midiin_count(app->midi_in);
+    for (int i = 0; i < app->ninports; i++) in += midiin_count(app->inports[i].in);
     if (out != app->midi_out_seen) { app->midi_out_seen = out; app->midi_out_until = now + lit; }
     if (in != app->midi_in_seen) { app->midi_in_seen = in; app->midi_in_until = now + lit; }
 }
@@ -778,6 +828,7 @@ static void sync_menus(App *app) {
     menubar_set_checked(mb, A_STEP_INPUT, app->step_input);
     menubar_set_checked(mb, A_CLOCK_OUT, app->prefs.clock_out);
     menubar_set_checked(mb, A_SYNC_CLOCK, app->sync_on);
+    menubar_set_checked(mb, A_TRACK_INFO, !app->arrange.pane_collapsed);
     Panel *kp = wm_find(&app->wm, PANEL_KEY);
     Lane now = keyedit_lane(wm_top(&app->wm) && wm_top(&app->wm)->kind == PANEL_KEY ? wm_top(&app->wm) : kp);
     Panel *lp = wm_find(&app->wm, PANEL_LIST);
@@ -1047,7 +1098,7 @@ static void play_from(App *app, int tick) {
 
 /* -- choosing outputs and inputs ---------------------------------------------------------------------------------------- */
 
-enum { PICK_NONE = 0, PICK_OUTPUT, PICK_INPUT, PICK_TRACK, PICK_SYNC };
+enum { PICK_NONE = 0, PICK_OUTPUT, PICK_INPUT, PICK_TRACK, PICK_SYNC, PICK_TRACK_IN };
 
 typedef struct { int track, swing; } SwingEdit;
 static int track_swing_fn(Song *s, const void *arg) {
@@ -1079,7 +1130,23 @@ int app_set_track_port(App *app, int track, const char *name) {
     return edit_map(app, port_edit_fn, &e);
 }
 
+static int input_edit_fn(Song *s, const void *arg) {
+    const PortEdit *e = arg;
+    if (e->track < 0 || e->track >= s->ntracks || strcmp(s->tracks[e->track].input, e->name) == 0) return 0;
+    snprintf(s->tracks[e->track].input, NAME_MAX_LEN, "%s", e->name);
+    return 1;
+}
+
+int app_set_track_input(App *app, int track, const char *name) {
+    PortEdit e = {track, ""};
+    snprintf(e.name, sizeof e.name, "%.*s", NAME_MAX_LEN - 1, name ? name : "");
+    int ok = edit_map(app, input_edit_fn, &e);
+    if (ok) inports_sync(app, 1);                                   /* open it now, so a wrong name is known at once */
+    return ok;
+}
+
 static void quiet_thru(App *app, int on_off) {                   /* the input thread must not be inside the old output while it is closed */
+    for (int i = 0; i < app->ninports; i++) midiin_set_thru(app->inports[i].in, NULL, &app->thru_out);
     if (!app->midi_in) return;
     midiin_set_thru(app->midi_in, on_off ? thru_send : NULL, &app->thru_out);
 }
@@ -1127,14 +1194,15 @@ static void open_picker(App *app, int kind, int track) {
     app->editing_tempo = 0;
     app->menubar.open = -1;
     static char names[MAX_PORTS * 4][MIDI_NAME_MAX];
-    int total = kind == PICK_INPUT || kind == PICK_SYNC ? midiin_list(names, MAX_PORTS * 4) : midiout_list(names, MAX_PORTS * 4);
+    int is_in = kind == PICK_INPUT || kind == PICK_SYNC || kind == PICK_TRACK_IN;
+    int total = is_in ? midiin_list(names, MAX_PORTS * 4) : midiout_list(names, MAX_PORTS * 4);
     if (total > MAX_PORTS * 4) total = MAX_PORTS * 4;
-    const char *own = kind == PICK_INPUT || kind == PICK_SYNC ? "Miditrak" : "Miditrak in";          /* what we made ourselves is not a place to send to */
+    const char *own = is_in ? "Miditrak" : "Miditrak in";          /* what we made ourselves is not a place to send to */
     const char *labels[MAX_PORTS * 4 + 1];
     int n = 0, selected = 0;
-    const char *current = kind == PICK_OUTPUT ? app->out_name : kind == PICK_INPUT ? app->in_name : kind == PICK_SYNC ? app->sync_name : app->song.tracks[track].port;
+    const char *current = kind == PICK_OUTPUT ? app->out_name : kind == PICK_INPUT ? app->in_name : kind == PICK_SYNC ? app->sync_name : kind == PICK_TRACK_IN ? app->song.tracks[track].input : app->song.tracks[track].port;
     app->pick_name[n][0] = 0;
-    labels[n++] = kind == PICK_INPUT ? "Miditrak in (virtual port)" : kind == PICK_SYNC ? "Miditrak sync (virtual port)" : kind == PICK_OUTPUT ? "Miditrak (virtual port)" : "Default output";
+    labels[n++] = kind == PICK_INPUT ? "Miditrak in (virtual port)" : kind == PICK_SYNC ? "Miditrak sync (virtual port)" : kind == PICK_TRACK_IN ? "Default input" : kind == PICK_OUTPUT ? "Miditrak (virtual port)" : "Default output";
     for (int i = 0; i < total && n < MAX_PORTS * 4; i++) {
         if (strcmp(names[i], own) == 0 || !names[i][0]) continue;
         snprintf(app->pick_name[n], MIDI_NAME_MAX, "%s", names[i]);
@@ -1151,8 +1219,9 @@ static void open_picker(App *app, int kind, int track) {
     }
     char prompt[96], title[32];
     if (kind == PICK_TRACK) snprintf(prompt, sizeof prompt, "Output for track %d, %.40s:", track + 1, app->song.tracks[track].name);
+    else if (kind == PICK_TRACK_IN) snprintf(prompt, sizeof prompt, "Input for track %d, %.40s:", track + 1, app->song.tracks[track].name);
     else snprintf(prompt, sizeof prompt, kind == PICK_INPUT ? "Where MIDI is recorded from:" : kind == PICK_SYNC ? "Where the clock to follow comes from:" : "Where MIDI is played to:");
-    snprintf(title, sizeof title, kind == PICK_INPUT ? "MIDI Input" : kind == PICK_SYNC ? "Sync Input" : kind == PICK_OUTPUT ? "MIDI Output" : "Track Output");
+    snprintf(title, sizeof title, kind == PICK_INPUT ? "MIDI Input" : kind == PICK_SYNC ? "Sync Input" : kind == PICK_OUTPUT ? "MIDI Output" : kind == PICK_TRACK_IN ? "Track Input" : "Track Output");
     if (wm_add(&app->wm, picker_new(app->canvas_w, app->canvas_h, title, prompt, labels, n, selected))) {
         app->pick_kind = kind;
         app->pick_track = track;
@@ -1168,6 +1237,8 @@ static void apply_pick(App *app, int row) {
         if (!app_set_input(app, name)) tell(app, "That MIDI input could not be opened.");
     } else if (app->pick_kind == PICK_SYNC) {
         if (!app_set_sync_input(app, name)) tell(app, "That MIDI input could not be opened.");
+    } else if (app->pick_kind == PICK_TRACK_IN) {
+        app_set_track_input(app, app->pick_track, name);
     } else if (app->pick_kind == PICK_TRACK) {
         app_set_track_port(app, app->pick_track, name);
     }
@@ -1195,7 +1266,7 @@ static void typed_note(App *app, int track, int pitch, int on) {
     Event sound = {0, 3, {raw[0], raw[1], raw[2]}};
     if (t->drum) drum_map_apply(&app->song.drum_map, &sound);          /* what is heard goes through the drum map; what is recorded is the key */
     send_on_track(app, track, sound.b, 3);
-    inbox_push(&app->inbox, clock_now(), raw, 3);
+    inbox_push_from(&app->inbox, SRC_KEYBOARD, clock_now(), raw, 3);
 }
 
 static void typing_release_all(App *app) {
@@ -3083,6 +3154,8 @@ void app_action(App *app, int action) {
         break;
     }
     case A_SYNC_CLOCK: sync_set_on(app, !app->sync_on); break;
+    case A_TRACK_INFO: app->arrange.pane_collapsed = !app->arrange.pane_collapsed; app->prefs.pane_collapsed = app->arrange.pane_collapsed; app_save_prefs(app); break;
+    case A_TRACK_INPUT: if (app->arrange.selected >= 0 && app->arrange.selected < app->song.ntracks) open_picker(app, PICK_TRACK_IN, app->arrange.selected); break;
     case A_SYNC_INPUT: open_picker(app, PICK_SYNC, -1); break;
     case A_CLOCK_OUT:
         app->prefs.clock_out = !app->prefs.clock_out;
@@ -3255,6 +3328,21 @@ static void handle_mouse_down(App *app, int x, int y) {
     case AR_TOGGLE_MUTE: toggle_mute(app, e.index); break;
     case AR_BUTTON: button(app, e.index); break;
     case AR_BEND: app_bend(app, e.index); break;
+    case AR_PANE: {                                            /* a field of the Track Info pane: the same commands as the menus and the track list */
+        int t = app->arrange.selected;
+        if (e.index == PANE_TOGGLE) { app->prefs.pane_collapsed = app->arrange.pane_collapsed; app_save_prefs(app); break; }
+        if (t < 0 || t >= app->song.ntracks || app->recording) break;
+        switch (e.index) {
+        case PANE_NAME: rename_track(app); break;
+        case PANE_INPUT: open_picker(app, PICK_TRACK_IN, t); break;
+        case PANE_OUTPUT: open_picker(app, PICK_TRACK, t); break;
+        case PANE_CHANNEL: edit_channel(app); break;
+        case PANE_SWING: app_action(app, A_TRACK_SWING); break;
+        case PANE_DELAY: app_action(app, A_TRACK_DELAY); break;
+        default: break;
+        }
+        break;
+    }
     case AR_OPEN_PART: app_open_key_edit(app, e.index, e.part); break;
     case AR_SEEK: if (!app->recording) seek(app, e.tick); break;
     case AR_RENAME_TRACK: rename_track(app); break;

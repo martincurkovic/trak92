@@ -406,3 +406,10 @@ appended to the track's TINF (after the output name; 0 is "the Quantize menu's",
   sets `Player.rate` to the master's tempo over the song's, nudged up to 5% to close the gap in position (a gap over a sixteenth starts again from
   the master's place). The clock input is a second MidiIn that delivers only clock messages (two-byte `{status, 0}` for the real-time ones, so the
   inbox needs no one-byte case), separate from the notes input.
+- **The Track Info pane is carved off the Arrange window, not part of its layout.** `arrange_draw` takes the window's content, gives the left
+  PANE_W pixels to the pane, and draws everything else exactly as before in what is left (`a->content` is that remainder, so every hit test and
+  coordinate in arrange.c is unchanged). The pane reports a click as an AR_PANE event and the app runs the command the menus already had, so
+  there is one place each setting is changed (and undone). Tests fold it away in `fresh_app` because most lay Arrange out by pixels.
+- **Per-track input is a filter on a shared inbox.** Every input pushes into the one inbox, marked with a source number (0: the default input,
+  1 and up: the inputs tracks name, opened on demand like the outputs, SRC_KEYBOARD: the computer's keys). The app keeps the messages whose
+  source is the selected track's (and the keys'), so recording and Step Input take one input each; thru is switched on only for that input.

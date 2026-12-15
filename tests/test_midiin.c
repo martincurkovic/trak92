@@ -111,6 +111,7 @@ static void run_sync(int legacy_out, int legacy_in) {
     MidiIn *in = midiin_open_virtual_sync("miditrak-test-sync", &q);
     CHECK(in != NULL);
     if (!in) return;
+    midiin_set_source(in, 7);                                          /* what it delivers is marked with that source */
     MidiOut *out = midiout_open_port("miditrak-test-sync");
     CHECK(out != NULL);
     if (!out) { midiin_close(in); return; }
@@ -133,7 +134,7 @@ static void run_sync(int legacy_out, int legacy_in) {
     CHECK(!inbox_pop(&q, &more));                                      /* and nothing else came */
     CHECK(n == 6);
     if (n == 6) {
-        CHECK(got[0].len == 3 && got[0].b[0] == 0xF2 && got[0].b[1] == 8 && got[0].b[2] == 1);
+        CHECK(got[0].len == 3 && got[0].b[0] == 0xF2 && got[0].b[1] == 8 && got[0].b[2] == 1 && got[0].src == 7 && got[5].src == 7);
         CHECK(got[1].len == 2 && got[1].b[0] == 0xFA);
         CHECK(got[2].len == 2 && got[2].b[0] == 0xF8 && got[3].b[0] == 0xF8);
         CHECK(got[4].b[0] == 0xFB && got[5].b[0] == 0xFC);

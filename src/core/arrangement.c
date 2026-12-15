@@ -51,6 +51,7 @@ int arr_duplicate_track(Song *s, int track) {
     copy->swing = src->swing;
     copy->latency_ms = src->latency_ms;
     memcpy(copy->port, src->port, sizeof copy->port);
+    memcpy(copy->input, src->input, sizeof copy->input);
     for (int i = 0; i < src->nparts; i++) {
         Part *p = track_add_part(copy, src->parts[i].start, src->parts[i].length, src->parts[i].name);
         Part clone;

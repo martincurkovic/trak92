@@ -129,6 +129,16 @@ notes play on the selected track's output and go into a recording as if they cam
 work, the other letters do nothing (so Q does not quantize), and Esc or the menu item ends it, letting go of what is held. The
 info strip shows `Keys C4 v100` while it is on.
 
+**Track Info.** At the left of the Arrange window is a column of settings for the selected track, as in Cubase's Trackinfo: its **name**, the MIDI
+**input** it records from, the **output** it plays to, its **channel**, its own **swing** and its **delay** (how late its gear sounds, 0-500 ms;
+the other tracks are held back to match). Click a field to change it: the name, channel, swing and delay ask for a value, the input and the
+output offer a list of what the system has (Default is the one chosen in the MIDI menu). Each change is one undo step and, while the song
+plays, carries on into it. The small button at the top right of the column folds it away to a thin tab (the tab brings it back, as does
+View > Track Info; it is remembered, and it folds itself away in a window too narrow to spare it). A track with an input of its own records
+what arrives on that input, and you hear that input through the track's output while the track is selected; the computer's own keys (Musical
+Typing) go to whichever track is selected. A track that names an input that is not connected records nothing until it is. The same settings are
+still in the Structure menu, and the play parameters (transpose, velocity, program ...) are in the Inspector window.
+
 **Tempo bend.** Two small arrow buttons to the right of the Tempo reading (and the **,** and **.** keys) slow the playback down or speed it up
 for as long as you hold them, to bring the beat in line with another player or a drummer; let go and it returns to the song's tempo. The bend
 starts as a fine nudge (1%) and grows by one percent every quarter second you keep holding, up to 8%, so a small drift can be nudged and a big

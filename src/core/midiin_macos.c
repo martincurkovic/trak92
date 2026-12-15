@@ -21,6 +21,7 @@ struct MidiIn {
     MIDIPortRef port;               /* port mode */
     MIDIEndpointRef endpoint;       /* virtual mode: our destination */
     int is_virtual;
+    atomic_int src;                 /* what its messages are marked with in the inbox (midiin_set_source) */
     int sync;                       /* a clock input: system real-time messages only (see midiin_open_port_sync) */
     Inbox *inbox;
     _Atomic(SinkFn) thru;
@@ -45,7 +46,7 @@ static double arrival_time(MIDITimeStamp stamp) {
 static void deliver(MidiIn *m, double t, uint8_t status, uint8_t d1, uint8_t d2, int len) {
     uint8_t msg[3] = {status, d1, d2};
     atomic_fetch_add(&m->received, 1);
-    inbox_push(m->inbox, t, msg, len);
+    inbox_push_from(m->inbox, atomic_load(&m->src), t, msg, len);
     SinkFn thru = atomic_load(&m->thru);
     if (thru) thru(atomic_load(&m->thru_ud), msg, len);
 }
@@ -54,7 +55,7 @@ static void deliver(MidiIn *m, double t, uint8_t status, uint8_t d1, uint8_t d2,
 static void deliver_clock(MidiIn *m, double t, uint8_t status, uint8_t d1, uint8_t d2) {
     uint8_t msg[3] = {status, d1, d2};
     atomic_fetch_add(&m->received, 1);
-    inbox_push(m->inbox, t, msg, status == 0xF2 ? 3 : 2);
+    inbox_push_from(m->inbox, atomic_load(&m->src), t, msg, status == 0xF2 ? 3 : 2);
 }
 static int clock_status(uint8_t s) { return s == 0xF8 || s == 0xFA || s == 0xFB || s == 0xFC || s == 0xF2; }
 
@@ -105,7 +106,7 @@ static void handle(MidiIn *m, const MIDIEventList *list) {
             uint8_t msg[3] = {status, (uint8_t)((word >> 8) & 0x7F), (uint8_t)(word & 0x7F)};
             int len = two ? 2 : 3;
             atomic_fetch_add(&m->received, 1);
-            inbox_push(m->inbox, t, msg, len);
+            inbox_push_from(m->inbox, atomic_load(&m->src), t, msg, len);
             SinkFn thru = atomic_load(&m->thru);
             if (thru) thru(atomic_load(&m->thru_ud), msg, len);
         }
@@ -154,6 +155,7 @@ static MidiIn *alloc_in(Inbox *inbox) {
     MidiIn *m = calloc(1, sizeof *m);
     if (!m) return NULL;
     m->inbox = inbox;
+    atomic_init(&m->src, 0);
     atomic_init(&m->thru, (SinkFn)NULL);
     atomic_init(&m->thru_ud, NULL);
     return m;
@@ -255,6 +257,8 @@ static MidiIn *open_port(const char *match, Inbox *inbox, int sync) {
     }
     return m;
 }
+
+void midiin_set_source(MidiIn *m, int src) { if (m) atomic_store(&m->src, src); }
 
 unsigned long midiin_count(const MidiIn *m) { return m ? atomic_load(&((MidiIn *)m)->received) : 0; }
 

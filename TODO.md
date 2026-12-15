@@ -230,3 +230,6 @@ Chosen not to build, because they do not fit a MIDI-only, no-notation, simple to
   README). The app retries for 2 s and then carries on silently with a message.
 - [ ] Untested on the original target hardware (old ThinkPads / Linux): there is no
   Linux MIDI backend.
+
+- [x] **Track Info pane** (per-track input, output, channel, swing and delay in a collapsible column left of the track list). Still to do: fold the
+  Inspector's play parameters (transpose, velocity, compression, length, bank, program, volume) into it as Cubase's Trackinfo does.

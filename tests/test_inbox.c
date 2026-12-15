@@ -32,6 +32,12 @@ int main(void) {
     CHECK(inbox_pop(&q, &m) && m.time == 2.5 && m.len == 2);
     CHECK(!inbox_pop(&q, &m));
 
+    /* which input a message came from: 0 unless said, and what was said otherwise */
+    CHECK(inbox_push(&q, 3.5, b, 3) && inbox_push_from(&q, 5, 4.5, b, 3) && inbox_push_from(&q, SRC_KEYBOARD, 5.5, b, 2));
+    CHECK(inbox_pop(&q, &m) && m.src == 0);
+    CHECK(inbox_pop(&q, &m) && m.src == 5);
+    CHECK(inbox_pop(&q, &m) && m.src == SRC_KEYBOARD);
+
     /* full: the newest is dropped, nothing already queued is lost or blocked */
     int pushed = 0;
     for (int i = 0; i < INBOX_SIZE + 50; i++) pushed += inbox_push(&q, (double)i, b, 3);

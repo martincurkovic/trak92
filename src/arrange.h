@@ -58,7 +58,7 @@ typedef struct {
 
 typedef enum {
     AR_NONE, AR_TOGGLE_MUTE, AR_BUTTON, AR_EDIT_TEMPO, AR_EDIT_SIGNATURE, AR_OPEN_PART,
-    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_NEW_PART_AT, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS, AR_TRIM_PARTS, AR_MOVE_TRACK, AR_OPEN_MENU, AR_BEND,
+    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_NEW_PART_AT, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS, AR_TRIM_PARTS, AR_MOVE_TRACK, AR_OPEN_MENU, AR_BEND, AR_PANE,
 } ArrangeEventKind;
 /* index: the track, or the button; part: for AR_OPEN_PART, a double-click on a part.
  * AR_SEEK: a click on the ruler, to song position `tick`. AR_LOCATORS: dragging along the
@@ -67,6 +67,7 @@ typedef enum {
  * AR_MOVE_TRACK: a track was dragged by its name in the list: track `index` goes to place `tick` (the others shift); tick2 is 1 for a copy
  * (Alt held when released), which leaves the original where it is.
  * AR_OPEN_MENU: a click on a field of the info strip: index 0 Rec (record mode), 1 Snap, 2 Quantize; tick, tick2 where its pop-up menu drops from.
+ * AR_PANE: a click in the Track Info pane on its field `index` (a PANE_ value); the toggle is dealt with here, the app is told so it can remember it.
  * AR_BEND: a bend button under the Tempo field went down (index -1: slower, +1: faster) or came up (index 0).
  * AR_NEW_PART_AT: a double-click on empty space in track `index`, at song position `tick`: make a part there.
  * AR_MOVE_PARTS: the selected parts were dragged by `tick` ticks and `tick2` tracks; index is 1 to copy
@@ -75,12 +76,20 @@ typedef enum {
  * (from the left edge of a part). AR_RENAME_TRACK / AR_EDIT_CHANNEL: a double-click on a track's name / channel. */
 typedef struct { ArrangeEventKind kind; int index; int part; int tick, tick2; } ArrangeEvent;
 
+/* The Track Info pane: the settings of the selected track, in a column at the left of the Arrange window (Cubase's Trackinfo). */
+#define PANE_W 140
+#define PANE_TAB_W 15
+enum { PANE_NAME, PANE_INPUT, PANE_OUTPUT, PANE_CHANNEL, PANE_SWING, PANE_DELAY, PANE_TOGGLE, PANE_FIELDS };
+
 typedef enum { DRAG_NONE, DRAG_RULER, DRAG_PARTS, DRAG_BAND, DRAG_VTHUMB, DRAG_HTHUMB, DRAG_RESIZE, DRAG_LOOP, DRAG_TRIMSTART, DRAG_LOC_LEFT, DRAG_LOC_RIGHT, DRAG_TRACK } ArrangeDrag;
 
 typedef struct {
     int selected;           /* selected (record) track */
     int selected_part;      /* part of that track last clicked, or -1 */
     PartRef sel[ARR_MAX_SEL]; int nsel;   /* more selected parts (not including the one above) */
+    Rect pane;              /* the Track Info pane at the left of the window, as drawn last (absolute) */
+    Rect pane_field[PANE_FIELDS];   /* its clickable fields; w == 0 where not shown */
+    int pane_collapsed;     /* the pane is shrunk to its tab (View > Track Info; remembered in the preferences) */
     int pressed;            /* transport button being held, or -1 */
     Rect bend_btn[2];       /* the slower and faster bend buttons (absolute, as drawn last) */
     int bend_held;          /* which of them is down: -1, 0 (none) or +1 */

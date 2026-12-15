@@ -27,6 +27,7 @@ static Song make_song(void) {
     Track *a = song_add_track(&s, "Lead", 3);
     a->solo = 1;
     snprintf(a->port, sizeof a->port, "IAC Driver Bus 1");
+    snprintf(a->input, sizeof a->input, "Keystation 49");
     a->swing = 66;
     a->latency_ms = 37;
     Part *p = track_add_part(a, 960, 7680, "Verse");
@@ -72,7 +73,7 @@ static int same_song(const Song *a, const Song *b) {
     for (int t = 0; t < a->ntracks; t++) {
         const Track *x = &a->tracks[t], *y = &b->tracks[t];
         if (strcmp(x->name, y->name) || x->channel != y->channel || x->mute != y->mute || x->solo != y->solo) return 0;
-        if (x->drum != y->drum || memcmp(&x->play, &y->play, sizeof x->play) || strcmp(x->port, y->port) || x->swing != y->swing || x->latency_ms != y->latency_ms) return 0;
+        if (x->drum != y->drum || memcmp(&x->play, &y->play, sizeof x->play) || strcmp(x->port, y->port) || strcmp(x->input, y->input) || x->swing != y->swing || x->latency_ms != y->latency_ms) return 0;
         if (x->nparts != y->nparts) return 0;
         for (int i = 0; i < x->nparts; i++) {
             const Part *p = &x->parts[i], *q = &y->parts[i];
@@ -227,8 +228,8 @@ static void test_forward_compatibility(void) {
     be32(song_body, 480);
     be32(song_body + 4, 0xDEADBEEF);                              /* a field this program has never heard of */
     size_t n = chunk(tail, "SONG", song_body, 8);
-    tinf[0] = 2; tinf[1] = 1; tinf[2] = 1; tinf[3] = 'k'; tinf[4] = 0; tinf[5] = 0; tinf[6] = 0; tinf[7] = 0; tinf[8] = 9; tinf[9] = 9;   /* name "k", no output, no swing, no delay, then new fields */
-    size_t tn = chunk(trak, "TINF", tinf, 10);
+    tinf[0] = 2; tinf[1] = 1; tinf[2] = 1; tinf[3] = 'k'; tinf[4] = 0; tinf[5] = 0; tinf[6] = 0; tinf[7] = 0; tinf[8] = 0; tinf[9] = 9; tinf[10] = 9;   /* name "k", no output, no swing, no delay, no input, then new fields */
+    size_t tn = chunk(trak, "TINF", tinf, 11);
     tn += chunk(trak + tn, "FUTR", (const uint8_t *)"xyz", 3);
     n += chunk(tail + n, "TRAK", trak, tn);
     uint8_t *f = file_of((const char *)tail, n, &size, 1);
@@ -275,6 +276,21 @@ static void test_forward_compatibility(void) {
     f = file_of((const char *)tail, n, &size, 1);
     CHECK(reads(f, size, &back, &err) && back.tracks[0].latency_ms == 500);
     song_free(&back);
+    free(f);
+    tinf[4] = 0; tinf[5] = 0; tinf[6] = 0; tinf[7] = 0; tinf[8] = 3; tinf[9] = 'U'; tinf[10] = 'S'; tinf[11] = 'B';     /* an input name after the rest */
+    tn = chunk(trak, "TINF", tinf, 12);
+    n = chunk(tail, "SONG", song_body, 8);
+    n += chunk(tail + n, "TRAK", trak, tn);
+    f = file_of((const char *)tail, n, &size, 1);
+    CHECK(reads(f, size, &back, &err) && strcmp(back.tracks[0].input, "USB") == 0 && back.tracks[0].port[0] == 0);
+    song_free(&back);
+    free(f);
+    tinf[8] = 40;                                                         /* an input longer than what is left */
+    tn = chunk(trak, "TINF", tinf, 12);
+    n = chunk(tail, "SONG", song_body, 8);
+    n += chunk(tail + n, "TRAK", trak, tn);
+    f = file_of((const char *)tail, n, &size, 1);
+    CHECK(!reads(f, size, &back, &err));
     free(f);
     tinf[4] = 40; tinf[5] = 'x';                                          /* a name, then an output longer than what is left */
     tn = chunk(trak, "TINF", tinf, 6);

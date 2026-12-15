@@ -13,7 +13,8 @@
  *   DRUM    (u8 input note, u8 output note, i8 channel or -1, u8 name length, name) ...   the drum map, in order;
  *           left out when the map is empty. Input notes are unique.
  *   TRAK    one per track, in order:
- *     TINF    u8 channel, u8 flags (1 mute, 2 solo, 4 Drum Track), u8 name length, name
+ *     TINF    u8 channel, u8 flags (1 mute, 2 solo, 4 Drum Track), u8 name length, name; then, each appended in turn: output name (u8 length,
+ *             name), u8 swing (0 or 50-74), u16 output delay in ms (0-500), input name (u8 length, name)
  *     TPLY    the track's play parameters: i32 transpose, velocity, compression, length, delay, bank, program, volume (left out when
  *             all off; the last three are the number sent plus one, 0 being off; an older, shorter list leaves the rest off)
  *     PART    one per part, in order:

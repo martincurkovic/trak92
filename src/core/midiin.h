@@ -23,6 +23,8 @@ MidiIn *midiin_open_virtual_sync(const char *name, Inbox *inbox);
 MidiIn *midiin_open_port_sync(const char *match, Inbox *inbox);
 /* Echo every incoming message to sink as well. Pass NULL to turn thru off. */
 void midiin_set_thru(MidiIn *m, SinkFn sink, void *ud);
+/* Mark what this input delivers as coming from source `src` (InMsg.src), so that what several inputs send into one inbox can be told apart. */
+void midiin_set_source(MidiIn *m, int src);
 void midiin_close(MidiIn *m);
 void midiin_print_sources(void);
 /* The same, into a list of up to `max` names of MIDI_NAME_MAX bytes (see midiout.h). Returns how many there are. */
