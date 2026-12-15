@@ -150,7 +150,7 @@ work, the other letters do nothing (so Q does not quantize), and Esc or the menu
 info strip shows `Keys C4 v100` while it is on.
 
 **Track Info.** At the left of the Arrange window is a column of settings for the selected track, as in Cubase's Trackinfo: its **name**, the MIDI
-**input** it records from, the **output** it plays to, its **channel**, its own **swing**, its **delay** (how late its gear sounds, 0-500 ms;
+**input** it records from, the **output** it plays to, its **channel**, its **type** (MIDI or Drum Track: a drop-down, the same one that drops from the type column of the track list), its own **swing**, its **delay** (how late its gear sounds, 0-500 ms;
 the other tracks are held back to match) and its **duck** (Track Duck, below). Click a field to change it: the name, swing and delay ask for a value, and the duck opens its dialog; the input, output and channel are drop-down lists (the
 input and output list what the system has; Default is the one chosen in the MIDI menu; the current one is ticked). Each change is one undo step and, while the song
 plays, carries on into it. The small button at the top right of the column folds it away to a thin tab (the tab brings it back, as does

@@ -858,6 +858,10 @@ static void draw_pane(Arrange *a, const ArrangeView *v, Fb *fb, Rect r, int coll
     pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_OUTPUT));
     y += 17 + 9;
     int lw = text_width("Delay", 1) + 8, bx = x + lw;                          /* the small ones: a label, and a box beside it */
+    p_text(p, x, y + 3, "Type", BLACK, 1);
+    pane_box(p, rect_make(bx, y, fw - lw, 17), t->drum ? "Drum" : "MIDI", PANE_TYPE, a, 1);
+    pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_TYPE));
+    y += 17 + 5;
     snprintf(text, sizeof text, "%d", t->channel + 1);
     p_text(p, x, y + 3, "Chn", BLACK, 1);
     pane_box(p, rect_make(bx, y, 50, 17), text, PANE_CHANNEL, a, 1);
@@ -1626,6 +1630,8 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
         if (a->first_track + row >= a->nvis) break;
         int i = arrange_track_of_row(a, a->first_track + row);
         if (rect_contains(mute_box(a, &l, row), lx, ly)) return (ArrangeEvent){AR_TOGGLE_MUTE, i, 0, 0, 0};
+        if (!song->tracks[i].folder && rect_contains(rect_make(COL_C, l.rows.y + row * row_h(a), COL_NAME - 3 - COL_C, row_h(a)), lx, ly))     /* the type column: a menu of track types */
+            return (ArrangeEvent){AR_TRACK_TYPE, i, 0, c.x + COL_C, c.y + l.rows.y + (row + 1) * row_h(a)};
         if (!song->tracks[i].folder && rect_contains(arm_box(a, &l, row), lx, ly)) {      /* the A box picks the record track */
             if (a->selected != i) arrange_select_none(a);
             a->selected = i;

@@ -57,7 +57,7 @@ typedef struct {
 
 typedef enum {
     AR_NONE, AR_TOGGLE_MUTE, AR_BUTTON, AR_EDIT_TEMPO, AR_EDIT_SIGNATURE, AR_OPEN_PART,
-    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_NEW_PART_AT, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS, AR_TRIM_PARTS, AR_MOVE_TRACK, AR_OPEN_MENU, AR_BEND, AR_PANE, AR_TEMPO_POINT, AR_TEMPO_EDIT, AR_SIG_EDIT, AR_TOGGLE_FOLDER, AR_TEMPO_GLIDE, AR_LANE_SIZE, AR_SIG_ADD, AR_SIG_MOVE,
+    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_NEW_PART_AT, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS, AR_TRIM_PARTS, AR_MOVE_TRACK, AR_OPEN_MENU, AR_BEND, AR_PANE, AR_TEMPO_POINT, AR_TEMPO_EDIT, AR_SIG_EDIT, AR_TOGGLE_FOLDER, AR_TEMPO_GLIDE, AR_LANE_SIZE, AR_SIG_ADD, AR_SIG_MOVE, AR_TRACK_TYPE,
 } ArrangeEventKind;
 /* index: the track, or the button; part: for AR_OPEN_PART, a double-click on a part.
  * AR_SEEK: a click on the ruler, to song position `tick`. AR_LOCATORS: dragging along the
@@ -72,6 +72,7 @@ typedef enum {
  * AR_TOGGLE_FOLDER: a click on the triangle of folder `index`.
  * AR_TEMPO_GLIDE: a click on the corner of tempo change `index` (where its line meets the jump to the next one): make it glide to the next, or jump again.
  * AR_SIG_ADD: a double-click on the Signature lane at bar `index` (0-based), to make a signature change there.
+ * AR_TRACK_TYPE: a click on the type column of track `index`: its menu (MIDI Track / Drum Track) drops from canvas point (tick, tick2).
  * AR_SIG_MOVE: a signature tag was dragged to another bar: change `index` goes to bar `tick` (0-based; never the first change, never bar 0).
  * AR_LANE_SIZE: the tempo lane was resized by its top edge; its height is Arrange.tl_h.
  * AR_BEND: a bend button under the Tempo field went down (index -1: slower, +1: faster) or came up (index 0).
@@ -85,7 +86,7 @@ typedef struct { ArrangeEventKind kind; int index; int part; int tick, tick2; } 
 /* The Track Info pane: the settings of the selected track, in a column at the left of the Arrange window (Cubase's Trackinfo). */
 #define PANE_W 140
 #define PANE_TAB_W 15
-enum { PANE_NAME, PANE_INPUT, PANE_OUTPUT, PANE_CHANNEL, PANE_SWING_GRID, PANE_SWING, PANE_DELAY, PANE_DUCK, PANE_TOGGLE, PANE_FIELDS };
+enum { PANE_NAME, PANE_INPUT, PANE_OUTPUT, PANE_TYPE, PANE_CHANNEL, PANE_SWING_GRID, PANE_SWING, PANE_DELAY, PANE_DUCK, PANE_TOGGLE, PANE_FIELDS };
 
 #define TEMPO_LANE_H 58
 #define TEMPO_LANE_MIN_H 28

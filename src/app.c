@@ -1166,7 +1166,7 @@ static void play_from(App *app, int tick) {
 
 /* -- choosing outputs and inputs ---------------------------------------------------------------------------------------- */
 
-enum { PICK_NONE = 0, PICK_OUTPUT, PICK_INPUT, PICK_TRACK, PICK_SYNC, PICK_TRACK_IN, PICK_CHANNEL, PICK_SWING_GRID };
+enum { PICK_NONE = 0, PICK_OUTPUT, PICK_INPUT, PICK_TRACK, PICK_SYNC, PICK_TRACK_IN, PICK_CHANNEL, PICK_SWING_GRID, PICK_TRACK_TYPE };
 
 typedef struct { int track, swing; } SwingEdit;
 static int track_swing_fn(Song *s, const void *arg) {              /* the amount; a track with none of the grid yet swings sixteenths */
@@ -1352,6 +1352,11 @@ static void open_combo(App *app, int kind, int track, Rect field) {
         n = 16;
         for (int i = 0; i < n; i++) { snprintf(label[i], sizeof label[i], "%d", i + 1); labels[i] = label[i]; }
         selected = app->song.tracks[track].channel;
+    } else if (kind == PICK_TRACK_TYPE) {
+        n = 2;
+        snprintf(label[0], sizeof label[0], "MIDI Track"); snprintf(label[1], sizeof label[1], "Drum Track");
+        labels[0] = label[0]; labels[1] = label[1];
+        selected = app->song.tracks[track].drum ? 1 : 0;
     } else if (kind == PICK_SWING_GRID) {
         n = SWING_GRIDS;
         for (int i = 0; i < n; i++) { snprintf(label[i], sizeof label[i], "%s", i == SWING_OFF ? "No swing" : swing_grid_name(i)); labels[i] = label[i]; }
@@ -1362,7 +1367,7 @@ static void open_combo(App *app, int kind, int track, Rect field) {
     }
     m->n = 0;
     for (int i = 0; i < n; i++) {
-        if (kind != PICK_CHANNEL && kind != PICK_SWING_GRID) snprintf(label[i], sizeof label[i], "%s", labels[i]);
+        if (kind != PICK_CHANNEL && kind != PICK_SWING_GRID && kind != PICK_TRACK_TYPE) snprintf(label[i], sizeof label[i], "%s", labels[i]);
         menu_add(m, label[i], "", A_COMBO0 + i);
         m->items[m->n - 1].checked = i == selected;
     }
@@ -1372,9 +1377,12 @@ static void open_combo(App *app, int kind, int track, Rect field) {
     menubar_popup(&app->menubar, mi, field.x, rect_bottom(field));
 }
 
+static void set_track_drum(App *app, int track, int drum);
+
 static void apply_combo(App *app, int row) {
     if (row < 0 || row >= app->pick_n) return;
     if (app->pick_kind == PICK_CHANNEL) set_track_channel(app, app->pick_track, row);
+    else if (app->pick_kind == PICK_TRACK_TYPE) set_track_drum(app, app->pick_track, row == 1);
     else if (app->pick_kind == PICK_SWING_GRID) edit_map(app, track_swing_grid_fn, &(SwingEdit){app->pick_track, row});
     else if (app->pick_kind == PICK_TRACK_IN) app_set_track_input(app, app->pick_track, app->pick_name[row]);
     else if (app->pick_kind == PICK_TRACK) app_set_track_port(app, app->pick_track, app->pick_name[row]);
@@ -2862,11 +2870,12 @@ static int drum_target(App *app) {
     return track >= 0 && track < app->song.ntracks ? track : -1;
 }
 
-static void toggle_drum_track(App *app) {
-    int track = drum_target(app);
-    if (track < 0) return;
+/* Make a track a Drum Track or a MIDI track (from the Tracks menu, the track list's type column, or the Track Info pane). */
+static void set_track_drum(App *app, int track, int drum) {
+    if (track < 0 || track >= app->song.ntracks || app->recording) return;
     Track *t = &app->song.tracks[track];
-    if (!t->drum) {                                          /* it becomes a Drum Track: the notes stay, the map starts as the kit */
+    if (t->folder || (t->drum != 0) == (drum != 0)) return;
+    if (drum) {                                              /* it becomes a Drum Track: the notes stay, the map starts as the kit */
         if (!begin_edit(app)) return;
         t->drum = 1;
         if (app->song.drum_map.n == 0) drum_map_standard(&app->song.drum_map);
@@ -2876,6 +2885,11 @@ static void toggle_drum_track(App *app) {
     static const char *const labels[] = {"Cancel", "In Notes", "Out Notes"};
     ask(app, ASK_DRUM_OFF, "Turn this Drum Track into a MIDI track. Should its parts keep the notes they were recorded with, "
         "or the notes the drum map sends?", 3, labels, 2, 0);
+}
+
+static void toggle_drum_track(App *app) {
+    int track = drum_target(app);
+    if (track >= 0) set_track_drum(app, track, !app->song.tracks[track].drum);
 }
 
 static int clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -3611,6 +3625,10 @@ static void handle_mouse_down(App *app, int x, int y) {
     case AR_TOGGLE_FOLDER: toggle_folder(app, e.index); break;
     case AR_BUTTON: button(app, e.index); break;
     case AR_BEND: app_bend(app, e.index); break;
+    case AR_TRACK_TYPE:                                        /* the type column: a menu of track types, for that row's track */
+        if (!app->recording && e.index >= 0 && e.index < app->song.ntracks && !app->song.tracks[e.index].folder)
+            open_combo(app, PICK_TRACK_TYPE, e.index, rect_make(e.tick, e.tick2 - 1, 0, 1));
+        break;
     case AR_TEMPO_EDIT: app_tempo_prompt(app, e.index); break;
     case AR_TEMPO_GLIDE:                                       /* the corner of a change: glide to the next, or jump again */
         if (!app->recording && e.index >= 0 && e.index + 1 < app->song.ntempos)
@@ -3626,6 +3644,7 @@ static void handle_mouse_down(App *app, int x, int y) {
         case PANE_NAME: rename_track(app); break;
         case PANE_INPUT: open_combo(app, PICK_TRACK_IN, t, app->arrange.pane_field[PANE_INPUT]); break;
         case PANE_OUTPUT: open_combo(app, PICK_TRACK, t, app->arrange.pane_field[PANE_OUTPUT]); break;
+        case PANE_TYPE: open_combo(app, PICK_TRACK_TYPE, t, app->arrange.pane_field[PANE_TYPE]); break;
         case PANE_CHANNEL: open_combo(app, PICK_CHANNEL, t, app->arrange.pane_field[PANE_CHANNEL]); break;
         case PANE_SWING_GRID: open_combo(app, PICK_SWING_GRID, t, app->arrange.pane_field[PANE_SWING_GRID]); break;
         case PANE_SWING: app_action(app, A_TRACK_SWING); break;

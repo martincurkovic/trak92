@@ -4664,6 +4664,93 @@ static __attribute__((noinline)) void test_shortcuts(void) {
     remove(prefs);
 }
 
+/* -- changing a track's type ------------------------------------------------------------------------------------------------ */
+
+static __attribute__((noinline)) void test_track_type(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app.arrange.pane_collapsed = 0;
+    app_draw(&app, &fb);
+    CHECK(!app.song.tracks[0].drum && !app.song.tracks[3].drum);
+    int depth = app.history.npast;
+
+    /* the type column of a track's row drops a menu of the two types, the current one ticked, for that row's track (not the selected one) */
+    Rect c = app.arrange.content;
+    int row_y = c.y + 31 + 1 * 16 + 8, type_x = c.x + 32 + 6;               /* track 2 (Bass); the column is at x 32 in the list */
+    app.arrange.selected = 0;
+    app_mouse_down(&app, type_x, row_y);
+    app_mouse_up(&app, type_x, row_y);
+    CHECK(app.menubar.open >= 0 && strcmp(app.menubar.menus[app.menubar.open].title, "Combo") == 0 && app.menubar.menus[app.menubar.open].n == 2);
+    CHECK(strcmp(app.menubar.menus[app.menubar.open].items[1].label, "Drum Track") == 0 && app.menubar.menus[app.menubar.open].items[0].checked && !app.menubar.menus[app.menubar.open].items[1].checked);
+    app_draw(&app, &fb);                                                    /* (the drop-down's place is worked out as it is drawn) */
+    CHECK(app.menubar.drop.x >= type_x - 40 && app.menubar.drop.x <= type_x && app.menubar.drop.y >= row_y);
+    app_action(&app, A_COMBO0 + 1);                                         /* Drum Track */
+    app.menubar.open = -1;
+    CHECK(app.song.tracks[1].drum == 1 && app.song.tracks[0].drum == 0 && app.arrange.selected == 0 && app.history.npast == depth + 1);
+    CHECK(app.song.drum_map.n > 0);                                         /* the kit is there */
+    app_draw(&app, &fb);
+    app_mouse_down(&app, type_x, row_y);
+    app_mouse_up(&app, type_x, row_y);
+    CHECK(app.menubar.menus[app.menubar.open].items[1].checked);
+    app_action(&app, A_COMBO0 + 1);                                         /* the same again: no step */
+    app.menubar.open = -1;
+    CHECK(app.history.npast == depth + 1 && !wm_modal(&app.wm));
+
+    /* back to MIDI asks which notes the parts keep, as the menu does; Cancel leaves it a Drum Track */
+    app_mouse_down(&app, type_x, row_y);
+    app_mouse_up(&app, type_x, row_y);
+    app_action(&app, A_COMBO0);
+    app.menubar.open = -1;
+    CHECK(modal_kind(&app) == PANEL_ALERT && app.song.tracks[1].drum == 1);
+    answer_alert(&app, 0);
+    CHECK(app.song.tracks[1].drum == 1 && app.history.npast == depth + 1);
+    app_mouse_down(&app, type_x, row_y);
+    app_mouse_up(&app, type_x, row_y);
+    app_action(&app, A_COMBO0);
+    app.menubar.open = -1;
+    answer_alert(&app, 1);                                                  /* In Notes */
+    CHECK(app.song.tracks[1].drum == 0 && app.history.npast == depth + 2);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[1].drum == 1);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[1].drum == 0);
+
+    /* the Track Info pane has the same drop-down for the selected track */
+    app.arrange.selected = 2;
+    app_draw(&app, &fb);
+    CHECK(app.arrange.pane_field[PANE_TYPE].w > 0 && rect_right(app.arrange.pane_field[PANE_TYPE]) <= rect_right(app.arrange.pane));
+    depth = app.history.npast;
+    click_abs(&app, app.arrange.pane_field[PANE_TYPE]);
+    CHECK(app.menubar.open >= 0 && app.menubar.menus[app.menubar.open].n == 2 && app.menubar.menus[app.menubar.open].items[0].checked);
+    app_action(&app, A_COMBO0 + 1);
+    app.menubar.open = -1;
+    CHECK(app.song.tracks[2].drum == 1 && app.song.tracks[1].drum == 0 && app.history.npast == depth + 1);
+    app_draw(&app, &fb);
+    CHECK(app.arrange.pane_field[PANE_TYPE].w > 0);
+    {                                                                       /* it fits the pane of the smallest window that shows it */
+        Fb small = {0};
+        CHECK(fb_resize(&small, 720, 400));
+        app_draw(&app, &small);
+        CHECK(rect_bottom(app.arrange.pane_field[PANE_DUCK]) <= rect_bottom(app.arrange.pane) && rect_bottom(app.arrange.pane_field[PANE_TYPE]) <= rect_bottom(app.arrange.pane));
+        fb_free(&small);
+    }
+
+    /* a folder has no type; nothing while recording; the Tracks menu still works */
+    app.arrange.selected = 3;
+    CHECK(!app.song.tracks[3].drum);
+    app_action(&app, A_DRUM_TRACK);                                         /* Tracks > Drum Track goes through the same function */
+    CHECK(app.song.tracks[3].drum == 1 && app.history.npast == depth + 2);
+    app.recording = 1;
+    app_draw(&app, &fb);
+    app_mouse_down(&app, type_x, row_y);
+    app_mouse_up(&app, type_x, row_y);
+    CHECK(app.menubar.open < 0 || strcmp(app.menubar.menus[app.menubar.open].title, "Combo") != 0);
+    app.recording = 0;
+    fb_free(&fb);
+    app_close(&app);
+}
+
 /* -- track duck ---------------------------------------------------------------------------------------------------------------- */
 
 static __attribute__((noinline)) void test_track_duck(void) {
@@ -10632,6 +10719,7 @@ int main(int argc, char **argv) {
     if (WANT("lanes")) test_controller_lanes();
     if (WANT("viewnew")) test_view_survives_new();
     if (WANT("keys")) test_shortcuts();
+    if (WANT("tracktype")) test_track_type();
     if (WANT("duck")) test_track_duck();
     if (WANT("folders")) test_folders_ui();
     if (WANT("gap")) test_play_from_gap();
