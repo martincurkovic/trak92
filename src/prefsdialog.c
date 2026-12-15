@@ -12,14 +12,14 @@
 #include "menu.h"
 
 #define WIDTH 420
-#define HEIGHT 360                   /* tall enough for an open list to show under the last row */
+#define HEIGHT 358                   /* tall enough for an open list to show under the last row */
 #define BUTTON_W 76
 #define BUTTON_H 22
 #define BOX 11
 #define FIELD_W 44
 #define FIELD_H 18
 #define SWITCHES 5
-#define NUMBERS 1                    /* controls SWITCHES .. SWITCHES + NUMBERS - 1 are number fields */
+#define NUMBERS 2                    /* controls SWITCHES .. SWITCHES + NUMBERS - 1 are number fields */
 #define DROPS 2                      /* then the two drop-downs: the audio output (SWITCHES + NUMBERS) and its buffer size */
 #define LIST_ROW 16
 #define LIST_ROWS 6
@@ -31,13 +31,14 @@ typedef struct {
 
 static const NumberSpec NUMBER[NUMBERS] = {
     {"Auto save every", "minutes (0 = off, 2-30)", 2},
+    {"Recording offset", "ms (-500 to 500)", 4},
 };
 
 typedef struct {
     int on[SWITCHES];                /* hover help, remember zoom, reverse scroll, play from last start, play from selection */
     char buf[NUMBERS][8];            /* the number fields, as typed */
     int fresh[NUMBERS];              /* as offered: the first digit replaces it */
-    int focus;                       /* 0-4 the switches, 5 minutes, 6 the audio output, 7 its buffer size */
+    int focus;                       /* 0-4 the switches, 5 minutes, 6 the recording offset, 7 the audio output, 8 its buffer size */
     int audio_available;
     int ndevices;
     char devices[PREFS_DEVICES_MAX + 1][128];   /* the names offered (and the one in the preferences, if it is not among them) */
@@ -57,7 +58,7 @@ static const char *const SWITCH_LABEL[SWITCHES] = {
 static const int FRAMES[] = {32, 64, 128, 256, 512, 1024, 2048, 4096};
 #define NFRAMES ((int)(sizeof FRAMES / sizeof *FRAMES))
 
-static int row_y(int which) { return 22 + which * 26; }
+static int row_y(int which) { return 22 + which * 24; }
 static Rect box_rect(int which) { return rect_make(12, row_y(which) + 1, BOX, BOX); }
 static Rect row_rect(int which) { return rect_make(12, row_y(which), 340, 15); }
 static Rect number_rect(int n) { return rect_make(12 + text_width(NUMBER[n].label, 1) + 8, row_y(SWITCHES + n) - 2, FIELD_W, FIELD_H); }
@@ -254,6 +255,11 @@ static int key_down(Panel *p, void *app, int key, int mods) {
             int digit = key >= SDLK_0 && key <= SDLK_9 ? key - SDLK_0
                       : key >= SDLK_KP_1 && key <= SDLK_KP_9 ? key - SDLK_KP_1 + 1
                       : key == SDLK_KP_0 ? 0 : -1;
+            if (n == 1 && (key == SDLK_MINUS || key == SDLK_KP_MINUS)) {                   /* the offset may be negative: a sign, as the first character */
+                if (pr->fresh[n]) { buf[0] = 0; len = 0; }
+                pr->fresh[n] = 0;
+                if (len == 0) { buf[0] = '-'; buf[1] = 0; }
+            }
             if (digit >= 0) {
                 if (pr->fresh[n]) { buf[0] = 0; len = 0; }
                 pr->fresh[n] = 0;
@@ -274,6 +280,8 @@ Panel *prefsdialog_new(int canvas_w, int canvas_h, const PrefsValues *v) {
     pr->on[4] = v->play_selection != 0;
     snprintf(pr->buf[0], sizeof pr->buf[0], "%d", v->autosave_minutes);
     pr->fresh[0] = 1;
+    snprintf(pr->buf[1], sizeof pr->buf[1], "%d", v->rec_offset_ms);
+    pr->fresh[1] = 1;
     pr->focus = 0;
     pr->audio_available = v->audio_available != 0;
     pr->ndevices = v->ndevices < 0 ? 0 : v->ndevices > PREFS_DEVICES_MAX ? PREFS_DEVICES_MAX : v->ndevices;
@@ -322,6 +330,8 @@ void prefsdialog_values(const Panel *p, PrefsValues *out) {
     out->play_last = pr->on[3];
     out->play_selection = pr->on[4];
     out->autosave_minutes = minutes;
+    int offset = atoi(pr->buf[1]);
+    out->rec_offset_ms = offset < -500 ? -500 : offset > 500 ? 500 : offset;
     out->audio_available = pr->audio_available;
     out->audio_device[0] = 0;
     if (pr->device_choice > 0) snprintf(out->audio_device, sizeof out->audio_device, "%s", pr->devices[pr->device_choice - 1]);

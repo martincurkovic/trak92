@@ -5281,6 +5281,112 @@ static __attribute__((noinline)) void test_input_monitoring(void) {
     fb_free(&fb);
 }
 
+/* Recording audio: the armed track, an audio track, takes what the device hears from the frame the song starts (after a count-in, one pass of a loop), into a WAV file in the project, and the stop puts
+ * it on the track as a region that begins where the song did, entered by the device's round trip and the Preferences offset; one undo step. */
+static int take_file_path(App *app, const Part *part, char *out, size_t size) { snprintf(out, size, "%s/%s", af_base(app->audio), part->file); return part->file[0] != 0; }
+
+static __attribute__((noinline)) void test_audio_recording(void) {
+    make_files_dir();
+    App app;
+    Fb fb = {0};
+    fresh_in_files(&app, &fb, NULL);
+    AudioEngine *e = audio_engine_new(44100);
+    audio_engine_set_inputs(e, 2);
+    app_set_audio_engine(&app, e);
+    app_set_audio_inputs(&app, 2);
+    int base = app.song.ntracks;
+    Track *t = song_add_track(&app.song, "Voice", 5);
+    t->audio = 1;
+    t->audio_mono = 1;
+    app.arrange.selected = base;
+    app_update(&app);
+    const float levels[2] = {0.5f, -0.25f};
+
+    /* record: the take is the input from the song's start; the stop makes the region, and the file has what came in (mono track: input 1) */
+    app.armed = 1;
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.player.playing && app.recording && app.arec != NULL);
+    for (int i = 0; i < 400; i++) render_input(e, 2, levels, 1);                       /* a little over two seconds of 256-frame buffers (they are not played in real time: the position they say is what counts) */
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(!app.player.playing && !app.recording && app.arec == NULL);
+    const Part *r = &app.song.tracks[base].parts[0];
+    CHECK(app.song.tracks[base].nparts == 1 && r->file[0] && r->start == 0 && r->file_offset_us == 0 && r->length > 2000 && r->length < 2240);       /* 400 * 256 frames: 2.32 s, 2230 ticks (less the first buffer's lead) */
+    char path[1500];
+    take_file_path(&app, r, path, sizeof path);
+    Wav *w = wav_open(path, NULL);
+    CHECK(w && wav_channels(w) == 1 && wav_frames(w) > 100000 && wav_frames(w) <= 400 * 256);
+    if (w) { float f[8]; wav_read(w, 1000, 8, f); CHECK(near_d(f[0], 0.5) && near_d(f[7], 0.5)); wav_close(w); }
+    CHECK(arrange_is_selected(&app.arrange, base, 0));
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[base].nparts == 0);
+
+    /* the round trip: the device's latency and the offset move the take earlier; the file is not cut */
+    app_set_audio_latency(&app, 441);                                                  /* 10 ms */
+    app.prefs.rec_offset_ms = 10;
+    app.player.playhead = 480;                                                         /* from half a second in */
+    app_key(&app, SDLK_SPACE, 0);
+    for (int i = 0; i < 200; i++) render_input(e, 2, levels, 1);
+    app_key(&app, SDLK_SPACE, 0);
+    r = &app.song.tracks[base].parts[0];
+    CHECK(app.song.tracks[base].nparts == 1 && r->start == 480 && r->file_offset_us == 20000);
+    take_file_path(&app, r, path, sizeof path);
+    w = wav_open(path, NULL);
+    CHECK(w && wav_frames(w) > 50000);
+    if (w) { int64_t f = wav_frames(w); CHECK(r->length == (int)ceil(song_tick_at(&app.song, song_seconds_at(&app.song, 480) + (double)(f - 882) / 44100.0) - 1e-9) - 480); wav_close(w); }
+    app_action(&app, A_UNDO);
+
+    /* the second input pair on a stereo track, and a loop: one pass, however long it plays */
+    app.song.tracks[base].audio_mono = 0;
+    app.song.tracks[base].audio_in = 1;
+    app_set_audio_latency(&app, 0);
+    app.prefs.rec_offset_ms = 0;
+    app.cycle = 1;
+    app.left_loc = 0;
+    app.right_loc = 240;                                                               /* a quarter of a second: 11025 frames */
+    app.player.playhead = 0;
+    app_update(&app);
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.recording && app.arec);
+    for (int i = 0; i < 100; i++) render_input(e, 2, levels, 1);
+    app_key(&app, SDLK_SPACE, 0);
+    r = &app.song.tracks[base].parts[0];
+    CHECK(app.song.tracks[base].nparts == 1 && r->start == 0 && r->length >= 238 && r->length <= 240);
+    take_file_path(&app, r, path, sizeof path);
+    w = wav_open(path, NULL);
+    CHECK(w && wav_channels(w) == 2 && wav_frames(w) > 10500 && wav_frames(w) <= 11025);
+    if (w) { float f[2]; wav_read(w, 500, 1, f); CHECK(near_d(f[0], 0.5) && near_d(f[1], -0.25)); wav_close(w); }
+    app.cycle = 0;
+    app_action(&app, A_UNDO);
+
+    /* an immediate stop makes no region (nothing worth keeping), and the file is not left behind */
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    render_input(e, 2, levels, 2);
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.song.tracks[base].nparts == 0 && !app.recording && app.arec == NULL);
+
+    /* cannot record: no input at all, or an input that is None, or not on the device: told, nothing starts */
+    snprintf(app.song.tracks[base].input, NAME_MAX_LEN, "%s", PORT_NONE);
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(!app.player.playing && !app.recording && modal_kind(&app) == PANEL_ALERT);
+    answer_alert(&app, 0);
+    app.song.tracks[base].input[0] = 0;
+    app.song.tracks[base].audio_in = 2;                                                /* a pair that starts at input 3: the device has two */
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(!app.player.playing && modal_kind(&app) == PANEL_ALERT);
+    answer_alert(&app, 0);
+    app.song.tracks[base].audio_in = 0;
+    audio_engine_set_inputs(e, 0);
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(!app.player.playing && modal_kind(&app) == PANEL_ALERT);
+    answer_alert(&app, 0);
+    app_close(&app);
+    audio_engine_free(e);
+    fb_free(&fb);
+    remove_files_dir();
+}
+
 static uint8_t g_sent[64][3];                                          /* (the capture sink is defined further down, with the preview test) */
 static int g_sent_len[64], g_nsent;
 static void capture_sink(void *ud, const uint8_t *msg, int len);
@@ -5724,7 +5830,7 @@ static int fake_audio_configure(void *ud, const char *device, int frames) {
 
 static Rect prefs_drop(const Panel *pd, int which) {                      /* the drop-down fields, as the dialog lays them out (content coordinates made absolute) */
     Rect c = chrome_content(pd->rect);
-    int x = c.x + 12 + text_width("Beep output", 1) + 10, y = c.y + 22 + (6 + which) * 26 - 2;
+    int x = c.x + 12 + text_width("Beep output", 1) + 10, y = c.y + 22 + (7 + which) * 24 - 2;
     return rect_make(x, y, which == 0 ? 250 : 190, 20);
 }
 
@@ -5757,7 +5863,20 @@ static __attribute__((noinline)) void test_audio_prefs(void) {
     app_action(&app, A_PREFS);
     pd = wm_find(&app.wm, PANEL_PREFS);
     prefsdialog_values(pd, &v);
-    CHECK(v.audio_available && v.audio_device[0] == 0 && v.audio_frames == 0);
+    CHECK(v.audio_available && v.audio_device[0] == 0 && v.audio_frames == 0 && v.rec_offset_ms == 0);
+    for (int i = 0; i < 6; i++) app_key(&app, SDLK_TAB, 0);                 /* the recording offset: a number that may be negative, held to 500 either way */
+    app_key(&app, SDLK_MINUS, 0);
+    app_key(&app, SDLK_1, 0);
+    app_key(&app, SDLK_2, 0);
+    prefsdialog_values(pd, &v);
+    CHECK(v.rec_offset_ms == -12);
+    app_key(&app, SDLK_MINUS, 0);                                           /* (only as the first character) */
+    app_key(&app, SDLK_BACKSPACE, 0);
+    app_key(&app, SDLK_BACKSPACE, 0);
+    app_key(&app, SDLK_BACKSPACE, 0);
+    app_key(&app, SDLK_9, 0); app_key(&app, SDLK_9, 0); app_key(&app, SDLK_9, 0);
+    prefsdialog_values(pd, &v);
+    CHECK(v.rec_offset_ms == 500);
     app_key(&app, SDLK_ESCAPE, 0);
     Fb small = {0};                                                         /* it fits the smallest window, with a list open */
     CHECK(fb_resize(&small, MIN_CANVAS_W, MIN_CANVAS_H));
@@ -5848,7 +5967,7 @@ static __attribute__((noinline)) void test_audio_prefs(void) {
     CHECK(g_audio_calls == 1);
     app_action(&app, A_PREFS);
     pd = wm_find(&app.wm, PANEL_PREFS);
-    for (int i = 0; i < 6; i++) app_key(&app, SDLK_TAB, 0);                 /* the output drop-down: Down steps its choice, Space opens the list */
+    for (int i = 0; i < 7; i++) app_key(&app, SDLK_TAB, 0);                 /* the output drop-down: Down steps its choice, Space opens the list */
     app_key(&app, SDLK_DOWN, 0);
     prefsdialog_values(pd, &v);
     CHECK(strcmp(v.audio_device, "HDMI") == 0);
@@ -5858,7 +5977,7 @@ static __attribute__((noinline)) void test_audio_prefs(void) {
     /* the default again, and the usual buffer: both are written as nothing */
     app_action(&app, A_PREFS);
     pd = wm_find(&app.wm, PANEL_PREFS);
-    for (int i = 0; i < 6; i++) app_key(&app, SDLK_TAB, 0);
+    for (int i = 0; i < 7; i++) app_key(&app, SDLK_TAB, 0);
     for (int i = 0; i < 4; i++) app_key(&app, SDLK_UP, 0);
     app_key(&app, SDLK_TAB, 0);
     app_key(&app, SDLK_DOWN, 0);                                            /* 128 -> 256, the usual */
@@ -5871,7 +5990,7 @@ static __attribute__((noinline)) void test_audio_prefs(void) {
     g_audio_result = 0;
     app_action(&app, A_PREFS);
     pd = wm_find(&app.wm, PANEL_PREFS);
-    for (int i = 0; i < 6; i++) app_key(&app, SDLK_TAB, 0);
+    for (int i = 0; i < 7; i++) app_key(&app, SDLK_TAB, 0);
     app_key(&app, SDLK_DOWN, 0);
     app_key(&app, SDLK_RETURN, 0);
     CHECK(modal_kind(&app) == PANEL_ALERT && g_audio_calls == 3 && app.prefs.audio_device[0] == 0);
@@ -5879,7 +5998,7 @@ static __attribute__((noinline)) void test_audio_prefs(void) {
     g_audio_result = -1;
     app_action(&app, A_PREFS);
     pd = wm_find(&app.wm, PANEL_PREFS);
-    for (int i = 0; i < 6; i++) app_key(&app, SDLK_TAB, 0);
+    for (int i = 0; i < 7; i++) app_key(&app, SDLK_TAB, 0);
     app_key(&app, SDLK_DOWN, 0);
     app_key(&app, SDLK_RETURN, 0);
     CHECK(modal_kind(&app) == PANEL_ALERT && g_audio_calls == 4);
@@ -12070,6 +12189,7 @@ int main(int argc, char **argv) {
     if (WANT("loopedges")) { test_loop_edges(); test_start_trim_keeps_notes(); }
     if (WANT("noneports")) test_no_input_or_output();
     if (WANT("monitoring")) test_input_monitoring();
+    if (WANT("audiorecord")) test_audio_recording();
     if (WANT("duck")) test_track_duck();
     if (WANT("folders")) test_folders_ui();
     if (WANT("gap")) test_play_from_gap();

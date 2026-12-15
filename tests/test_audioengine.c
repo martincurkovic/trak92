@@ -414,11 +414,100 @@ static void test_monitoring(void) {
     af_free(af);
 }
 
+/* Recording: from the frame the song's position begins to advance, the chosen input channels go to the recorder; in a loop, only the first pass. */
+static void test_recording(void) {
+    AudioEngine *e = audio_engine_new(RATE);
+    audio_engine_set_inputs(e, 4);
+    enum { N = 256 };
+    static float in[4 * N], out[2 * N];
+    int block = 0;
+    #define FEED() do { for (int i = 0; i < N; i++) for (int c = 0; c < 4; c++) in[i * 4 + c] = (float)(block * N + i) * 1e-5f * (c + 1) * (c % 2 ? -1 : 1); } while (0)
+    const char *path = "build/test_engine_rec_tmp.wav";
+
+    /* straight on: channel 2 of 4, mono, from the first buffer (the song starts at once) */
+    AudioRec *r = audiorec_open(path, 1, RATE, 2.0, NULL);
+    audio_engine_record_attach(e, r, 1, 1);
+    audio_engine_render_in(e, out, in, 4, N, 1.0);                                   /* attached but the song is not playing: nothing is taken */
+    CHECK(audiorec_frames(r) == 0);
+    audio_engine_play(e, 0, 0.0, 0, 0, 0);
+    for (block = 0; block < 4; block++) { FEED(); audio_engine_render_in(e, out, in, 4, N, 2.0 + block * 0.005); }
+    audio_engine_stop(e);
+    FEED();
+    audio_engine_render_in(e, out, in, 4, N, 3.0);                                   /* stopped: not taken */
+    audio_engine_record_detach(e);
+    int64_t written = 0;
+    CHECK(audiorec_frames(r) == 4 * N && audiorec_close(r, &written) && written == 4 * N);
+    Wav *w = wav_open(path, NULL);
+    CHECK(w && wav_frames(w) == 4 * N);
+    if (w) {
+        float f[4 * N];
+        wav_read(w, 0, 4 * N, f);
+        int ok = 1;
+        for (int i = 0; i < 4 * N; i++) if (!near_f(f[i], -(float)i * 2e-5f, 1e-6)) ok = 0;                                     /* channel index 1: factor 2, negative */
+        CHECK(ok);
+        wav_close(w);
+    }
+
+    /* a start in the future, partway into a buffer: only the frames from that instant are taken (the song's position begins there) */
+    r = audiorec_open(path, 2, RATE, 2.0, NULL);
+    audio_engine_record_attach(e, r, 2, 2);                                          /* channels 3 and 4 as a pair */
+    double t0 = 10.0;
+    audio_engine_play(e, 0, t0 + 100.0 / RATE, 0, 0, 0);                              /* 100 frames into the first buffer */
+    block = 0; FEED(); audio_engine_render_in(e, out, in, 4, N, t0);
+    CHECK(audiorec_frames(r) == N - 100);
+    block = 1; FEED(); audio_engine_render_in(e, out, in, 4, N, t0 + (double)N / RATE);
+    CHECK(audiorec_frames(r) == 2 * N - 100);
+    audio_engine_stop(e);
+    audio_engine_render_in(e, out, in, 4, N, t0 + 0.1);
+    audio_engine_record_detach(e);
+    CHECK(audiorec_close(r, &written) && written == 2 * N - 100);
+    w = wav_open(path, NULL);
+    if (w) {
+        float f[2 * 2 * N];
+        wav_read(w, 0, (int)written, f);
+        CHECK(near_f(f[0], (float)(100) * 1e-5f * 3, 1e-6) && near_f(f[1], -(float)(100) * 1e-5f * 4, 1e-6));            /* the first frame taken is input frame 100: channel 3 (factor 3, positive) and 4 (factor 4, negative) */
+        wav_close(w);
+    }
+
+    /* a pair the device does not have: silence, the length of the take; a mono recorder asked for a pair: nothing */
+    r = audiorec_open(path, 2, RATE, 2.0, NULL);
+    audio_engine_record_attach(e, r, 3, 2);                                          /* channels 4 and 5: there is no fifth */
+    audio_engine_play(e, 0, 0.0, 0, 0, 0);
+    block = 0; FEED(); audio_engine_render_in(e, out, in, 4, N, 20.0);
+    CHECK(audiorec_frames(r) == N);
+    audio_engine_record_detach(e);
+    audiorec_close(r, NULL);
+    r = audiorec_open(path, 1, RATE, 2.0, NULL);
+    audio_engine_record_attach(e, r, 0, 2);
+    audio_engine_render_in(e, out, in, 4, N, 21.0);
+    CHECK(audiorec_frames(r) == 0);
+    audio_engine_record_detach(e);
+    audiorec_close(r, NULL);
+    audio_engine_stop(e);
+    audio_engine_render_in(e, out, in, 4, N, 22.0);
+
+    /* looping: the first pass only (a loop of 1000 frames, 3000 frames played) */
+    r = audiorec_open(path, 1, RATE, 2.0, NULL);
+    audio_engine_record_attach(e, r, 0, 1);
+    audio_engine_play(e, 0, 0.0, 1, 0, 1000);
+    for (block = 0; block < 12; block++) { FEED(); audio_engine_render_in(e, out, in, 4, N, 30.0 + block * 0.005); }
+    CHECK(audiorec_frames(r) >= 1000 && audiorec_frames(r) <= 1000 + N);               /* (the chunk where it wraps is cut at the loop's end: exactly the first pass) */
+    CHECK(audiorec_frames(r) == 1000);
+    audio_engine_record_detach(e);
+    audiorec_close(r, NULL);
+    audio_engine_stop(e);
+    audio_engine_render_in(e, out, in, 4, N, 31.0);
+    remove(path);
+    audio_engine_free(e);
+    #undef FEED
+}
+
 int main(void) {
     test_plan();
     test_engine_basics();
     test_engine_timing();
     test_engine_loop_and_swap();
     test_monitoring();
+    test_recording();
     return finish();
 }

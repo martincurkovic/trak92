@@ -683,6 +683,8 @@ static void typing_release_all(App *app);
 static void audio_drop(App *app);
 static void audio_refresh(App *app);
 static void audio_sync(App *app);
+static void audio_record_finish(App *app);
+static void end_edit(App *app, int changed);
 
 void app_close(App *app) {
     app_preview_stop(app);
@@ -1109,7 +1111,7 @@ void app_draw(App *app, Fb *fb) {
         .punch_in = app->punch_in, .punch_out = app->punch_out,
         .punch_wait = app->recording && app->record_exact && app->player.playhead < app->record_start,
         .typing_text = app->typing ? typing_text : NULL, .sync_text = sync_text, .sync_bpm = app->sync_following ? clocksync_bpm(&app->clk) : 0, .time_text = time_text, .midi_in_lit = app_midi_in_lit(app), .midi_out_lit = app_midi_out_lit(app),
-        .left = app->left_loc, .right = app->right_loc, .snap_ticks = app_grid_for_zoom(app, app->arrange.px_per_tick), .snap_off = app->snap_off, .meter_track = -1, .audio = app->audio, .drop_tick = -1, .drop_track = -1,
+        .left = app->left_loc, .right = app->right_loc, .snap_ticks = app_grid_for_zoom(app, app->arrange.px_per_tick), .snap_off = app->snap_off, .meter_track = -1, .rec_audio_start = app->arec ? app->arec_start : -1, .rec_audio_track = app->arec_track, .audio = app->audio, .drop_tick = -1, .drop_track = -1,
         .cue = app->cue, .ncue = CUE_POINTS, .markers = app->markers, .nmarkers = app->nmarkers, .tips = &app->tips,
         .tempo_edit = app->editing_tempo ? app->tempo_buf : NULL,
         .capture = app->capture, .ncapture = app->ncapture,
@@ -1124,7 +1126,7 @@ void app_draw(App *app, Fb *fb) {
         float in[2] = {0, 0};
         int ch = st->audio_in > 0 && st->audio_in < 255 ? st->audio_in - 1 : 0, first = st->audio_mono ? ch : 2 * ch, count = st->audio_mono ? 1 : 2;
         for (int c = 0; c < count && first + c < inputs && strcmp(st->input, PORT_NONE) != 0; c++) audio_engine_input_peak(app->engine, first + c, &in[c]);
-        if (!app->audio_mon[sel] && !app->player.playing && inputs > 0 && strcmp(st->input, PORT_NONE) != 0) {  /* not heard through it and nothing playing: the level coming in, to set a recording level by */
+        if (!app->audio_mon[sel] && (!app->player.playing || app->arec) && inputs > 0 && strcmp(st->input, PORT_NONE) != 0) {  /* not heard through it and nothing playing: the level coming in, to set a recording level by */
             view.meter_l = in[0];
             view.meter_r = count == 2 ? in[1] : in[0];
         }
@@ -1187,6 +1189,11 @@ static void begin_punch(App *app, int start, int end) {
 static void finish_recording(App *app, double end_position) {
     if (!app->recording) return;
     app->recording = 0;
+    if (app->arec) {                                                              /* an audio take: its file is the take (what was played on a MIDI keyboard is not kept) */
+        audio_record_finish(app);
+        app->ncapture = 0;
+        return;
+    }
     int exact = app->record_exact, end = app->record_end > 0 && end_position > app->record_end ? app->record_end : (int)end_position;
     app->record_exact = 0;
     int ranged = exact || app->record_end > 0;
@@ -1240,7 +1247,11 @@ static void configure_player(App *app) {
 
 /* -- the audio tracks: the engine plays them in step with the song ------------------------------------------------------------- */
 
-void app_set_audio_engine(App *app, AudioEngine *engine) { app->engine = engine; }
+void app_set_audio_engine(App *app, AudioEngine *engine) {
+    if (app->arec && engine != app->engine) stop(app, 0);                     /* a take cannot go on across a change of device: it is ended, and kept */
+    app->engine = engine;
+}
+void app_set_audio_latency(App *app, int round_trip_frames) { app->audio_rt_frames = round_trip_frames < 0 ? 0 : round_trip_frames; }
 void app_set_audio_inputs(App *app, int channels) { app->audio_inputs = channels < 0 ? 0 : channels; }
 
 static int song_has_audio(const Song *s) {
@@ -1319,6 +1330,72 @@ static void audio_refresh(App *app) {
     audio_engine_set_plan(app->engine, audioplan_build(&app->song, app->audio, rate));
 }
 
+/* -- recording audio ------------------------------------------------------------------------------------------------------ */
+
+/* The record track is an audio track and the take can be made: open its file and attach the recorder to the engine, ready for the song to start. 0 (and the user told) if not. */
+static int audio_record_open(App *app) {
+    int t = app->arrange.selected;
+    const Track *tr = &app->song.tracks[t];
+    if (!app->engine || audio_engine_inputs(app->engine) <= 0) { tell(app, "There is no audio input to record from. Choose an audio device with inputs in Preferences."); return 0; }
+    if (strcmp(tr->input, PORT_NONE) == 0) { tell(app, "This track's input is set to None, so there is nothing to record. Choose an input in the Track Info pane."); return 0; }
+    int ch = tr->audio_in > 0 && tr->audio_in < 255 ? tr->audio_in - 1 : 0, channels = tr->audio_mono ? 1 : 2, first = tr->audio_mono ? ch : 2 * ch;
+    if (first + channels > audio_engine_inputs(app->engine)) { tell(app, "This track's input is not one the audio device has. Choose another in the Track Info pane."); return 0; }
+    char stem[40], path[1400], name[AUDIO_FILE_MAX];
+    snprintf(stem, sizeof stem, "%s", tr->name[0] ? tr->name : "Take");
+    if (!af_new_name(app->audio, stem, name, sizeof name, path, sizeof path)) { tell(app, "The recording could not be given a file name."); return 0; }
+    const char *err = NULL;
+    int rate = audio_engine_rate(app->engine);
+    AudioRec *r = audiorec_open(path, channels, rate, 8.0, &err);
+    if (!r) { notice(app, "record", path, err); return 0; }
+    snprintf(app->arec_name, sizeof app->arec_name, "%s", name);
+    snprintf(app->arec_path, sizeof app->arec_path, "%s", path);
+    app->arec = r;
+    app->arec_track = t;
+    app->arec_start = app->player.start_tick;
+    long long comp = (long long)app->audio_rt_frames + (long long)app->prefs.rec_offset_ms * rate / 1000;
+    app->arec_comp = comp < 0 ? 0 : comp;
+    audio_engine_record_attach(app->engine, r, first, channels);
+    return 1;
+}
+
+/* The take is over: close its file and, if there is something in it, put it on the track as a region (one undo step). It starts where the song did; the file is entered by the round trip, so what was
+ * played in time is where it was played against, and the front of the file is still there to be brought back. */
+static void audio_record_finish(App *app) {
+    if (!app->arec) return;
+    if (app->engine) audio_engine_record_detach(app->engine);
+    int64_t dropped = audiorec_dropped(app->arec), written = 0, comp = app->arec_comp;
+    int rate = audiorec_rate(app->arec);
+    int ok = audiorec_close(app->arec, &written);
+    app->arec = NULL;
+    int64_t usable = written - comp;
+    if (!ok) tell(app, "The recording could not be written to disk.");
+    if (!ok || usable < rate / 50 || app->arec_track >= app->song.ntracks) { remove(app->arec_path); return; }              /* nothing worth keeping */
+    int start = app->arec_start;
+    double secs = (double)usable / (double)rate;
+    int length = (int)ceil(song_tick_at(&app->song, song_seconds_at(&app->song, start) + secs) - 1e-9) - start;
+    if (length < 1) length = 1;
+    if (app->engine) { audio_engine_stop(app->engine); }
+    if (!begin_edit(app)) { remove(app->arec_path); return; }
+    Track *t = &app->song.tracks[app->arec_track];
+    int made = arr_new_part(t, start, length, t->name[0] ? t->name : "Take");
+    if (made >= 0) {
+        snprintf(t->parts[made].name, sizeof t->parts[made].name, "%s", app->arec_name[0] ? app->arec_name : "Take");
+        char *dot = strrchr(t->parts[made].name, '.');
+        if (dot) *dot = 0;
+        char *slash = strrchr(t->parts[made].name, '/');
+        if (slash) memmove(t->parts[made].name, slash + 1, strlen(slash));
+        snprintf(t->parts[made].file, sizeof t->parts[made].file, "%s", app->arec_name);
+        t->parts[made].file_offset_us = (int64_t)llround((double)comp / (double)rate * 1e6);
+        arrange_select(&app->arrange, &(PartRef){app->arec_track, made}, 1);
+    }
+    end_edit(app, made >= 0);
+    if (dropped > 0) {
+        char message[200];
+        snprintf(message, sizeof message, "The disk could not keep up while recording: about %d ms of the take is missing from the file.", (int)(dropped * 1000 / rate));
+        tell(app, message);
+    }
+}
+
 static void play(App *app) {
     configure_player(app);
     app->player.precount_bars = app->armed && !app->sync_starting ? app->precount : 0;       /* a count-in is for recording (the master's start is the count-in) */
@@ -1330,6 +1407,8 @@ static void play(App *app) {
         app->player.playhead = app->left_loc;                        /* a take round a loop begins at the loop: it is the loop that is recorded */
     /* An armed song may be empty: recording into silence is the whole point. */
     int started = player_play(&app->player, &app->song, app->armed);
+    int to_audio = started && app->armed && app->song.ntracks > 0 && (select_record_track(app), app->song.tracks[app->arrange.selected].audio);
+    if (to_audio && !audio_record_open(app)) { stop(app, 0); return; }                  /* the record track is an audio track: the take is audio, and cannot be started */
     if (started) audio_start(app);
     if (started) app->last_start = (int)app->player.start_tick;
     if (started && app->armed) begin_recording(app);
@@ -2603,6 +2682,7 @@ static void preferences_dialog(App *app) {
     now.play_last = app->prefs.play_last;
     now.play_selection = app->prefs.play_selection;
     now.autosave_minutes = app->prefs.autosave_minutes;
+    now.rec_offset_ms = app->prefs.rec_offset_ms;
     snprintf(now.audio_device, sizeof now.audio_device, "%s", app->prefs.audio_device);
     now.audio_frames = app->prefs.audio_frames;
     now.audio_available = app->audio_configure != NULL && !app->beep_failed;
@@ -3759,6 +3839,7 @@ static void pump(App *app) {
             app->prefs.play_last = got.play_last != 0;
             app->prefs.play_selection = got.play_selection != 0;
             app->prefs.autosave_minutes = got.autosave_minutes;
+            app->prefs.rec_offset_ms = got.rec_offset_ms;
             app->last_autosave = clock_now();               /* a fresh interval for a new setting */
             if (got.audio_available && app->audio_configure &&
                 (strcmp(got.audio_device, app->prefs.audio_device) != 0 || got.audio_frames != app->prefs.audio_frames)) {

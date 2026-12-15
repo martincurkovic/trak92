@@ -58,6 +58,7 @@ static int audio_configure(void *ud, const char *device, int frames) {
     c->dev = audiodev_open(device, frames);
     app_set_audio_engine(c->app, c->dev ? audiodev_engine(c->dev) : NULL);
     app_set_audio_inputs(c->app, c->dev ? audiodev_input_channels(c->dev) : 0);
+    app_set_audio_latency(c->app, c->dev ? audiodev_latency_frames(c->dev) + audiodev_input_latency_frames(c->dev) : 0);
     return beep_reopen(c->beep, device, frames);
 }
 
@@ -150,7 +151,7 @@ static int shot(const char *file, const char *path, int w, int h, int menu, unsi
         app.arrange.meter_clip_at[1] = clock_now(); app.arrange.meter_last = clock_now();
     }
     if (editors & 8589934592ull) app.player.playhead = app.song.ppqn * 9;                    /* playhead: the song position off the left edge, to see the playhead's handle */
-    if (editors & 4294967296ull) { app_set_audio(&app, shot_audio_count, shot_audio_name, shot_audio_configure, NULL); app_action(&app, A_PREFS); app_draw(&app, &fb); for (int i = 0; i < 7; i++) app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_SPACE, 0); }    /* prefsbuffer: Preferences with the buffer size list open */
+    if (editors & 4294967296ull) { app_set_audio(&app, shot_audio_count, shot_audio_name, shot_audio_configure, NULL); app_action(&app, A_PREFS); app_draw(&app, &fb); for (int i = 0; i < 8; i++) app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_SPACE, 0); }    /* prefsbuffer: Preferences with the buffer size list open */
     if (editors & 1073741824) { app_action(&app, A_TRACK_DUCK); app_draw(&app, &fb); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_SPACE, 0); }    /* duckshape: the Track Duck dialog with the Shape list open */
     if (editors & 536870912) { app_action(&app, A_TRACK_DUCK); app_draw(&app, &fb); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_SPACE, 0); }    /* duck: the Track Duck dialog, with the Follow list open */
     if (editors & 268435456) { app_action(&app, A_KEYS_DIALOG); app_draw(&app, &fb); app_key(&app, SDLK_DOWN, 0); app_key(&app, SDLK_RETURN, 0); app_key(&app, SDLK_F5, 0); }    /* keys: the shortcuts dialog, with one key changed */
@@ -347,7 +348,7 @@ int main(int argc, char **argv) {
     }
     g_audio.app = &app;
     g_audio.dev = audiodev_open(app.prefs.audio_device, app.prefs.audio_frames);        /* where the audio tracks play */
-    if (g_audio.dev) { app_set_audio_engine(&app, audiodev_engine(g_audio.dev)); app_set_audio_inputs(&app, audiodev_input_channels(g_audio.dev)); }
+    if (g_audio.dev) { app_set_audio_engine(&app, audiodev_engine(g_audio.dev)); app_set_audio_inputs(&app, audiodev_input_channels(g_audio.dev)); app_set_audio_latency(&app, audiodev_latency_frames(g_audio.dev) + audiodev_input_latency_frames(g_audio.dev)); }
     else fprintf(stderr, "no audio output for the audio tracks\n");
     if (!beep) {
         fprintf(stderr, "no audio output (%s): the beep is unavailable, the click is sent as a MIDI note\n", SDL_GetError());

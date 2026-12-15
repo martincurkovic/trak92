@@ -10,6 +10,9 @@ struct AudioEngine {
     int rate;
     _Atomic(AudioPlan *) plan;
     atomic_uint meter[AUDIO_METERS][2];    /* per song track, the peak since it was last read, in millionths (so that it can be kept with an atomic max) */
+    _Atomic(AudioRec *) rec;               /* the recorder being fed, or NULL */
+    atomic_int rec_first, rec_channels;
+    int rec_wrapped;                       /* (the callback's) the position has gone round a loop since the song began: the take is over */
     atomic_int inputs;                     /* the device's input channels */
     atomic_uchar monitor_on[AUDIO_METERS]; /* per song track: its input is being sent to the output */
     atomic_uint in_peak[AUDIO_INPUTS];     /* per device input channel, as the meters */
@@ -58,6 +61,17 @@ static void peak_max(atomic_uint *a, float v) {
     unsigned want = v >= 4000.0f ? 4000000000u : (unsigned)(v * 1e6f);
     unsigned have = atomic_load(a);
     while (want > have && !atomic_compare_exchange_weak(a, &have, want)) {}
+}
+
+void audio_engine_record_attach(AudioEngine *e, AudioRec *rec, int first_channel, int channels) {
+    atomic_store(&e->rec_first, first_channel < 0 ? 0 : first_channel);
+    atomic_store(&e->rec_channels, channels);
+    atomic_store(&e->rec, rec);
+}
+
+void audio_engine_record_detach(AudioEngine *e) {
+    atomic_store(&e->rec, NULL);
+    while (atomic_load(&e->busy)) sched_yield();                                         /* a callback that began before may still be pushing to it */
 }
 
 void audio_engine_set_inputs(AudioEngine *e, int n) { atomic_store(&e->inputs, n < 0 ? 0 : n > AUDIO_INPUTS ? AUDIO_INPUTS : n); }
@@ -135,6 +149,20 @@ void audio_engine_render(AudioEngine *e, float *out, int frames, double buffer_t
     audio_engine_render_in(e, out, NULL, 0, frames, buffer_time);
 }
 
+/* Give the recorder `count` frames of the input starting at frame `at` of this buffer. */
+static void record_frames(AudioEngine *e, AudioRec *rec, const float *in, int in_channels, int at, int count) {
+    int first = atomic_load(&e->rec_first), want = atomic_load(&e->rec_channels);
+    if (want != audiorec_channels(rec)) return;
+    if (!in || first + want > in_channels) { audiorec_push_silence(rec, count); return; }
+    float block[MON_BLOCK * 2];
+    for (int off = 0; off < count; off += MON_BLOCK) {
+        int n = count - off < MON_BLOCK ? count - off : MON_BLOCK;
+        for (int i = 0; i < n; i++)
+            for (int c = 0; c < want; c++) block[i * want + c] = in[(size_t)(at + off + i) * in_channels + first + c];
+        audiorec_push(rec, block, n);
+    }
+}
+
 void audio_engine_render_in(AudioEngine *e, float *out, const float *in, int in_channels, int frames, double buffer_time) {
     memset(out, 0, (size_t)frames * 2 * sizeof *out);
     atomic_store(&e->busy, 1);
@@ -152,11 +180,12 @@ void audio_engine_render_in(AudioEngine *e, float *out, const float *in, int in_
                 e->loop = loop;
                 e->loop_start = ls;
                 e->loop_end = le;
+                e->rec_wrapped = 0;
                 atomic_store(&e->playing, 1);
             } else atomic_store(&e->playing, 0);
         }
     }
-    if (atomic_load(&e->playing) && plan) {
+    if (atomic_load(&e->playing)) {
         int lead = 0;                                                                     /* frames of silence before the start's instant */
         if (e->start_time > 0) {
             double ahead = (e->start_time - buffer_time) * (double)e->rate;
@@ -169,29 +198,28 @@ void audio_engine_render_in(AudioEngine *e, float *out, const float *in, int in_
         }
         int n = frames - lead, done = lead;
         int64_t cursor = atomic_load(&e->cursor);
-        int ntracks;
-        const MixTrack *tracks = audioplan_tracks(plan, &ntracks);
-        const int *ids = audioplan_ids(plan);
+        int ntracks = 0;
+        const MixTrack *tracks = plan ? audioplan_tracks(plan, &ntracks) : NULL;
+        const int *ids = plan ? audioplan_ids(plan) : NULL;
+        AudioRec *rec = atomic_load(&e->rec);
         float peaks[2 * AUDIO_METERS];
         while (n > 0) {
             int chunk = n;
-            if (e->loop && cursor >= e->loop_end) cursor = e->loop_start;                /* (a start past the loop end goes round at once) */
+            if (e->loop && cursor >= e->loop_end) { cursor = e->loop_start; e->rec_wrapped = 1; }       /* (a start past the loop end goes round at once) */
             if (e->loop && cursor + chunk > e->loop_end) chunk = (int)(e->loop_end - cursor);
-            int metered = ntracks <= AUDIO_METERS;
-            mix_tracks_peaks(tracks, ntracks, e->rate, cursor, chunk, out + (size_t)done * 2, metered ? peaks : NULL);
-            for (int i = 0; metered && i < ntracks; i++)
-                if (ids[i] >= 0 && ids[i] < AUDIO_METERS) { peak_max(&e->meter[ids[i]][0], peaks[2 * i]); peak_max(&e->meter[ids[i]][1], peaks[2 * i + 1]); }
+            if (ntracks > 0) {
+                int metered = ntracks <= AUDIO_METERS;
+                mix_tracks_peaks(tracks, ntracks, e->rate, cursor, chunk, out + (size_t)done * 2, metered ? peaks : NULL);
+                for (int i = 0; metered && i < ntracks; i++)
+                    if (ids[i] >= 0 && ids[i] < AUDIO_METERS) { peak_max(&e->meter[ids[i]][0], peaks[2 * i]); peak_max(&e->meter[ids[i]][1], peaks[2 * i + 1]); }
+            }
+            if (rec && !e->rec_wrapped) record_frames(e, rec, in, in_channels, done, chunk);
             cursor += chunk;
             done += chunk;
             n -= chunk;
-            if (e->loop && cursor >= e->loop_end) cursor = e->loop_start;
+            if (e->loop && cursor >= e->loop_end) { cursor = e->loop_start; e->rec_wrapped = 1; }
         }
         if (lead < frames) atomic_store(&e->cursor, cursor);
-    } else if (atomic_load(&e->playing)) {                                                /* playing with nothing to play: the cursor still moves */
-        if (e->start_time <= 0 || buffer_time >= e->start_time) {
-            atomic_store(&e->cursor, atomic_load(&e->cursor) + frames);
-            e->start_time = 0;
-        }
     }
     monitor_inputs(e, plan, out, in, in_channels, frames);
     atomic_store(&e->busy, 0);

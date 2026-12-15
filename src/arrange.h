@@ -57,6 +57,7 @@ typedef struct {
     int drop_tick, drop_track;  /* a file is being dragged over the window: where a WAV would start (-1: nothing is) and the audio track it would go on (-1: a new one) */
     float meter_l, meter_r;     /* the selected audio track's peak on each side since the last draw (1.0 is full scale), from the engine; meter_track is which track (-1: none) */
     int meter_track;
+    int rec_audio_start, rec_audio_track;   /* an audio take is being recorded on this track from this tick (-1: none): drawn growing from there to the playhead */
     struct AudioFiles *audio;   /* the song's audio files, for the waveforms in audio regions (or NULL: none are drawn) */
 } ArrangeView;
 

@@ -25,6 +25,7 @@ typedef struct {
     int tempo_collapsed, sig_collapsed;   /* the tempo lane and the Signature lane folded to a strip (their arrows) */
     int tempo_lane_h;               /* its height, as dragged by its top edge (0: the usual) */
     char audio_device[128];         /* the audio output the metronome's beep plays on, by name; empty: the system's default */
+    int rec_offset_ms;              /* audio recording: milliseconds added to the device's reported round-trip latency when a take is placed (-500..500; 0: none) */
     int audio_frames;               /* the buffer size asked of it, in frames (a power of two, 32-4096); 0: the usual */
     int pane_collapsed;             /* the Track Info pane in Arrange is folded away */
     int clock_out;                  /* send MIDI clock, Start, Continue, Stop and Song Position to the default output while playing */

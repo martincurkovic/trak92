@@ -15,7 +15,7 @@ struct AudioDev {
     AudioDeviceID device;
     AudioEngine *engine;
     char name[AUDIODEV_NAME];
-    int rate, frames, latency;
+    int rate, frames, latency, in_latency;
     int in_channels;                        /* 0: no input side */
     float *in_buf;                          /* what the input unit delivers each callback, interleaved */
     int in_cap;                             /* frames it has room for */
@@ -216,6 +216,7 @@ static int start(AudioDev *d, AudioDeviceID id, int frames) {
         else { free(d->in_buf); d->in_buf = NULL; }
     }
     d->rate = (int)rate;
+    d->in_latency = d->in_channels > 0 ? d->frames + (int)u32_prop(id, kAudioDevicePropertyLatency, kAudioObjectPropertyScopeInput) + (int)u32_prop(id, kAudioDevicePropertySafetyOffset, kAudioObjectPropertyScopeInput) : 0;
     d->latency = d->frames + (int)u32_prop(id, kAudioDevicePropertyLatency, kAudioObjectPropertyScopeOutput) + (int)u32_prop(id, kAudioDevicePropertySafetyOffset, kAudioObjectPropertyScopeOutput);
     d->engine = audio_engine_new(d->rate);
     if (!d->engine) { shut(d); free(d->in_buf); d->in_buf = NULL; return 0; }
@@ -265,6 +266,7 @@ const char *audiodev_name(const AudioDev *d) { return d->name; }
 int audiodev_as_asked(const AudioDev *d) { return d->as_asked; }
 int audiodev_rate(const AudioDev *d) { return d->rate; }
 int audiodev_input_channels(const AudioDev *d) { return d->in_channels; }
+int audiodev_input_latency_frames(const AudioDev *d) { return d->in_latency; }
 int audiodev_frames(const AudioDev *d) { return d->frames; }
 int audiodev_latency_frames(const AudioDev *d) { return d->latency; }
 unsigned long audiodev_callbacks(const AudioDev *d) { return atomic_load(&d->callbacks); }

@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 #include "audioplan.h"
+#include "audiorec.h"
 
 typedef struct AudioEngine AudioEngine;
 
@@ -33,6 +34,11 @@ void         audio_engine_set_inputs(AudioEngine *e, int n);
 int          audio_engine_inputs(const AudioEngine *e);
 void         audio_engine_set_monitor(AudioEngine *e, int track, int on);
 void         audio_engine_input_peak(AudioEngine *e, int channel, float *peak);      /* since last asked, as audio_engine_meter */
+/* Recording: while a recorder is attached, the engine hands it the input channels `first_channel` to `first_channel + channels - 1` for every frame of the song it plays, from the frame the song's position begins
+ * advancing (after any count-in, wherever the transport is started from) until it stops, or (looping) the first time the position goes round. A frame whose channels the device does not have is silence, so the file
+ * stays the length of the take. Attach before the play request; detach after the stop; the recorder is the caller's to close. */
+void         audio_engine_record_attach(AudioEngine *e, AudioRec *rec, int first_channel, int channels);
+void         audio_engine_record_detach(AudioEngine *e);
 /* As audio_engine_render, with the device's input for the same buffer: `in` is interleaved, `in_channels` wide (NULL, 0: none). */
 void         audio_engine_render_in(AudioEngine *e, float *out, const float *in, int in_channels, int frames, double buffer_time);
 void         audio_engine_meter(AudioEngine *e, int track, float *left, float *right);

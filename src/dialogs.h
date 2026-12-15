@@ -54,6 +54,7 @@ int    picker_selected(const Panel *p);             /* the row chosen (or highli
 typedef struct {
     int tips, remember_zoom, reverse_scroll, play_last, play_selection;
     int autosave_minutes;
+    int rec_offset_ms;               /* audio recording: milliseconds more (or fewer, negative) than the device's own latency to move a take earlier by, -500 to 500 */
     char audio_device[128];
     int audio_frames;
     int audio_available;

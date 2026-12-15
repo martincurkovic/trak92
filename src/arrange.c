@@ -1498,6 +1498,21 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         fb_set_clip(fb, c);
     }
 
+    /* An audio take being recorded: a dithered block on its track from where it began to the playhead. */
+    if (v->rec_audio_start >= 0 && v->rec_audio_track >= 0 && v->rec_audio_track < song->ntracks) {
+        int row = arrange_row_of_track(a, v->rec_audio_track) - a->first_track;
+        if (row >= 0 && row < visible) {
+            int x0 = imax(NAME_W + 1, x_of(a, v->rec_audio_start)), x1 = imin(view_w - 1, x_of(a, (int)v->playhead));
+            if (x1 > x0) {
+                Rect take = rect_make(x0, l.rows.y + row * row_h(a) + 2, x1 - x0, row_h(a) - 4);
+                fb_set_clip(fb, parts_area);
+                p_dither(p, take);
+                p_frame(p, take, BLACK);
+                fb_set_clip(fb, c);
+            }
+        }
+    }
+
     /* Live feedback: notes appear as they arrive, before the part exists. */
     int rec_row = arrange_row_of_track(a, a->selected) - a->first_track;
     if (v->recording && a->selected < song->ntracks && rec_row >= 0 && rec_row < visible) {
