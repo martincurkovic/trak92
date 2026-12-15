@@ -10,14 +10,21 @@ reference only: describe what Cubase does, write our own code.
 
 ## Next up (suggested, in this order)
 
-1. Drum step input (fits with Key Edit's step input), then Key Edit's controller display.
+In progress, in this order:
+
+1. **Tempo / signature lane**, a pinned lane under the tracks in Arrange (graphical tempo curve and signature marks, editable in place).
+2. **Track folders**: collapsible groups of tracks.
+3. **Remappable keyboard shortcuts** with presets (Miditrak, Cubase 1.x / 2.x, Ableton-style, Logic-style) and a custom set.
+
+After those, the largest open items are Merge parts and the Toolbox, Mix / Punch cycle, Analytic / Match / Groove Quantize, input filters,
+the Logical Editor and the MIDI Mixer (sections below), and the non-code decisions in `bugs.md` (licence, name, icon, Linux, Windows).
 
 ## Suggested order (history)
 
 1. ~~Count-in, locators and cycle recording~~ (done; Mix cycle and Punch cycle remain).
 2. ~~Snap value + the quantize family~~ (done; Analytic / Match / Groove remain).
 3. ~~Track and part handling in Arrange~~ (done, including resize, looping and part mute; merge, the toolbox and the Inspector remain).
-4. ~~Key Edit completeness~~ (done: scrolling, multi-select, resize, clipboard; velocity / controller display remain).
+4. ~~Key Edit completeness~~ (done: scrolling, multi-select, resize, clipboard, velocity and controller lanes).
 5. ~~Chase events and live mute/solo~~ (done).
 
 ## Done
@@ -87,15 +94,17 @@ reference only: describe what Cubase does, write our own code.
 - [x] **MIDI clock out + Song Position Pointer** (MIDI > Clock Out; Start / Continue / Stop too).
 - [x] Tempo bend (hold-to-bend buttons right of the Tempo reading, the , and . keys): the playback rate, 1% growing to 8% while held.
 - [x] MIDI clock **in**, to follow another machine [chapter 17, "Synchronization"]: MIDI > Sync Input... and Sync to Clock; Play waits for the master's Start / Continue.
-  Still to do: SMPTE / MTC, and a Cubase-style choice of what happens when the master is already running.
+  Still to do: a Cubase-style choice of what happens when the master is already running (SMPTE / MTC stay out of scope).
 - [x] Musical Typing: the letter keys as a piano (MIDI menu). Still to do: key-up length shown while recording.
 - [x] **Tempo changes over time** ["The Master Track"]: the Master Track window lists them (add at the song position,
-  edit, move, delete), the Tempo field follows the song position, all undoable and saved in the .mtk. Still to do: a
-  graphical tempo curve, tempo markers on the Arrange ruler, the book's Master on/off switch. **S** / **M**
+  edit, move, delete), the Tempo field follows the song position, all undoable and saved in the .mtk. Still to do: the book's
+  Master on/off switch. **S**
+- [ ] **Tempo / signature lane** (in progress): a pinned lane under the tracks in Arrange showing the tempo as a step graph with the
+  signature changes marked, edited in place (click to add, drag to move, double-click to type, Delete). **M**
 - [x] **Time-signature changes** and a live Signature field: `core/bars.c` is the one place that knows bars and beats
   (Arrange, Key / Drum / List Edit, the transport, metronome and count-in all use it), signatures are stored by bar in
   the song, saved in a `SIGN` chunk of the .mtk and as MIDI time-signature events, and edited in the Master Track window
-  and from the Signature field. Still to do: markers for the changes on the Arrange ruler. **S**
+  and from the Signature field. Still to do: markers for the changes (the tempo / signature lane, above, will show them). **S**
 
 ## Arrange: tracks and parts [chapters 2-4]
 
@@ -123,8 +132,12 @@ reference only: describe what Cubase does, write our own code.
   in the .mtk, and **Freeze Play Parameters** (Structure menu) to bake them in.
   - [x] Bank select / program change / volume sent at the start of each part (the track's as a default, a part's own
     winning; heard as entered; written into the part by Freeze).
-  - [ ] The Inspector as a pane beside the track list as in the book, a mark in Arrange on tracks and parts that have
-    parameters, and changes heard live while the song plays (now it carries on from where it is). **S** / **M**
+  - [x] Changes are heard live while the song plays (live edits).
+  - [ ] The play parameters as part of the Track Info pane beside the track list, as in the book (the pane has the track's name, input,
+    output, channel, swing and delay), and a mark in Arrange on tracks and parts that have parameters. **S** / **M**
+- [x] **Track Info pane**: the selected track's name, input, output, channel, swing and delay in a collapsible column at the left of the
+  Arrange window; the transport bar runs under it, centred. Tracks have an input of their own, saved in the .mtk.
+- [ ] **Track folders** (in progress): collapsible groups of tracks, nested to any depth; mute and solo on a folder apply to what is in it. **M**
 - [x] **Part Info** [4.2.8]: kinds of events a part does not play (Cmd+I; the numeric start and end are Part Position...,
   a second menu item rather than half of one dialog).
 - [x] Double-click empty Arrange space to make a part; trim a part's start by its left edge; a part dragged to the edge of
@@ -149,6 +162,7 @@ reference only: describe what Cubase does, write our own code.
 - [x] **Step input** from the keyboard: play a note, it is entered and the position advances (MIDI > Step Input). Drum Edit takes it too. Still to do: entering a note length other than the Quantize value.
 - [ ] **Edit loop** and **realtime correction** (hear the loop while you edit). **M**
 - [x] **Auditioning**: hear a sound when you press a piano key or a drum name. **S**
+- [x] The rows of the black keys are tinted in the grid.
 
 ## Quantizing [chapter 15]
 
@@ -171,12 +185,12 @@ reference only: describe what Cubase does, write our own code.
 - [x] List Edit: wheel scrolling. Still to do: shift-select. **S**
 - [x] **Drum Map** [11.5]: per-sound input note, output note, channel and name, saved with the song (.mtk); a Drum
   Track flag; the map applied at play and export; converting a Drum Track back to MIDI (In / Out notes).
-  - [ ] **Step input** from the keyboard (play a drum, it is entered and the cursor advances), and MIDI-in
-    assignment of a sound's notes (the book's MIDI In / Ear icons). **M**
+  - [x] **Step input** from the keyboard into the front Drum Edit (done, see Key Edit).
+  - [ ] MIDI-in assignment of a sound's notes (the book's MIDI In / Ear icons). **M**
   - [ ] Per-sound quantize, the four fixed levels (LV1-4) per sound, reordering sounds by dragging, saving and
     loading a drum map on its own (a `.drm`-like file), more than one map. **S** each
 - [x] Drum Edit: **info line** (sound, position, velocity) and per-hit velocity (typed in the info line; shown as the
-  height of the hit).
+  height of the hit); rubber-band and Shift selection of hits, Delete, Cmd+A; bars, beats and steps drawn differently; Space plays.
 
 ## Files and housekeeping ["Data Management"]
 
@@ -209,6 +223,9 @@ reference only: describe what Cubase does, write our own code.
 - [x] **Tooltips**, as above. Still to do: tips on the menu bar items and the file dialog's buttons; the toolbox
   buttons when they exist. Options > Hover Help turns them off and on.
 
+- [x] **Live edits**, **Undo Quantize**, **tempo bend**, **MIDI clock in and out**, **step input**, **musical typing**, controller
+  lanes, List Edit's filter and insert: see their entries above.
+- [ ] **Remappable keyboard shortcuts** with presets (Miditrak, Cubase 1.x / 2.x, Ableton-style, Logic-style) and a custom set. (in progress) **M**
 - [x] **A macOS app bundle**: `make app` (universal arm64 + x86_64, macOS 10.13+ on Intel and 11+ on Apple Silicon, official SDL2
   inside, ad hoc signed, temporary icon; the older CoreMIDI calls are used where the newer ones do not exist). Still to do: a real
   icon (drop a 1024x1024 `tools/icon.png`), a Developer ID signature and notarisation, a `.dmg`; trying it on a real 10.13-10.15 Mac.
@@ -230,6 +247,3 @@ Chosen not to build, because they do not fit a MIDI-only, no-notation, simple to
   README). The app retries for 2 s and then carries on silently with a message.
 - [ ] Untested on the original target hardware (old ThinkPads / Linux): there is no
   Linux MIDI backend.
-
-- [x] **Track Info pane** (per-track input, output, channel, swing and delay in a collapsible column left of the track list). Still to do: fold the
-  Inspector's play parameters (transpose, velocity, compression, length, bank, program, volume) into it as Cubase's Trackinfo does.
