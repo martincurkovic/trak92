@@ -56,7 +56,7 @@ CORE_ALL := src/core/model.c src/core/fileio.c src/core/smf.c src/core/mtk.c src
             $(PLAT_MIDIOUT) $(PLAT_MIDIIN) $(PLAT_AUDIO)
 APP_SRC := src/main.c src/app.c src/demo.c src/arrange.c src/menu.c src/screen.c src/gfx.c src/font.c src/font_small.c \
            src/chrome.c src/wm.c src/keyedit.c src/drumedit.c src/listedit.c src/masteredit.c src/inspector.c \
-           src/alert.c src/filedialog.c src/prompt.c src/prefs.c src/prefsdialog.c src/keysdialog.c src/duckdialog.c src/fadedialog.c src/sigdialog.c src/keymap.c src/partinfo.c src/picker.c src/tips.c src/tip_text.c src/cursorart.c \
+           src/alert.c src/filedialog.c src/prompt.c src/prefs.c src/prefsdialog.c src/keysdialog.c src/duckdialog.c src/fadedialog.c src/progressdialog.c src/sigdialog.c src/keymap.c src/partinfo.c src/picker.c src/tips.c src/tip_text.c src/cursorart.c \
            src/beep.c src/beepvoice.c src/geometry.c src/manual.c $(CORE_ALL)
 APP_OBJ := $(APP_SRC:src/%.c=$(BUILD)/%.o)
 
@@ -103,7 +103,7 @@ $(BUILD)/test_dialogs: tests/test_dialogs.c src/alert.c src/filedialog.c src/pro
 # The app layer, headless: UI + engine, no window and no screen.c.
 APP_LIB := src/app.c src/demo.c src/arrange.c src/menu.c src/gfx.c src/font.c src/font_small.c \
           src/chrome.c src/wm.c src/keyedit.c src/drumedit.c src/listedit.c src/masteredit.c src/inspector.c src/alert.c src/filedialog.c src/prompt.c \
-          src/prefs.c src/prefsdialog.c src/keysdialog.c src/duckdialog.c src/fadedialog.c src/sigdialog.c src/keymap.c src/partinfo.c src/picker.c src/tips.c src/tip_text.c src/manual.c $(CORE_SRC) \
+          src/prefs.c src/prefsdialog.c src/keysdialog.c src/duckdialog.c src/fadedialog.c src/progressdialog.c src/sigdialog.c src/keymap.c src/partinfo.c src/picker.c src/tips.c src/tip_text.c src/manual.c $(CORE_SRC) \
           $(PLAT_MIDIOUT) $(PLAT_MIDIIN)
 $(BUILD)/test_app: tests/test_app.c $(PLAT_PROBE) $(APP_LIB) $(wildcard src/*.h src/core/*.h tests/check.h) | $(BUILD)
 	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc $(SDL_CFLAGS) -o $@ tests/test_app.c $(PLAT_PROBE) $(APP_LIB) $(PLAT_MIDI_LIBS) $(LIBM)
@@ -126,7 +126,7 @@ $(BUILD)/test_gfx: tests/test_gfx.c src/gfx.c src/font.c src/font_small.c | $(BU
 
 test: $(TESTS)
 	@for t in $(TESTS); do echo "== $$t"; ./$$t || exit 1; done
-	@if command -v python3 >/dev/null 2>&1; then echo "== tests/test_md2html.py"; python3 -I tests/test_md2html.py || exit 1; fi
+	@if command -v python3 >/dev/null 2>&1; then echo "== tests/test_md2html.py"; PYTHONDONTWRITEBYTECODE=1 python3 -I tests/test_md2html.py || exit 1; fi
 
 # The user manual: docs/MANUAL.md as one self-contained page, build/Miditrak-Manual.html (what the program opens, and what `make app` puts in the bundle),
 # and, if a Chromium-based browser is installed, a PDF of it (make manual-pdf).

@@ -5408,6 +5408,80 @@ static __attribute__((noinline)) void test_audio_recording(void) {
 }
 
 /* File > Export Audio Mix...: the audio tracks as one WAV, the whole song or between the locators; dimmed with no audio; told about MIDI once, and about a mix that is too loud. */
+/* A long job under a progress window: it appears only if the job outlasts the delay, draws through the pump, and Cancel (Esc) stops the export, removes the file and says nothing. */
+static App *g_job_app;
+static int g_job_calls, g_job_saw_panel, g_job_cancel_at;
+static void job_stub(void *ud) {
+    (void)ud;
+    g_job_calls++;
+    if (wm_find(&g_job_app->wm, PANEL_PROGRESS)) g_job_saw_panel = 1;
+    if (g_job_cancel_at && g_job_calls == g_job_cancel_at) app_key(g_job_app, SDLK_ESCAPE, 0);
+}
+
+static void export_named(App *app, Fb *fb, const char *name) {
+    app_action(app, A_EXPORT_AUDIO);
+    for (int i = 0; i < 40; i++) app_key(app, SDLK_BACKSPACE, 0);
+    type(app, name);
+    app_key(app, SDLK_RETURN, 0);
+    app_draw(app, fb);
+}
+
+static __attribute__((noinline)) void test_export_progress(void) {
+    make_files_dir();
+    write_test_wav("tone.wav", 4 * 44100, 1);
+    App app;
+    Fb fb = {0};
+    fresh_in_files(&app, &fb, NULL);
+    app_action(&app, A_IMPORT_AUDIO);
+    type(&app, "t");
+    app_key(&app, SDLK_RETURN, 0);
+    app_draw(&app, &fb);
+    g_job_app = &app;
+    app.pump = job_stub;
+
+    export_named(&app, &fb, "quick");                                              /* a quick export: no window, no pump */
+    CHECK(g_job_calls == 0 && modal_kind(&app) == PANEL_ALERT && file_exists("quick.wav"));
+    answer_alert(&app, 0);                                                         /* (the word about MIDI) */
+
+    app.job.delay = 1e-9;                                                          /* anything counts as long */
+    g_job_calls = g_job_saw_panel = 0;
+    g_job_cancel_at = 0;
+    export_named(&app, &fb, "slow");
+    CHECK(g_job_calls >= 1 && g_job_saw_panel && file_exists("slow.wav"));
+    CHECK(wm_find(&app.wm, PANEL_PROGRESS) == NULL && !app.job.on && app.job.panel == NULL);   /* it is gone when the job is over */
+    if (modal_kind(&app) == PANEL_ALERT) answer_alert(&app, 0);
+    CHECK(modal_kind(&app) == 0);
+
+    g_job_calls = g_job_saw_panel = 0;
+    g_job_cancel_at = 1;                                                           /* Cancel as soon as the window is up */
+    int depth = app.history.npast;
+    export_named(&app, &fb, "stopped");
+    CHECK(g_job_saw_panel && !file_exists("stopped.wav") && modal_kind(&app) == 0 && wm_find(&app.wm, PANEL_PROGRESS) == NULL && !app.job.on);
+    CHECK(app.history.npast == depth);
+
+    /* Cancel through the button: a click on it asks to stop; the bar and label are drawn from what the job reported */
+    g_job_calls = 0;
+    g_job_cancel_at = 0;
+    Panel *shown = NULL;
+    app.job.on = 1;
+    app.job.began = 0;
+    snprintf(app.job.label, sizeof app.job.label, "Writing the file...");
+    CHECK(app_job_progress(&app, 0.25) == 1);
+    shown = wm_find(&app.wm, PANEL_PROGRESS);
+    CHECK(shown != NULL && !progressdialog_cancelled(shown));
+    app_draw(&app, &fb);
+    Rect content = chrome_content(shown->rect);
+    Rect b = {content.x + content.w - 16 - 80, content.y + content.h - 12 - 22, 80, 22};              /* (the Cancel button, as the dialog lays it out) */
+    click_abs(&app, b);
+    CHECK(progressdialog_cancelled(shown) && app_job_progress(&app, 0.5) == 0);
+    app.job.on = 0;
+    wm_remove(&app.wm, shown);
+
+    fb_free(&fb);
+    app_close(&app);
+    remove_files_dir();
+}
+
 static __attribute__((noinline)) void test_export_audio(void) {
     make_files_dir();
     write_test_wav("tone.wav", 4 * 44100, 1);                                    /* four seconds: 3840 ticks at 120 bpm */
@@ -13101,6 +13175,7 @@ int main(int argc, char **argv) {
     if (WANT("ports")) { test_midi_ports(); test_track_output_display(); test_track_delay(); }
     if (WANT("about")) test_about();
     if (WANT("manual")) test_manual();
+    if (WANT("progress")) test_export_progress();
     if (WANT("typing")) test_musical_typing();
     if (WANT("lanes")) test_controller_lanes();
     if (WANT("viewnew")) test_view_survives_new();

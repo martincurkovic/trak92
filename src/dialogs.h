@@ -9,7 +9,7 @@
 #include "core/model.h"
 #include "wm.h"
 
-enum { PANEL_FILE = 10, PANEL_ALERT = 11, PANEL_PROMPT = 12, PANEL_PREFS = 13, PANEL_PARTINFO = 14, PANEL_PICKER = 15, PANEL_KEYS = 16, PANEL_DUCK = 17, PANEL_SIG = 18, PANEL_FADES = 19 };
+enum { PANEL_FILE = 10, PANEL_ALERT = 11, PANEL_PROMPT = 12, PANEL_PREFS = 13, PANEL_PARTINFO = 14, PANEL_PICKER = 15, PANEL_KEYS = 16, PANEL_DUCK = 17, PANEL_SIG = 18, PANEL_FADES = 19, PANEL_PROGRESS = 20 };
 
 /* The character a key types in a text field, or 0: letters (shifted for capitals), digits, space and a few
  * safe symbols (. - _ ( ) # + '), never '/' or ':'. The keyboard is assumed US, as SDL keycodes are. */
@@ -149,5 +149,12 @@ typedef struct { int in_us, out_us, in_curve, out_curve; } FadeValues;
 Panel *fadedialog_new(int canvas_w, int canvas_h, const FadeValues *start);
 int    fadedialog_result(const Panel *p);           /* 0 while open, 1 OK, -1 cancelled */
 void   fadedialog_values(const Panel *p, FadeValues *out);
+
+/* -- Progress ------------------------------------------------------------------------------------ */
+
+/* A modal window for a job that takes a while: a line of text, a bar (0 to 1) and Cancel (or Esc), which only sets a flag the job looks at. */
+Panel *progressdialog_new(int canvas_w, int canvas_h, const char *title);
+void   progressdialog_set(Panel *p, const char *label, double fraction);
+int    progressdialog_cancelled(const Panel *p);
 
 #endif

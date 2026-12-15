@@ -200,6 +200,11 @@ static int shot(const char *file, const char *path, int w, int h, int menu, unsi
             app_key(&app, SDLK_SPACE, 0);
         }
     }
+    if (editors & 8796093022208ull) {                                                         /* progress: the window of a long export, a third of the way through writing */
+        app.job.on = 1; app.job.delay = 1e-9; snprintf(app.job.title, sizeof app.job.title, "Export Audio Mix"); snprintf(app.job.label, sizeof app.job.label, "Writing the file...");
+        app_draw(&app, &fb);
+        app_job_progress(&app, 0.33);
+    }
     if (editors & 1099511627776ull) { app.song_start = 1920; app.song_end = 7680; }                  /* songmarks */
     if (editors & 549755813888ull) {                                                              /* automation: the automation view with a volume envelope and a pan envelope on the audio track */
         Track *at = &app.song.tracks[app.song.ntracks - 1];
@@ -299,6 +304,82 @@ static int bench(void) {
     return 0;
 }
 
+/* One event from the window: the same for the main loop and for the pump that runs while a long job is under way. */
+static void handle_event(App *app, Screen *screen, const SDL_Event *e) {
+    int lx, ly;
+    switch (e->type) {
+    case SDL_QUIT: app_action(app, A_QUIT); break;      /* asks about unsaved changes */
+    case SDL_WINDOWEVENT:
+        if (e->window.event == SDL_WINDOWEVENT_SIZE_CHANGED) screen_handle_resize(screen);
+        break;
+    case SDL_KEYDOWN: {
+        if (e->key.repeat && !key_repeats(e->key.keysym.sym)) break;   /* holding Space must not toggle */
+        int mods = modifier_bits(e->key.keysym.mod);
+        app_key(app, e->key.keysym.sym, mods);
+        break;
+    }
+    case SDL_KEYUP:
+        app_key_up(app, e->key.keysym.sym);
+        break;
+    case SDL_MOUSEMOTION:
+        app_set_mods(app, modifier_bits(SDL_GetModState()));      /* (Shift held while dragging: no snapping) */
+        screen_to_logical(screen, e->motion.x, e->motion.y, &lx, &ly);
+        app_mouse_move(app, lx, ly);
+        break;
+    case SDL_MOUSEBUTTONDOWN:
+        if (e->button.button == SDL_BUTTON_RIGHT) {
+            app_set_mods(app, modifier_bits(SDL_GetModState()));
+            screen_to_logical(screen, e->button.x, e->button.y, &lx, &ly);
+            app_right_click(app, lx, ly);
+            break;
+        }
+        if (e->button.button != SDL_BUTTON_LEFT) break;
+        app_set_mods(app, modifier_bits(SDL_GetModState()));
+        screen_to_logical(screen, e->button.x, e->button.y, &lx, &ly);
+        app_mouse_down(app, lx, ly);
+        break;
+    case SDL_MOUSEWHEEL:
+        {
+            int flip = e->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1 : 1;
+            app_wheel(app, app->mouse_x, app->mouse_y, -flip * e->wheel.x, flip * e->wheel.y);
+        }
+        break;
+    case SDL_DROPFILE:
+        {
+            int gx, gy, wx, wy, dx, dy;                                      /* where the pointer is over the window (SDL does not say where a drop was) */
+            SDL_GetGlobalMouseState(&gx, &gy);
+            SDL_GetWindowPosition(screen->win, &wx, &wy);
+            screen_to_logical(screen, gx - wx, gy - wy, &dx, &dy);
+            app_drop_file(app, e->drop.file, dx, dy);
+        }
+        SDL_free(e->drop.file);
+        break;
+    case SDL_MOUSEBUTTONUP:
+        if (e->button.button != SDL_BUTTON_LEFT) break;
+        app_set_mods(app, modifier_bits(SDL_GetModState()));
+        screen_to_logical(screen, e->button.x, e->button.y, &lx, &ly);
+        app_mouse_up(app, lx, ly);
+        break;
+    default: break;
+    }
+}
+
+/* What a long job (an audio export) calls now and then, so the window is drawn and hears Cancel while it works: the events go to the app as usual (the progress window is modal, so only it
+ * answers), then one frame is drawn. A request to quit cancels the job (as Esc does) and is put back to be heard once the job is over. */
+typedef struct { App *app; Screen *screen; } PumpContext;
+static void job_pump(void *ud) {
+    PumpContext *c = ud;
+    SDL_Event e;
+    int quit = 0;
+    while (SDL_PollEvent(&e)) {
+        if (e.type == SDL_QUIT) { quit = 1; app_key(c->app, SDLK_ESCAPE, 0); }
+        else handle_event(c->app, c->screen, &e);
+    }
+    if (quit) { SDL_Event q = {0}; q.type = SDL_QUIT; SDL_PushEvent(&q); }
+    app_draw(c->app, &c->screen->fb);
+    screen_present(c->screen);
+}
+
 int main(int argc, char **argv) {
     AppOptions opt = {NULL, NULL, NULL, 1, NULL, NULL};
     for (int i = 1; i < argc; i++) {
@@ -341,6 +422,7 @@ int main(int argc, char **argv) {
                 else if (strcmp(argv[j], "meter") == 0) editors |= 274877906944ull;
                 else if (strcmp(argv[j], "automation") == 0) editors |= 549755813888ull;
                 else if (strcmp(argv[j], "fades") == 0) editors |= 2199023255552ull;
+                else if (strcmp(argv[j], "progress") == 0) editors |= 8796093022208ull;
                 else if (strcmp(argv[j], "fadepane") == 0) editors |= 2199023255552ull | 4398046511104ull;
                 else if (strcmp(argv[j], "songmarks") == 0) editors |= 1099511627776ull;
                 else if (strcmp(argv[j], "tempofold") == 0) editors |= 68719476736ull;
@@ -395,6 +477,11 @@ int main(int argc, char **argv) {
     screen.redraw = redraw;
     screen.redraw_ud = &app;
     app.open_url = open_url;
+    static PumpContext pump_context;
+    pump_context.app = &app;
+    pump_context.screen = &screen;
+    app.pump = job_pump;
+    app.pump_ud = &pump_context;
     char *base = SDL_GetBasePath();                                        /* where the program is: the manual is looked for there */
     if (base) {
         snprintf(app.manual_base, sizeof app.manual_base, "%s", base);
@@ -449,62 +536,7 @@ int main(int argc, char **argv) {
         if (!SDL_WaitEventTimeout(&e, wait)) dirty = clock_now() - last_draw >= 0.5;
         else do {
             dirty = 1;
-            int lx, ly;
-            switch (e.type) {
-            case SDL_QUIT: app_action(&app, A_QUIT); break;      /* asks about unsaved changes */
-            case SDL_WINDOWEVENT:
-                if (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) screen_handle_resize(&screen);
-                break;
-            case SDL_KEYDOWN: {
-                if (e.key.repeat && !key_repeats(e.key.keysym.sym)) break;   /* holding Space must not toggle */
-                int mods = modifier_bits(e.key.keysym.mod);
-                app_key(&app, e.key.keysym.sym, mods);
-                break;
-            }
-            case SDL_KEYUP:
-                app_key_up(&app, e.key.keysym.sym);
-                break;
-            case SDL_MOUSEMOTION:
-                app_set_mods(&app, modifier_bits(SDL_GetModState()));      /* (Shift held while dragging: no snapping) */
-                screen_to_logical(&screen, e.motion.x, e.motion.y, &lx, &ly);
-                app_mouse_move(&app, lx, ly);
-                break;
-            case SDL_MOUSEBUTTONDOWN:
-                if (e.button.button == SDL_BUTTON_RIGHT) {
-                    app_set_mods(&app, modifier_bits(SDL_GetModState()));
-                    screen_to_logical(&screen, e.button.x, e.button.y, &lx, &ly);
-                    app_right_click(&app, lx, ly);
-                    break;
-                }
-                if (e.button.button != SDL_BUTTON_LEFT) break;
-                app_set_mods(&app, modifier_bits(SDL_GetModState()));
-                screen_to_logical(&screen, e.button.x, e.button.y, &lx, &ly);
-                app_mouse_down(&app, lx, ly);
-                break;
-            case SDL_MOUSEWHEEL:
-                {
-                    int flip = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1 : 1;
-                    app_wheel(&app, app.mouse_x, app.mouse_y, -flip * e.wheel.x, flip * e.wheel.y);
-                }
-                break;
-            case SDL_DROPFILE:
-                {
-                    int gx, gy, wx, wy, dx, dy;                                      /* where the pointer is over the window (SDL does not say where a drop was) */
-                    SDL_GetGlobalMouseState(&gx, &gy);
-                    SDL_GetWindowPosition(screen.win, &wx, &wy);
-                    screen_to_logical(&screen, gx - wx, gy - wy, &dx, &dy);
-                    app_drop_file(&app, e.drop.file, dx, dy);
-                }
-                SDL_free(e.drop.file);
-                break;
-            case SDL_MOUSEBUTTONUP:
-                if (e.button.button != SDL_BUTTON_LEFT) break;
-                app_set_mods(&app, modifier_bits(SDL_GetModState()));
-                screen_to_logical(&screen, e.button.x, e.button.y, &lx, &ly);
-                app_mouse_up(&app, lx, ly);
-                break;
-            default: break;
-            }
+            handle_event(&app, &screen, &e);
         } while (SDL_PollEvent(&e));
 
         {                                                            /* a file dragged in from outside: SDL says nothing until it is dropped, so the pointer is watched instead */

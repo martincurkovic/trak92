@@ -685,6 +685,9 @@ the song end, or to the end of the last region). **Export Audio Mix Between Loca
 It is the same mixer as playback, run offline as fast as it goes, at the audio device's sample rate. What you hear is what
 you get: muted tracks, solo, faders, pans, fades, automation, phase and ducks are all in. MIDI tracks are not in the file.
 
+A long export shows a **progress window** (a bar and a **Cancel** button; Esc does the same). It appears only if the render takes
+more than a moment, and Cancel stops it, removes the half-written file and says nothing more.
+
 The mix is measured first. If it goes over full scale you are asked: **Stop**, **Clip** (what is over is cut off) or
 **Normalise** (all of it is lowered just enough to fit). **Options > Normalise Audio Export**, when ticked, instead scales
 every export so its loudest sample is at full scale and asks nothing.
@@ -1004,7 +1007,7 @@ audio editing beyond region and fade operations, or MIDI Machine Control. In the
 - Touch and Latch automation (writing automation by moving the fader while the song plays), and automation of MIDI
   controllers.
 - Triggering a duck from an audio track's own level (a true sidechain).
-- A progress display for long audio exports, and clean-up of unused files in a project's Audio folder.
+- Clean-up of unused files in a project's Audio folder.
 - Merge File does not bring audio over.
 
 ---

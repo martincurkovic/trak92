@@ -3856,11 +3856,62 @@ static void request(App *app, int then, const char *path) {
 /* The audio tracks as one stereo WAV: the whole song (between the song start and end markers, if they are set), or between the locators. Rendered at once with the same mixer as playback, at the audio device's rate (44.1 kHz with none); the MIDI tracks are not in it.
  * First the mix is measured (nothing is written). With "Normalise Audio Export" on, it is scaled so that its loudest sample is at full scale, however loud or quiet it was. Otherwise it goes as it is, unless it is over full
  * scale: then you choose between stopping, cutting off what is over (clipping), and scaling it down to fit. */
-static int export_audio_with(App *app, const char *path, int locators, double gain) {
+/* -- long jobs ------------------------------------------------------------------------------------------------------------ */
+
+/* A job that can take a while runs in the middle of an event: it reports its progress here. The window for it appears only if the job is still going after job.delay seconds
+ * (a short one never flashes it), and the pump lets the window be drawn and hear Cancel. Returns 1 to go on, 0 once Cancel was asked for. */
+#define JOB_DELAY 0.4
+#define JOB_REPAINT 0.05
+
+static void job_begin(App *app, const char *title) {
+    app->job.on = 1;
+    app->job.began = clock_now();
+    app->job.last = 0;
+    if (app->job.delay <= 0) app->job.delay = JOB_DELAY;
+    snprintf(app->job.title, sizeof app->job.title, "%s", title);
+    app->job.label[0] = 0;
+    app->job.panel = NULL;
+}
+
+static void job_end(App *app) {
+    if (app->job.panel) wm_remove(&app->wm, app->job.panel);
+    app->job.panel = NULL;
+    app->job.on = 0;
+}
+
+static int job_progress(void *ud, double fraction) {
+    App *app = ud;
+    if (!app->job.on) return 1;
+    double now = clock_now();
+    if (!app->job.panel) {
+        if (now - app->job.began < app->job.delay) return 1;
+        app->job.panel = progressdialog_new(app->canvas_w, app->canvas_h, app->job.title);
+        if (!app->job.panel) return 1;
+        wm_add(&app->wm, app->job.panel);
+    } else if (now - app->job.last < JOB_REPAINT && fraction < 1.0) return !progressdialog_cancelled(app->job.panel);       /* (not painted again yet, but a Cancel is always heard) */
+    app->job.last = now;
+    progressdialog_set(app->job.panel, app->job.label, fraction);
+    if (app->pump) app->pump(app->pump_ud);
+    return !progressdialog_cancelled(app->job.panel);
+}
+
+int app_job_progress(App *app, double fraction) { return job_progress(app, fraction); }
+
+/* One render of the export, under a progress window; "cancelled" is not a failure to tell the user about (they asked). */
+static int run_audio_export(App *app, const char *label, int locators, double gain, const char *path, AudioExportResult *r, const char **err) {
     int rate = app->engine ? audio_engine_rate(app->engine) : 44100;
+    snprintf(app->job.label, sizeof app->job.label, "%s", label);
+    return audio_export(&app->song, app->audio, rate, locators ? app->left_loc : app->song_start, locators ? app->right_loc : app->song_end, gain, path, r, err, job_progress, app);
+}
+
+static int export_audio_with(App *app, const char *path, int locators, double gain) {
     const char *err = NULL;
     AudioExportResult r;
-    if (!audio_export(&app->song, app->audio, rate, locators ? app->left_loc : app->song_start, locators ? app->right_loc : app->song_end, gain, path, &r, &err, NULL, NULL)) { notice(app, "export", path, err); return 0; }
+    int own = !app->job.on;                                                       /* (the measuring pass before it may have begun the job already) */
+    if (own) job_begin(app, "Export Audio Mix");
+    int ok = run_audio_export(app, "Writing the file...", locators, gain, path, &r, &err);
+    if (own) job_end(app);
+    if (!ok) { if (!err || strcmp(err, "cancelled") != 0) notice(app, "export", path, err); return 0; }
     char message[300] = "";
     if (r.clipped > 0) snprintf(message, sizeof message, "The mix is louder than full scale in places (up to %.1f dB over), and was cut off there in the file.", 20.0 * log10(r.peak));
     else if (!app->told_midi_export) {
@@ -3875,12 +3926,17 @@ static int export_audio_with(App *app, const char *path, int locators, double ga
 #define NORMAL_PEAK 0.9999                       /* "full scale", a hair under it, so that rounding to 24 bits cannot cut anything */
 
 static int export_audio(App *app, const char *path, int locators) {
-    int rate = app->engine ? audio_engine_rate(app->engine) : 44100;
     const char *err = NULL;
     AudioExportResult r;
-    if (!audio_export(&app->song, app->audio, rate, locators ? app->left_loc : app->song_start, locators ? app->right_loc : app->song_end, 1.0, NULL, &r, &err, NULL, NULL)) { notice(app, "export", path, err); return 0; }
-    if (app->prefs.export_normalise) return export_audio_with(app, path, locators, r.peak > 0 ? NORMAL_PEAK / r.peak : 1.0);
-    if (r.peak <= 1.0f) return export_audio_with(app, path, locators, 1.0);
+    job_begin(app, "Export Audio Mix");
+    int ok = run_audio_export(app, "Measuring the mix...", locators, 1.0, NULL, &r, &err);
+    if (!ok) { job_end(app); if (!err || strcmp(err, "cancelled") != 0) notice(app, "export", path, err); return 0; }
+    if (app->prefs.export_normalise || r.peak <= 1.0f) {                         /* (the same window goes on through the second pass) */
+        int done = export_audio_with(app, path, locators, app->prefs.export_normalise ? (r.peak > 0 ? NORMAL_PEAK / r.peak : 1.0) : 1.0);
+        job_end(app);
+        return done;
+    }
+    job_end(app);
     snprintf(app->export_path, sizeof app->export_path, "%s", path);
     app->export_locators = locators;
     app->export_peak = r.peak;

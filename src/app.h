@@ -206,6 +206,14 @@ typedef struct App {
     int ask;                    /* which question the alert on screen is asking (ASK_*) */
     int then;                   /* what to do once that is settled: new, open or quit (THEN_*) */
     int file_mode;              /* FILE_OPEN or FILE_SAVE, for the dialog on screen */
+    void (*pump)(void *ud);     /* what a long job calls now and then so the window stays alive: draw, and hear Cancel (main.c); NULL in tests that do not need it */
+    void *pump_ud;
+    struct {                    /* a long job in progress: its window is made only if it takes longer than `delay` seconds */
+        int on;
+        double began, last, delay;
+        char title[32], label[64];
+        Panel *panel;
+    } job;
     char export_path[1024];      /* an audio export waiting for the answer to "the mix is too loud": where it goes, whether between the locators, and how loud it is */
     int export_locators;
     double export_peak;
@@ -259,6 +267,7 @@ typedef struct App {
 
 int  app_init(App *app, const AppOptions *options);   /* 0 on failure (message on stderr) */
 void app_close(App *app);
+int  app_job_progress(App *app, double fraction);   /* what a long job reports (0 to 1): 0 back once Cancel was asked for; its window appears if the job outlasts job.delay (for tests: the export uses it itself) */
 void app_update(App *app);                  /* every loop turn: follow the transport, take in MIDI */
 int  app_animating(const App *app);         /* 1 while the screen changes by itself */
 int  app_waiting_for_tip(const App *app);   /* 1 while a tooltip is about to appear: redraw soon */
