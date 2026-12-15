@@ -14,7 +14,9 @@
  *           left out when the map is empty. Input notes are unique.
  *   TRAK    one per track, in order:
  *     TINF    u8 channel, u8 flags (1 mute, 2 solo, 4 Drum Track), u8 name length, name; then, each appended in turn: output name (u8 length,
- *             name), u8 swing (0 or 50-74), u16 output delay in ms (0-500), input name (u8 length, name), u8 depth (0-32), u8 flags (1 folder, 2 collapsed)
+ *             name), u8 swing (0 or 50-74), u16 output delay in ms (0-500), input name (u8 length, name), u8 depth (0-32), u8 flags (1 folder, 2 collapsed), then the duck: u8 amount
+ *             (0-100), u8 source (0 off, 1 grid, 2 track), u8 grid (0-2), u16 source track index, u8 pitch plus one (0 any), u8 shape (0-3), u8 release (0-4),
+ *             u8 flags (1: controller 11), u8 level (0-127; 0 the default)
  *     TPLY    the track's play parameters: i32 transpose, velocity, compression, length, delay, bank, program, volume (left out when
  *             all off; the last three are the number sent plus one, 0 being off; an older, shorter list leaves the rest off)
  *     PART    one per part, in order:

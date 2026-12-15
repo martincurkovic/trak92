@@ -20,11 +20,35 @@ int arr_ensure_tracks(Song *s, int n) {
     return 1;
 }
 
+/* A duck names the track that triggers it by its index, so every change of the track list rewrites those: `map[old] = new`, or -1 for a track
+ * that is gone (its ducks are then off). n is the number of old indices. */
+static void remap_ducks(Song *s, const int *map, int n) {
+    for (int i = 0; i < s->ntracks; i++) {
+        DuckSettings *d = &s->tracks[i].duck;
+        if (d->source != DUCK_TRACK) continue;
+        if (d->track >= 0 && d->track < n && map[d->track] >= 0) d->track = map[d->track];
+        else d->source = DUCK_OFF;
+    }
+}
+
+void arr_fix_ducks(Song *s) {
+    for (int i = 0; i < s->ntracks; i++) {
+        DuckSettings *d = &s->tracks[i].duck;
+        if (d->source == DUCK_TRACK && (d->track < 0 || d->track >= s->ntracks || d->track == i)) d->source = DUCK_OFF;
+    }
+}
+
 static void remove_one(Song *s, int track) {
+    int *map = malloc((size_t)(s->ntracks > 0 ? s->ntracks : 1) * sizeof *map);
+    if (map) {
+        int n = s->ntracks;
+        for (int i = 0; i < n; i++) map[i] = i < track ? i : i == track ? -1 : i - 1;
+    }
     track_free(&s->tracks[track]);
     memmove(&s->tracks[track], &s->tracks[track + 1], (size_t)(s->ntracks - track - 1) * sizeof *s->tracks);
     s->ntracks--;
     memset(&s->tracks[s->ntracks], 0, sizeof *s->tracks);
+    if (map) { remap_ducks(s, map, s->ntracks + 1); free(map); }
 }
 
 int arr_delete_track(Song *s, int track) {
@@ -41,6 +65,13 @@ static void move_one(Song *s, int from, int to) {
     if (from < to) memmove(&s->tracks[from], &s->tracks[from + 1], (size_t)(to - from) * sizeof *s->tracks);
     else memmove(&s->tracks[to + 1], &s->tracks[to], (size_t)(from - to) * sizeof *s->tracks);
     s->tracks[to] = moving;
+    int *map = malloc((size_t)s->ntracks * sizeof *map);
+    if (map) {
+        for (int i = 0; i < s->ntracks; i++)
+            map[i] = i == from ? to : from < to ? (i > from && i <= to ? i - 1 : i) : (i >= to && i < from ? i + 1 : i);
+        remap_ducks(s, map, s->ntracks);
+        free(map);
+    }
 }
 
 int arr_move_track(Song *s, int from, int to) {
@@ -71,6 +102,7 @@ static int append_copy(Song *s, int src_index, int with_suffix) {
     copy->play = src->play;
     copy->swing = src->swing;
     copy->latency_ms = src->latency_ms;
+    copy->duck = src->duck;                                  /* (a copy is triggered by what the original is) */
     memcpy(copy->port, src->port, sizeof copy->port);
     memcpy(copy->input, src->input, sizeof copy->input);
     for (int i = 0; i < src->nparts; i++) {
@@ -192,6 +224,17 @@ int arr_move_block(Song *s, int from, int to, int depth) {
     }
     memcpy(&s->tracks[start], block, (size_t)k * sizeof *block);
     free(block);
+    int *map = malloc((size_t)s->ntracks * sizeof *map);
+    if (map) {
+        for (int i = 0; i < s->ntracks; i++) {
+            if (i >= from && i < from + k) map[i] = start + (i - from);
+            else if (to <= from && i >= to && i < from) map[i] = i + k;
+            else if (to > from && i >= from + k && i < to) map[i] = i - k;
+            else map[i] = i;
+        }
+        remap_ducks(s, map, s->ntracks);
+        free(map);
+    }
     for (int i = start; i < start + k; i++) {
         s->tracks[i].depth += shift;
         if (s->tracks[i].depth < 0) s->tracks[i].depth = 0;
@@ -292,6 +335,8 @@ int arr_merge_song(Song *dst, const Song *src) {
         to->depth = from->depth;
         to->folder = from->folder;
         to->collapsed = from->collapsed;
+        to->duck = from->duck;
+        if (to->duck.source == DUCK_TRACK) to->duck.track += first;          /* the merged tracks are appended in order, so a source stays the same track */
         for (int p = 0; p < from->nparts; p++) {
             Part clone;
             if (!part_clone(&clone, &from->parts[p])) goto fail;
@@ -306,6 +351,7 @@ int arr_merge_song(Song *dst, const Song *src) {
         }
     }
     arr_fix_depths(dst);                                         /* (what was inside a folder in src is inside it still; the first track starts a level) */
+    arr_fix_ducks(dst);
     return dst->ntracks - first;
 fail:
     while (dst->ntracks > first) arr_delete_track(dst, dst->ntracks - 1);

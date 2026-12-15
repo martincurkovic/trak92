@@ -63,6 +63,17 @@ Options > **Hover Help** turns them off and on (it has a check mark when they ar
 Cmd+Z / Shift+Cmd+Z undo/redo, Cmd+N/O/S/Shift+S new/open/save/save as,
 Cmd+1/2/3 zoom, Cmd+Q quit. Esc also closes a menu.
 
+**Track Duck** (*Tracks > Track Duck...*) makes a track's level pump the way a pad does under a kick through a sidechain compressor. Miditrak
+has no audio, so the duck is a controller (volume, CC 7, or expression, CC 11) sent on the track's channels while it plays. Choose **Amount** (how far
+the level falls, 100 is to silence), what it **Follows**: a grid (every quarter, eighth or sixteenth note) or another track's notes, with an optional
+**Note** so that only the kick of a drum track triggers it (the pitch as it is played, after the drum map); the **Shape** of the recovery (Pump, Hard,
+Smooth, Slow) and its **Release** length (a note value, so it follows the tempo); and the **Controller**. The duck *multiplies* the track's own level:
+whatever volume the track sets (its Inspector Volume, or controller 7 / 11 data you recorded) is scaled, and a ride you drew still comes through.
+**Level** is what it returns to when the track sets none (100 for volume, 127 for expression; blank is that). A muted track still triggers a duck. The
+duck is made from the song while it plays and is never stored as events, so it follows tempo changes, cycles, seeks and live edits, and a MIDI file
+export does not contain it; stopping, or switching it off while playing, puts the level back. Ducks share a budget of about 120 controller messages a
+second per output, so a 5-pin DIN cable keeps its room for notes; each track's samples are thinned to fit (a duck on its own output has more).
+
 **Keyboard shortcuts** are yours to change: *Options > Keyboard Shortcuts...* lists every command with its key. Choose one and press Return
 (or double-click it, or *Set Key...*), then press the key or combination you want; it is taken from whichever command had it. Delete or *Clear*
 leaves a command with none. The drop-down at the top picks the set: **Miditrak** (the keys above), **Cubase 1.x / 2.x** (the handbook's:

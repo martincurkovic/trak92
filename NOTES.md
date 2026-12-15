@@ -430,3 +430,13 @@ appended to the track's TINF (after the output name; 0 is "the Quantize menu's",
   into a custom set ("Custom 1"...), so a later release can improve a preset without overwriting anyone's choices. A custom set is saved whole
   (`keyset <name>` and a `bind <id> <key> <mods>` line for every command, by id, so adding a command later leaves old sets valid, with none for it);
   the one in use is `keys_preset`. The dialog works on a copy of the keys and the custom sets, and only OK hands them back.
+- **The duck is generated, never stored (`core/duck.c`, `DUCK_PLAN.md`).** `song_events_tagged` asks `duck_events` for each ducked track and swaps
+  the track's own events of the duck's controller for one combined stream (`round(own value * level)`, sampled along each dip, plus a point wherever the
+  own value changes). Because that is the one function that builds what plays, mute/solo, per-track ports and latency, chase on a mid-song start,
+  `player_resync` and cycles all work with no special case, and saving and SMF export (which use `part_messages`) never see it. A duck refers to its
+  source track by index, so every change of the track list (`remove_one`, `move_one`, `arr_move_block`, merge, load) rewrites it (`remap_ducks`,
+  `arr_fix_ducks`). Controllers are sent after the notes of the same tick (a trigger is never delayed by them); the player remembers which tracks it
+  ducked (`Player.ducked`) so a stop, or a resync that no longer ducks one, sends the level back (`duck_restore`). Measured here: four ducked pads at
+  1/16 sent 296 messages in two seconds and moved the worst note timing over a virtual port from about 0.3 ms to 0.8-1.7 ms (the loopback test in
+  `test_midiout`); a 4-minute song with four 1/16 ducks takes about 27 ms to build against 8 ms without, which a live edit pays while the dispatcher waits.
+

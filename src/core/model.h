@@ -67,6 +67,24 @@ typedef struct {
     Note *notes; int nnotes, cnotes;
 } Part;
 
+/* A track's duck (see duck.h and DUCK_PLAN.md): its level dips at each trigger and recovers, sent as a controller while playing. Every field is
+ * zero for "off" or the default, so a zeroed set does nothing. */
+enum { DUCK_OFF, DUCK_GRID, DUCK_TRACK };                              /* source */
+enum { DUCK_PUMP, DUCK_HARD, DUCK_SMOOTH, DUCK_SLOW, DUCK_SHAPES };    /* shape (the pump first: the default) */
+enum { DUCK_GRID_4, DUCK_GRID_8, DUCK_GRID_16, DUCK_GRIDS };           /* a trigger every quarter, eighth or sixteenth note */
+enum { DUCK_REL_4, DUCK_REL_8, DUCK_REL_16, DUCK_REL_2, DUCK_REL_1, DUCK_RELEASES };   /* the recovery takes a quarter, eighth... note (a whole note last) */
+typedef struct {
+    int amount;                  /* 0-100: how far the level falls at a trigger (100: to silence); 0 is off */
+    int source;                  /* DUCK_OFF, DUCK_GRID or DUCK_TRACK */
+    int grid;                    /* (DUCK_GRID) DUCK_GRID_* */
+    int track;                   /* (DUCK_TRACK) the index of the track whose notes trigger it */
+    int pitch;                   /* (DUCK_TRACK) only the notes of this pitch as they are played, stored as the pitch plus one; 0 any */
+    int shape;                   /* DUCK_PUMP... */
+    int release;                 /* DUCK_REL_* */
+    int cc11;                    /* sent on controller 11 (expression) instead of 7 (volume) */
+    int base;                    /* the level it returns to when the track has no controller data of its own, 1-127; 0: 100 for volume, 127 for expression */
+} DuckSettings;
+
 typedef struct {
     char name[NAME_MAX_LEN];
     int channel;                 /* default for an empty track, 0-15 */
@@ -81,6 +99,7 @@ typedef struct {
     char input[NAME_MAX_LEN];    /* the MIDI input it records from, by the name the system gives it; "" is the default input */
     char port[NAME_MAX_LEN];     /* the MIDI output it plays to, by the name the system gives it; "" is the default output */
     PlayParams play;             /* play parameters for every part of the track */
+    DuckSettings duck;
     Part *parts; int nparts, cparts;
 } Track;
 

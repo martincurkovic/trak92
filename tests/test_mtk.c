@@ -54,6 +54,7 @@ static Song make_song(void) {
     folder->folder = 1;
     folder->collapsed = 1;
     song_add_track(&s, "Inside", 5)->depth = 1;
+    a->duck = (DuckSettings){65, DUCK_TRACK, DUCK_GRID_8, 1, 36 + 1, DUCK_SMOOTH, DUCK_REL_2, 1, 90};          /* the pad ducks to the drums' kick */
     b = &s.tracks[1];
     b->drum = 1;
     drum_map_add(&s.drum_map, 36, 60, 9, "Kick");
@@ -78,7 +79,7 @@ static int same_song(const Song *a, const Song *b) {
     for (int t = 0; t < a->ntracks; t++) {
         const Track *x = &a->tracks[t], *y = &b->tracks[t];
         if (strcmp(x->name, y->name) || x->channel != y->channel || x->mute != y->mute || x->solo != y->solo) return 0;
-        if (x->drum != y->drum || memcmp(&x->play, &y->play, sizeof x->play) || strcmp(x->port, y->port) || strcmp(x->input, y->input) || x->folder != y->folder || x->depth != y->depth || x->collapsed != y->collapsed || x->swing != y->swing || x->latency_ms != y->latency_ms) return 0;
+        if (x->drum != y->drum || memcmp(&x->play, &y->play, sizeof x->play) || strcmp(x->port, y->port) || strcmp(x->input, y->input) || x->folder != y->folder || x->depth != y->depth || x->collapsed != y->collapsed || x->swing != y->swing || x->latency_ms != y->latency_ms || memcmp(&x->duck, &y->duck, sizeof x->duck)) return 0;
         if (x->nparts != y->nparts) return 0;
         for (int i = 0; i < x->nparts; i++) {
             const Part *p = &x->parts[i], *q = &y->parts[i];
@@ -837,7 +838,60 @@ static void test_markers(void) {
     song_free(&s);
 }
 
+static void test_duck_file(void) {
+    Song s;
+    song_init(&s, 480);
+    song_add_track(&s, "Pad", 0);
+    song_add_track(&s, "Kick", 9);
+    s.tracks[0].duck = (DuckSettings){77, DUCK_TRACK, DUCK_GRID_16, 1, 0, DUCK_HARD, DUCK_REL_8, 0, 0};
+    size_t size;
+    uint8_t *data = mtk_write(&s, NULL, &size);
+    Song back;
+    const char *err = NULL;
+    CHECK(data && reads(data, size, &back, &err) && memcmp(&back.tracks[0].duck, &s.tracks[0].duck, sizeof s.tracks[0].duck) == 0);
+    song_free(&back);
+    CHECK(back.ntracks == 0);
+
+    /* where the duck sits in the file: amount, source, grid, track (two bytes), pitch, shape, release, cc, level */
+    const uint8_t at[] = {77, DUCK_TRACK, DUCK_GRID_16, 0, 1, 0, DUCK_HARD, DUCK_REL_8, 0, 0};
+    size_t found = 0;
+    for (size_t i = 0; i + sizeof at <= size && !found; i++) if (memcmp(data + i, at, sizeof at) == 0) found = i;
+    CHECK(found > 0);
+    if (found) {
+        uint8_t *bad = malloc(size);
+        for (int field = 0; field < 7; field++) {                        /* each out of range in turn: refused, not clamped or trusted */
+            static const int index[] = {0, 1, 2, 5, 6, 7, 9};
+            static const int value[] = {101, 3, 3, 129, 4, 5, 128};
+            memcpy(bad, data, size);
+            bad[found + index[field]] = (uint8_t)value[field];
+            CHECK(!reads(bad, size, &back, &err));
+        }
+        memcpy(bad, data, size);
+        bad[found + 3] = 0x12; bad[found + 4] = 0x34;                    /* a source track that is not there: the duck is off, the rest stays */
+        CHECK(reads(bad, size, &back, &err) && back.tracks[0].duck.source == DUCK_OFF && back.tracks[0].duck.amount == 77);
+        song_free(&back);
+        memcpy(bad, data, size);
+        bad[found + 3] = 0; bad[found + 4] = 0;                          /* its own track as the source: off too */
+        CHECK(reads(bad, size, &back, &err) && back.tracks[0].duck.source == DUCK_OFF);
+        song_free(&back);
+        free(bad);
+    }
+    free(data);
+
+    /* a file from before ducks has none */
+    Song old;
+    song_init(&old, 480);
+    song_add_track(&old, "Pad", 0);
+    data = mtk_write(&old, NULL, &size);
+    CHECK(data && reads(data, size, &back, &err) && back.tracks[0].duck.amount == 0 && back.tracks[0].duck.source == DUCK_OFF);
+    song_free(&back);
+    free(data);
+    song_free(&old);
+    song_free(&s);
+}
+
 int main(void) {
+    test_duck_file();
     test_roundtrip();
     test_names();
     test_forward_compatibility();

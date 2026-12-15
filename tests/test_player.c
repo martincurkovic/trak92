@@ -355,7 +355,77 @@ static void test_rate(void) {
     player_free(&p);
 }
 
+static Song duck_song(void) {                                          /* a held pad, ducked to a kick on every beat */
+    Song s;
+    song_init(&s, 480);
+    Track *pad = song_add_track(&s, "pad", 0);
+    part_add_note(track_add_part(pad, 0, 3840, "pad"), (Note){0, 3840, 60, 100, 0});
+    Track *kick = song_add_track(&s, "kick", 9);
+    Part *kp = track_add_part(kick, 0, 3840, "kick");
+    for (int beat = 0; beat < 8; beat++) part_add_note(kp, (Note){beat * 480, 60, 36, 100, 9});
+    pad->duck = (DuckSettings){60, DUCK_TRACK, 0, 1, 0, DUCK_HARD, DUCK_REL_4, 0, 0};
+    return s;
+}
+
+static int last_cc7(void) {                                            /* the value of the last volume message sent, or -1 */
+    for (int i = g_n - 1; i >= 0; i--) if (g_log[i][0] == 0xB0 && g_log[i][1] == 7) return g_log[i][2];
+    return -1;
+}
+
+static int lowest_cc7(void) {
+    int low = 128;
+    for (int i = 0; i < g_n; i++) if (g_log[i][0] == 0xB0 && g_log[i][1] == 7 && g_log[i][2] < low) low = g_log[i][2];
+    return low;
+}
+
+static void test_duck_restore(void) {
+    Player p;
+    player_init(&p, log_sink, NULL);
+    Song song = duck_song();
+
+    /* stopped in the middle of a dip: the level goes back, after the silence, so the pad is not left quiet */
+    g_n = 0;
+    CHECK(player_play(&p, &song, 0));
+    sleep_ms(120);
+    CHECK(lowest_cc7() < 100);
+    player_stop(&p, &song, 0);
+    CHECK(g_n > 33 && g_log[g_n - 1][0] == 0xB0 && g_log[g_n - 1][1] == 7 && g_log[g_n - 1][2] == 100 && (g_log[g_n - 1][0] & 15) == 0);
+
+    /* the duck switched off while playing: a resync puts the level back, once */
+    g_n = 0;
+    CHECK(player_play(&p, &song, 0));
+    sleep_ms(120);
+    CHECK(lowest_cc7() < 100);
+    song.tracks[0].duck.amount = 0;
+    CHECK(player_resync(&p, &song));
+    sleep_ms(80);
+    CHECK(last_cc7() == 100);
+    int restores = 0;
+    for (int i = 0; i < g_n; i++) if (g_log[i][0] == 0xB0 && g_log[i][1] == 7 && g_log[i][2] == 100) restores++;
+    CHECK(restores == 1);
+    player_stop(&p, &song, 1);
+    CHECK(last_cc7() == 100);                                          /* nothing ducked any more: nothing more to restore */
+    int after = g_n;
+    CHECK(after > 0);
+
+    /* a duck that stays on carries on through a resync with the level of the moment, not a restore to full */
+    song.tracks[0].duck.amount = 60;
+    g_n = 0;
+    CHECK(player_play(&p, &song, 0));
+    sleep_ms(60);
+    int before_resync = g_n;
+    CHECK(player_resync(&p, &song));
+    sleep_ms(40);
+    int dipped = 0;
+    for (int i = before_resync; i < g_n; i++) if (g_log[i][0] == 0xB0 && g_log[i][1] == 7 && g_log[i][2] < 100) dipped = 1;
+    CHECK(dipped);
+    player_stop(&p, &song, 1);
+    song_free(&song);
+    player_free(&p);
+}
+
 int main(void) {
+    test_duck_restore();
     test_rate();
     test_resync();
     test_clock();

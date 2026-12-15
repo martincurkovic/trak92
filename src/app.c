@@ -530,6 +530,8 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(drums, "Move Into Folder", "", A_TRACK_INDENT);
     menu_add(drums, "Move Out of Folder", "", A_TRACK_OUTDENT);
     menu_add(drums, "Ungroup Folder", "", A_UNGROUP_FOLDER);
+    menu_add_separator(drums);
+    menu_add(drums, "Track Duck...", "", A_TRACK_DUCK);
 
     Menu *midi = menubar_add(mb, "MIDI");                    /* the ports, the clock, and the keyboard as an instrument: Options no longer had room */
     menu_add(midi, "Output...", "", A_MIDI_OUTPUT);
@@ -962,6 +964,7 @@ static void sync_menus(App *app) {
     menubar_set_disabled(mb, A_TRACK_OUTPUT, tracks == 0 || app->recording);
     menubar_set_disabled(mb, A_TRACK_SWING, tracks == 0 || app->recording);
     menubar_set_disabled(mb, A_TRACK_DELAY, tracks == 0 || app->recording);
+    menubar_set_disabled(mb, A_TRACK_DUCK, tracks < 2 || app->recording || (app->arrange.selected >= 0 && app->arrange.selected < tracks && app->song.tracks[app->arrange.selected].folder));
     menubar_set_disabled(mb, A_MIDI_OUTPUT, app->recording);
     menubar_set_disabled(mb, A_MIDI_INPUT, app->recording);
     menubar_set_disabled(mb, A_TRACK_UP, tracks == 0 || sel <= 0);
@@ -1172,6 +1175,14 @@ static int track_swing_fn(Song *s, const void *arg) {
     const SwingEdit *e = arg;
     if (e->track < 0 || e->track >= s->ntracks || s->tracks[e->track].swing == e->swing) return 0;
     s->tracks[e->track].swing = e->swing;
+    return 1;
+}
+
+typedef struct { int track; DuckSettings duck; } DuckEdit;
+static int track_duck_fn(Song *s, const void *arg) {
+    const DuckEdit *e = arg;
+    if (e->track < 0 || e->track >= s->ntracks || memcmp(&s->tracks[e->track].duck, &e->duck, sizeof e->duck) == 0) return 0;
+    s->tracks[e->track].duck = e->duck;
     return 1;
 }
 
@@ -3208,6 +3219,16 @@ static void pump(App *app) {
         if (answer > 0) apply_prompt(app, text);
         app->prompt_kind = PK_NONE;
     }
+    Panel *duck = wm_find(&app->wm, PANEL_DUCK);
+    int duck_answer = duck ? duckdialog_result(duck) : 0;
+    if (duck_answer) {
+        if (duck_answer > 0) {
+            DuckEdit e = {app->prompt_track, {0}};
+            duckdialog_values(duck, &e.duck);
+            edit_map(app, track_duck_fn, &e);
+        }
+        wm_remove(&app->wm, duck);
+    }
     Panel *keys = wm_find(&app->wm, PANEL_KEYS);
     int keys_answer = keys ? keysdialog_result(keys) : 0;
     if (keys_answer) {
@@ -3437,6 +3458,14 @@ void app_action(App *app, int action) {
             snprintf(initial, sizeof initial, "%d", app->song.tracks[app->arrange.selected].latency_ms);
             app->prompt_track = app->arrange.selected;
             ask_text(app, PK_TRACK_DELAY, "Track Delay", "Send early by (ms, 0-500; for slow gear):", initial, 3, 1);
+        }
+        break;
+    case A_TRACK_DUCK:
+        if (app->arrange.selected >= 0 && app->arrange.selected < app->song.ntracks && !app->song.tracks[app->arrange.selected].folder && !app->recording) {
+            app->editing_tempo = 0;
+            app->menubar.open = -1;
+            app->prompt_track = app->arrange.selected;
+            wm_add(&app->wm, duckdialog_new(app->canvas_w, app->canvas_h, &app->song, app->arrange.selected));
         }
         break;
     case A_TRACK_OUTPUT: if (app->arrange.selected >= 0 && app->arrange.selected < app->song.ntracks) open_picker(app, PICK_TRACK, app->arrange.selected); break;

@@ -9,9 +9,10 @@
 #include "check.h"
 #include "coremidi_probe.h"
 #include "core/midiout.h"
+#include "core/duck.h"
 #include "core/player.h"
 
-#define MAX_RX 256
+#define MAX_RX 4096
 static uint8_t g_rx[MAX_RX][3];
 static int g_rx_len[MAX_RX];
 static double g_rx_time[MAX_RX];
@@ -133,6 +134,47 @@ int main(void) {
 
     player_free(&pl);
     song_free(&s);
+
+    /* the ducks' controllers share the wire with the notes: four ducked pads and a sixteenth-note melody, with and without the ducks, over the same
+     * port. The notes must not come later for the controllers sent beside them (a DIN cable is slower than this; see DUCK_PLAN.md, section 6). */
+    double worst_by[2] = {0, 0};
+    int ccs_by[2] = {0, 0};
+    for (int ducked = 0; ducked < 2; ducked++) {
+        Song d;
+        song_init(&d, 480);
+        for (int i = 0; i < 4; i++) {
+            Track *pad = song_add_track(&d, "pad", i);
+            part_add_note(track_add_part(pad, 0, 3840, "pad"), (Note){0, 3840, 60 + i, 90, (uint8_t)i});
+            if (ducked) pad->duck = (DuckSettings){80, DUCK_GRID, DUCK_GRID_16, 0, 0, DUCK_PUMP, DUCK_REL_8, 0, 0};
+        }
+        Track *lead = song_add_track(&d, "lead", 8);
+        Part *lp = track_add_part(lead, 0, 3840, "lead");
+        for (int n = 0; n < 16; n++) part_add_note(lp, (Note){n * 120, 60, 72, 100, 8});
+        Player pd;
+        player_init(&pd, midiout_sink, out);
+        g_rx_n = 0;
+        double start = clock_now();
+        CHECK(player_play(&pd, &d, 0));
+        sleep_ms(2300);
+        player_stop(&pd, &d, 1);
+        wait_for(8);
+        int seen = 0;
+        for (int i = 0; i < g_rx_n; i++) {
+            if ((g_rx[i][0] & 0xF0) == 0xB0 && g_rx[i][1] == 7) ccs_by[ducked]++;
+            if (g_rx[i][0] != 0x98) continue;                                  /* the lead's note-ons: the 16th notes, 125 ms apart */
+            double err = (g_rx_time[i] - start) - seen * 0.125;
+            if (err < 0) err = -err;
+            if (err > worst_by[ducked]) worst_by[ducked] = err;
+            seen++;
+        }
+        CHECK(seen == 16);
+        player_free(&pd);
+        song_free(&d);
+    }
+    printf("  ducks on a shared port: worst note timing error %.2f ms without, %.2f ms with %d duck messages\n", worst_by[0] * 1000, worst_by[1] * 1000, ccs_by[1]);
+    CHECK(ccs_by[0] == 0 && ccs_by[1] > 100);
+    CHECK(worst_by[1] < 0.020 && worst_by[1] < worst_by[0] + 0.005);
+
     MIDIPortDispose(in);
     MIDIClientDispose(client);
     midiout_close(out);

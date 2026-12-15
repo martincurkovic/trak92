@@ -7,6 +7,7 @@
 
 #include "check.h"
 #include "core/bars.h"
+#include "core/duck.h"
 #include "core/scheduler.h"
 
 static int near(double a, double b) { return fabs(a - b) < 1e-9; }
@@ -898,7 +899,89 @@ static void test_sounding_and_progress(void) {
     song_free(&s);
 }
 
+/* A pad (track 0, channel 0) and a kick (track 1) on every beat of two bars; the pad ducks to the kick. */
+static Song duck_song(void) {
+    Song s;
+    song_init(&s, 480);
+    Track *pad = song_add_track(&s, "pad", 0);
+    Part *pp = track_add_part(pad, 0, 3840, "pad");
+    part_add_note(pp, (Note){0, 3840, 60, 100, 0});
+    Track *kick = song_add_track(&s, "kick", 9);
+    Part *kp = track_add_part(kick, 0, 3840, "kick");
+    for (int beat = 0; beat < 8; beat++) part_add_note(kp, (Note){beat * 480, 60, 36, 100, 9});
+    pad->duck = (DuckSettings){50, DUCK_TRACK, 0, 1, 0, DUCK_HARD, DUCK_REL_4, 0, 0};
+    return s;
+}
+
+static int cc7_value_at(const Schedule *sc, int track, double seconds) {         /* the last duck message of the track at or before the time, or -1 */
+    int v = -1;
+    for (int i = 0; i < sc->n; i++)
+        if (sc->items[i].track == track && sc->items[i].msg.b[0] == 0xB0 && sc->items[i].msg.b[1] == 7 && sc->items[i].seconds <= seconds + 1e-9) v = sc->items[i].msg.b[2];
+    return v;
+}
+
+static void test_duck(void) {
+    Song s = duck_song();
+    Schedule sc;
+    CHECK(schedule_build(&s, 0, &sc));
+    schedule_sort(&sc);
+    int ccs = 0, wrong_track = 0, first_cc = -1, first_note = -1;
+    for (int i = 0; i < sc.n; i++) {
+        const Event *e = &sc.items[i].msg;
+        if (e->b[0] == 0xB0 && e->b[1] == 7) {
+            ccs++;
+            if (sc.items[i].track != 0) wrong_track++;
+            if (first_cc < 0) first_cc = i;
+        }
+        if (e->b[0] == 0x90 && sc.items[i].track == 0 && first_note < 0) first_note = i;
+    }
+    CHECK(ccs > 40 && wrong_track == 0);                                      /* eight dips, each of several points */
+    CHECK(first_cc >= 0 && first_note >= 0 && first_cc > first_note && sc.items[first_cc].msg.b[2] == 50);       /* the dip follows the notes of its tick: a kick is not held up by it */
+    CHECK(cc7_value_at(&sc, 0, 0.0) == 50 && cc7_value_at(&sc, 0, 0.5) == 50 && cc7_value_at(&sc, 0, 0.49) > 50 && cc7_value_at(&sc, 0, 0.49) <= 100);
+    int silent_track = 1;
+    for (int i = 0; i < sc.n; i++) if (sc.items[i].track == 1 && sc.items[i].msg.b[0] == 0xB0) silent_track = 0;
+    CHECK(silent_track);                                                      /* the kick's track has no duck of its own */
+    schedule_free(&sc);
+
+    /* starting inside a dip chases the level it has there, at once */
+    CHECK(schedule_build(&s, 120, &sc));
+    schedule_sort(&sc);
+    int chased = -1;
+    for (int i = 0; i < sc.n && sc.items[i].seconds == 0.0; i++)
+        if (sc.items[i].track == 0 && sc.items[i].msg.b[0] == 0xB0 && sc.items[i].msg.b[1] == 7) chased = sc.items[i].msg.b[2];
+    CHECK(chased > 50 && chased < 100);                                       /* a quarter of the way up */
+    schedule_free(&sc);
+
+    /* the track's own volume is scaled, not lost; and the duck is not stored in the song */
+    Part *pp = &s.tracks[0].parts[0];
+    part_add_event(pp, (Event){0, 3, {0xB0, 7, 64}});
+    CHECK(schedule_build(&s, 0, &sc));
+    schedule_sort(&sc);
+    CHECK(cc7_value_at(&sc, 0, 0.0) == 32);
+    schedule_free(&sc);
+    s.tracks[0].duck.amount = 0;                                              /* off: the original controller is back, exactly */
+    CHECK(schedule_build(&s, 0, &sc));
+    int own_cc = 0, own_value = 0;
+    for (int i = 0; i < sc.n; i++) if (sc.items[i].track == 0 && sc.items[i].msg.b[0] == 0xB0) { own_cc++; own_value = sc.items[i].msg.b[2]; }
+    CHECK(own_cc == 1 && own_value == 64);
+    schedule_free(&sc);
+
+    /* the song itself is untouched, and a muted track sends no duck when only the audible are asked for */
+    CHECK(s.tracks[0].parts[0].nevents == 1 && s.tracks[0].parts[0].nnotes == 1);
+    s.tracks[0].duck.amount = 50;
+    s.tracks[0].mute = 1;
+    TaggedEvent *ev;
+    int n;
+    CHECK(song_events_tagged(&s, 1, &ev, &n));
+    int from_pad = 0;
+    for (int i = 0; i < n; i++) if (ev[i].track == 0) from_pad++;
+    CHECK(from_pad == 0);
+    free(ev);
+    song_free(&s);
+}
+
 int main(void) {
+    test_duck();
     test_sounding_and_progress();
     test_clock();
     test_delays();

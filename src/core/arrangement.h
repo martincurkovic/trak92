@@ -21,6 +21,8 @@ int  arr_ensure_tracks(Song *s, int n);
 /* Remove a track; a folder takes what is inside it with it. */
 int  arr_delete_track(Song *s, int track);
 /* Move a track so it ends at index `to` (the others shift). Returns `to`, or -1 if out of range. */
+/* Make every duck's source a track that exists and is not its own (anything else turns it off): after loading a file or merging. */
+void arr_fix_ducks(Song *s);
 int  arr_move_track(Song *s, int from, int to);
 /* A copy, with its parts, inserted right after the original. Returns its index, or -1. */
 int  arr_duplicate_track(Song *s, int track);

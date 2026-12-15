@@ -13,6 +13,8 @@ typedef struct Player {
     SinkFn sink;
     void *sink_ud;
     Dispatcher disp;
+    uint8_t *ducked;          /* per track of the song being played: the controller its duck sends (7 or 11), 0 for none (set by player_play, for the restore) */
+    int nducked;
     int *latency_ms;          /* set by player_set_latencies */
     int nlatency;
     SinkRoute *routes;        /* set by player_set_routes */

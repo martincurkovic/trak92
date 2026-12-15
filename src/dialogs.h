@@ -9,7 +9,7 @@
 #include "core/model.h"
 #include "wm.h"
 
-enum { PANEL_FILE = 10, PANEL_ALERT = 11, PANEL_PROMPT = 12, PANEL_PREFS = 13, PANEL_PARTINFO = 14, PANEL_PICKER = 15, PANEL_KEYS = 16 };
+enum { PANEL_FILE = 10, PANEL_ALERT = 11, PANEL_PROMPT = 12, PANEL_PREFS = 13, PANEL_PARTINFO = 14, PANEL_PICKER = 15, PANEL_KEYS = 16, PANEL_DUCK = 17 };
 
 /* The character a key types in a text field, or 0: letters (shifted for capitals), digits, space and a few
  * safe symbols (. - _ ( ) # + '), never '/' or ':'. The keyboard is assumed US, as SDL keycodes are. */
@@ -109,5 +109,15 @@ void   filedialog_join(char *out, size_t size, const char *dir, const char *name
 Panel *keysdialog_new(int canvas_w, int canvas_h, const Keymap *current, const KeySets *sets);
 int    keysdialog_result(const Panel *p);           /* 0 while open, 1 OK, -1 cancelled */
 void   keysdialog_keymap(const Panel *p, Keymap *out, KeySets *out_sets);
+
+/* -- Track Duck ----------------------------------------------------------------------- */
+
+#include "core/duck.h"
+
+/* The settings of track `track`'s duck, in a dialog: Amount, what it follows (off, a grid, another track), the note, shape, release, controller and
+ * level. OK hands back every setting, whether the track follows something or not. */
+Panel *duckdialog_new(int canvas_w, int canvas_h, const Song *song, int track);
+int    duckdialog_result(const Panel *p);           /* 0 while open, 1 OK, -1 cancelled */
+void   duckdialog_values(const Panel *p, DuckSettings *out);
 
 #endif

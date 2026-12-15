@@ -88,7 +88,7 @@ enum { A_LANE_VELOCITY = 300, A_LANE_BEND, A_LANE_PRESSURE, A_LANE_CC0, A_LANE_C
 enum { A_ABOUT = 260, A_MIDI_OUTPUT, A_MIDI_INPUT, A_TRACK_OUTPUT, A_TRACK_SWING, A_TRACK_DELAY, A_ZOOM_FIT, A_CLOCK_OUT, A_SYNC_CLOCK, A_SYNC_INPUT, A_TRACK_INFO, A_TRACK_INPUT, A_TEMPO_LANE, A_NEW_FOLDER, A_TRACK_INDENT, A_TRACK_OUTDENT, A_UNGROUP_FOLDER };
 
 /* Commands that the keyboard shortcuts (keymap.c) can reach: the transport, and the dialog that sets them. */
-enum { A_PLAY_STOP = 360, A_PLAY, A_STOP, A_REWIND, A_MUTE_TRACK, A_KEYS_DIALOG };
+enum { A_PLAY_STOP = 360, A_PLAY, A_STOP, A_REWIND, A_MUTE_TRACK, A_KEYS_DIALOG, A_TRACK_DUCK };
 
 /* The drop-down lists of the Track Info pane: A_COMBO0 + the row chosen (see open_combo). */
 enum { A_COMBO0 = 400, A_COMBO_LAST = A_COMBO0 + 38 };

@@ -16,8 +16,8 @@ In progress, in this order:
 2. ~~Track folders~~ (done).
 3. ~~Remappable keyboard shortcuts~~ (done).
 
-Planned next (needs the decisions in its section 8): **per-track LFO duck**, a sidechain-style volume pump sent as a CC; the build plan is in
-`DUCK_PLAN.md`.
+Done: the **per-track LFO duck** (Tracks > Track Duck...; the plan and what was decided are in `DUCK_PLAN.md`). Still to do for it: a Duck row in the
+Track Info pane, a hardware listening session on DIN gear (the loopback test only covers a virtual port), "Bake Duck to Part", an editable curve.
 
 After those, the largest open items are Merge parts and the Toolbox, Mix / Punch cycle, Analytic / Match / Groove Quantize, input filters,
 the Logical Editor and the MIDI Mixer (sections below), and the non-code decisions in `bugs.md` (licence, name, icon, Linux, Windows).

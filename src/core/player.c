@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "duck.h"
+
 void player_init(Player *p, SinkFn sink, void *ud) {
     memset(p, 0, sizeof *p);
     p->sink = sink;
@@ -14,6 +16,9 @@ void player_init(Player *p, SinkFn sink, void *ud) {
 
 void player_free(Player *p) {
     dispatcher_destroy(&p->disp);
+    free(p->ducked);
+    p->ducked = NULL;
+    p->nducked = 0;
     free(p->routes);
     p->routes = NULL;
     p->nroutes = 0;
@@ -70,6 +75,16 @@ void player_panic(Player *p) {
         p->sink(p->sink_ud, sound, 3);
         for (int t = 0; t < p->nroutes; t++)                         /* and every port a track has of its own */
             if (p->routes[t].sink) { p->routes[t].sink(p->routes[t].ud, off, 3); p->routes[t].sink(p->routes[t].ud, sound, 3); }
+    }
+}
+
+/* Put a track's ducked controller back to where its own data (or its level) has it at `tick`, through the track's own route. */
+static void restore_duck(Player *p, const Song *song, int t, int cc, int tick) {
+    Event e[16];
+    int n = duck_restore(song, t, cc, tick, e);
+    for (int i = 0; i < n; i++) {
+        if (t < p->nroutes && p->routes[t].sink) p->routes[t].sink(p->routes[t].ud, e[i].b, 3);
+        else p->sink(p->sink_ud, e[i].b, 3);
     }
 }
 
@@ -154,6 +169,10 @@ int player_play(Player *p, const Song *song, int allow_empty) {
     silenced = malloc((size_t)(song->ntracks > 0 ? song->ntracks : 1));
     if (!silenced) goto fail;
     for (int t = 0; t < song->ntracks; t++) silenced[t] = !track_audible(song, t);
+    free(p->ducked);
+    p->ducked = calloc((size_t)(song->ntracks > 0 ? song->ntracks : 1), 1);
+    p->nducked = p->ducked ? song->ntracks : 0;
+    for (int t = 0; t < p->nducked; t++) p->ducked[t] = duck_active(song, t) ? (uint8_t)duck_cc(&song->tracks[t].duck) : 0;
     dispatcher_prepare_mutes(&p->disp, silenced, song->ntracks);
     dispatcher_prepare_routes(&p->disp, p->routes, p->nroutes);
     free(silenced);
@@ -189,6 +208,9 @@ void player_stop(Player *p, const Song *song, int rewind) {
     dispatcher_stop(&p->disp);
     dispatcher_join(&p->disp);
     player_panic(p);
+    if (p->playing)                                                  /* nothing is left ducked: a pad that stopped mid-dip is not quiet next time */
+        for (int t = 0; t < p->nducked && t < song->ntracks; t++)
+            if (p->ducked[t]) restore_duck(p, song, t, p->ducked[t], (int)position);
     if (p->clock && p->playing) p->sink(p->sink_ud, (const uint8_t[]){0xFC}, 1);       /* Stop, for the gear that follows */
     p->playing = 0;
     p->playhead = rewind ? 0.0 : position;
@@ -272,6 +294,13 @@ int player_resync(Player *p, const Song *song) {
     p->resume_time = due;
     int precount = p->precount_bars;
     p->precount_bars = 0;
+    uint8_t *was_ducked = p->ducked;                         /* what the old play had ducked, to put right what the edit no longer ducks */
+    int nwas = p->nducked;
+    p->ducked = NULL;
+    p->nducked = 0;
+    for (int t = 0; t < nwas && t < song->ntracks; t++)      /* (before the new play starts: nothing else is sending yet) */
+        if (was_ducked[t] && !(duck_active(song, t) && duck_cc(&song->tracks[t].duck) == was_ducked[t])) restore_duck(p, song, t, was_ducked[t], from);
+    free(was_ducked);
     int ok = player_play(p, song, 1);
     p->precount_bars = precount;
     p->resume = 0;

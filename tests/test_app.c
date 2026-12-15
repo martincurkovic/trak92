@@ -29,6 +29,8 @@
 #include "core/smf.h"
 #include "dialogs.h"
 #include "keymap.h"
+#include "core/duck.h"
+#include "core/arrangement.h"
 
 /* Geometry mirrored from arrange.c: rows start below the info strip and header. */
 #define ROWS_Y (15 + 16)
@@ -4659,6 +4661,101 @@ static __attribute__((noinline)) void test_shortcuts(void) {
     app_close(&app);
     fb_free(&fb);
     remove(prefs);
+}
+
+/* -- track duck ---------------------------------------------------------------------------------------------------------------- */
+
+static __attribute__((noinline)) void test_track_duck(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    CHECK(app.song.ntracks >= 3);
+    app.arrange.selected = 0;
+    app_draw(&app, &fb);
+    const MenuItem *item = menu_item(&app, A_TRACK_DUCK);
+    CHECK(item && !item->disabled);
+    int depth = app.history.npast;
+
+    /* the dialog: Amount 70, follow Track 2 (the list: Off, three grids, then the other tracks), a pitch, Slow, a half-note release, expression */
+    app_action(&app, A_TRACK_DUCK);
+    Panel *pd = wm_find(&app.wm, PANEL_DUCK);
+    CHECK(pd && pd->modal && wm_modal(&app.wm));
+    app_draw(&app, &fb);
+    Fb small = {0};
+    CHECK(fb_resize(&small, 640, 400));
+    app_draw(&app, &small);                                                  /* it fits the smallest window */
+    fb_free(&small);
+    for (int i = 0; i < 3; i++) app_key(&app, SDLK_BACKSPACE, 0);
+    app_key(&app, SDLK_7, 0);
+    app_key(&app, SDLK_0, 0);
+    app_key(&app, SDLK_TAB, 0);                                              /* Follow */
+    for (int i = 0; i < 4; i++) app_key(&app, SDLK_DOWN, 0);
+    app_key(&app, SDLK_TAB, 0);                                              /* Note */
+    app_key(&app, SDLK_3, 0);
+    app_key(&app, SDLK_6, 0);
+    app_key(&app, SDLK_TAB, 0);                                              /* Shape: Down, Down, Down is Slow */
+    for (int i = 0; i < 3; i++) app_key(&app, SDLK_DOWN, 0);
+    app_key(&app, SDLK_TAB, 0);                                              /* Release */
+    for (int i = 0; i < 3; i++) app_key(&app, SDLK_DOWN, 0);
+    app_key(&app, SDLK_TAB, 0);                                              /* Controller */
+    app_key(&app, SDLK_DOWN, 0);
+    app_key(&app, SDLK_TAB, 0);                                              /* Level */
+    app_key(&app, SDLK_9, 0);
+    app_key(&app, SDLK_0, 0);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(wm_find(&app.wm, PANEL_DUCK) == NULL);
+    const DuckSettings *d = &app.song.tracks[0].duck;
+    CHECK(d->amount == 70 && d->source == DUCK_TRACK && d->track == 1 && d->pitch == 37 && d->shape == DUCK_SLOW && d->release == DUCK_REL_2 && d->cc11 == 1 && d->base == 90);
+    CHECK(app.history.npast == depth + 1 && duck_active(&app.song, 0));
+
+    /* it is one undo step, and the dialog starts from what is there */
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[0].duck.amount == 0 && app.song.tracks[0].duck.source == DUCK_OFF);
+    app_action(&app, A_REDO);
+    CHECK(app.song.tracks[0].duck.amount == 70);
+    app_action(&app, A_TRACK_DUCK);
+    pd = wm_find(&app.wm, PANEL_DUCK);
+    DuckSettings shown;
+    duckdialog_values(pd, &shown);
+    CHECK(memcmp(&shown, &app.song.tracks[0].duck, sizeof shown) == 0);
+
+    /* Esc changes nothing; blank note and level are "any" and "usual"; a grid has no note */
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(wm_find(&app.wm, PANEL_DUCK) == NULL && app.song.tracks[0].duck.amount == 70 && app.history.npast == depth + 1);
+    app_action(&app, A_TRACK_DUCK);
+    app_key(&app, SDLK_TAB, 0);
+    app_key(&app, SDLK_UP, 0);                                               /* Track 2 -> the sixteenth grid */
+    app_key(&app, SDLK_TAB, 0);                                              /* (the note field is off: Tab went on to Shape) */
+    app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_TAB, 0);     /* Release, Controller, Level */
+    for (int i = 0; i < 3; i++) app_key(&app, SDLK_BACKSPACE, 0);
+    app_key(&app, SDLK_RETURN, 0);
+    d = &app.song.tracks[0].duck;
+    CHECK(d->source == DUCK_GRID && d->grid == DUCK_GRID_16 && d->base == 0 && d->amount == 70);
+
+    /* the mouse: open the follow list, pick the second track from it */
+    app_action(&app, A_TRACK_DUCK);
+    pd = wm_find(&app.wm, PANEL_DUCK);
+    app_draw(&app, &fb);
+    Rect c = chrome_content(pd->rect);
+    app_mouse_down(&app, c.x + 200, c.y + 12 + 28 + 11);
+    app_mouse_up(&app, c.x + 200, c.y + 12 + 28 + 11);
+    app_draw(&app, &fb);
+    app_mouse_down(&app, c.x + 200, c.y + 12 + 28 + 22 + 1 + 5 * 16 + 8);      /* the fifth entry: Track 3 (Track 2 is the fourth + 1) */
+    app_mouse_up(&app, c.x + 200, c.y + 12 + 28 + 22 + 1 + 5 * 16 + 8);
+    app_key(&app, SDLK_RETURN, 0);
+    d = &app.song.tracks[0].duck;
+    CHECK(d->source == DUCK_TRACK && d->track == 2);
+
+    /* a folder has no duck; with a single track there is nothing to follow */
+    app.arrange.selected = 0;
+    arr_new_folder(&app.song, 0);
+    app.arrange.selected = 0;
+    app_draw(&app, &fb);
+    app_action(&app, A_TRACK_DUCK);
+    CHECK(wm_find(&app.wm, PANEL_DUCK) == NULL && menu_item(&app, A_TRACK_DUCK)->disabled);
+    app_draw(&app, &fb);
+    fb_free(&fb);
+    app_close(&app);
 }
 
 static __attribute__((noinline)) void test_tempo_lane(void) {
@@ -10048,6 +10145,7 @@ int main(int argc, char **argv) {
     if (WANT("lanes")) test_controller_lanes();
     if (WANT("viewnew")) test_view_survives_new();
     if (WANT("keys")) test_shortcuts();
+    if (WANT("duck")) test_track_duck();
     if (WANT("folders")) test_folders_ui();
     if (WANT("tempolane")) test_tempo_lane();
     if (WANT("playhead")) test_playhead_and_list();

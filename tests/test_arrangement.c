@@ -712,7 +712,90 @@ static void test_folders(void) {
     song_free(&s);
 }
 
+/* A duck names its source by index; every change of the track list keeps it on the same track. Tracks "A".."E"; E ducks to C. */
+static Song duck_tracks(void) {
+    Song s;
+    song_init(&s, 480);
+    const char *names[] = {"A", "B", "C", "D", "E"};
+    for (int i = 0; i < 5; i++) song_add_track(&s, names[i], i);
+    s.tracks[4].duck = (DuckSettings){50, DUCK_TRACK, 0, 2, 0, 0, 0, 0, 0};
+    s.tracks[0].duck = (DuckSettings){40, DUCK_GRID, 0, 3, 0, 0, 0, 0, 0};        /* a grid duck keeps a stale track field; it must not matter */
+    return s;
+}
+
+static int source_name_is(const Song *s, int track, const char *name) {
+    const DuckSettings *d = &s->tracks[track].duck;
+    return d->source == DUCK_TRACK && d->track >= 0 && d->track < s->ntracks && strcmp(s->tracks[d->track].name, name) == 0;
+}
+
+static int find_track(const Song *s, const char *name) {
+    for (int i = 0; i < s->ntracks; i++) if (strcmp(s->tracks[i].name, name) == 0) return i;
+    return -1;
+}
+
+static void test_duck_sources(void) {
+    Song s = duck_tracks();
+    CHECK(source_name_is(&s, 4, "C"));
+
+    arr_move_track(&s, 4, 0);                                          /* the ducked track moves: still follows C */
+    CHECK(source_name_is(&s, find_track(&s, "E"), "C"));
+    arr_move_track(&s, find_track(&s, "C"), 4);                        /* the source moves */
+    CHECK(source_name_is(&s, find_track(&s, "E"), "C"));
+    arr_move_track(&s, find_track(&s, "A"), 3);                        /* some other track moves across them */
+    CHECK(source_name_is(&s, find_track(&s, "E"), "C"));
+    CHECK(s.tracks[find_track(&s, "A")].duck.source == DUCK_GRID);
+
+    int e = arr_duplicate_track(&s, find_track(&s, "B"));              /* tracks are inserted: indices after it shift */
+    CHECK(e >= 0 && source_name_is(&s, find_track(&s, "E"), "C"));
+    e = arr_duplicate_track(&s, find_track(&s, "E"));                  /* a copy of a ducked track follows the same source */
+    CHECK(e >= 0 && source_name_is(&s, e, "C") && s.tracks[e].duck.amount == 50);
+
+    CHECK(arr_delete_track(&s, find_track(&s, "B")));                  /* a track elsewhere goes: nothing changes */
+    CHECK(source_name_is(&s, find_track(&s, "E"), "C"));
+    CHECK(arr_delete_track(&s, find_track(&s, "C")));                  /* the source itself goes: off, the settings stay */
+    int k = find_track(&s, "E");
+    CHECK(s.tracks[k].duck.source == DUCK_OFF && s.tracks[k].duck.amount == 50);
+    song_free(&s);
+
+    /* folders move as blocks */
+    s = duck_tracks();
+    s.tracks[1].folder = 1;                                            /* B is a folder holding C and D */
+    s.tracks[2].depth = 1;
+    s.tracks[3].depth = 1;
+    CHECK(source_name_is(&s, 4, "C"));
+    arr_move_track(&s, 1, 4);                                         /* the folder, with C and D, to the end */
+    CHECK(source_name_is(&s, find_track(&s, "E"), "C"));
+    arr_move_block(&s, find_track(&s, "E"), 0, 0);                     /* the ducked track to the top of the list */
+    CHECK(source_name_is(&s, find_track(&s, "E"), "C") && find_track(&s, "E") == 0);
+    arr_move_block(&s, find_track(&s, "B"), 0, 0);
+    CHECK(source_name_is(&s, find_track(&s, "E"), "C"));
+    int folder = find_track(&s, "B");
+    arr_ungroup_folder(&s, folder);                                    /* the folder row goes: other tracks keep their sources */
+    CHECK(source_name_is(&s, find_track(&s, "E"), "C"));
+    arr_new_folder(&s, 0);
+    CHECK(source_name_is(&s, find_track(&s, "E"), "C"));
+    song_free(&s);
+
+    /* merging another song's tracks: its ducks follow its own tracks, now at the end */
+    s = duck_tracks();
+    Song other = duck_tracks();
+    int first = s.ntracks;
+    CHECK(arr_merge_song(&s, &other) == 5);
+    CHECK(source_name_is(&s, first + 4, "C") && s.tracks[first + 4].duck.track == first + 2 && s.tracks[4].duck.track == 2);
+    song_free(&other);
+    song_free(&s);
+
+    /* fix after load: a source out of range or the track itself is off */
+    s = duck_tracks();
+    s.tracks[4].duck.track = 9;
+    s.tracks[0].duck = (DuckSettings){40, DUCK_TRACK, 0, 0, 0, 0, 0, 0, 0};
+    arr_fix_ducks(&s);
+    CHECK(s.tracks[4].duck.source == DUCK_OFF && s.tracks[0].duck.source == DUCK_OFF);
+    song_free(&s);
+}
+
 int main(void) {
+    test_duck_sources();
     test_parts_and_folders();
     test_folders();
     test_trim_start();

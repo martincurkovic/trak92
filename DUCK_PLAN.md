@@ -1,6 +1,6 @@
 # Build plan: per-track LFO "duck" (sidechain-style volume pumping)
 
-Status: **plan only, nothing built.** Written so the work can be done in small, testable steps, each of which leaves the app working.
+Status: **built (phases 1-5 except the Track Info pane row and the hardware listening session; see TODO.md).** Written so the work can be done in small, testable steps, each of which leaves the app working.
 Read `NOTES.md` and `AGENTS.md` first; the rules there (engine/UI split, `song_events_tagged` is what plays, append-only `.mtk` fields, snapshot
 undo) are assumed below.
 
@@ -17,7 +17,8 @@ under a kick drum through a sidechain compressor. Miditrak is MIDI-only and has 
 | Source pitch | for a track source: only this note (a kick inside a drum track), or any | any |
 | Shape | the recovery curve: Hard, Pump, Smooth, Slow (see 3.3) | Pump |
 | Release | how long the recovery takes, in note values (1/8, 1/4, 1/2...) | 1/4 |
-| CC | the controller carrying the duck: 11 (expression) or 7 (volume) | 11 |
+| CC | the controller carrying the duck: 7 (volume) or 11 (expression) | 7 |
+| Level | the full level the duck returns to when the track has no CC data of its own, 1-127 | 100 (CC7) / 127 (CC11) |
 
 The duck is **computed from the song at play time and never stored as events**. That keeps it tempo-synced and correct after seeking,
 cycling, rate bend, tempo changes and live edits, and it means nothing the user recorded is ever touched.
@@ -51,8 +52,9 @@ New pure-C module `src/core/duck.c/.h` (no SDL, no UI, like the rest of `core/`)
     double duck_level(const DuckCurve *c, const int *triggers, int ntriggers, double tick);
 
 `song_events_tagged` calls `duck_events` once per track that has `duck_amount > 0` and a source, appends the events (tagged with that
-track) before the sort, with a tie-break so that **a duck CC sorts before notes at the same tick** (the dip must land with the kick, not
-after it; see risk R5).
+track) before the sort, with a tie-break so that **a duck CC sorts after the notes at the same tick** (a trigger must never be held up by the
+controllers sent beside it; the dip then trails its kick by the time it takes to send the notes of that tick, well under a millisecond; see R5).
+*Built as planned in `core/duck.c` and `song_events_tagged`; the per-port message budget (`duck_min_gap`) and the restore on stop / live-off (`player.c`) are in.*
 
 ### 3.2 Triggers
 
@@ -60,7 +62,7 @@ after it; see risk R5).
 2. **Track**: the note-ons of another track, optionally one pitch only. This is the real sidechain case; a kick lives in a drum track with
    hi-hats and snares, so the **pitch filter is required, not optional**. Compare against the pitch the track *plays* (after play parameters
    and the drum map: take it from `song_part_messages` of the source, not the raw part).
-   - A **muted** source still triggers (that is how sidechain works and it lets a hidden kick drive a pad). Decision D3.
+   - A **muted** source still triggers (that is how sidechain works and it lets a hidden kick drive a pad). Decided (D3).
    - Looped and flattened parts are handled for free by `song_part_messages`.
 
 ### 3.3 The level function and the curve
@@ -85,21 +87,27 @@ generator therefore:
 The cap is per track in the first version. The wire is shared per **port**, so Phase 5 adds an accounting pass per port (tracks sharing
 an output) and measures the real effect (see section 6).
 
-### 3.5 Channel, CC and the "level it returns to"
+### 3.5 Channel, CC, and multiplying the track's own level
 
 - Channel: the channel(s) of the track's own notes; if it has none, `Track.channel`.
-- A duck cannot know a synth's current CC11/7 value. Rule: **the duck owns its CC on the track's channel while Amount > 0.** Full level
-  is 127 for CC11 (the normal default), and for CC7 it is the last CC7 value the track's data set before the position (found by the same scan
-  `add_chase` does), else 100. Recorded or drawn CC11/CC7 data on a ducked track is overridden while the duck is on; the Track dialog says so
-  (decision D2).
+- **The duck multiplies the track's own CC data (decision D2).** For the chosen CC the track has a base value over time: the last value of
+  that CC on that channel set by the track's own parts (after play parameters), or `Level` before it sets one. The track sends
+  `round(base(tick) * level(tick))`, where `level` is the duck of 3.3.
+- So for a ducked track `song_events_tagged` **replaces** the track's own events of that CC (on the channels it uses) with the combined
+  stream. The stream is sampled on the duck grid and **also has a point at every tick where the base changes**, so a volume ride the user
+  drew or recorded still comes through, scaled, and ducks within a ride are exact. Equal consecutive values are dropped (3.4).
+  Recorded data is never altered or deleted; with the duck off, the track plays as before.
+- Chase needs no special case: the combined stream is in the event list, so starting anywhere sends the right scaled value.
+- Edge: with CC7 (the default) a synth that is set to a quiet volume by hand will jump to `Level` (100) the moment the duck is on, because MIDI cannot
+  read the synth's setting. That is what `Level` is for; the dialog says so.
 - **Stop, pause and leaving a ducked range** must put the level back, or a pad stays quiet. `player_panic` only sends CC 120/123 today.
-  Add a small "restore" list (track, channel, CC, full value) the player sends through the same per-track routes on stop, and when
-  Amount is switched to 0 live.
+  Add a small "restore" list (track, channel, CC, base value at that moment) that the player sends through the same per-track routes on
+  stop, and when Amount is switched to 0 live.
 
 ### 3.6 Data model and file format
 
 `Track` gets: `duck_amount`, `duck_source` (0 off, 1 grid, 2 track), `duck_grid`, `duck_track`, `duck_pitch` (-1 any), `duck_shape`,
-`duck_release`, `duck_cc`. In `.mtk`, **append** these to `TINF` (the reader already tolerates short chunks; bounds-check every value and
+`duck_release`, `duck_cc`, `duck_base` (Level). In `.mtk`, **append** these to `TINF` (the reader already tolerates short chunks; bounds-check every value and
 clamp on read; extend the fuzz test). Defaults zero = off, so old files are unchanged.
 
 **The hard part: `duck_track` is a track *index*.** Tracks are reordered, deleted, duplicated, and moved as folder blocks
@@ -145,10 +153,13 @@ Phases 1-3 are engine-only and can be done and tested before any UI exists, whic
 - Triggers: grid follows a 3/4 -> 4/4 signature change; a track source with pitch filter ignores other pitches; a looped source part
   repeats its triggers; a transposed source triggers at the played pitch; a drum-map source uses the mapped pitch; a muted source still
   triggers; a source track with no notes gives no events.
+- Multiply: with own CC data `64 -> 127` at some tick, the output is `round(base*level)` throughout and has a point exactly at the base change; with
+  Amount 0 the combined stream equals the original CC events (same values, same ticks); a base set on another channel is untouched; no own
+  data uses `Level`.
 - Range: `duck_events(from, to)` over two halves equals the whole (a seek or a resync boundary neither loses nor doubles a point).
 
 **Engine**
-- `schedule_build` with a duck: CCs present on the right channel, tagged with the track, sorted before notes at the same tick.
+- `schedule_build` with a duck: CCs present on the right channel, tagged with the track, sorted after the notes at the same tick.
 - Chase: start inside a dip sends the dipped value at 0 s.
 - Mute: silenced track sends no duck; unmuting while playing resyncs to the right level.
 - Stop / live Amount -> 0: the restore messages go out through the track's own route (a track with its own port).
@@ -167,7 +178,7 @@ load to `schedule_build` (see R4).
 1. **Loopback measurement** (extend the existing end-to-end CoreMIDI test, `test_midiin`'s player -> CoreMIDI -> input path): play a dense
    note pattern with 4 ducked tracks on one port, with and without ducks, and compare the worst note timing error. Acceptance: no more than
    1 ms worse over a virtual port.
-2. **Real DIN gear** (needs the user's hardware): the same pattern to a hardware synth through a USB-MIDI interface; listen for note
+2. **Real DIN gear** (the user has it: Phase 5 ends with a listening session on it): the same pattern to a hardware synth through a USB-MIDI interface; listen for note
    flams and zipper noise; try 1, 2 and 4 ducked tracks on one cable. Record the highest message rate that stays clean, set the
    default cap from it.
 3. **Synth behaviour**: note which of the user's synths respond to CC11, which only to CC7, and which smooth or ignore either.
@@ -176,8 +187,9 @@ load to `schedule_build` (see R4).
 ## 7. Risks
 
 - **R1 Index references** (3.6): the main correctness risk; one remap helper, tested per operation.
-- **R2 Overriding recorded CC11/7**: surprising if a user drew volume on that CC. Mitigations: the dialog states it; choosing CC11 by
-  default avoids the usual volume CC7.
+- **R2 Multiplying the track's CC**: the combined stream replaces the track's own CC events on that channel, so a bug here could drop or double the
+  user's volume data. Mitigations: the originals are never edited; tests compare the stream with the duck at 0 % against the original events;
+  `Level` makes the no-data case explicit; the dialog explains it.
 - **R3 7-bit resolution and zipper noise**: steps are audible on quiet material; the >= 2 rule trades smoothness for load. May need a
   per-track "smooth/coarse" switch after hardware tests.
 - **R4 Schedule size and rebuild cost**: a 4-minute song with 4 ducked tracks is on the order of 50k extra events; `song_events_tagged`
@@ -190,14 +202,17 @@ load to `schedule_build` (see R4).
 - **R7 Scope creep**: curve editors, multiple CCs, per-port budgets and baking are real features; they are Phase 6, after the basics
   have been used.
 
-## 8. Decisions needed before Phase 1
+## 8. Decisions (made with the user)
 
-| # | Question | Recommendation |
+| # | Question | Decision |
 |---|---|---|
-| D1 | Default CC | 11 (expression); 7 as an option |
-| D2 | Overriding recorded CC11/CC7 on a ducked track | Yes, while Amount > 0, and say so in the dialog |
-| D3 | A muted source track triggers | Yes |
-| D4 | Source from a track needs a pitch filter | Required (a kick sits in a drum track) |
-| D5 | Track references by index with a remap helper, or give tracks stable ids | Index + helper (smaller; ids are a bigger change to every operation) |
-| D6 | Shapes in the first version | The four fixed ones; an editable curve waits for Phase 6 |
-| D7 | Where the settings live first | The Track Duck dialog first, the pane row second |
+| D1 | Default CC | **7 (volume)**; 11 selectable per track |
+| D2 | The track's own CC7/CC11 data | **The duck multiplies it** (3.5); added `Level` for tracks with no data |
+| D3 | A muted source track triggers | **Yes** |
+| D4 | Source from a track has a pitch filter | **Yes, in the first version** |
+| D5 | Track references | **Index + `arr_remap_refs`** (not stable ids) |
+| D6 | Shapes | **The four fixed ones**; editable curve is Phase 6 |
+| D7 | Where the settings live first | **The Track Duck dialog first**, the pane row second |
+| D8 | Triggers in the first version | **Track notes and the grid** |
+| D9 | Hardware | **Both DIN and USB / virtual**: the per-port budget (Phase 5) is in scope, with the loopback test and a listening session |
+| D10 | Bake Duck to Part | **Later, if wanted** (Phase 6) |

@@ -1,4 +1,6 @@
 #include "model.h"
+#include "duck.h"
+#include <limits.h>
 
 #include "drummap.h"
 #include "playparams.h"
@@ -405,6 +407,7 @@ int song_events_tagged(const Song *s, int audible_only, TaggedEvent **out, int *
     int k = 0, cap = 0;
     for (int i = 0; i < s->ntracks; i++) {
         if (audible_only && !track_audible(s, i)) continue;
+        int first = k;
         for (int j = 0; j < s->tracks[i].nparts; j++) {
             const Part *p = &s->tracks[i].parts[j];
             Event *msgs;
@@ -428,6 +431,38 @@ int song_events_tagged(const Song *s, int audible_only, TaggedEvent **out, int *
                 if (s->tracks[i].drum) drum_map_apply(&s->drum_map, &items[k].e);     /* what a Drum Track plays, not what it stores */
             }
             free(msgs);
+        }
+        if (duck_active(s, i)) {                                    /* the duck: its controller stream takes the place of the track's own (see duck.h) */
+            Event *own = malloc((size_t)(k - first + 1) * sizeof *own), *gen = NULL;
+            int ngen = 0, replace = 0;
+            if (!own) { free(items); return 0; }
+            for (int m = first; m < k; m++) own[m - first] = items[m].e;
+            int ok = duck_events(s, i, own, k - first, duck_min_gap(s, i), &gen, &ngen, &replace);
+            free(own);
+            if (!ok) { free(items); return 0; }
+            if (replace) {
+                int cc = duck_cc(&s->tracks[i].duck), keep = first;
+                for (int m = first; m < k; m++) {
+                    const Event *e = &items[m].e;
+                    if (e->len >= 3 && (e->b[0] & 0xF0) == 0xB0 && e->b[1] == cc) continue;
+                    items[keep] = items[m];
+                    items[keep].seq = keep;                          /* seq keeps the order of the list: renumber after the gap */
+                    keep++;
+                }
+                k = keep;
+                if (k + ngen > cap) {
+                    int want = cap ? cap : 256;
+                    while (want < k + ngen) want *= 2;
+                    AbsItem *grown = realloc(items, (size_t)want * sizeof *items);
+                    if (!grown) { free(gen); free(items); return 0; }
+                    items = grown;
+                    cap = want;
+                }
+                for (int g = 0; g < ngen; g++, k++) {
+                    items[k] = (AbsItem){gen[g].tick, INT_MAX - ngen + g, i, gen[g]};  /* after the notes of the same tick: a trigger is never held up by the controllers sent beside it */
+                }
+            }
+            free(gen);
         }
     }
     if (k == 0) { free(items); return 1; }

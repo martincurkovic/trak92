@@ -183,6 +183,18 @@ uint8_t *mtk_write(const Song *song, const MtkMarks *marks, size_t *size) {
         put_string(&b, track->input);                            /* appended: the input it records from (empty: the default) */
         put8(&b, (uint32_t)(track->depth < 0 ? 0 : track->depth > 32 ? 32 : track->depth));   /* appended: how deep in folders it is... */
         put8(&b, (track->folder ? 1 : 0) | (track->collapsed ? 2 : 0));                     /* ...and whether it is a folder, and a closed one */
+        {                                                         /* appended: the duck, which is saved as the settings only (see duck.h) */
+            const DuckSettings *d = &track->duck;
+            put8(&b, (uint32_t)(d->amount < 0 ? 0 : d->amount > 100 ? 100 : d->amount));
+            put8(&b, (uint32_t)(d->source < DUCK_OFF || d->source > DUCK_TRACK ? DUCK_OFF : d->source));
+            put8(&b, (uint32_t)(d->grid < 0 || d->grid >= DUCK_GRIDS ? 0 : d->grid));
+            put16(&b, (uint32_t)(d->track < 0 || d->track > 65535 ? 0 : d->track));
+            put8(&b, (uint32_t)(d->pitch < 0 || d->pitch > 128 ? 0 : d->pitch));
+            put8(&b, (uint32_t)(d->shape < 0 || d->shape >= DUCK_SHAPES ? 0 : d->shape));
+            put8(&b, (uint32_t)(d->release < 0 || d->release >= DUCK_RELEASES ? 0 : d->release));
+            put8(&b, d->cc11 ? 1 : 0);
+            put8(&b, (uint32_t)(d->base < 0 || d->base > 127 ? 0 : d->base));
+        }
         end(&b, at);
         write_play(&b, "TPLY", &track->play);
         for (int p = 0; p < track->nparts; p++) write_part(&b, &track->parts[p]);
@@ -347,6 +359,21 @@ static int read_track(Span in, Song *song, int *parts_left, const char **err) {
                 track->collapsed = (body.p[pos + 1] >> 1) & 1;
                 pos += 2;
             }
+            if (pos + 10 <= body.n) {
+                DuckSettings *d = &track->duck;
+                d->amount = body.p[pos];
+                d->source = body.p[pos + 1];
+                d->grid = body.p[pos + 2];
+                d->track = (body.p[pos + 3] << 8) | body.p[pos + 4];
+                d->pitch = body.p[pos + 5];
+                d->shape = body.p[pos + 6];
+                d->release = body.p[pos + 7];
+                d->cc11 = body.p[pos + 8] & 1;
+                d->base = body.p[pos + 9];
+                if (d->amount > 100 || d->source > DUCK_TRACK || d->grid >= DUCK_GRIDS || d->pitch > 128 || d->shape >= DUCK_SHAPES || d->release >= DUCK_RELEASES || d->base > 127)
+                    FAIL("a track's duck is out of range");
+                pos += 10;
+            }
         } else if (is(tag, "TPLY")) {
             if (!read_play(body, song->ppqn, &track->play, err)) return 0;
         } else if (is(tag, "PART")) {
@@ -485,6 +512,7 @@ int mtk_read(const uint8_t *data, size_t size, Song *out, MtkMarks *marks, const
     if (ok && !have_song) { ok = 0; *err = "the song header is missing"; }
     if (!ok) { song_free(&song); return 0; }
     arr_fix_depths(&song);                                    /* whatever the file said about folders, they make sense now */
+    arr_fix_ducks(&song);                                     /* and about which track a duck follows */
     if (song.ntempos == 0 && !song_add_tempo(&song, 0, DEFAULT_BPM)) { song_free(&song); FAIL("out of memory"); }
     *out = song;
     return 1;

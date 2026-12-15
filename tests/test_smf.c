@@ -497,7 +497,27 @@ static void test_write_looped_part(void) {
     song_free(&s);
 }
 
+/* A duck is generated for playing and never stored: a ducked song exports the same bytes as the song without it. */
+static void test_duck_not_exported(void) {
+    Song s;
+    song_init(&s, 480);
+    Track *pad = song_add_track(&s, "Pad", 0);
+    part_add_note(track_add_part(pad, 0, 1920, "pad"), (Note){0, 1920, 60, 100, 0});
+    Track *kick = song_add_track(&s, "Kick", 9);
+    Part *kp = track_add_part(kick, 0, 1920, "kick");
+    for (int beat = 0; beat < 4; beat++) part_add_note(kp, (Note){beat * 480, 60, 36, 100, 9});
+    size_t plain_size, ducked_size, plain0_size, ducked0_size;
+    uint8_t *plain = smf_write(&s, &plain_size), *plain0 = smf_write_format0(&s, &plain0_size);
+    pad->duck = (DuckSettings){80, DUCK_TRACK, 0, 1, 0, DUCK_PUMP, DUCK_REL_4, 0, 0};
+    uint8_t *ducked = smf_write(&s, &ducked_size), *ducked0 = smf_write_format0(&s, &ducked0_size);
+    CHECK(plain && ducked && plain_size == ducked_size && memcmp(plain, ducked, plain_size) == 0);
+    CHECK(plain0 && ducked0 && plain0_size == ducked0_size && memcmp(plain0, ducked0, plain0_size) == 0);
+    free(plain); free(ducked); free(plain0); free(ducked0);
+    song_free(&s);
+}
+
 int main(void) {
+    test_duck_not_exported();
     test_vlq();
     test_roundtrip();
     test_note_off_without_note_on();
