@@ -84,7 +84,7 @@ enum { A_LIST_SHOW0 = 320, A_LIST_SHOW_LAST = A_LIST_SHOW0 + 5, A_LIST_INSERT0 =
  * app.c), A_LANE_OTHER asks for a controller number. */
 enum { A_LANE_VELOCITY = 300, A_LANE_BEND, A_LANE_PRESSURE, A_LANE_CC0, A_LANE_CC_LAST = A_LANE_CC0 + 7, A_LANE_OTHER, A_LANE_PROGRAM };
 
-enum { A_ABOUT = 260, A_MIDI_OUTPUT, A_MIDI_INPUT, A_TRACK_OUTPUT, A_TRACK_SWING, A_TRACK_DELAY, A_ZOOM_FIT, A_CLOCK_OUT, A_SYNC_CLOCK, A_SYNC_INPUT, A_TRACK_INFO, A_TRACK_INPUT };
+enum { A_ABOUT = 260, A_MIDI_OUTPUT, A_MIDI_INPUT, A_TRACK_OUTPUT, A_TRACK_SWING, A_TRACK_DELAY, A_ZOOM_FIT, A_CLOCK_OUT, A_SYNC_CLOCK, A_SYNC_INPUT, A_TRACK_INFO, A_TRACK_INPUT, A_TEMPO_LANE };
 
 /* The drop-down lists of the Track Info pane: A_COMBO0 + the row chosen (see open_combo). */
 enum { A_COMBO0 = 400, A_COMBO_LAST = A_COMBO0 + 38 };
@@ -317,6 +317,8 @@ void app_set_play_param(App *app, int track, int part, int which, int value);
  * the app as one undo step. app_delete_tempo removes change `index` (not the first, which is the song's starting tempo). */
 void app_tempo_prompt(App *app, int index);
 void app_delete_tempo(App *app, int index);
+/* The tempo lane's edit: index -1 adds a change at `tick`; otherwise change `index` is moved to `tick` and given `bpm` (the first change stays at 0). */
+int  app_set_tempo_point(App *app, int index, int tick, double bpm);
 /* The same for time signatures: `index` is the signature to edit, or -1 for a new one at the bar the song is in. */
 void app_signature_prompt(App *app, int index);
 void app_delete_signature(App *app, int index);

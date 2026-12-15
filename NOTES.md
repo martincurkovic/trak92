@@ -413,3 +413,7 @@ appended to the track's TINF (after the output name; 0 is "the Quantize menu's",
 - **Per-track input is a filter on a shared inbox.** Every input pushes into the one inbox, marked with a source number (0: the default input,
   1 and up: the inputs tracks name, opened on demand like the outputs, SRC_KEYBOARD: the computer's keys). The app keeps the messages whose
   source is the selected track's (and the keys'), so recording and Step Input take one input each; thru is switched on only for that input.
+- **The tempo lane edits the song's tempo list, nothing more.** It draws `Song.tempos` and `Song.sigs` (a point is a tempo change, a step line its
+  tempo until the next) and reports a click or a finished drag as one event (AR_TEMPO_POINT: change, tick, hundredths of a bpm) that the app
+  turns into the same TE_ADD / TE_EDIT the Master Track window uses, so there is one place tempo changes are made and undone. While a drag is
+  held the lane draws a copy of the list with the dragged change moved; the song is touched once, on release.

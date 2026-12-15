@@ -1272,7 +1272,8 @@ static int count_kind(App *app, int kind) {
 
 static void fresh_app(App *app, Fb *fb) {
     CHECK(app_init(app, &(AppOptions){NULL, NULL, NULL, 0, NULL, NULL}));
-    app->arrange.pane_collapsed = 1;                         /* most tests lay Arrange out by pixels (the Track Info pane has its own test, which opens it) */
+    app->arrange.pane_collapsed = 1;                         /* most tests lay Arrange out by pixels (the Track Info pane and the tempo lane have their own tests, which open them) */
+    app->arrange.tempo_lane = 0;
     fb_resize(fb, 1024, 768);
     app_draw(app, fb);
 }
@@ -2967,6 +2968,8 @@ static __attribute__((noinline)) void test_arrange_scrolling(void) {
     App app;
     Fb fb = {0};
     CHECK(app_init(&app, &(AppOptions){NULL, NULL, NULL, 0, NULL, NULL}));
+    app.arrange.pane_collapsed = 1;
+    app.arrange.tempo_lane = 0;
     fb_resize(&fb, 640, 300);                                          /* a short window: a few rows */
     app_draw(&app, &fb);
     CHECK(arr_ensure_tracks(&app.song, 30));
@@ -4411,6 +4414,90 @@ static __attribute__((noinline)) void test_playhead_and_list(void) {
     int strip = c.y + c.h - 52 - 8;                                        /* the scroll bar's strip, just above the transport bar */
     CHECK(fb.px[strip * fb.w + c.x + 138] == BLACK && fb.px[strip * fb.w + c.x + 170] == BLACK);
     CHECK(fb.px[strip * fb.w + c.x + 100] == WHITE);                       /* and between the rules, paper */
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* The tempo lane under the tracks: a step graph of the tempo; click to add a change, drag to move one, double-click to type, Delete to remove. */
+static int tl_x(const App *app, int tick) { return app->arrange.content.x + 170 + (int)floor((tick - app->arrange.scroll_tick) * app->arrange.px_per_tick); }
+static int tl_y(const App *app, double bpm) {
+    int bottom = app->arrange.content.y + app->arrange.content.h - 52 - 16, top = bottom - TEMPO_LANE_H;      /* above the scroll bar, which is above the transport bar */
+    return top + 12 + (int)lround((app->arrange.tl_hi - bpm) / (app->arrange.tl_hi - app->arrange.tl_lo) * (TEMPO_LANE_H - 20));
+}
+
+static __attribute__((noinline)) void test_tempo_lane(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    CHECK(!app.arrange.tempo_lane);
+    app_draw(&app, &fb);
+    int hbar_before = app.arrange.content.y;
+    app_action(&app, A_TEMPO_LANE);                                        /* View > Tempo Lane */
+    app_draw(&app, &fb);
+    CHECK(app.arrange.tempo_lane && app.prefs.tempo_lane && menu_item(&app, A_TEMPO_LANE)->checked && app.arrange.tl_hi == 200 && app.arrange.tl_lo == 60);
+    (void)hbar_before;
+    CHECK(app.song.ntempos == 1);
+    int depth = app.history.npast;
+
+    /* a click on empty lane adds a change at the nearest beat, with the tempo under the pointer (whole beats a minute) */
+    app_mouse_down(&app, tl_x(&app, 1920) + 3, tl_y(&app, 150));
+    app_draw(&app, &fb);
+    app_mouse_up(&app, tl_x(&app, 1920) + 3, tl_y(&app, 150));
+    CHECK(app.song.ntempos == 2 && app.song.tempos[1].tick == 1920 && fabs(app.song.tempos[1].bpm - 150) <= 4 && app.history.npast == depth + 1);
+
+    /* dragging it moves it in time and changes its tempo, as one step (and the graph follows while the button is down) */
+    app_draw(&app, &fb);
+    int x1 = tl_x(&app, 1920), y1 = tl_y(&app, app.song.tempos[1].bpm);
+    app_mouse_down(&app, x1, y1);
+    app_mouse_move(&app, tl_x(&app, 3840), tl_y(&app, 90));
+    CHECK(app.arrange.drag == DRAG_TEMPO && app.song.tempos[1].tick == 1920);          /* only drawn so far */
+    app_draw(&app, &fb);
+    app_mouse_up(&app, tl_x(&app, 3840), tl_y(&app, 90));
+    CHECK(app.song.ntempos == 2 && app.song.tempos[1].tick == 3840 && fabs(app.song.tempos[1].bpm - 90) <= 4 && app.history.npast == depth + 2);
+
+    /* a click on a change only selects it; Delete takes it out (never the first) */
+    app_draw(&app, &fb);
+    x1 = tl_x(&app, 3840); y1 = tl_y(&app, app.song.tempos[1].bpm);
+    app_mouse_down(&app, x1, y1);
+    app_mouse_up(&app, x1, y1);
+    CHECK(app.arrange.tempo_sel == 1 && app.history.npast == depth + 2);
+    app_draw(&app, &fb);
+    app_key(&app, SDLK_DELETE, 0);
+    CHECK(app.song.ntempos == 1 && app.arrange.tempo_sel == -1 && app.history.npast == depth + 3);
+    app_key(&app, SDLK_DELETE, 0);
+    CHECK(app.song.ntempos == 1);
+
+    /* the first change keeps its place at the start and takes the new tempo; clicking beside it does the same */
+    app_draw(&app, &fb);
+    int x0 = tl_x(&app, 0) + 1, y0 = tl_y(&app, app.song.tempos[0].bpm);
+    app_mouse_down(&app, x0, y0);
+    app_mouse_move(&app, x0 + 2, tl_y(&app, 100));
+    app_mouse_up(&app, x0 + 2, tl_y(&app, 100));
+    CHECK(app.song.ntempos == 1 && app.song.tempos[0].tick == 0 && fabs(app.song.tempos[0].bpm - 100) <= 4);
+
+    /* a double-click on a change asks for its tempo; a click on the mark of a signature change asks for the signature */
+    app_draw(&app, &fb);
+    x0 = tl_x(&app, 0) + 1; y0 = tl_y(&app, app.song.tempos[0].bpm);
+    app_mouse_down(&app, x0, y0); app_mouse_up(&app, x0, y0);
+    app_mouse_down(&app, x0, y0); app_mouse_up(&app, x0, y0);
+    CHECK(wm_modal(&app.wm) && strstr(wm_top(&app.wm)->title, "Tempo"));
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(song_set_signature(&app.song, 2, 3, 4));
+    app_draw(&app, &fb);
+    CHECK(app.arrange.nsig_rects >= 1);
+    Rect mark = app.arrange.sig_rect[app.arrange.nsig_rects - 1];
+    app_mouse_down(&app, mark.x + 3, mark.y + 3);
+    app_mouse_up(&app, mark.x + 3, mark.y + 3);
+    CHECK(wm_modal(&app.wm) && strstr(wm_top(&app.wm)->title, "Signature"));
+    app_key(&app, SDLK_ESCAPE, 0);
+
+    /* a song whose tempo goes outside 60-200 widens the range; the lane folds away again from the menu */
+    app.song.tempos[0].bpm = 250;
+    app_draw(&app, &fb);
+    CHECK(app.arrange.tl_hi >= 260 && app.arrange.tl_lo == 60);
+    app_action(&app, A_TEMPO_LANE);
+    app_draw(&app, &fb);
+    CHECK(!app.arrange.tempo_lane && !app.prefs.tempo_lane);
     fb_free(&fb);
     app_close(&app);
 }
@@ -9634,6 +9721,7 @@ int main(int argc, char **argv) {
     if (WANT("about")) test_about();
     if (WANT("typing")) test_musical_typing();
     if (WANT("lanes")) test_controller_lanes();
+    if (WANT("tempolane")) test_tempo_lane();
     if (WANT("playhead")) test_playhead_and_list();
     if (WANT("drumsel")) test_drum_selection();
     if (WANT("trackinfo")) test_track_info();

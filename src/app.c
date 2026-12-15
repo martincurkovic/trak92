@@ -243,6 +243,7 @@ int app_init(App *app, const AppOptions *options) {
         prefs_load(&app->prefs, app->prefs_path);
     }
     app->arrange.pane_collapsed = app->prefs.pane_collapsed;
+    app->arrange.tempo_lane = app->prefs.tempo_lane;
     if (options->backup_path) snprintf(app->backup_path, sizeof app->backup_path, "%s", options->backup_path);
     app->canvas_w = 1024;
     app->canvas_h = 768;
@@ -361,6 +362,7 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(view, "Zoom Out", "Cmd -", A_ZOOM_OUT);
     menu_add(view, "Zoom to Fit", "", A_ZOOM_FIT);
     menu_add(view, "Track Info", "", A_TRACK_INFO);
+    menu_add(view, "Tempo Lane", "", A_TEMPO_LANE);
     menu_add(view, "Taller Tracks", "Shift Cmd +", A_TALLER);
     menu_add(view, "Shorter Tracks", "Shift Cmd -", A_SHORTER);
 
@@ -833,6 +835,7 @@ static void sync_menus(App *app) {
     menubar_set_checked(mb, A_CLOCK_OUT, app->prefs.clock_out);
     menubar_set_checked(mb, A_SYNC_CLOCK, app->sync_on);
     menubar_set_checked(mb, A_TRACK_INFO, !app->arrange.pane_collapsed);
+    menubar_set_checked(mb, A_TEMPO_LANE, app->arrange.tempo_lane);
     Panel *kp = wm_find(&app->wm, PANEL_KEY);
     Lane now = keyedit_lane(wm_top(&app->wm) && wm_top(&app->wm)->kind == PANEL_KEY ? wm_top(&app->wm) : kp);
     Panel *lp = wm_find(&app->wm, PANEL_LIST);
@@ -2361,6 +2364,14 @@ static void apply_tempo_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROM
     edit_tempo_map(app, &(TempoEdit){index < 0 ? TE_ADD : TE_EDIT, index, tick, bpm});
 }
 
+/* A change made in the tempo lane: index -1 adds one at `tick`, otherwise change `index` goes to `tick` and `bpm` (the first stays at the start). */
+int app_set_tempo_point(App *app, int index, int tick, double bpm) {
+    if (app->recording) return 0;
+    if (index < 0 && tick == 0) index = 0;
+    if (index == 0) tick = 0;
+    return edit_tempo_map(app, &(TempoEdit){index < 0 ? TE_ADD : TE_EDIT, index, tick, bpm});
+}
+
 void app_delete_tempo(App *app, int index) {
     if (index < 1) return;                                   /* the song always starts with a tempo */
     edit_tempo_map(app, &(TempoEdit){TE_DELETE, index, 0, 0});
@@ -3207,6 +3218,7 @@ void app_action(App *app, int action) {
         break;
     }
     case A_SYNC_CLOCK: sync_set_on(app, !app->sync_on); break;
+    case A_TEMPO_LANE: app->arrange.tempo_lane = !app->arrange.tempo_lane; app->prefs.tempo_lane = app->arrange.tempo_lane; app_save_prefs(app); break;
     case A_TRACK_INFO: app->arrange.pane_collapsed = !app->arrange.pane_collapsed; app->prefs.pane_collapsed = app->arrange.pane_collapsed; app_save_prefs(app); break;
     case A_TRACK_INPUT: if (app->arrange.selected >= 0 && app->arrange.selected < app->song.ntracks) open_picker(app, PICK_TRACK_IN, app->arrange.selected); break;
     case A_SYNC_INPUT: open_picker(app, PICK_SYNC, -1); break;
@@ -3384,6 +3396,8 @@ static void handle_mouse_down(App *app, int x, int y) {
     case AR_TOGGLE_MUTE: toggle_mute(app, e.index); break;
     case AR_BUTTON: button(app, e.index); break;
     case AR_BEND: app_bend(app, e.index); break;
+    case AR_TEMPO_EDIT: app_tempo_prompt(app, e.index); break;
+    case AR_SIG_EDIT: app_signature_prompt(app, e.index); break;
     case AR_PANE: {                                            /* a field of the Track Info pane: the same commands as the menus and the track list */
         int t = app->arrange.selected;
         if (e.index == PANE_TOGGLE) { app->prefs.pane_collapsed = app->arrange.pane_collapsed; app_save_prefs(app); break; }
@@ -3430,6 +3444,7 @@ void app_mouse_up(App *app, int x, int y) {
     ArrangeEvent e = arrange_mouse_up(&app->arrange, app->mods);
     if (dragged_loop && app->cycle) carry_on(app);                /* the new loop, once, not on every pixel */
     if (e.kind == AR_BEND) app_bend(app, e.index);
+    if (e.kind == AR_TEMPO_POINT) app_set_tempo_point(app, e.index, e.tick, e.tick2 / 100.0);
     if (e.kind == AR_MOVE_PARTS) move_selected_parts(app, e.tick, e.tick2, e.index);
     if (e.kind == AR_TRIM_PARTS) trim_selected_parts(app, e.tick);
     if (e.kind == AR_MOVE_TRACK) { if (e.tick2) copy_track_to(app, e.index, e.tick); else move_track_to(app, e.index, e.tick); }
@@ -3510,6 +3525,12 @@ static int handle_key(App *app, int key, int mods) {
     }
     /* The front editor sees plain keys first; Cmd shortcuts are always the app's. */
     if (!(mods & MOD_CMD) && wm_key_down(&app->wm, app, key, mods)) return 1;
+    if ((key == SDLK_DELETE || key == SDLK_BACKSPACE) && !(mods & MOD_CMD) && app->arrange.tempo_lane && app->arrange.tempo_sel >= 1 && !app->editing_tempo) {                         /* the tempo change selected in the lane (not the first, which is the song's) */
+        int i = app->arrange.tempo_sel;
+        app->arrange.tempo_sel = -1;
+        app_delete_tempo(app, i);
+        return 1;
+    }
     if (mods & MOD_CMD) {
         switch (key) {
         case SDLK_n: app_action(app, A_NEW); return 1;

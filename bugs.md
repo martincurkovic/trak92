@@ -13,7 +13,7 @@
 - [x] MIDI interface settings and/or ability to select midi inputs, outputs and channels per track
 - [x] Ability to drag and re-arrange the other of the midi tracks
 - [ ] Track folders????
-- [ ] Tempo/signature track
+- [x] Tempo/signature track
 - [ ] automation lanes (ok this one is gonna be a BIG item to tackle)
 - [x] Press M to have musical typing keyboard??
 - [x] Consolidate or rename the file menu settings (Export format 0, what is that??) (maybe rename merge file to be import midi file)
@@ -51,6 +51,7 @@
 - [x] Track/channel list on the left of the arrange window doesnt stretch all the way down to transport bar. i suspect the scroll bar is cutting it off
 - [x] Make playhead a tad thicker so it can easily be seen when it overlaps a bar line
 - [ ] Check how swing is applied. is the amount fixed at 16th note swing? does it follow the grid setting? or does it use its own independent setting somewhere?
+- [ ] Add a quick way to change track type (normal vs drum track). Either in inspector or on track header (or both)
 - [ ] Decide the license (probably GPL)
 - [ ] macOS app bundle packaging
 - [ ] macOS dmg packaging

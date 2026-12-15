@@ -12,7 +12,7 @@ reference only: describe what Cubase does, write our own code.
 
 In progress, in this order:
 
-1. **Tempo / signature lane**, a pinned lane under the tracks in Arrange (graphical tempo curve and signature marks, editable in place).
+1. ~~Tempo / signature lane~~ (done).
 2. **Track folders**: collapsible groups of tracks.
 3. **Remappable keyboard shortcuts** with presets (Miditrak, Cubase 1.x / 2.x, Ableton-style, Logic-style) and a custom set.
 
@@ -99,8 +99,9 @@ the Logical Editor and the MIDI Mixer (sections below), and the non-code decisio
 - [x] **Tempo changes over time** ["The Master Track"]: the Master Track window lists them (add at the song position,
   edit, move, delete), the Tempo field follows the song position, all undoable and saved in the .mtk. Still to do: the book's
   Master on/off switch. **S**
-- [ ] **Tempo / signature lane** (in progress): a pinned lane under the tracks in Arrange showing the tempo as a step graph with the
-  signature changes marked, edited in place (click to add, drag to move, double-click to type, Delete). **M**
+- [x] **Tempo / signature lane**: a pinned lane under the tracks in Arrange (View > Tempo Lane) showing the tempo as a step graph with the
+  signature changes marked, edited in place (click to add, drag to move, double-click to type, Delete). Still to do: a drag that also
+  snaps to the Snap value rather than always to the beat, tempo ramps (curves between changes).
 - [x] **Time-signature changes** and a live Signature field: `core/bars.c` is the one place that knows bars and beats
   (Arrange, Key / Drum / List Edit, the transport, metronome and count-in all use it), signatures are stored by bar in
   the song, saved in a `SIGN` chunk of the .mtk and as MIDI time-signature events, and edited in the Master Track window

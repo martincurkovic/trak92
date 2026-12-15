@@ -15,6 +15,7 @@ typedef struct {
     char midi_out[128];             /* the MIDI output (a destination's name) Play goes to; empty: the virtual port "Miditrak" */
     char midi_sync[128];            /* the MIDI input the clock of another machine arrives on; empty: the virtual port "Miditrak sync" */
     char midi_in[128];              /* the MIDI input (a source's name); empty: the virtual port "Miditrak in" */
+    int tempo_lane;                 /* the tempo lane under the tracks in Arrange is shown (on to begin with) */
     int pane_collapsed;             /* the Track Info pane in Arrange is folded away */
     int clock_out;                  /* send MIDI clock, Start, Continue, Stop and Song Position to the default output while playing */
     int frame_rate;                 /* the SMPTE readout's frames a second: 24, 25 or 30 */

@@ -140,6 +140,15 @@ Typing) go to whichever track is selected. A track that names an input that is n
 across the whole window with its controls centred. The same settings are
 still in the Structure menu, and the play parameters (transpose, velocity, program ...) are in the Inspector window.
 
+**Tempo lane.** Under the tracks, pinned there while they scroll, is a lane (View > Tempo Lane; on to begin with, and remembered) that draws the
+song's tempo as a step graph: a square for each tempo change and a line at its tempo until the next. It spans 60 to 200 beats a minute
+(wider, in steps of ten, if the song goes outside that); the left of the lane says so, and what the tempo is at the song position. Click empty
+lane to add a change at the nearest beat, with the tempo under the pointer (whole beats a minute; type the exact number with a double-click);
+drag a change to move it in time and change its tempo, while the graph follows (it is one undo step when you let go; the first change stays at
+the very start and only takes the tempo); click one to select it and Delete removes it (never the first); double-click one for the same box as
+the Master Track window. The marks at the top of the lane are the time signature changes (`3/4` where a bar of that signature begins): click one
+to change it. It shows the same data as the Master Track window, which stays.
+
 **Tempo bend.** Two small arrow buttons to the right of the Tempo reading (and the **,** and **.** keys) slow the playback down or speed it up
 for as long as you hold them, to bring the beat in line with another player or a drummer; let go and it returns to the song's tempo. The bend
 starts as a fine nudge (1%) and grows by one percent every quarter second you keep holding, up to 8%, so a small drift can be nudged and a big

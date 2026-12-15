@@ -57,18 +57,20 @@ static void note_glyph(Pen *p, int x, int y, uint32_t c) {
 
 /* -- layout --------------------------------------------------------------- */
 
-typedef struct { Rect info, header, rows, vbar, hbar, corner, transport; } Layout;
+typedef struct { Rect info, header, rows, lane, vbar, hbar, corner, transport; } Layout;
 
-static Layout layout(int w, int h) {
+static Layout layout(const Arrange *a, int w, int h) {
     Layout l;
     l.info = rect_make(0, 0, w, INFO_H);
     l.header = rect_make(0, INFO_H, w - SCROLL_W, HEADER_H);
     l.transport = rect_make(0, h - TRANSPORT_H, w, TRANSPORT_H);
-    l.rows = rect_make(0, rect_bottom(l.header), w - SCROLL_W,
-                       l.transport.y - SCROLL_W - rect_bottom(l.header));
+    int area_bottom = l.transport.y - SCROLL_W;                           /* the tracks, and the tempo lane under them, end where the scroll bar begins */
+    int lane_h = a->tempo_lane && area_bottom - rect_bottom(l.header) > TEMPO_LANE_H + 3 * ROW_H ? TEMPO_LANE_H : 0;
+    l.rows = rect_make(0, rect_bottom(l.header), w - SCROLL_W, area_bottom - lane_h - rect_bottom(l.header));
+    l.lane = rect_make(0, rect_bottom(l.rows), w - SCROLL_W, lane_h);
     l.vbar = rect_make(w - SCROLL_W, l.header.y, SCROLL_W, rect_bottom(l.rows) - l.header.y);
-    l.hbar = rect_make(NAME_W, rect_bottom(l.rows), w - SCROLL_W - NAME_W, SCROLL_W);
-    l.corner = rect_make(w - SCROLL_W, rect_bottom(l.rows), SCROLL_W, SCROLL_W);
+    l.hbar = rect_make(NAME_W, area_bottom, w - SCROLL_W - NAME_W, SCROLL_W);
+    l.corner = rect_make(w - SCROLL_W, area_bottom, SCROLL_W, SCROLL_W);
     return l;
 }
 
@@ -381,6 +383,7 @@ int arrange_selection(const Arrange *a, const Song *song, PartRef *out, int max)
 
 void arrange_song_replaced(Arrange *a) {
     arrange_select_none(a);
+    a->tempo_sel = -1;
     a->drag = DRAG_NONE;
 }
 
@@ -481,6 +484,9 @@ void arrange_init(Arrange *a) {
     a->last_name_track = -1;
     a->selected_part = -1;
     a->pressed = -1;
+    a->tempo_lane = 1;
+    a->tempo_sel = -1;
+    a->last_tpt_index = -1;
     a->visible_rows = 8;
     a->view_ticks = 8 * 7680;
 }
@@ -524,6 +530,124 @@ static void draw_part_notes(Pen *p, const Arrange *a, const Part *part, Rect blo
             p_fill(p, x0, y, x1 - x0, 1, ink);
         }
     }
+}
+
+/* -- the tempo lane ---------------------------------------------------------------------------------------------------------- */
+
+/* The tempo range the lane spans: 60 to 200 unless the song goes outside that, in steps of ten, never past what a tempo can be. */
+static void lane_range(const Song *s, double *lo, double *hi) {
+    double mn = 1e9, mx = 0;
+    for (int i = 0; i < s->ntempos; i++) { if (s->tempos[i].bpm < mn) mn = s->tempos[i].bpm; if (s->tempos[i].bpm > mx) mx = s->tempos[i].bpm; }
+    if (s->ntempos == 0) { mn = mx = DEFAULT_BPM; }
+    *lo = mn < 70 ? floor((mn - 10) / 10) * 10 : 60;
+    *hi = mx > 190 ? ceil((mx + 10) / 10) * 10 : 200;
+    if (*lo < 10) *lo = 10;
+    if (*hi > 310) *hi = 310;
+    if (*hi - *lo < 40) *hi = *lo + 40;
+}
+static int lane_y(const Rect *lane, double lo, double hi, double bpm) {
+    int top = lane->y + 12, span = lane->h - 20;
+    return top + (int)lround((hi - bpm) / (hi - lo) * span);
+}
+static double lane_bpm(const Rect *lane, double lo, double hi, int ly) {            /* whole beats a minute, held to what a tempo can be */
+    int top = lane->y + 12, span = lane->h - 20;
+    double bpm = hi - (double)(ly - top) / span * (hi - lo);
+    bpm = floor(bpm + 0.5);
+    return bpm < 20 ? 20 : bpm > 300 ? 300 : bpm;
+}
+
+typedef struct { int tick, src; double bpm; } LanePoint;
+
+/* The tempo changes as the lane shows them: the song's, with the one being dragged where it is being dragged to. */
+static int lane_points(const Arrange *a, const Song *s, LanePoint **out) {
+    int n = s->ntempos, k = 0;
+    LanePoint *pts = malloc((size_t)(n + 2) * sizeof *pts);
+    if (!pts) { *out = NULL; return 0; }
+    for (int i = 0; i < n; i++) {
+        if (a->drag == DRAG_TEMPO && a->tpt_index == i) continue;
+        pts[k++] = (LanePoint){s->tempos[i].tick, i, s->tempos[i].bpm};
+    }
+    if (a->drag == DRAG_TEMPO) {
+        LanePoint moving = {a->tpt_tick, a->tpt_index, a->tpt_bpm};
+        int at = k;
+        while (at > 0 && pts[at - 1].tick > moving.tick) at--;
+        memmove(&pts[at + 1], &pts[at], (size_t)(k - at) * sizeof *pts);
+        pts[at] = moving;
+        k++;
+    }
+    *out = pts;
+    return k;
+}
+
+static void draw_tempo_lane(Arrange *a, const ArrangeView *v, Pen *p, const Layout *l, int view_w) {
+    const Song *s = v->song;
+    Rect lane = l->lane;
+    lane_range(s, &a->tl_lo, &a->tl_hi);
+    double lo = a->tl_lo, hi = a->tl_hi;
+    if (a->tempo_sel >= s->ntempos) a->tempo_sel = -1;
+    p_fill(p, 0, lane.y, view_w, lane.h, WHITE);
+    p_fill(p, 0, lane.y, NAME_W, lane.h, FACE);
+    p_hline(p, 0, lane.y, view_w, BLACK);
+    p_vline(p, NAME_W, lane.y, lane.h, BLACK);
+    p_text(p, 6, lane.y + 5, "Tempo", BLACK, 1);
+    char range[24];
+    snprintf(range, sizeof range, "%d - %d", (int)lo, (int)hi);
+    pen_text_small(p, 6, lane.y + 22, range, BLACK);
+    int ppt_now = (int)(v->playhead < 0 ? 0 : v->playhead);
+    char now[16];
+    snprintf(now, sizeof now, "%.2f", song_bpm_at(s, ppt_now));
+    pen_text_small(p, 6, lane.y + 34, now, BLACK);
+    pen_tip(p, rect_make(0, lane.y, NAME_W, lane.h), tip_text(TIP_TEMPO_LANE));
+    pen_tip(p, rect_make(NAME_W + 1, lane.y, view_w - NAME_W - 1, lane.h), tip_text(TIP_TEMPO_LANE));
+
+    Fb *fb = p->fb;
+    Rect keep = rect_make(p->ox + NAME_W + 1, p->oy + lane.y, view_w - NAME_W - 1, lane.h);
+    fb_set_clip(fb, keep);
+    int left = NAME_W + 1;
+    for (int g = 1; g < 4; g++) {                                               /* three faint guide lines across */
+        int gy = lane.y + 12 + (lane.h - 20) * g / 4;
+        for (int x = left; x < view_w; x += 4) pen_pixel(p, x, gy, FACE);
+    }
+    a->nsig_rects = 0;
+    for (int i = 0; i < s->nsigs && a->nsig_rects < 16; i++) {                  /* where the signature changes, and to what */
+        int x = x_of(a, song_bar_start(s, s->sigs[i].bar));
+        if (x < left - 30 || x >= view_w) continue;
+        char tag[12];
+        snprintf(tag, sizeof tag, "%d/%d", s->sigs[i].num, s->sigs[i].den);
+        if (x >= left) p_vline(p, x, lane.y + 1, lane.h - 1, FACE);
+        int tw = text_width_small(tag);
+        pen_text_small(p, x + 3, lane.y + 3, tag, BLACK);
+        a->sig_rect[a->nsig_rects] = rect_make(p->ox + x, p->oy + lane.y + 1, tw + 6, 10);
+        a->sig_index[a->nsig_rects++] = i;
+    }
+    LanePoint *pts;
+    int n = lane_points(a, s, &pts);
+    for (int i = 0; i < n; i++) {
+        int x0 = x_of(a, pts[i].tick), x1 = i + 1 < n ? x_of(a, pts[i + 1].tick) : view_w, y = lane_y(&lane, lo, hi, pts[i].bpm);
+        int from = imax(x0, left), to = imin(x1, view_w);
+        if (to > from) { p_hline(p, from, y, to - from, BLACK); p_hline(p, from, y + 1, to - from, BLACK); }
+        if (i + 1 < n && x1 >= left && x1 < view_w) {
+            int y2 = lane_y(&lane, lo, hi, pts[i + 1].bpm);
+            p_vline(p, x1, imin(y, y2), abs(y2 - y) + 2, BLACK);
+        }
+    }
+    for (int i = 0; i < n; i++) {
+        int x = x_of(a, pts[i].tick), y = lane_y(&lane, lo, hi, pts[i].bpm);
+        if (x < left - 3 || x > view_w + 3) continue;
+        int chosen = a->drag == DRAG_TEMPO ? pts[i].src == a->tpt_index : pts[i].src == a->tempo_sel;
+        Rect box = rect_make(x - 3, y - 3, 7, 7);
+        p_fillr(p, box, chosen ? WHITE : BLACK);
+        p_frame(p, box, BLACK);
+        if (chosen) {                                                          /* the tempo of the chosen change, above it */
+            char t[16];
+            snprintf(t, sizeof t, "%.2f", pts[i].bpm);
+            int tw = text_width(t, 1) + 6, tx = imax(left, imin(x - tw / 2, view_w - tw - 1)), ty = y - 17 < lane.y + 1 ? y + 6 : y - 17;
+            p_fillr(p, rect_make(tx, ty, tw, 13), WHITE);
+            p_frame(p, rect_make(tx, ty, tw, 13), BLACK);
+            p_text(p, tx + 3, ty + 2, t, BLACK, 1);
+        }
+    }
+    free(pts);
 }
 
 /* One value in the pane: a white box with the text in it, cut to fit. */
@@ -606,7 +730,7 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
     a->content = c;
     fb_set_clip(fb, c);
     Pen pen = {fb, c.x, c.y, v->tips}, *p = &pen;
-    Layout l = layout(c.w, c.h);
+    Layout l = layout(a, c.w, c.h);
     int view_w = l.rows.w;
 
     a->visible_rows = imax(1, l.rows.h / row_h(a));
@@ -988,10 +1112,12 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         fb_set_clip(fb, c);
     }
 
+    if (l.lane.h > 0) { fb_set_clip(fb, c); draw_tempo_lane(a, v, p, &l, view_w); fb_set_clip(fb, c); }
+
     /* The playhead. */
     int px = x_of(a, (int)v->playhead);
     if (px >= NAME_W && px < view_w) {                                          /* two pixels wide, with a white pixel either side, so a bar line under it does not hide it */
-        int top = l.header.y + 1, len = rect_bottom(l.rows) - l.header.y - 1;
+        int top = l.header.y + 1, len = (l.lane.h > 0 ? rect_bottom(l.lane) : rect_bottom(l.rows)) - l.header.y - 1;
         if (px - 1 > NAME_W) p_vline(p, px - 1, top, len, WHITE);
         p_vline(p, px, top, len, BLACK);
         if (px + 1 < view_w) { p_vline(p, px + 1, top, len, BLACK); if (px + 2 < view_w) p_vline(p, px + 2, top, len, WHITE); }
@@ -1124,7 +1250,7 @@ static int edge_scroll(Arrange *a, const Song *song, const Layout *l, int lx, in
 int arrange_autoscroll(Arrange *a, const Song *song, int x, int y) {
     if (!a->drag_moved) return 0;
     if (a->drag == DRAG_TRACK) {                                  /* a track pulled past the top or bottom of the list: the list scrolls */
-        Layout l = layout(a->content.w, a->content.h);
+        Layout l = layout(a, a->content.w, a->content.h);
         int ly = y - a->content.y, before = a->first_track;
         if (ly < l.rows.y + EDGE_PX) a->first_track--;
         else if (ly > rect_bottom(l.rows) - EDGE_PX) a->first_track++;
@@ -1134,7 +1260,7 @@ int arrange_autoscroll(Arrange *a, const Song *song, int x, int y) {
         return 1;
     }
     if (a->drag != DRAG_PARTS && a->drag != DRAG_RESIZE && a->drag != DRAG_LOOP && a->drag != DRAG_TRIMSTART && a->drag != DRAG_BAND) return 0;
-    Layout l = layout(a->content.w, a->content.h);
+    Layout l = layout(a, a->content.w, a->content.h);
     int lx = x - a->content.x, ly = y - a->content.y;
     if (!edge_scroll(a, song, &l, lx, ly)) return 0;
     switch (a->drag) {
@@ -1200,10 +1326,40 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
     if (rect_contains(a->sig_field, x, y)) return (ArrangeEvent){AR_EDIT_SIGNATURE, 0, 0, 0, 0};
     if (!rect_contains(c, x, y)) return none;                                   /* (what is left of the transport bar, under the pane, is only paper) */
 
-    Layout l = layout(c.w, c.h);
+    Layout l = layout(a, c.w, c.h);
     int lx = x - c.x, ly = y - c.y;
     if (rect_contains(l.vbar, lx, ly)) { scroll_bar_press(a, song, &l, 1, lx, ly); return none; }
     if (rect_contains(l.hbar, lx, ly)) { scroll_bar_press(a, song, &l, 0, lx, ly); return none; }
+    a->tempo_sel = -1;
+    if (l.lane.h > 0 && lx > NAME_W && rect_contains(l.lane, lx, ly)) {            /* the tempo lane: a mark, a change, or empty space to make one */
+        for (int k = 0; k < a->nsig_rects; k++)
+            if (rect_contains(a->sig_rect[k], x, y)) return (ArrangeEvent){AR_SIG_EDIT, a->sig_index[k], 0, 0, 0};
+        int hit = -1;
+        for (int i = 0; i < song->ntempos && hit < 0; i++)
+            if (abs(x_of(a, song->tempos[i].tick) - lx) <= 6 && abs(lane_y(&l.lane, a->tl_lo, a->tl_hi, song->tempos[i].bpm) - ly) <= 6) hit = i;
+        double now = clock_now();
+        if (hit >= 0 && a->last_tpt_index == hit && now - a->last_tpt_time < 0.4) {
+            a->last_tpt_index = -1;
+            a->tempo_sel = hit;
+            return (ArrangeEvent){AR_TEMPO_EDIT, hit, 0, 0, 0};
+        }
+        a->last_tpt_index = hit;
+        a->last_tpt_time = now;
+        a->drag = DRAG_TEMPO;
+        a->drag_moved = 0;
+        a->press_x = x;
+        a->press_y = y;
+        a->tempo_sel = hit;
+        a->tpt_index = hit;
+        a->tpt_new = hit < 0;
+        if (hit >= 0) { a->tpt_tick = song->tempos[hit].tick; a->tpt_bpm = song->tempos[hit].bpm; }
+        else {                                                                      /* a new change, at the beat nearest the click: it is made when the button comes up */
+            a->tpt_tick = imax(0, snap_to(tick_of(a, lx), song->ppqn));
+            a->tpt_bpm = lane_bpm(&l.lane, a->tl_lo, a->tl_hi, ly);
+            if (a->tpt_tick == 0) a->tpt_index = 0;                                 /* the very start has its tempo already: this changes it */
+        }
+        return none;
+    }
 
     if (ly < INFO_H) {                                              /* the info strip: its Rec, Snap and Quantize fields open pop-up menus */
         for (int i = 0; i < 3; i++)
@@ -1326,7 +1482,7 @@ int arrange_cursor(const Arrange *a, const Song *song, int x, int y) {
     if (a->drag == DRAG_RESIZE || a->drag == DRAG_TRIMSTART) return ARR_CURSOR_TRIM;
     if (a->drag != DRAG_NONE) return ARR_CURSOR_ARROW;
     Rect c = a->content;
-    Layout l = layout(c.w, c.h);
+    Layout l = layout(a, c.w, c.h);
     int lx = x - c.x, ly = y - c.y;
     if (lx < NAME_W || !rect_contains(l.rows, lx, ly)) return ARR_CURSOR_ARROW;
     for (int row = 0; row < a->visible_rows; row++) {
@@ -1344,7 +1500,7 @@ int arrange_cursor(const Arrange *a, const Song *song, int x, int y) {
 
 ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y) {
     Rect c = a->content;
-    Layout l = layout(c.w, c.h);
+    Layout l = layout(a, c.w, c.h);
     int lx = x - c.x, ly = y - c.y;
     switch (a->drag) {
     case DRAG_RULER: {
@@ -1362,6 +1518,13 @@ ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y) {
         int grid = song->ppqn, at = snap_to(imax(0, tick_of(a, lx)), grid);
         if (a->drag == DRAG_LOC_LEFT) return (ArrangeEvent){AR_LOCATORS, 0, 0, imin(at, a->loc_right - grid), a->loc_right};
         return (ArrangeEvent){AR_LOCATORS, 0, 0, a->loc_left, imax(at, a->loc_left + grid)};
+    }
+    case DRAG_TEMPO: {
+        if (!a->drag_moved && abs(x - a->press_x) < DRAG_SLOP && abs(y - a->press_y) < DRAG_SLOP) return none_event();
+        a->drag_moved = 1;
+        a->tpt_bpm = lane_bpm(&l.lane, a->tl_lo, a->tl_hi, ly);
+        a->tpt_tick = a->tpt_index == 0 ? 0 : imax(1, snap_to(imax(0, tick_of(a, lx)), song->ppqn));        /* the first change stays at the start */
+        return none_event();
     }
     case DRAG_TRACK: {
         if (!a->drag_moved && abs(y - a->press_y) < DRAG_SLOP) return none_event();
@@ -1418,6 +1581,9 @@ ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y) {
 
 ArrangeEvent arrange_mouse_up(Arrange *a, int mods) {
     ArrangeEvent e = none_event();
+    if (a->drag == DRAG_TEMPO && (a->tpt_new || a->drag_moved)) a->last_tpt_index = -1;                    /* a drag is not the first click of a double-click */
+    if (a->drag == DRAG_TEMPO && (a->tpt_new || a->drag_moved))
+        e = (ArrangeEvent){AR_TEMPO_POINT, a->tpt_index, 0, a->tpt_tick, (int)lround(a->tpt_bpm * 100)};
     if (a->drag == DRAG_PARTS && a->drag_moved && (a->drag_dtick || a->drag_dtrack))
         e = (ArrangeEvent){AR_MOVE_PARTS, (mods & ARR_MOD_ALT) ? 1 : 0, 0, a->drag_dtick, a->drag_dtrack};
     if (a->drag == DRAG_TRIMSTART && a->drag_moved && a->drag_dlength)
