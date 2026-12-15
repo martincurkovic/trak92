@@ -2946,9 +2946,13 @@ static void replace_song(App *app, Song *song, const char *path, const char *ori
     history_free(&app->history);
     history_init(&app->history, 0);
     app->saved_edits = app->history.edits;
-    double zoom = arrange_zoom_value(&app->arrange);    /* a new document does not change the zoom you work at */
+    double zoom = arrange_zoom_value(&app->arrange);    /* a new document does not change the zoom you work at, nor which of the pane and the tempo lane are shown */
+    int pane_collapsed = app->arrange.pane_collapsed, tempo_lane = app->arrange.tempo_lane;
+    arrange_free(&app->arrange);
     arrange_init(&app->arrange);
     arrange_restore_zoom(&app->arrange, zoom);
+    app->arrange.pane_collapsed = pane_collapsed;
+    app->arrange.tempo_lane = tempo_lane;
     app->editing_tempo = 0;
     app->ncapture = 0;
     snprintf(app->path, sizeof app->path, "%s", path ? path : "");

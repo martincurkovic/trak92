@@ -4160,11 +4160,13 @@ static __attribute__((noinline)) void test_sync_clock(void) {
     sync_send(&app, 0xFA, 0, 0);
     sync_clocks(&app, 1, 0.025);
     CHECK(app.player.playing && app.sync_following);
-    sync_clocks(&app, 40, 0.025);                                          /* a second */
+    double began = clock_now();
+    sync_clocks(&app, 40, 0.025);                                          /* a second, or a little more on a busy machine */
+    double took = clock_now() - began;
     CHECK(app.player.playing && app.sync_following && app.clk.running);
-    double bpm = clocksync_bpm(&app.clk);
-    CHECK(bpm > 80 && bpm < 125);                                          /* 25 ms a clock is 100 bpm, give or take a sleeping thread */
-    CHECK(app.player.rate > 0.6 && app.player.rate < 1.1);                 /* the song is at 120: a bit slower */
+    double bpm = clocksync_bpm(&app.clk), heard = 60.0 / (took / 40 * 24);  /* what the clocks that really went in add up to */
+    CHECK(fabs(bpm - heard) < heard * 0.12);
+    CHECK(fabs(app.player.rate - bpm / 120.0) < 0.25);                      /* the song is at 120: the rate is the master's tempo over that, give or take the pull on the position */
     double now = clock_now(), master = clocksync_tick_at(&app.clk, now), mine = player_position(&app.player, &app.song);
     CHECK(fabs(master - mine) < 130 && master > 300);                      /* together, to within a sixteenth */
     app_draw(&app, &fb);
@@ -4423,6 +4425,24 @@ static int tl_x(const App *app, int tick) { return app->arrange.content.x + 170 
 static int tl_y(const App *app, double bpm) {
     int bottom = app->arrange.content.y + app->arrange.content.h - 52 - 16, top = bottom - TEMPO_LANE_H;      /* above the scroll bar, which is above the transport bar */
     return top + 12 + (int)lround((app->arrange.tl_hi - bpm) / (app->arrange.tl_hi - app->arrange.tl_lo) * (TEMPO_LANE_H - 20));
+}
+
+/* A new or opened document keeps which of the Track Info pane and the tempo lane you have shown. */
+static __attribute__((noinline)) void test_view_survives_new(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app.arrange.pane_collapsed = 0;
+    app.arrange.tempo_lane = 1;
+    app_action(&app, A_NEW);
+    CHECK(!app.arrange.pane_collapsed && app.arrange.tempo_lane);
+    app.arrange.pane_collapsed = 1;
+    app.arrange.tempo_lane = 0;
+    app_action(&app, A_NEW);
+    CHECK(app.arrange.pane_collapsed && !app.arrange.tempo_lane);
+    app_draw(&app, &fb);
+    fb_free(&fb);
+    app_close(&app);
 }
 
 static __attribute__((noinline)) void test_tempo_lane(void) {
@@ -9810,6 +9830,7 @@ int main(int argc, char **argv) {
     if (WANT("about")) test_about();
     if (WANT("typing")) test_musical_typing();
     if (WANT("lanes")) test_controller_lanes();
+    if (WANT("viewnew")) test_view_survives_new();
     if (WANT("folders")) test_folders_ui();
     if (WANT("tempolane")) test_tempo_lane();
     if (WANT("playhead")) test_playhead_and_list();
