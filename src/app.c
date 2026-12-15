@@ -25,6 +25,7 @@
 #include "core/playparams.h"
 #include "core/smf.h"
 #include "dialogs.h"
+#include "manual.h"
 #include "editors.h"
 
 _Static_assert((int)ARR_MOD_SHIFT == (int)MOD_SHIFT && (int)ARR_MOD_ALT == (int)MOD_ALT, "Arrange reads the app's modifier bits");
@@ -690,6 +691,7 @@ int app_init(App *app, const AppOptions *options) {
 
     Menu *about = menubar_add(mb, "");                       /* an empty title is the diamond menu: drawn first, whatever its place in this list */
     menu_add(about, "About Miditrak...", "", A_ABOUT);
+    menu_add(about, "User Manual", "", A_MANUAL);
 
     sync_recent_menu(app);
     sync_shortcut_text(app);
@@ -4237,6 +4239,16 @@ void app_action(App *app, int action) {
                   "Plain C and SDL2. The type is ChiKareGo2 by Giles Booth (CC BY 4.0), a recreation of Chicago. "
                   "Not affiliated with Apple or Steinberg.");
         break;
+    case A_MANUAL: {
+        char path[1024], url[1600];
+        if (!app->open_url || !manual_find(app->manual_base, path, sizeof path)) {
+            tell(app, "The user manual was not found beside the program. It is docs/MANUAL.md in the source, and make manual builds it as a page you can open in a browser.");
+            break;
+        }
+        manual_url(path, url, sizeof url);
+        app->open_url(url);
+        break;
+    }
     case A_TYPING: typing_set(app, !app->typing); break;
     case A_STEP_INPUT: app->step_input = !app->step_input; app->step_held = 0; break;
     case A_LANE_VELOCITY: case A_LANE_BEND: case A_LANE_PRESSURE: case A_LANE_PROGRAM: {

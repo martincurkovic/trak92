@@ -96,6 +96,8 @@ static int audio_configure(void *ud, const char *device, const char *input, int 
 
 static void redraw(void *ud, Fb *fb) { app_draw(ud, fb); }
 
+static void open_url(const char *url) { SDL_OpenURL(url); }
+
 static void set_zoom(void *ud, int zoom) { screen_set_zoom(ud, zoom); }
 
 /* Make a directory and its parents (an existing one is fine): the preferences and the auto-save backup go
@@ -380,6 +382,12 @@ int main(int argc, char **argv) {
     if (!screen_init(&screen, "Miditrak", 1)) return 1;
     screen.redraw = redraw;
     screen.redraw_ud = &app;
+    app.open_url = open_url;
+    char *base = SDL_GetBasePath();                                        /* where the program is: the manual is looked for there */
+    if (base) {
+        snprintf(app.manual_base, sizeof app.manual_base, "%s", base);
+        SDL_free(base);
+    }
     app.set_zoom = set_zoom;
     app.set_zoom_ud = &screen;
     app.zoom = screen.zoom;

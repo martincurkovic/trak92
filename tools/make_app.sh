@@ -32,6 +32,11 @@ for s in 16 32 128 256 512; do
 done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 
+# The user manual (make manual), which Help > User Manual in the diamond menu opens; the PDF too if make manual-pdf made one.
+[ -f build/Miditrak-Manual.html ] || { echo "run make manual first (make app does)" >&2; exit 1; }
+cp build/Miditrak-Manual.html "$APP/Contents/Resources/"
+[ -f build/Miditrak-Manual.pdf ] && cp build/Miditrak-Manual.pdf "$APP/Contents/Resources/" || true
+
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

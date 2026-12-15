@@ -260,6 +260,7 @@ Chosen not to build, because they do not fit a MIDI-only, no-notation, simple to
 
 - [ ] A CoreMIDI `-304` can refuse a client for minutes at a time (OS behaviour; see
   README). The app retries for 2 s and then carries on silently with a message.
+- [ ] The manual (`docs/MANUAL.md`) was written from the README and the menus, not from sitting at every screen: read it through at the program and correct what is wrong. Screenshots (`--shot`) would help the tour chapters; the markdown converter has no images yet.
 - [ ] Untested on the original target hardware (old ThinkPads / Linux). There is now a Linux backend (ALSA sequencer, PCM) that builds and passes the suite in a container (`tools/linux/run.sh`); what is left is trying it on a real machine: the sequencer, a real card, PipeWire / PulseAudio, a second interface as input, and real-time priority.
 - [ ] **Drag preview for files from Finder**: show the clip's outline in the timeline while a WAV is dragged over the window, before the drop. SDL2 only reports a drop on release, so this needs a small Objective-C drag destination on the window (draggingEntered/Updated reading the file URL and its length) feeding the app.
 - [ ] **Audio track Input and Output as the device's channel pairs, and Monitor, in the Track Info pane** (with recording, phase 5; today they are Default or None), a per-track audio delay, and level meters.

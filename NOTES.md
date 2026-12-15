@@ -64,6 +64,12 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
 
 ## Design decisions worth remembering
 
+- **The manual is Markdown, shown as HTML in the user's browser.** `docs/MANUAL.md` is the one source. Drawing Markdown inside the app would mean a layout
+  engine for a bitmap font with no scrolling text, links or search, to do worse than any browser does for free; a PDF needs a typesetter that
+  is not on most machines. So `tools/md2html.py` (about 150 lines of standard-library Python, tested by `tests/test_md2html.py`) writes one HTML page with its
+  style inside it (light and dark, and a print sheet that starts each chapter on a new page), the diamond menu's User Manual hands its `file://`
+  address to `SDL_OpenURL` (`src/manual.c` finds it; `App.open_url` is a hook so tests record the address instead of launching a browser), and a PDF is
+  an optional extra (`make manual-pdf`, through any Chromium-based browser) rather than a dependency of the build.
 - **Snap and Quantize are two settings**, each a `NoteValue` (division + triplet/dotted), as in
   Cubase: Snap is for the mouse, Quantize is for Q. Grids are computed from the song's ppqn, never a
   fixed tick count. The quantize family lives in `core/quantize.c` and is pure (a Part in, a Part

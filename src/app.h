@@ -87,7 +87,7 @@ enum { A_ABOUT = 260, A_MIDI_OUTPUT, A_MIDI_INPUT, A_TRACK_OUTPUT, A_TRACK_SWING
 
 /* Commands that the keyboard shortcuts (keymap.c) can reach: the transport, and the dialog that sets them. */
 enum { A_PLAY_STOP = 360, A_PLAY, A_STOP, A_REWIND, A_MUTE_TRACK, A_KEYS_DIALOG, A_TRACK_DUCK, A_COMMIT_SWING, A_IMPORT_AUDIO, A_EXPORT_NORMALISE, A_AUTO_VIEW, A_AUTO_VOLUME, A_AUTO_PAN, A_SONG_START, A_SONG_END, A_SONG_CLEAR,
-       A_TOOL_MENU, A_TOOL_POINTER, A_TOOL_PENCIL, A_TOOL_ERASER, A_TOOL_SCISSORS, A_TOOL_TRIM, A_TOOL_FADE };
+       A_TOOL_MENU, A_TOOL_POINTER, A_TOOL_PENCIL, A_TOOL_ERASER, A_TOOL_SCISSORS, A_TOOL_TRIM, A_TOOL_FADE, A_MANUAL };
 
 /* The drop-down lists of the Track Info pane: A_COMBO0 + the row chosen (see open_combo). */
 enum { A_COMBO0 = 400, A_COMBO_LAST = A_COMBO0 + 38 };
@@ -159,6 +159,8 @@ typedef struct App {
     const char *(*audio_in_name)(void *ud, int index);
     int (*audio_configure)(void *ud, const char *device, const char *input, int frames);   /* 1 as asked, 0 the default output is in use instead, -1 nothing opens, 2 the output is as asked but the input could not be used */
     void *audio_ud;
+    void (*open_url)(const char *url);   /* how the manual is shown (main.c gives it SDL_OpenURL; a test gives it a recorder); NULL: it cannot be */
+    char manual_base[1024];     /* the folder the program runs from, where the manual is looked for (see manual.h) */
     Tips tips;                  /* hover help: regions are registered as things are drawn */
     int canvas_w, canvas_h;     /* last drawn size, so new windows open where they fit */
     Song song;

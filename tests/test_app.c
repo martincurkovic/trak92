@@ -14,6 +14,7 @@
 
 #include <math.h>
 #include "app.h"
+#include "manual.h"
 #include "check.h"
 #include "coremidi_probe.h"
 #include "geometry.h"
@@ -11937,6 +11938,55 @@ static __attribute__((noinline)) void test_track_drag(void) {
     app_close(&app);
 }
 
+/* The user manual: found beside the program, handed to the system as a file:// address, and said so when it is missing. */
+static char g_opened[1700];
+static void record_url(const char *url) { snprintf(g_opened, sizeof g_opened, "%s", url); }
+
+static __attribute__((noinline)) void test_manual(void) {
+    make_files_dir();
+    char found[1100], url[400], base[400];
+    snprintf(base, sizeof base, "%s/app/Contents/MacOS/", g_dir);
+    CHECK(!manual_find(base, found, sizeof found));                         /* nothing there yet */
+    CHECK(!manual_find("", found, sizeof found) && !manual_find(NULL, found, sizeof found));
+
+    char dir[500], cmd[1200];
+    snprintf(dir, sizeof dir, "%s/app/Contents/Resources", g_dir);
+    snprintf(cmd, sizeof cmd, "mkdir -p '%s/app/Contents/MacOS' '%s' && echo hi > '%s/Miditrak-Manual.html'", g_dir, dir, dir);
+    CHECK(system(cmd) == 0);
+    CHECK(manual_find(base, found, sizeof found));                         /* a bundle: ../Resources/ */
+    CHECK(strstr(found, "/Contents/MacOS/../Resources/Miditrak-Manual.html") != NULL);
+    CHECK(!manual_find(base, found, 20));                                   /* a path that does not fit is not cut short */
+
+    manual_url("/Users/a b/Mi#di.html", url, sizeof url);                   /* what a URL cannot hold is written as %XX */
+    CHECK(strcmp(url, "file:///Users/a%20b/Mi%23di.html") == 0);
+    manual_url("/a/b", url, 8);                                             /* and a short buffer is cut, not overrun */
+    CHECK(strcmp(url, "file://") == 0);
+
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    g_opened[0] = 0;
+    app.open_url = record_url;
+    snprintf(app.manual_base, sizeof app.manual_base, "%s", base);
+    app_action(&app, A_MANUAL);
+    CHECK(strncmp(g_opened, "file://", 7) == 0 && strstr(g_opened, "Miditrak-Manual.html") != NULL);
+    CHECK(modal_kind(&app) == 0);
+
+    g_opened[0] = 0;                                                        /* not found: an alert, and nothing opened */
+    snprintf(app.manual_base, sizeof app.manual_base, "%s/nowhere/", g_dir);
+    app_action(&app, A_MANUAL);
+    CHECK(g_opened[0] == 0 && modal_kind(&app) == PANEL_ALERT);
+    answer_alert(&app, 0);
+    app.open_url = NULL;                                                    /* no way to open one: the same alert */
+    snprintf(app.manual_base, sizeof app.manual_base, "%s", base);
+    app_action(&app, A_MANUAL);
+    CHECK(modal_kind(&app) == PANEL_ALERT);
+    answer_alert(&app, 0);
+    fb_free(&fb);
+    app_close(&app);
+    remove_files_dir();
+}
+
 /* The diamond menu at the left of the menu bar holds About; its alert names the program and the version. */
 static __attribute__((noinline)) void test_about(void) {
     App app;
@@ -11945,7 +11995,8 @@ static __attribute__((noinline)) void test_about(void) {
     app_draw(&app, &fb);
     int diamond = -1;
     for (int m = 0; m < app.menubar.n; m++) if (app.menubar.menus[m].title[0] == 0) diamond = m;
-    CHECK(diamond >= 0 && app.menubar.menus[diamond].n == 1 && app.menubar.menus[diamond].items[0].action == A_ABOUT);
+    CHECK(diamond >= 0 && app.menubar.menus[diamond].n == 2 && app.menubar.menus[diamond].items[0].action == A_ABOUT &&
+          app.menubar.menus[diamond].items[1].action == A_MANUAL);
     CHECK(app.menubar.title[diamond].x == 0 && app.menubar.title[diamond].w > 8 && app.menubar.title[diamond].w <= 20);   /* at the far left */
     CHECK(app.menubar.title[0].x >= 16);                                   /* and File starts after it, where it always did */
 
@@ -12985,6 +13036,7 @@ int main(int argc, char **argv) {
     if (WANT("songmarkers")) test_song_markers();
     if (WANT("ports")) { test_midi_ports(); test_track_output_display(); test_track_delay(); }
     if (WANT("about")) test_about();
+    if (WANT("manual")) test_manual();
     if (WANT("typing")) test_musical_typing();
     if (WANT("lanes")) test_controller_lanes();
     if (WANT("viewnew")) test_view_survives_new();

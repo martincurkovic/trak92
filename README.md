@@ -34,6 +34,8 @@ Needs SDL2 (`brew install sdl2`) and the Xcode command-line tools.
     make app                                 build/Miditrak.app: a double-clickable universal bundle (arm64 + x86_64,
                                               macOS 10.13+ on Intel, 11+ on Apple Silicon) with the official
                                               SDL2 inside it; fetches SDL on first use
+    make manual                              build/Miditrak-Manual.html from docs/MANUAL.md (make manual-pdf: a PDF of it, if a
+                                              Chromium-based browser is installed); make app puts it in the bundle
     make dmg                                 build/Miditrak-<version>.dmg: that app and a link to /Applications in a
                                               disk image (not signed or notarised)
 
@@ -51,6 +53,14 @@ echoed to the selected track's output. If that output is not connected when the 
 somewhere else, and it plays once the synth is plugged in and Play pressed again. Panic (stopping) reaches every output in use.
 
 ## Using it
+
+**The user manual** is `docs/MANUAL.md`, written for someone at the program: a tour of the window, a first song, then each job
+(recording, editing, audio, automation, sync) and a keyboard reference. The diamond menu's **User Manual** opens it in the system's
+browser: `make manual` turns the Markdown into one self-contained page (`tools/md2html.py`, standard-library Python, no other tools),
+`make app` puts that page in the bundle's Resources, and the program looks for it there, beside the binary, in `../share/doc/miditrak/`
+and in the folder above (a `build/` tree, so a development build finds it too). The page prints well, and `make manual-pdf`
+(`tools/manual_pdf.sh`) makes a PDF of it with whichever Chrome, Brave, Edge or Chromium is installed. Keep the manual in step with the
+features: a change that adds or alters something a user does belongs in it as well as in this README.
 
 **Hover help:** rest the pointer on a control for about half a second and a small box says what it is and how to use
 it, in the manner of System 7's Balloon Help: the transport buttons and fields, the track list columns, the ruler,

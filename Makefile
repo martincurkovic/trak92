@@ -57,7 +57,7 @@ CORE_ALL := src/core/model.c src/core/fileio.c src/core/smf.c src/core/mtk.c src
 APP_SRC := src/main.c src/app.c src/demo.c src/arrange.c src/menu.c src/screen.c src/gfx.c src/font.c src/font_small.c \
            src/chrome.c src/wm.c src/keyedit.c src/drumedit.c src/listedit.c src/masteredit.c src/inspector.c \
            src/alert.c src/filedialog.c src/prompt.c src/prefs.c src/prefsdialog.c src/keysdialog.c src/duckdialog.c src/sigdialog.c src/keymap.c src/partinfo.c src/picker.c src/tips.c src/tip_text.c src/cursorart.c \
-           src/beep.c src/beepvoice.c src/geometry.c $(CORE_ALL)
+           src/beep.c src/beepvoice.c src/geometry.c src/manual.c $(CORE_ALL)
 APP_OBJ := $(APP_SRC:src/%.c=$(BUILD)/%.o)
 
 all: $(BUILD)/miditrak
@@ -103,7 +103,7 @@ $(BUILD)/test_dialogs: tests/test_dialogs.c src/alert.c src/filedialog.c src/pro
 # The app layer, headless: UI + engine, no window and no screen.c.
 APP_LIB := src/app.c src/demo.c src/arrange.c src/menu.c src/gfx.c src/font.c src/font_small.c \
           src/chrome.c src/wm.c src/keyedit.c src/drumedit.c src/listedit.c src/masteredit.c src/inspector.c src/alert.c src/filedialog.c src/prompt.c \
-          src/prefs.c src/prefsdialog.c src/keysdialog.c src/duckdialog.c src/sigdialog.c src/keymap.c src/partinfo.c src/picker.c src/tips.c src/tip_text.c $(CORE_SRC) \
+          src/prefs.c src/prefsdialog.c src/keysdialog.c src/duckdialog.c src/sigdialog.c src/keymap.c src/partinfo.c src/picker.c src/tips.c src/tip_text.c src/manual.c $(CORE_SRC) \
           $(PLAT_MIDIOUT) $(PLAT_MIDIIN)
 $(BUILD)/test_app: tests/test_app.c $(PLAT_PROBE) $(APP_LIB) $(wildcard src/*.h src/core/*.h tests/check.h) | $(BUILD)
 	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc $(SDL_CFLAGS) -o $@ tests/test_app.c $(PLAT_PROBE) $(APP_LIB) $(PLAT_MIDI_LIBS) $(LIBM)
@@ -126,9 +126,20 @@ $(BUILD)/test_gfx: tests/test_gfx.c src/gfx.c src/font.c src/font_small.c | $(BU
 
 test: $(TESTS)
 	@for t in $(TESTS); do echo "== $$t"; ./$$t || exit 1; done
+	@if command -v python3 >/dev/null 2>&1; then echo "== tests/test_md2html.py"; python3 -I tests/test_md2html.py || exit 1; fi
+
+# The user manual: docs/MANUAL.md as one self-contained page, build/Miditrak-Manual.html (what the program opens, and what `make app` puts in the bundle),
+# and, if a Chromium-based browser is installed, a PDF of it (make manual-pdf).
+MANUAL_VERSION := $(shell sed -n 's/^\#define MIDITRAK_VERSION "\(.*\)".*/\1/p' src/app.h)
+manual: build/Miditrak-Manual.html
+build/Miditrak-Manual.html: docs/MANUAL.md tools/md2html.py src/app.h
+	@mkdir -p build
+	python3 -I tools/md2html.py docs/MANUAL.md $@ $(MANUAL_VERSION)
+manual-pdf: manual
+	tools/manual_pdf.sh
 
 # A double-clickable build/Miditrak.app with SDL inside it (see tools/make_app.sh).
-app:
+app: manual
 	tools/fetch_sdl.sh
 	$(MAKE) UNIVERSAL=1 build/universal/miditrak
 	tools/make_app.sh
@@ -140,4 +151,4 @@ dmg:
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all test clean app
+.PHONY: all test clean app manual manual-pdf
