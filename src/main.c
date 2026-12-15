@@ -98,6 +98,7 @@ static int shot(const char *file, const char *path, int w, int h, int menu, int 
     if (editors & 32) { app_push_undo(&app); app_action(&app, A_QUIT); }
     if (editors & 256) app_action(&app, A_METRONOME_DIALOG);
     if (editors & 1024) app_action(&app, A_PREFS);
+    if (editors & 2147483648u) { app_action(&app, A_SIG_ADD); app_draw(&app, &fb); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_SPACE, 0); }    /* sig: the Time Signature dialog with the Note Value list open */
     if (editors & 1073741824) { app_action(&app, A_TRACK_DUCK); app_draw(&app, &fb); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_SPACE, 0); }    /* duckshape: the Track Duck dialog with the Shape list open */
     if (editors & 536870912) { app_action(&app, A_TRACK_DUCK); app_draw(&app, &fb); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_SPACE, 0); }    /* duck: the Track Duck dialog, with the Follow list open */
     if (editors & 268435456) { app_action(&app, A_KEYS_DIALOG); app_draw(&app, &fb); app_key(&app, SDLK_DOWN, 0); app_key(&app, SDLK_RETURN, 0); app_key(&app, SDLK_F5, 0); }    /* keys: the shortcuts dialog, with one key changed */
@@ -220,6 +221,7 @@ int main(int argc, char **argv) {
                 else if (strcmp(argv[j], "keys") == 0) editors |= 268435456;
                 else if (strcmp(argv[j], "duck") == 0) editors |= 536870912;
                 else if (strcmp(argv[j], "duckshape") == 0) editors |= 1073741824;
+                else if (strcmp(argv[j], "sig") == 0) editors |= 2147483648u;
                 else if (strcmp(argv[j], "master") == 0) editors |= 2048;
                 else if (strcmp(argv[j], "punch") == 0) editors |= 4096;
                 else if (strcmp(argv[j], "inspector") == 0) editors |= 8192;

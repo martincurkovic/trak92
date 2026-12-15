@@ -186,8 +186,8 @@ shortcut: click it to make that change glide, click it again to make it jump (it
 **rubber band**: the changes inside it are chosen (Shift-click a change adds it to the chosen ones or takes it away), and Delete removes every chosen change in
 one undo step (never the first). A plain click on empty lane still adds a change. Drag the lane's **top edge** up or down to make it taller or shorter; the height is
 remembered (and the tracks always keep three rows). Under it is the **Signature lane**: a tag for each time signature change (`3/4` where a bar of that signature begins; the song's opening 4/4 is
-shown too). Click a tag to choose it and press Delete to remove it (never the first), double-click it for the dialog (Bar, Number of Beats, Note
-Value), or double-click empty lane to make a change at that bar. Both lanes show the same data as the Master Track window, which stays.
+shown too). Click a tag to choose it and press Delete to remove it (never the first), double-click it for the dialog (Bar, Number of Beats typed, and Note
+Value chosen from a list of the only values a beat can have: 1, 2, 4, 8, 16, 32; typing a digit finds one), or double-click empty lane to make a change at that bar. Both lanes show the same data as the Master Track window, which stays.
 
 **Tempo bend.** Two small arrow buttons to the right of the Tempo reading (and the **,** and **.** keys) slow the playback down or speed it up
 for as long as you hold them, to bring the beat in line with another player or a drummer; let go and it returns to the song's tempo. The bend

@@ -284,6 +284,7 @@ static int modal_kind(App *app) {
     if (wm_find(&app->wm, PANEL_ALERT)) return PANEL_ALERT;
     if (wm_find(&app->wm, PANEL_FILE)) return PANEL_FILE;
     if (wm_find(&app->wm, PANEL_PROMPT)) return PANEL_PROMPT;
+    if (wm_find(&app->wm, PANEL_SIG)) return PANEL_SIG;
     return 0;
 }
 
@@ -5007,6 +5008,76 @@ static __attribute__((noinline)) void test_tempo_lane_editing(void) {
     remove(prefs);
 }
 
+/* The Time Signature dialog: Number of Beats typed, Note Value only from its list of 1, 2, 4, 8, 16 and 32. */
+static __attribute__((noinline)) void test_signature_dialog(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    app_action(&app, A_SIG_ADD);
+    Panel *pd = wm_find(&app.wm, PANEL_SIG);
+    CHECK(pd && pd->modal);
+    int bar, num, den;
+    sigdialog_values(pd, &bar, &num, &den);
+    CHECK(bar == 1 && num == 4 && den == 4);
+    app_key(&app, SDLK_TAB, 0);
+    app_key(&app, SDLK_TAB, 0);                                            /* Bar, Number of Beats, Note Value */
+    for (int i = 0; i < 10; i++) app_key(&app, SDLK_DOWN, 0);              /* the list ends at 32 */
+    sigdialog_values(pd, &bar, &num, &den);
+    CHECK(den == 32);
+    for (int i = 0; i < 10; i++) app_key(&app, SDLK_UP, 0);                /* and starts at 1 */
+    sigdialog_values(pd, &bar, &num, &den);
+    CHECK(den == 1);
+    int values[] = {1, 2, 4, 8, 16, 32};
+    for (int i = 0; i < 6; i++) {                                          /* stepping visits exactly these, in order */
+        sigdialog_values(pd, &bar, &num, &den);
+        CHECK(den == values[i]);
+        app_key(&app, SDLK_DOWN, 0);
+    }
+    type(&app, "16");                                                      /* typing finds an entry by its start: 1, then 16 */
+    sigdialog_values(pd, &bar, &num, &den);
+    CHECK(den == 16);
+    app_draw(&app, &fb);
+    app_key(&app, SDLK_SPACE, 0);                                          /* the list opens; a click on an entry takes it */
+    app_draw(&app, &fb);
+    Rect c = chrome_content(pd->rect);
+    int field_y = c.y + 14 + 2 * 28, list_x = c.x + 140 + 30;
+    app_mouse_down(&app, list_x, field_y + 21 + 16 * 3 + 8);              /* the fourth entry: 8 */
+    app_mouse_up(&app, list_x, field_y + 21 + 16 * 3 + 8);
+    sigdialog_values(pd, &bar, &num, &den);
+    CHECK(den == 8 && wm_find(&app.wm, PANEL_SIG) != NULL);
+    app_key(&app, SDLK_ESCAPE, 0);                                         /* Escape cancels: nothing changes */
+    CHECK(wm_find(&app.wm, PANEL_SIG) == NULL && app.song.nsigs == 0);
+
+    /* Return makes it: bar 3 in 7/8 */
+    app_action(&app, A_SIG_ADD);
+    type(&app, "3"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "7"); app_key(&app, SDLK_TAB, 0);
+    type(&app, "8");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(wm_find(&app.wm, PANEL_SIG) == NULL && app.song.nsigs == 2 && app.song.sigs[1].bar == 2 && app.song.sigs[1].num == 7 && app.song.sigs[1].den == 8);
+
+    /* the song's opening signature has no Bar field, and the dialog fits the smallest window with its list */
+    app_draw(&app, &fb);
+    app_signature_prompt(&app, 0);
+    pd = wm_find(&app.wm, PANEL_SIG);
+    CHECK(pd != NULL);
+    sigdialog_values(pd, &bar, &num, &den);
+    CHECK(num == 4 && den == 4);
+    app_key(&app, SDLK_TAB, 0);                                            /* Number of Beats is the first field now, so Tab goes to Note Value */
+    app_key(&app, SDLK_SPACE, 0);
+    Fb small = {0};
+    CHECK(fb_resize(&small, MIN_CANVAS_W, MIN_CANVAS_H));
+    app_draw(&app, &small);
+    CHECK(rect_bottom(pd->rect) <= small.h);
+    fb_free(&small);
+    app_key(&app, SDLK_ESCAPE, 0);
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(wm_find(&app.wm, PANEL_SIG) == NULL);
+    fb_free(&fb);
+    app_close(&app);
+}
+
 /* The Signature lane under the tempo lane: a tag for each change; click chooses it (Delete takes it), double-click edits it, double-click elsewhere adds one at that bar. */
 static int sig_lane_y(const App *app) { return app->arrange.content.y + app->arrange.content.h - 52 - 16 - SIG_LANE_H / 2; }
 
@@ -6457,7 +6528,7 @@ static __attribute__((noinline)) void test_time_signatures(void) {
     int depth = app.history.npast;
     app.player.playhead = 2 * 1920 + 100;
     click_rect_centre(&app, app.arrange.sig_field);
-    CHECK(modal_kind(&app) == PANEL_PROMPT);
+    CHECK(modal_kind(&app) == PANEL_SIG);
     type(&app, "3"); app_key(&app, SDLK_TAB, 0);
     type(&app, "3"); app_key(&app, SDLK_TAB, 0);
     type(&app, "4");
@@ -6492,7 +6563,7 @@ static __attribute__((noinline)) void test_time_signatures(void) {
     /* a second way in, from the Transport menu; the refused ones change nothing and cost no undo step */
     depth = app.history.npast;
     app_action(&app, A_SIG_ADD);
-    CHECK(modal_kind(&app) == PANEL_PROMPT);
+    CHECK(modal_kind(&app) == PANEL_SIG);
     type(&app, "5"); app_key(&app, SDLK_TAB, 0);
     type(&app, "0"); app_key(&app, SDLK_TAB, 0);
     type(&app, "4");
@@ -6500,12 +6571,21 @@ static __attribute__((noinline)) void test_time_signatures(void) {
     CHECK(modal_kind(&app) == PANEL_ALERT && app.song.nsigs == 2 && app.history.npast == depth);
     app_draw(&app, &fb);
     answer_alert(&app, 0);
-    app_action(&app, A_SIG_ADD);
+    app_action(&app, A_SIG_ADD);                                          /* more than 32 beats cannot be typed in: two digits, held to 32 */
     type(&app, "5"); app_key(&app, SDLK_TAB, 0);
-    type(&app, "4"); app_key(&app, SDLK_TAB, 0);
-    type(&app, "3");                                                      /* a third of a whole note is not a beat */
+    type(&app, "99");
+    int bar_typed, beats_typed, note_typed;
+    sigdialog_values(wm_find(&app.wm, PANEL_SIG), &bar_typed, &beats_typed, &note_typed);
+    CHECK(bar_typed == 5 && beats_typed == 99);
+    app_key(&app, SDLK_TAB, 0);
+    type(&app, "3");                                                      /* the Note Value takes only what is in its list: 3 finds 32 */
+    sigdialog_values(wm_find(&app.wm, PANEL_SIG), &bar_typed, &beats_typed, &note_typed);
+    CHECK(note_typed == 32);
+    type(&app, "1");                                                      /* then 1 does not follow 3: it starts over, at 1 */
+    sigdialog_values(wm_find(&app.wm, PANEL_SIG), &bar_typed, &beats_typed, &note_typed);
+    CHECK(note_typed == 1);
     app_key(&app, SDLK_RETURN, 0);
-    CHECK(modal_kind(&app) == PANEL_ALERT && app.song.nsigs == 2 && app.history.npast == depth);
+    CHECK(modal_kind(&app) == PANEL_ALERT && app.song.nsigs == 2 && app.history.npast == depth);          /* 99 beats: refused */
     app_draw(&app, &fb);
     answer_alert(&app, 0);
     app_action(&app, A_SIG_ADD);                                          /* 7/8 from bar 6 */
@@ -6541,7 +6621,7 @@ static __attribute__((noinline)) void test_time_signatures(void) {
     CHECK(masteredit_selected(p, &app, &kind) == 1 && kind == MASTER_SIGNATURE);
     depth = app.history.npast;
     app_key(&app, SDLK_RETURN, 0);
-    CHECK(modal_kind(&app) == PANEL_PROMPT);
+    CHECK(modal_kind(&app) == PANEL_SIG);
     type(&app, "4"); app_key(&app, SDLK_TAB, 0);
     type(&app, "5"); app_key(&app, SDLK_TAB, 0);
     type(&app, "4");
@@ -10474,6 +10554,7 @@ int main(int argc, char **argv) {
     if (WANT("duck")) test_track_duck();
     if (WANT("folders")) test_folders_ui();
     if (WANT("gap")) test_play_from_gap();
+    if (WANT("sigdialog")) test_signature_dialog();
     if (WANT("tempolane")) { test_tempo_lane(); test_tempo_ramp(); test_tempo_lane_editing(); test_signature_lane(); }
     if (WANT("playhead")) test_playhead_and_list();
     if (WANT("drumsel")) test_drum_selection();

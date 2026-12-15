@@ -9,7 +9,7 @@
 #include "core/model.h"
 #include "wm.h"
 
-enum { PANEL_FILE = 10, PANEL_ALERT = 11, PANEL_PROMPT = 12, PANEL_PREFS = 13, PANEL_PARTINFO = 14, PANEL_PICKER = 15, PANEL_KEYS = 16, PANEL_DUCK = 17 };
+enum { PANEL_FILE = 10, PANEL_ALERT = 11, PANEL_PROMPT = 12, PANEL_PREFS = 13, PANEL_PARTINFO = 14, PANEL_PICKER = 15, PANEL_KEYS = 16, PANEL_DUCK = 17, PANEL_SIG = 18 };
 
 /* The character a key types in a text field, or 0: letters (shifted for capitals), digits, space and a few
  * safe symbols (. - _ ( ) # + '), never '/' or ':'. The keyboard is assumed US, as SDL keycodes are. */
@@ -119,5 +119,13 @@ void   keysdialog_keymap(const Panel *p, Keymap *out, KeySets *out_sets);
 Panel *duckdialog_new(int canvas_w, int canvas_h, const Song *song, int track);
 int    duckdialog_result(const Panel *p);           /* 0 while open, 1 OK, -1 cancelled */
 void   duckdialog_values(const Panel *p, DuckSettings *out);
+
+/* -- Time Signature ------------------------------------------------------------------------- */
+
+/* Bar (only if with_bar), Number of Beats (1-32, typed) and Note Value (a list of 1, 2, 4, 8, 16 and 32, the only values a beat can have) as a dialog;
+ * Number of Beats is directly above Note Value. `title` must outlive the dialog (a literal). */
+Panel *sigdialog_new(int canvas_w, int canvas_h, const char *title, int with_bar, int bar, int num, int den);
+int    sigdialog_result(const Panel *p);            /* 0 while open, 1 OK, -1 cancelled */
+void   sigdialog_values(const Panel *p, int *bar, int *num, int *den);     /* bar: 1-based as typed; 1 when there is no Bar field */
 
 #endif

@@ -417,6 +417,8 @@ appended to the track's TINF (after the output name; 0 is "the Quantize menu's",
   tempo until the next) and reports a click or a finished drag as one event (AR_TEMPO_POINT: change, tick, hundredths of a bpm) that the app
   turns into the same TE_ADD / TE_EDIT the Master Track window uses, so there is one place tempo changes are made and undone. While a drag is
   held the lane draws a copy of the list with the dragged change moved; the song is touched once, on release.
+- **The Time Signature dialog is its own panel (`sigdialog.c`), not a prompt**, so Note Value can be a list of the six legal values (a prompt only takes text and
+  had to refuse a 3). Number of Beats sits directly above it; Bar shows only when it is a new change or not the first. It is as tall as its open list needs.
 - **Where a play starts is the song position, whatever Cycle says (`player_play`).** It used to pull a start outside the loop back to the loop's left end, and
   to refuse to start at all when the range it was to play (the loop, say) held no events, so a loop round a gap, or a play from past the loop, seemed not to start. Now
   a start before the loop is a first pass up to the loop and then the rounds (`first_seconds`), a start past it just plays (`looping` is cleared for that

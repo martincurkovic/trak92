@@ -28,7 +28,7 @@ _Static_assert(REC_NEW == OD_NEW && REC_MERGE == OD_MERGE && REC_REPLACE == OD_R
                "the UI's record modes and the engine's must agree");
 
 enum { PK_NONE, PK_TRACK_NAME, PK_PART_NAME, PK_CHANNEL, PK_REPEAT, PK_QUANTIZE, PK_BEEP, PK_METRONOME,
-       PK_DRUM_SOUND, PK_DRUM_NAME, PK_DRUM_VELOCITY, PK_TEMPO_CHANGE, PK_SIG_CHANGE, PK_PART_POSITION, PK_MARKER, PK_TRACK_SWING, PK_TRACK_DELAY, PK_LANE_CC };      /* what a prompt is asking */
+       PK_DRUM_SOUND, PK_DRUM_NAME, PK_DRUM_VELOCITY, PK_TEMPO_CHANGE, PK_PART_POSITION, PK_MARKER, PK_TRACK_SWING, PK_TRACK_DELAY, PK_LANE_CC };      /* what a prompt is asking */
 
 #define PROMPT_TEXT 80                   /* what one prompt field can hold: room to spare */
 
@@ -2222,7 +2222,6 @@ static void keys_dialog(App *app) {
 
 static void apply_drum_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]);
 static void apply_tempo_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]);
-static void apply_signature_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]);
 static void tell(App *app, const char *message);
 
 static void apply_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) {
@@ -2306,7 +2305,6 @@ static void apply_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEX
         break;
     }
     case PK_TEMPO_CHANGE: apply_tempo_prompt(app, text); break;
-    case PK_SIG_CHANGE: apply_signature_prompt(app, text); break;
     case PK_PART_POSITION: apply_part_position(app, text); break;
     default: apply_drum_prompt(app, text); break;
     }
@@ -2754,31 +2752,20 @@ static void signature_prompt(App *app, int index, int at_bar) {
     song_bar_at(s, at_bar >= 0 ? song_bar_start(s, at_bar) : song_position(app), &at);
     int bar = index >= 0 ? s->sigs[index].bar : at.bar;
     int num = index >= 0 ? s->sigs[index].num : at.num, den = index >= 0 ? s->sigs[index].den : at.den;
-    char bar_text[12], num_text[4], den_text[4];
-    snprintf(bar_text, sizeof bar_text, "%d", bar + 1);
-    snprintf(num_text, sizeof num_text, "%d", num);
-    snprintf(den_text, sizeof den_text, "%d", den);
     app->editing_tempo = 0;
     app->menubar.open = -1;
     app->prompt_track = index;
-    PromptField fields[3];
-    int n = 0;
-    if (index != 0) fields[n++] = (PromptField){"Bar:", bar_text, 5};          /* the first one is always at the very start */
-    fields[n++] = (PromptField){"Number of Beats (1-32):", num_text, 2};
-    fields[n++] = (PromptField){"Note Value (1, 2, 4, 8, 16, 32):", den_text, 2};
-    if (wm_add(&app->wm, prompt_fields_new(app->canvas_w, app->canvas_h, index < 0 ? "Add Signature Change" : "Time Signature",
-                                           fields, n, 1)))
-        app->prompt_kind = PK_SIG_CHANGE;
+    wm_add(&app->wm, sigdialog_new(app->canvas_w, app->canvas_h, index < 0 ? "Add Signature Change" : "Time Signature", index != 0, bar + 1, num, den));
 }
 
-static void apply_signature_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) {
-    int index = app->prompt_track, at = index == 0 ? 0 : 1;
-    int num = atoi(text[at]), den = atoi(text[at + 1]);
+/* The answer of the Time Signature dialog: change `index` (-1: a new one) to bar (1-based, as typed), num and den. */
+static void apply_signature(App *app, int index, int bar_typed, int num, int den) {
+    int at = index;
     if (!sig_valid(num, den)) { tell(app, "A time signature has 1 to 32 beats in a bar, and each beat is a 1, 2, 4, 8, 16 or 32nd note."); return; }
-    int bar = index == 0 ? 0 : atoi(text[0]) - 1;
+    int bar = index == 0 ? 0 : bar_typed - 1;
     if (bar < 0) bar = 0;
     if (bar > 99999) bar = 99999;
-    if (index > 0 && bar == 0) { tell(app, "The first signature is the one at the very start: edit that one instead."); return; }
+    if (at > 0 && bar == 0) { tell(app, "The first signature is the one at the very start: edit that one instead."); return; }
     edit_map(app, do_sig_edit, &(SigEdit){SE_SET, index, bar, num, den});
 }
 
@@ -3256,6 +3243,16 @@ static void pump(App *app) {
         wm_remove(&app->wm, prompt);
         if (answer > 0) apply_prompt(app, text);
         app->prompt_kind = PK_NONE;
+    }
+    Panel *sigd = wm_find(&app->wm, PANEL_SIG);
+    int sig_answer = sigd ? sigdialog_result(sigd) : 0;
+    if (sig_answer) {
+        if (sig_answer > 0) {
+            int bar, num, den;
+            sigdialog_values(sigd, &bar, &num, &den);
+            apply_signature(app, app->prompt_track, bar, num, den);
+        }
+        wm_remove(&app->wm, sigd);
     }
     Panel *duck = wm_find(&app->wm, PANEL_DUCK);
     int duck_answer = duck ? duckdialog_result(duck) : 0;
