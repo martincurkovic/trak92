@@ -74,6 +74,12 @@ static Song make_song(void) {
     return s;
 }
 
+/* Notes field by field: the struct has a padding byte, whose value is whatever the compiler left (gcc and clang differ), so memcmp is not a comparison of notes. */
+static int same_notes(const Note *a, const Note *b, int n) {
+    for (int i = 0; i < n; i++) if (a[i].tick != b[i].tick || a[i].length != b[i].length || a[i].pitch != b[i].pitch || a[i].velocity != b[i].velocity || a[i].channel != b[i].channel) return 0;
+    return 1;
+}
+
 static int same_song(const Song *a, const Song *b) {
     if (a->ppqn != b->ppqn || a->ntempos != b->ntempos || a->ntracks != b->ntracks) return 0;
     if (a->drum_map.n != b->drum_map.n || a->nsigs != b->nsigs) return 0;
@@ -100,9 +106,9 @@ static int same_song(const Song *a, const Song *b) {
             if (strcmp(p->file, q->file) != 0 || p->file_offset_us != q->file_offset_us || p->gain != q->gain || p->fade_in_us != q->fade_in_us || p->fade_out_us != q->fade_out_us || p->fade_in_curve != q->fade_in_curve || p->fade_out_curve != q->fade_out_curve) return 0;
             if (p->loop_len != q->loop_len || p->mute != q->mute || memcmp(&p->play, &q->play, sizeof p->play) || memcmp(&p->filter, &q->filter, sizeof p->filter)) return 0;
             if (p->nnotes != q->nnotes || p->nevents != q->nevents) return 0;
-            if (p->nnotes && memcmp(p->notes, q->notes, (size_t)p->nnotes * sizeof *p->notes)) return 0;
+            if (!same_notes(p->notes, q->notes, p->nnotes)) return 0;
             if (p->nhead_notes != q->nhead_notes || p->nhead_events != q->nhead_events) return 0;
-            if (p->nhead_notes && memcmp(p->head_notes, q->head_notes, (size_t)p->nhead_notes * sizeof *p->head_notes)) return 0;
+            if (!same_notes(p->head_notes, q->head_notes, p->nhead_notes)) return 0;
             if (p->nhead_events && memcmp(p->head_events, q->head_events, (size_t)p->nhead_events * sizeof *p->head_events)) return 0;
             for (int k = 0; k < p->nevents; k++) {
                 const Event *e = &p->events[k], *f = &q->events[k];

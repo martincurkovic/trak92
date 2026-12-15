@@ -3,6 +3,7 @@
 
 #include "bars.h"
 
+#include <sched.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -413,6 +414,9 @@ static void *dispatch_thread(void *arg) {
      * desktop does not delay it, and so it stays off the slow efficiency cores. */
     pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
     realtime_policy();
+#else
+    struct sched_param sp = {.sched_priority = 30};                  /* as high a priority as we are allowed (the user may have no real-time rights, and then it stays an ordinary thread) */
+    pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
 #endif
     if (run_pass(d, d->schedule.items, d->schedule.n, d->origin) && d->loop_len > 0) {
         /* Each pass is timed from the origin, so a pass that ran a little late cannot push the next. */

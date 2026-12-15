@@ -27,9 +27,9 @@
 #include "dialogs.h"
 #include "editors.h"
 
-_Static_assert(ARR_MOD_SHIFT == MOD_SHIFT && ARR_MOD_ALT == MOD_ALT, "Arrange reads the app's modifier bits");
+_Static_assert((int)ARR_MOD_SHIFT == (int)MOD_SHIFT && (int)ARR_MOD_ALT == (int)MOD_ALT, "Arrange reads the app's modifier bits");
 
-_Static_assert(REC_NEW == OD_NEW && REC_MERGE == OD_MERGE && REC_REPLACE == OD_REPLACE,
+_Static_assert((int)REC_NEW == (int)OD_NEW && (int)REC_MERGE == (int)OD_MERGE && (int)REC_REPLACE == (int)OD_REPLACE,
                "the UI's record modes and the engine's must agree");
 
 enum { PK_NONE, PK_TRACK_NAME, PK_PART_NAME, PK_CHANNEL, PK_REPEAT, PK_QUANTIZE, PK_BEEP, PK_METRONOME,
@@ -45,7 +45,7 @@ static void notice(App *app, const char *what, const char *path, const char *why
 
 /* The folder of a file ("." for a bare name, "/" for one in the root). */
 static void dir_of(const char *path, char *out, size_t size) {
-    snprintf(out, size, "%s", path);
+    if (out != path) snprintf(out, size, "%s", path);                 /* (the same buffer is fine: it is cut in place; copying a string onto itself is not allowed, and glibc empties it) */
     char *slash = strrchr(out, '/');
     if (!slash) snprintf(out, size, ".");
     else if (slash == out) out[1] = 0;
@@ -408,7 +408,7 @@ int app_init(App *app, const AppOptions *options) {
                 fprintf(stderr, "MIDI unavailable: no destination matching \"%s\"; playing silently\n",
                         options->midi_match);
             else
-                fprintf(stderr, "MIDI unavailable (CoreMIDI error %d); playing silently\n", midiout_last_error());
+                fprintf(stderr, "MIDI unavailable (MIDI error %d); playing silently\n", midiout_last_error());
         }
     }
     player_init(&app->player, midiout_sink, app->midi);
@@ -428,7 +428,7 @@ int app_init(App *app, const AppOptions *options) {
                 fprintf(stderr, "MIDI input unavailable: no source matching \"%s\"; recording needs it\n",
                         options->midi_in_match);
             else
-                fprintf(stderr, "MIDI input unavailable (CoreMIDI error %d); recording needs it\n",
+                fprintf(stderr, "MIDI input unavailable (MIDI error %d); recording needs it\n",
                         midiin_last_error());
         } else if (app->midi) {
             atomic_init(&app->thru_out, app->midi);
@@ -703,7 +703,7 @@ static int freeze_scope_has_params(const App *app);
 static void freeze_play(App *app);
 static void part_info(App *app);
 static void part_position(App *app);
-static void apply_part_position(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]);
+static void apply_part_position(App *app, char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]);
 static void apply_part_filter(App *app, const PartFilter *filter);
 
 static void typing_release_all(App *app);
@@ -2767,11 +2767,11 @@ static void keys_dialog(App *app) {
     wm_add(&app->wm, keysdialog_new(app->canvas_w, app->canvas_h, &app->keys, &app->keysets));
 }
 
-static void apply_drum_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]);
-static void apply_tempo_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]);
+static void apply_drum_prompt(App *app, char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]);
+static void apply_tempo_prompt(App *app, char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]);
 static void tell(App *app, const char *message);
 
-static void apply_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) {
+static void apply_prompt(App *app, char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) {                       /* (not const: a pointer to an array of const is not what gcc takes for one of char) */
     int track = app->prompt_track, part = app->prompt_part;
     switch (app->prompt_kind) {
     case PK_TRACK_NAME:
@@ -3064,7 +3064,7 @@ void app_tempo_prompt(App *app, int index) {
         app->prompt_kind = PK_TEMPO_CHANGE;
 }
 
-static void apply_tempo_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) {
+static void apply_tempo_prompt(App *app, char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) {
     int index = app->prompt_track;
     const char *tempo_text = index == 0 ? text[0] : text[2];
     int ramp = -1;
@@ -3272,7 +3272,7 @@ static int ticks_of(const Song *s, int bar, int beat, int tick) {
     return in_bar.bar_start + (beat - 1) * in_bar.beat_ticks + tick;
 }
 
-static void apply_part_position(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) {
+static void apply_part_position(App *app, char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) {
     int start = ticks_of(&app->song, atoi(text[0]), atoi(text[2]), atoi(text[4]));
     int end = ticks_of(&app->song, atoi(text[1]), atoi(text[3]), atoi(text[5]));
     if (end <= start) { tell(app, "A part must end after it starts."); return; }
@@ -3632,7 +3632,7 @@ static void standard_drum_map(App *app) {
 
 /* Apply the answers of the drum prompts. Everything that can be refused is checked before the song is touched, so a
  * refusal leaves no half-made change and no undo step. */
-static void apply_drum_prompt(App *app, const char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) {
+static void apply_drum_prompt(App *app, char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) {
     int track = app->prompt_track, pitch = app->prompt_pitch;
     if (track < 0 || track >= app->song.ntracks) return;
     Song *song = &app->song;

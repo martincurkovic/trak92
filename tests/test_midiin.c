@@ -1,7 +1,5 @@
-/* CoreMIDI loopback for input: our virtual output feeds a MidiIn in the same
+/* MIDI loopback for input (CoreMIDI on macOS, the ALSA sequencer on Linux): our virtual output feeds a MidiIn in the same
  * process. Checks the bytes, the timestamps, thru, and the virtual destination. */
-#include <CoreFoundation/CoreFoundation.h>
-#include <CoreMIDI/CoreMIDI.h>
 #include <stdatomic.h>
 #include <string.h>
 #include <time.h>

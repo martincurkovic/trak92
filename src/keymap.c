@@ -26,7 +26,7 @@ static const Command COMMANDS[] = {
 };
 #define NCOMMANDS ((int)(sizeof COMMANDS / sizeof *COMMANDS))
 _Static_assert(NCOMMANDS <= KM_MAX_COMMANDS, "KM_MAX_COMMANDS is too small");
-_Static_assert(KM_CMD == MOD_CMD && KM_SHIFT == MOD_SHIFT && KM_ALT == MOD_ALT, "the chord bits are the app's");
+_Static_assert((int)KM_CMD == (int)MOD_CMD && (int)KM_SHIFT == (int)MOD_SHIFT && (int)KM_ALT == (int)MOD_ALT, "the chord bits are the app's");
 
 int keymap_count(void) { return NCOMMANDS; }
 const Command *keymap_command(int i) { return i >= 0 && i < NCOMMANDS ? &COMMANDS[i] : NULL; }

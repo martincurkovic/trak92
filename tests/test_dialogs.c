@@ -1,6 +1,7 @@
 /* The alert and the file dialog, on their own: real folders in a temp directory,
  * driven through the window manager the way the app drives them. */
 #include <SDL_keycode.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,7 +32,7 @@ static void build_tree(void) {
     const char *base = getenv("TMPDIR");
     snprintf(g_root, sizeof g_root, "%s/miditrak-dialogs-XXXXXX", base && base[0] ? base : "/tmp");
     if (!mkdtemp(g_root)) { perror("mkdtemp"); exit(2); }
-    char clean[256];
+    char clean[PATH_MAX];
     if (realpath(g_root, clean)) snprintf(g_root, sizeof g_root, "%s", clean);   /* no "//" from a TMPDIR with a trailing slash */
     touch("a.mid"); touch("B.MID"); touch("c.midi"); touch("notes.txt"); touch(".hidden.mid");
     touch("noext"); touch("song.mid.bak"); touch("song.mtk"); touch("Zed.MTK"); touch("old.mtk.bak");

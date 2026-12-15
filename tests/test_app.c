@@ -4,6 +4,7 @@
  * their frames add up past the 8 MB stack and AddressSanitizer aborts in app_init. */
 #include <SDL_keycode.h>
 #include <stdatomic.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -248,7 +249,7 @@ static void make_files_dir(void) {
     const char *base = getenv("TMPDIR");
     snprintf(g_dir, sizeof g_dir, "%s/miditrak-app-XXXXXX", base && base[0] ? base : "/tmp");
     if (!mkdtemp(g_dir)) { perror("mkdtemp"); exit(2); }
-    char clean[300];
+    char clean[PATH_MAX];                                     /* (realpath writes up to PATH_MAX bytes, whatever the path) */
     if (realpath(g_dir, clean)) snprintf(g_dir, sizeof g_dir, "%s", clean);
     setenv("HOME", g_dir, 1);                                 /* where the dialogs start for an unsaved song */
 }
@@ -1378,7 +1379,7 @@ static __attribute__((noinline)) void test_preferences(void) {
     /* auto save writes a backup copy, not the document, and leaves the song dirty */
     CHECK(app_push_undo(&app));
     app.song.tracks[0].parts[0].notes[0].pitch = 71;
-    app.last_autosave = 0;                                    /* as if the interval had passed */
+    app.last_autosave = clock_now() - 3600.0;                    /* as if the interval had passed (not 0: a machine that has only just started has a clock below the interval) */
     app_update(&app);
     CHECK(app_dirty(&app));
     Song saved;
@@ -6268,7 +6269,7 @@ static __attribute__((noinline)) void test_free_drag(void) {
     app.snap_off = 0;
     app_action(&app, A_QUANT_DIV0);
     CHECK(!app.snap_off && app.quant.division == 1);
-    CHECK(A_SNAP_OFF != A_QUANT_DIV0 && A_SNAP_OFF != A_QUANT_TRIPLET && A_SNAP_OFF != A_OVER_QUANTIZE && A_SNAP_OFF != A_STRENGTH_50 && A_SNAP_OFF != A_CUT);
+    CHECK((int)A_SNAP_OFF != (int)A_QUANT_DIV0 && (int)A_SNAP_OFF != (int)A_QUANT_TRIPLET && (int)A_SNAP_OFF != (int)A_OVER_QUANTIZE && (int)A_SNAP_OFF != (int)A_STRENGTH_50 && (int)A_SNAP_OFF != (int)A_CUT);
     app.quant.division = 16;
 
     /* with Snap on, Shift held during the drag frees it; without, it snaps */

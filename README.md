@@ -60,7 +60,7 @@ Options > **Hover Help** turns them off and on (it has a check mark when they ar
 
 **Keys:** Space play/stop, Esc stop, Home rewind, R arm, M metronome, C cycle, Q / W / E quantize,
 `[` / `]` set the left / right locator to the song position,
-Cmd+Z / Shift+Cmd+Z undo/redo, Cmd+N/O/S/Shift+S new/open/save/save as,
+Cmd+Z / Shift+Cmd+Z undo/redo (on Linux, Cmd is Ctrl), Cmd+N/O/S/Shift+S new/open/save/save as,
 Cmd+1/2/3 zoom, Cmd+Q quit. Esc also closes a menu.
 
 **Track Duck** (*Tracks > Track Duck...*) makes a track's level pump the way a pad does under a kick through a sidechain compressor. Miditrak
@@ -703,3 +703,10 @@ licensed [CC BY](https://creativecommons.org/licenses/by/4.0/): the font file is
 `tools/gen_font.py` draws it into the table in `src/font.c`, which is the only way it is used. It is not Apple's
 Chicago. SDL2 is zlib-licensed and linked dynamically, so it leaves you free to licence this
 code however you like. CoreMIDI is part of macOS.
+
+## Linux (work in progress)
+
+Miditrak builds and runs on Linux with ALSA: `src/core/midiout_linux.c` and `midiin_linux.c` (the ALSA sequencer: a virtual port called "Miditrak" that `aconnect` or a synth can subscribe to, or a named port of another client) and `audiodev_linux.c` (ALSA PCM: the audio tracks, recording, and a separate input device kept in step by a ring that is trimmed when the two clocks drift). Install `build-essential libsdl2-dev libasound2-dev`, then `make` and `./build/linux/miditrak`. **Cmd is Ctrl** there. The Makefile picks the platform from `uname`; everything else is the same code as the Mac's.
+
+What is checked: the whole test suite builds and passes on Linux in a container (`tools/linux/run.sh`, which needs Docker; the container has no sound card, so the audio device test runs on ALSA's null device, which the code notices does not block and paces itself on, and the MIDI loopback test skips itself where there is no sequencer). What is **not** checked is anything on real hardware: MIDI through a real sequencer, a real card's latency and buffer sizes, PipeWire/PulseAudio behaviour, and a second interface as input. Real-time priority is asked for and quietly not had without rtprio rights. Please try it and report what it does.
+

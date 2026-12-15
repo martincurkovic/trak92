@@ -31,7 +31,12 @@
 /* Keys that auto-repeat when held: the ones for moving and deleting, never the ones
  * that toggle (Space, Return, letters). */
 static int modifier_bits(unsigned mod) {
-    return ((mod & KMOD_GUI) ? MOD_CMD : 0) | ((mod & KMOD_SHIFT) ? MOD_SHIFT : 0) | ((mod & KMOD_ALT) ? MOD_ALT : 0);
+#ifdef __APPLE__
+    const unsigned command = KMOD_GUI;
+#else
+    const unsigned command = KMOD_GUI | KMOD_CTRL;                 /* "Cmd" is Ctrl on Linux (or the Super key) */
+#endif
+    return ((mod & command) ? MOD_CMD : 0) | ((mod & KMOD_SHIFT) ? MOD_SHIFT : 0) | ((mod & KMOD_ALT) ? MOD_ALT : 0);
 }
 
 static int key_repeats(int sym) {
@@ -400,8 +405,8 @@ int main(int argc, char **argv) {
     }
 
     /* The pointer shapes for the ends of a part: the arrow is the system's, the others are drawn in cursorart.c. */
-    _Static_assert(ARR_CURSOR_TRIM == CURSOR_ART_TRIM && ARR_CURSOR_LOOP == CURSOR_ART_LOOP && ARR_CURSOR_VSIZE == CURSOR_ART_VSIZE && ARR_CURSOR_PENCIL == CURSOR_ART_PENCIL && ARR_CURSOR_ERASER == CURSOR_ART_ERASER &&
-                   ARR_CURSOR_SCISSORS == CURSOR_ART_SCISSORS && ARR_CURSOR_FADE == CURSOR_ART_FADE, "cursor kinds line up");
+    _Static_assert((int)ARR_CURSOR_TRIM == (int)CURSOR_ART_TRIM && (int)ARR_CURSOR_LOOP == (int)CURSOR_ART_LOOP && (int)ARR_CURSOR_VSIZE == (int)CURSOR_ART_VSIZE && (int)ARR_CURSOR_PENCIL == (int)CURSOR_ART_PENCIL && (int)ARR_CURSOR_ERASER == (int)CURSOR_ART_ERASER &&
+                   (int)ARR_CURSOR_SCISSORS == (int)CURSOR_ART_SCISSORS && (int)ARR_CURSOR_FADE == (int)CURSOR_ART_FADE, "cursor kinds line up");
     SDL_Cursor *cursors[ARR_CURSORS] = {SDL_GetDefaultCursor()};
     for (int kind = 1; kind < ARR_CURSORS; kind++) {
         uint8_t data[CURSOR_BYTES], mask[CURSOR_BYTES];
