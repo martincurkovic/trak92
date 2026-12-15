@@ -87,6 +87,7 @@ typedef struct {
     int selected;           /* selected (record) track */
     int selected_part;      /* part of that track last clicked, or -1 */
     PartRef sel[ARR_MAX_SEL]; int nsel;   /* more selected parts (not including the one above) */
+    Rect full;              /* the window's whole content, pane and transport bar included (absolute) */
     Rect pane;              /* the Track Info pane at the left of the window, as drawn last (absolute) */
     Rect pane_field[PANE_FIELDS];   /* its clickable fields; w == 0 where not shown */
     int pane_collapsed;     /* the pane is shrunk to its tab (View > Track Info; remembered in the preferences) */

@@ -15,7 +15,7 @@
 #define SCROLL_W 16
 #define ROW_H 16             /* the default track height; see arrange_set_row_height */
 #define TRANSPORT_H 52
-#define BUTTON_W 30
+#define BUTTON_W 26
 #define BUTTON_H 24
 
 /* Track-list columns: A, M, C (type), Track, Chn. */
@@ -149,7 +149,7 @@ static void transport_symbol(Pen *p, Rect r, int which, uint32_t c) {
 
 /* A field wide enough for `chars` digits, and for its label, which hangs underneath. */
 static int field_width(const char *label, int chars) {
-    int w = chars * font_advance('0') + 18, lw = text_width(label, 1) + 8;
+    int w = chars * font_advance('0') + 14, lw = text_width(label, 1) + 8;
     return w > lw ? w : lw;
 }
 
@@ -166,11 +166,12 @@ static Rect labelled_field(Pen *p, int x, int y, const char *label, const char *
 _Static_assert(TIP_BTN_PUNCH_OUT - TIP_BTN_ZERO == BTN_PUNCH_OUT - BTN_ZERO, "tips.def lists the transport buttons in their drawing order");
 static const char *button_tip(int button) { return tip_text((TipId)(TIP_BTN_ZERO + button)); }
 
-static void draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t) {
+/* The transport bar, across the whole window. Returns where the last thing ended, so the caller can say how far to shift it to centre it (`shift`). */
+static int draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t, int shift) {
     p_fillr(p, t, FACE);
     p_hline(p, t.x, t.y, t.w, BLACK);
 
-    int y = t.y + 9, x = t.x + 8;
+    int y = t.y + 9, x = t.x + 6 + shift;
     /* The MIDI lamps, one above the other: a small square that is black while a message is going through, and its name. */
     for (int i = 0; i < 2; i++) {
         int lit = i == 0 ? v->midi_in_lit : v->midi_out_lit, ly = y + 1 + i * 12;
@@ -179,7 +180,7 @@ static void draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t) {
         pen_text_small(p, x + 12, ly + 1, i == 0 ? "IN" : "OUT", BLACK);
         pen_tip(p, rect_make(x, ly - 1, 30, 10), tip_text(i == 0 ? TIP_MIDI_IN : TIP_MIDI_OUT));
     }
-    x += 34;
+    x += 30;
     for (int i = 0; i < BTN_CLICK; i++) {
         Rect box = rect_make(x, y, BUTTON_W, BUTTON_H);
         int on = (i == BTN_PLAY && v->playing) || (i == BTN_RECORD && v->armed) || a->pressed == i;
@@ -188,7 +189,7 @@ static void draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t) {
         transport_symbol(p, box, i, on ? WHITE : BLACK);
         a->button[i] = rect_make(p->ox + box.x, p->oy + box.y, box.w, box.h);
         pen_tip(p, box, button_tip(i));
-        x += BUTTON_W + 3;
+        x += BUTTON_W + 2;
     }
 
     x += 3;
@@ -196,9 +197,9 @@ static void draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t) {
         {BTN_CLICK, "Click"}, {BTN_CYCLE, "Cycle"}, {BTN_PUNCH_IN, "In"}, {BTN_PUNCH_OUT, "Out"}};
     Rect last = {0}, punch_in_box = {0};
     for (int i = 0; i < 4; i++) {
-        int bw = text_width(texts[i].label, 1) + 16;
-        if (i == 2) x += 6;                                                   /* the punch pair stands a little apart */
-        int least = i < 2 ? 42 : 30;
+        int bw = text_width(texts[i].label, 1) + 12;
+        if (i == 2) x += 4;                                                   /* the punch pair stands a little apart */
+        int least = i < 2 ? 38 : 28;
         Rect b = rect_make(x, y, bw > least ? bw : least, BUTTON_H);
         int flag = texts[i].which == BTN_CLICK ? v->metronome : texts[i].which == BTN_CYCLE ? v->cycle
                  : texts[i].which == BTN_PUNCH_IN ? v->punch_in : v->punch_out;
@@ -217,7 +218,7 @@ static void draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t) {
         int px = punch_in_box.x + (rect_right(last) - punch_in_box.x - text_width("Punch", 1)) / 2;
         p_text(p, px, rect_bottom(punch_in_box) + 3, "Punch", BLACK, 1);
     }
-    x = rect_right(last) + 15;
+    x = rect_right(last) + 9;
 
     const Song *song = v->song;
     double bpm = song->ntempos ? song_bpm_at(song, v->playhead < 0 ? 0 : (int)v->playhead) : DEFAULT_BPM;   /* the tempo in force here */
@@ -238,11 +239,11 @@ static void draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t) {
     {                                                                          /* the bend buttons, to the right of the reading, as in Ableton */
         int bx = rect_right(box) + 3;
         for (int i = 0; i < 2; i++) {
-            Rect b = rect_make(bx, box.y, 13, box.h);
+            Rect b = rect_make(bx, box.y, 12, box.h);
             int on = a->bend_held == (i == 0 ? -1 : 1);
             p_fillr(p, b, on ? BLACK : WHITE);
             p_frame(p, b, BLACK);
-            int cx = b.x + 6, cy = b.y + box.h / 2;                            /* a small arrow: < slower, > faster */
+            int cx = b.x + 5, cy = b.y + box.h / 2;                            /* a small arrow: < slower, > faster */
             for (int k = 0; k < 3; k++) p_vline(p, i == 0 ? cx - 1 + k : cx + 1 - k, cy - k, 1 + 2 * k, on ? WHITE : BLACK);
             a->bend_btn[i] = rect_make(p->ox + b.x, p->oy + b.y, b.w, b.h);
             pen_tip(p, b, tip_text(i == 0 ? TIP_BEND_SLOWER : TIP_BEND_FASTER));
@@ -250,10 +251,10 @@ static void draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t) {
         }
         box = rect_make(box.x, box.y, bx - 1 - box.x, box.h);                  /* the next field goes after them */
     }
-    x = rect_right(box) + 15;
-    box = labelled_field(p, x, y, "Song Position", position, 10);
+    x = rect_right(box) + 8;
+    box = labelled_field(p, x, y, "Song Position", position, 9);
     pen_tip(p, rect_make(box.x, box.y, box.w, box.h + 14), tip_text(TIP_POSITION));
-    x = rect_right(box) + 15;
+    x = rect_right(box) + 8;
     box = labelled_field(p, x, y, "Signature", signature, 5);
     a->sig_field = rect_make(p->ox + box.x, p->oy + box.y, box.w, box.h);
     pen_tip(p, rect_make(box.x, box.y, box.w, box.h + 14), tip_text(TIP_SIGNATURE));
@@ -265,8 +266,8 @@ static void draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t) {
         BarPos at;
         song_bar_at(song, tick, &at);
         snprintf(text, sizeof text, "%03d.%02d.%03d", at.bar + 1, at.beat + 1, at.tick);
-        int fx = rect_right(box) + 15;
-        if (fx + field_width(i == 0 ? "Left" : "Right", 10) > t.w - 6) break;
+        int fx = rect_right(box) + 8;
+        if (fx + field_width(i == 0 ? "Left" : "Right", 10) > rect_right(t) - 6) break;
         box = labelled_field(p, fx, y, i == 0 ? "Left" : "Right", text, 10);
         pen_tip(p, rect_make(box.x, box.y, box.w, box.h + 14), tip_text(i == 0 ? TIP_LOCATOR_LEFT : TIP_LOCATOR_RIGHT));
     }
@@ -282,6 +283,7 @@ static void draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t) {
         p_text(p, rx, t.y + 12, line, BLACK, 1);
         p_text(p, rx, t.y + 25, modes[v->rec_mode], BLACK, 1);
     }
+    return rect_right(box);                                                    /* (not the take's label: the bar must not shift when it comes and goes) */
 }
 
 
@@ -525,12 +527,13 @@ static void draw_part_notes(Pen *p, const Arrange *a, const Part *part, Rect blo
 }
 
 /* One value in the pane: a white box with the text in it, cut to fit. */
-static void pane_box(Pen *p, Rect r, const char *text, int field_id, Arrange *a) {
+static void pane_box(Pen *p, Rect r, const char *text, int field_id, Arrange *a, int combo) {
     p_fillr(p, r, WHITE);
     p_frame(p, r, BLACK);
+    if (combo) for (int k = 0; k < 3; k++) p_hline(p, r.x + r.w - 12 + k, r.y + r.h / 2 - 1 + k, 7 - 2 * k, BLACK);   /* a small arrow: this opens a list */
     char shown[96];
     snprintf(shown, sizeof shown, "%s", text);
-    int fit = text_fit(shown, r.w - 8);
+    int fit = text_fit(shown, r.w - (combo ? 20 : 8));
     shown[fit] = 0;
     p_text(p, r.x + 4, r.y + (r.h - FONT_CAP) / 2, shown, BLACK, 1);
     a->pane_field[field_id] = rect_make(p->ox + r.x, p->oy + r.y, r.w, r.h);
@@ -557,33 +560,33 @@ static void draw_pane(Arrange *a, const ArrangeView *v, Fb *fb, Rect r, int coll
     int fw = r.w - 11, x = 5, y = 22;
     char text[96];
     snprintf(text, sizeof text, "%02d  %s", a->selected + 1, t->name);
-    pane_box(p, rect_make(x, y, fw, 17), text, PANE_NAME, a);
+    pane_box(p, rect_make(x, y, fw, 17), text, PANE_NAME, a, 0);
     pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_NAME));
     y += 17 + 8;
     p_text(p, x, y, "Input", BLACK, 1);
     y += 12;
-    pane_box(p, rect_make(x, y, fw, 17), t->input[0] ? t->input : "Default input", PANE_INPUT, a);
+    pane_box(p, rect_make(x, y, fw, 17), t->input[0] ? t->input : "Default input", PANE_INPUT, a, 1);
     pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_INPUT));
     y += 17 + 7;
     p_text(p, x, y, "Output", BLACK, 1);
     y += 12;
-    pane_box(p, rect_make(x, y, fw, 17), t->port[0] ? t->port : "Default output", PANE_OUTPUT, a);
+    pane_box(p, rect_make(x, y, fw, 17), t->port[0] ? t->port : "Default output", PANE_OUTPUT, a, 1);
     pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_OUTPUT));
     y += 17 + 9;
     int lw = text_width("Delay", 1) + 8, bx = x + lw;                          /* the small ones: a label, and a box beside it */
     snprintf(text, sizeof text, "%d", t->channel + 1);
     p_text(p, x, y + 3, "Chn", BLACK, 1);
-    pane_box(p, rect_make(bx, y, 44, 17), text, PANE_CHANNEL, a);
+    pane_box(p, rect_make(bx, y, 50, 17), text, PANE_CHANNEL, a, 1);
     pen_tip(p, rect_make(x, y, lw + 44, 17), tip_text(TIP_PANE_CHANNEL));
     y += 17 + 5;
     if (t->swing) snprintf(text, sizeof text, "%d%%", t->swing); else snprintf(text, sizeof text, "Menu");
     p_text(p, x, y + 3, "Swing", BLACK, 1);
-    pane_box(p, rect_make(bx, y, 44, 17), text, PANE_SWING, a);
+    pane_box(p, rect_make(bx, y, 44, 17), text, PANE_SWING, a, 0);
     pen_tip(p, rect_make(x, y, lw + 44, 17), tip_text(TIP_PANE_SWING));
     y += 17 + 5;
     snprintf(text, sizeof text, "%d ms", t->latency_ms);
     p_text(p, x, y + 3, "Delay", BLACK, 1);
-    pane_box(p, rect_make(bx, y, 56, 17), text, PANE_DELAY, a);
+    pane_box(p, rect_make(bx, y, 56, 17), text, PANE_DELAY, a, 0);
     pen_tip(p, rect_make(x, y, lw + 56, 17), tip_text(TIP_PANE_DELAY));
 }
 
@@ -595,7 +598,8 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
     Rect whole = chrome_content(window);
     int tab_only = a->pane_collapsed || whole.w < PANE_W + 560;                 /* it folds itself away in a window too narrow to spare it */
     int pw = tab_only ? PANE_TAB_W : PANE_W;
-    a->pane = rect_make(whole.x, whole.y, pw, whole.h);
+    a->full = whole;
+    a->pane = rect_make(whole.x, whole.y, pw, whole.h - TRANSPORT_H);                          /* it stops at the transport bar, which runs under it */
     fb_set_clip(fb, a->pane);
     draw_pane(a, v, fb, a->pane, tab_only);
     Rect c = rect_make(whole.x + pw, whole.y, whole.w - pw, whole.h);           /* everything else is drawn beside it, as a window of its own */
@@ -999,7 +1003,16 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
     p_fillr(p, l.corner, FACE);
     p_frame(p, l.corner, BLACK);
 
-    draw_transport(a, v, p, l.transport);
+    /* The bar runs under the Track Info pane too, the whole width of the window, and what is on it is centred in that. */
+    int under = c.x - whole.x;
+    Rect bar = rect_make(-under, l.transport.y, c.w + under, l.transport.h);
+    fb_set_clip(fb, rect_make(0, 0, 0, 0));                                   /* a first pass that draws nothing, to measure */
+    Pen dry = *p;
+    dry.tips = NULL;
+    int used = draw_transport(a, v, &dry, bar, 0) - bar.x - 6;
+    fb_set_clip(fb, rect_make(whole.x, c.y + bar.y, whole.w, bar.h));
+    int shift = bar.w - used - 12 > 0 ? (bar.w - used - 12) / 2 : 0;
+    draw_transport(a, v, p, bar, shift);
     fb_reset_clip(fb);
 }
 
@@ -1167,7 +1180,7 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
         }
     if (rect_contains(a->pane, x, y)) return none;                              /* the rest of the pane is only paper */
     Rect c = a->content;
-    if (!rect_contains(c, x, y)) return none;
+    if (!rect_contains(a->full, x, y)) return none;
     a->drag = DRAG_NONE;
     a->drag_moved = 0;
 
@@ -1180,6 +1193,7 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
         if (rect_contains(a->bend_btn[i], x, y)) { a->bend_held = i == 0 ? -1 : 1; return (ArrangeEvent){AR_BEND, a->bend_held, 0, 0, 0}; }
     if (rect_contains(a->tempo_field, x, y)) return (ArrangeEvent){AR_EDIT_TEMPO, 0, 0, 0, 0};
     if (rect_contains(a->sig_field, x, y)) return (ArrangeEvent){AR_EDIT_SIGNATURE, 0, 0, 0, 0};
+    if (!rect_contains(c, x, y)) return none;                                   /* (what is left of the transport bar, under the pane, is only paper) */
 
     Layout l = layout(c.w, c.h);
     int lx = x - c.x, ly = y - c.y;

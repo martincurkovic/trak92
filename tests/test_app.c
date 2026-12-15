@@ -4214,18 +4214,39 @@ static __attribute__((noinline)) void test_track_info(void) {
     CHECK(app.arrange.pane.w == PANE_W && app.arrange.content.x == app.arrange.pane.x + PANE_W);
     for (int i = 0; i < PANE_FIELDS; i++) CHECK(app.arrange.pane_field[i].w > 0 && rect_right(app.arrange.pane_field[i]) <= rect_right(app.arrange.pane));
 
+    /* it stops at the transport bar, which runs under it across the whole window and is centred in that, wherever the pane is open or not */
+    CHECK(rect_bottom(app.arrange.pane) <= app.arrange.button[BTN_PLAY].y && app.arrange.full.w == app.arrange.pane.w + app.arrange.content.w);
+    int play_x = app.arrange.button[BTN_PLAY].x;
+    app.arrange.pane_collapsed = 1;
+    app_draw(&app, &fb);
+    CHECK(app.arrange.button[BTN_PLAY].x == play_x);
+    app.arrange.pane_collapsed = 0;
+    fb_resize(&fb, 720, 500);                                              /* narrow, with the pane still open: the bar's first buttons lie under it */
+    app_draw(&app, &fb);
+    Rect zero = app.arrange.button[BTN_ZERO];
+    CHECK(app.arrange.pane.w == PANE_W && zero.x < app.arrange.content.x && rect_right(app.arrange.button[BTN_PLAY]) < app.arrange.full.x + app.arrange.full.w);
+    app.player.playhead = 1000;
+    click_abs(&app, zero);
+    CHECK(app.player.playhead == 0);                                       /* and they work there */
+    fb_resize(&fb, 1024, 768);
+    app_draw(&app, &fb);
+
     /* it shows the selected track: choosing another track by its name changes what the fields act on */
     app.arrange.selected = 1;
     app.song.tracks[1].swing = 62;
     app.song.tracks[1].latency_ms = 40;
     app_draw(&app, &fb);
     int depth = app.history.npast;
-    click_abs(&app, app.arrange.pane_field[PANE_CHANNEL]);
-    CHECK(wm_modal(&app.wm));
-    app_key(&app, SDLK_BACKSPACE, 0); app_key(&app, SDLK_BACKSPACE, 0);
-    type(&app, "7");
-    app_key(&app, SDLK_RETURN, 0);
+    click_abs(&app, app.arrange.pane_field[PANE_CHANNEL]);                 /* a drop-down of 1 to 16, the current one ticked, hanging from the field */
+    CHECK(app.menubar.open >= 0 && strcmp(app.menubar.menus[app.menubar.open].title, "Combo") == 0 && app.menubar.menus[app.menubar.open].n == 16);
+    app_draw(&app, &fb);
+    CHECK(app.menubar.menus[app.menubar.open].items[1].checked && !app.menubar.menus[app.menubar.open].items[0].checked);   /* Bass is channel 2 */
+    CHECK(app.menubar.drop.x == app.arrange.pane_field[PANE_CHANNEL].x && app.menubar.drop.y >= rect_bottom(app.arrange.pane_field[PANE_CHANNEL]));
+    app_action(&app, A_COMBO0 + 6);                                        /* choosing 7 */
+    app.menubar.open = -1;
     CHECK(app.song.tracks[1].channel == 6 && app.history.npast == depth + 1);
+    app_action(&app, A_COMBO0 + 6);                                        /* the same again: no step */
+    CHECK(app.history.npast == depth + 1);
     click_abs(&app, app.arrange.pane_field[PANE_SWING]);
     CHECK(wm_modal(&app.wm));
     app_key(&app, SDLK_ESCAPE, 0);
@@ -4235,13 +4256,15 @@ static __attribute__((noinline)) void test_track_info(void) {
     click_abs(&app, app.arrange.pane_field[PANE_NAME]);
     CHECK(wm_modal(&app.wm));
     app_key(&app, SDLK_ESCAPE, 0);
-    click_abs(&app, app.arrange.pane_field[PANE_OUTPUT]);
-    CHECK(wm_modal(&app.wm) && app.pick_kind != 0);
-    app_key(&app, SDLK_ESCAPE, 0);
+    click_abs(&app, app.arrange.pane_field[PANE_OUTPUT]);                  /* the ports the system has, "Default output" first and ticked */
+    CHECK(app.menubar.open >= 0 && strcmp(app.menubar.menus[app.menubar.open].title, "Combo") == 0 && app.menubar.menus[app.menubar.open].n >= 1);
+    CHECK(strcmp(app.menubar.menus[app.menubar.open].items[0].label, "Default output") == 0 && app.menubar.menus[app.menubar.open].items[0].checked);
+    app.menubar.open = -1;
     click_abs(&app, app.arrange.pane_field[PANE_INPUT]);
-    CHECK(wm_modal(&app.wm) && app.pick_kind != 0);
-    app_key(&app, SDLK_ESCAPE, 0);
-    CHECK(!wm_modal(&app.wm));
+    CHECK(app.menubar.open >= 0 && strcmp(app.menubar.menus[app.menubar.open].items[0].label, "Default input") == 0);
+    app.menubar.open = -1;
+    app_action(&app, A_COMBO0);                                            /* Default: it is that already */
+    CHECK(app.history.npast == depth + 1 && !wm_modal(&app.wm));
 
     /* folding it away leaves a tab, which brings it back; View > Track Info does the same, and it is remembered */
     click_abs(&app, app.arrange.pane_field[PANE_TOGGLE]);
@@ -7966,7 +7989,7 @@ static __attribute__((noinline)) void test_auto_snap(void) {
 /* The MIDI lamps in the transport bar light for a moment when a message comes in or goes out, and a held piano key shows. */
 static int lamp_black(const App *app, const Fb *fb, int which) {              /* 0: In, 1: Out */
     Rect b = app->arrange.button[BTN_ZERO];
-    int x = b.x - 34 + 2, y = b.y + 1 + which * 12 + 2, black = 0;
+    int x = b.x - 30 + 2, y = b.y + 1 + which * 12 + 2, black = 0;
     for (int dy = 0; dy < 4; dy++) for (int dx = 0; dx < 4; dx++) if (fb->px[(y + dy) * fb->w + x + dx] == BLACK) black++;
     return black;
 }
@@ -8477,7 +8500,7 @@ static __attribute__((noinline)) void test_about(void) {
     app_mouse_up(&app, 7, 8);
     CHECK(app.menubar.open == diamond);
     app_draw(&app, &fb);
-    CHECK(app.menubar.drop.x == 0 && app.menubar.n == 15);                    /* the pop-up menus (record mode, lane, List Edit's two) are among them, unseen */
+    CHECK(app.menubar.drop.x == 0 && app.menubar.n == 16);                    /* the pop-up menus (record mode, lane, List Edit's two) are among them, unseen */
     app_key(&app, SDLK_ESCAPE, 0);
     CHECK(app.menubar.open == -1);
 

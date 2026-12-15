@@ -527,6 +527,9 @@ int app_init(App *app, const AppOptions *options) {
         for (int i = 0; i < 4; i++) menu_add(linsert, kinds[i], "", A_LIST_INSERT0 + i);
     }
 
+    Menu *combo = menubar_add(mb, "Combo");                  /* the drop-down lists of the Track Info pane; its items are made when it is opened */
+    if (combo) combo->hidden = 1;
+
     Menu *about = menubar_add(mb, "");                       /* an empty title is the diamond menu: drawn first, whatever its place in this list */
     menu_add(about, "About Miditrak...", "", A_ABOUT);
 
@@ -785,6 +788,7 @@ static int selection_start(const App *app);
 static void typing_set(App *app, int on);
 static void open_picker(App *app, int kind, int track);
 static int edit_map(App *app, int (*fn)(Song *, const void *), const void *arg);
+static int begin_edit(App *app);
 static void tell(App *app, const char *message);
 static void apply_pick(App *app, int row);
 static int song_position(const App *app);
@@ -1098,7 +1102,7 @@ static void play_from(App *app, int tick) {
 
 /* -- choosing outputs and inputs ---------------------------------------------------------------------------------------- */
 
-enum { PICK_NONE = 0, PICK_OUTPUT, PICK_INPUT, PICK_TRACK, PICK_SYNC, PICK_TRACK_IN };
+enum { PICK_NONE = 0, PICK_OUTPUT, PICK_INPUT, PICK_TRACK, PICK_SYNC, PICK_TRACK_IN, PICK_CHANNEL };
 
 typedef struct { int track, swing; } SwingEdit;
 static int track_swing_fn(Song *s, const void *arg) {
@@ -1189,16 +1193,14 @@ int app_set_input(App *app, const char *name) {
     return 1;
 }
 
-/* Row 0 of a picker is the default (or the virtual port); the rows after it are the system's, less our own virtual ports. */
-static void open_picker(App *app, int kind, int track) {
-    app->editing_tempo = 0;
-    app->menubar.open = -1;
+/* Row 0 of a picker is the default (or the virtual port); the rows after it are the system's, less our own virtual ports. The rows' names go in
+ * app->pick_name (row 0's is empty), their labels in `labels`; returns how many, and which is the one now in use. */
+static int port_rows(App *app, int kind, int track, const char **labels, int *selected_out) {
     static char names[MAX_PORTS * 4][MIDI_NAME_MAX];
     int is_in = kind == PICK_INPUT || kind == PICK_SYNC || kind == PICK_TRACK_IN;
     int total = is_in ? midiin_list(names, MAX_PORTS * 4) : midiout_list(names, MAX_PORTS * 4);
     if (total > MAX_PORTS * 4) total = MAX_PORTS * 4;
     const char *own = is_in ? "Miditrak" : "Miditrak in";          /* what we made ourselves is not a place to send to */
-    const char *labels[MAX_PORTS * 4 + 1];
     int n = 0, selected = 0;
     const char *current = kind == PICK_OUTPUT ? app->out_name : kind == PICK_INPUT ? app->in_name : kind == PICK_SYNC ? app->sync_name : kind == PICK_TRACK_IN ? app->song.tracks[track].input : app->song.tracks[track].port;
     app->pick_name[n][0] = 0;
@@ -1217,6 +1219,15 @@ static void open_picker(App *app, int kind, int track) {
         labels[n] = missing[n];
         selected = n++;
     }
+    *selected_out = selected;
+    return n;
+}
+
+static void open_picker(App *app, int kind, int track) {
+    app->editing_tempo = 0;
+    app->menubar.open = -1;
+    const char *labels[MAX_PORTS * 4 + 1];
+    int selected = 0, n = port_rows(app, kind, track, labels, &selected);
     char prompt[96], title[32];
     if (kind == PICK_TRACK) snprintf(prompt, sizeof prompt, "Output for track %d, %.40s:", track + 1, app->song.tracks[track].name);
     else if (kind == PICK_TRACK_IN) snprintf(prompt, sizeof prompt, "Input for track %d, %.40s:", track + 1, app->song.tracks[track].name);
@@ -1227,6 +1238,48 @@ static void open_picker(App *app, int kind, int track) {
         app->pick_track = track;
         app->pick_n = n;
     }
+}
+
+/* The same lists as the pickers, as a drop-down from a field of the Track Info pane (a hidden menu filled each time it is asked for). The channel
+ * is a list of 1 to 16. */
+static void set_track_channel(App *app, int track, int channel) {
+    if (track < 0 || track >= app->song.ntracks || channel < 0 || channel > 15 || app->song.tracks[track].channel == channel || !begin_edit(app)) return;
+    arr_set_track_channel(&app->song.tracks[track], channel);
+}
+
+static void open_combo(App *app, int kind, int track, Rect field) {
+    int mi = menubar_find(&app->menubar, "Combo");
+    if (mi < 0) return;
+    app->editing_tempo = 0;
+    Menu *m = &app->menubar.menus[mi];
+    static char label[39][MIDI_NAME_MAX + 20];
+    const char *labels[MAX_PORTS * 4 + 1];
+    int selected = 0, n;
+    if (kind == PICK_CHANNEL) {
+        n = 16;
+        for (int i = 0; i < n; i++) { snprintf(label[i], sizeof label[i], "%d", i + 1); labels[i] = label[i]; }
+        selected = app->song.tracks[track].channel;
+    } else {
+        n = port_rows(app, kind, track, labels, &selected);
+        if (n > 39) n = 39;
+    }
+    m->n = 0;
+    for (int i = 0; i < n; i++) {
+        if (kind != PICK_CHANNEL) snprintf(label[i], sizeof label[i], "%s", labels[i]);
+        menu_add(m, label[i], "", A_COMBO0 + i);
+        m->items[m->n - 1].checked = i == selected;
+    }
+    app->pick_kind = kind;
+    app->pick_track = track;
+    app->pick_n = n;
+    menubar_popup(&app->menubar, mi, field.x, rect_bottom(field));
+}
+
+static void apply_combo(App *app, int row) {
+    if (row < 0 || row >= app->pick_n) return;
+    if (app->pick_kind == PICK_CHANNEL) set_track_channel(app, app->pick_track, row);
+    else if (app->pick_kind == PICK_TRACK_IN) app_set_track_input(app, app->pick_track, app->pick_name[row]);
+    else if (app->pick_kind == PICK_TRACK) app_set_track_port(app, app->pick_track, app->pick_name[row]);
 }
 
 static void apply_pick(App *app, int row) {
@@ -3287,6 +3340,7 @@ void app_action(App *app, int action) {
         } else if (action >= A_SNAP_DIV0 && action < A_SNAP_DIV0 + NOTE_VALUE_COUNT) { app->snap.division = NOTE_DIVISIONS[action - A_SNAP_DIV0]; app->snap_auto = 0; }
         else if (action >= A_SWING0 && action < A_SWING0 + SWING_PRESET_COUNT) app->swing = SWING_PRESETS[action - A_SWING0];
         else if (action >= A_QUANT_DIV0 && action < A_QUANT_DIV0 + NOTE_VALUE_COUNT) app->quant.division = NOTE_DIVISIONS[action - A_QUANT_DIV0];
+        else if (action >= A_COMBO0 && action <= A_COMBO_LAST) apply_combo(app, action - A_COMBO0);
         else if (action >= A_LIST_SHOW0 && action <= A_LIST_SHOW_LAST) listedit_toggle_kind(wm_find(&app->wm, PANEL_LIST), 1 << (action - A_LIST_SHOW0));
         else if (action >= A_LIST_INSERT0 && action <= A_LIST_INSERT_LAST) {
             static const int kinds[4] = {LIST_CONTROLLERS, LIST_BEND, LIST_PRESSURE, LIST_PROGRAM};
@@ -3334,9 +3388,9 @@ static void handle_mouse_down(App *app, int x, int y) {
         if (t < 0 || t >= app->song.ntracks || app->recording) break;
         switch (e.index) {
         case PANE_NAME: rename_track(app); break;
-        case PANE_INPUT: open_picker(app, PICK_TRACK_IN, t); break;
-        case PANE_OUTPUT: open_picker(app, PICK_TRACK, t); break;
-        case PANE_CHANNEL: edit_channel(app); break;
+        case PANE_INPUT: open_combo(app, PICK_TRACK_IN, t, app->arrange.pane_field[PANE_INPUT]); break;
+        case PANE_OUTPUT: open_combo(app, PICK_TRACK, t, app->arrange.pane_field[PANE_OUTPUT]); break;
+        case PANE_CHANNEL: open_combo(app, PICK_CHANNEL, t, app->arrange.pane_field[PANE_CHANNEL]); break;
         case PANE_SWING: app_action(app, A_TRACK_SWING); break;
         case PANE_DELAY: app_action(app, A_TRACK_DELAY); break;
         default: break;

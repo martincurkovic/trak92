@@ -42,10 +42,13 @@
 - [x] Per track swing setting, midi input, midi output, channel, delay compensation setting (maybe add a track inspector section to the left that can be opened/closed)
 - [x] Metronome doesnt apply during playback, needs to be restarted for metronome to be heard
 - [x] Piano roll highlight or shading for black keys in the actual note grid
-- [ ] Clean up transport bar (i fear it may be too wide) and make it center aligned maybe?
-- [ ] Change track inspector window to be cut off by transport bar instead of stretching to bottom of window.
-- [ ] Change track inspector window to have dropdown menu (combobox) options for input, output, channel number
+- [x] Clean up transport bar (i fear it may be too wide) and make it center aligned maybe?
+- [x] Change track inspector window to be cut off by transport bar instead of stretching to bottom of window.
+- [x] Change track inspector window to have dropdown menu (combobox) options for input, output, channel number
 - [x] Double click midi region on drum track to open drum editor by default instead of normal piano roll
+- [ ] Drag to select multiple notes in drum editor
+- [ ] Accented/greyed out vertical lines in drum editor to distinguish between beats, bars and subdivisions
+- [ ] Track/channel list on the left of the arrange window doesnt stretch all the way down to transport bar. i suspect the scroll bar is cutting it off
 - [ ] Decide the license (probably GPL)
 - [ ] macOS app bundle packaging
 - [ ] macOS dmg packaging
