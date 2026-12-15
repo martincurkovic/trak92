@@ -121,6 +121,8 @@ static void destroy(Panel *p) {
     if (!d) return;
     free(d->sel);
     free(d->base);
+    free(d);
+    p->data = NULL;
 }
 
 /* The hits whose cells the band touches (plus what a Shift band began with) are the selection. */
