@@ -1636,7 +1636,8 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         Rect arm = arm_box(a, &l, row), mute = mute_box(a, &l, row);
         if (!t->folder) {                                                  /* (a folder is not recorded into) */
             p_frame(p, arm, ink);
-            if (v->armed && sel) p_fillr(p, rect_inflate(arm, -2, -2), ink);
+            if (v->armed && (sel || (t->audio && t->rec_arm))) p_fillr(p, rect_inflate(arm, -2, -2), ink);
+            else if (t->audio && t->rec_arm) p_fillr(p, rect_inflate(arm, -3, -3), ink);                   /* armed, and the Record button not yet: a smaller dot */
         }
         p_frame(p, mute, ink);
         if (t->mute) p_fillr(p, rect_inflate(mute, -1, -1), ink);
@@ -1742,8 +1743,10 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
     draw_auto_envelopes(a, v, p, &l, view_w);
 
     /* An audio take being recorded: a dithered block on its track from where it began to the playhead. */
-    if (v->rec_audio_start >= 0 && v->rec_audio_track >= 0 && v->rec_audio_track < song->ntracks) {
-        int row = arrange_row_of_track(a, v->rec_audio_track) - a->first_track;
+    for (int k = 0; v->rec_audio_start >= 0 && k < v->rec_audio_n && k < 16; k++) {
+        int rt = v->rec_audio_tracks[k];
+        if (rt < 0 || rt >= song->ntracks) continue;
+        int row = arrange_row_of_track(a, rt) - a->first_track;
         if (row >= 0 && row < visible) {
             int x0 = imax(NAME_W + 1, x_of(a, v->rec_audio_start)), x1 = imin(view_w - 1, x_of(a, (int)v->playhead));
             if (x1 > x0) {
@@ -2350,9 +2353,10 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
         if (rect_contains(mute_box(a, &l, row), lx, ly)) return (ArrangeEvent){AR_TOGGLE_MUTE, i, 0, 0, 0};
         if (!song->tracks[i].folder && rect_contains(rect_make(COL_C, l.rows.y + row * row_h(a), COL_NAME - 3 - COL_C, row_h(a)), lx, ly))     /* the type column: a menu of track types */
             return (ArrangeEvent){AR_TRACK_TYPE, i, 0, c.x + COL_C, c.y + l.rows.y + (row + 1) * row_h(a)};
-        if (!song->tracks[i].folder && rect_contains(arm_box(a, &l, row), lx, ly)) {      /* the A box picks the record track */
+        if (!song->tracks[i].folder && rect_contains(arm_box(a, &l, row), lx, ly)) {      /* the A box picks the record track; on an audio track it also arms it (several can be) */
             if (a->selected != i) arrange_select_none(a);
             a->selected = i;
+            if (song->tracks[i].audio) return (ArrangeEvent){AR_TOGGLE_ARM, i, 0, 0, 0};
             return none;
         }
         if (a->auto_view && song->tracks[i].audio && lx > NAME_W && ly >= l.rows.y + row * row_h(a) && ly < l.rows.y + (row + 1) * row_h(a)) return auto_press(a, song, i, row, &l, lx, ly);

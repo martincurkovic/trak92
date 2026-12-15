@@ -5326,12 +5326,12 @@ static __attribute__((noinline)) void test_audio_recording(void) {
     app.armed = 1;
     app.player.playhead = 0;
     app_key(&app, SDLK_SPACE, 0);
-    CHECK(app.player.playing && app.recording && app.arec != NULL);
+    CHECK(app.player.playing && app.recording && app.natake == 1);
     for (int i = 0; i < 400; i++) render_input(e, 2, levels, 1);                       /* a little over two seconds of 256-frame buffers (they are not played in real time: the position they say is what counts) */
     app_key(&app, SDLK_SPACE, 0);
-    CHECK(!app.player.playing && !app.recording && app.arec == NULL);
+    CHECK(!app.player.playing && !app.recording && app.natake == 0);
     const Part *r = &app.song.tracks[base].parts[0];
-    CHECK(app.song.tracks[base].nparts == 1 && r->file[0] && r->start == 0 && r->file_offset_us == 0 && r->length > 2000 && r->length < 2240);       /* 400 * 256 frames: 2.32 s, 2230 ticks (less the first buffer's lead) */
+    CHECK(app.song.tracks[base].nparts == 1 && r->file[0] && r->start <= 2 && r->file_offset_us < 3000 && r->length > 2000 && r->length < 2240);       /* (it begins where the engine's first buffer did: the test's clock is not the play request's, so it may be a frame or two in) */       /* 400 * 256 frames: 2.32 s, 2230 ticks (less the first buffer's lead) */
     char path[1500];
     take_file_path(&app, r, path, sizeof path);
     Wav *w = wav_open(path, NULL);
@@ -5349,11 +5349,11 @@ static __attribute__((noinline)) void test_audio_recording(void) {
     for (int i = 0; i < 200; i++) render_input(e, 2, levels, 1);
     app_key(&app, SDLK_SPACE, 0);
     r = &app.song.tracks[base].parts[0];
-    CHECK(app.song.tracks[base].nparts == 1 && r->start == 480 && r->file_offset_us == 20000);
+    CHECK(app.song.tracks[base].nparts == 1 && r->start >= 480 && r->start <= 482 && r->file_offset_us >= 20000 && r->file_offset_us < 23000);
     take_file_path(&app, r, path, sizeof path);
     w = wav_open(path, NULL);
     CHECK(w && wav_frames(w) > 50000);
-    if (w) { int64_t f = wav_frames(w); CHECK(r->length == (int)ceil(song_tick_at(&app.song, song_seconds_at(&app.song, 480) + (double)(f - 882) / 44100.0) - 1e-9) - 480); wav_close(w); }
+    if (w) { int64_t f = wav_frames(w), skipped = (int64_t)llround((double)r->file_offset_us / 1e6 * 44100.0); CHECK(r->length == (int)ceil(song_tick_at(&app.song, song_seconds_at(&app.song, r->start) + (double)(f - skipped) / 44100.0) - 1e-9) - r->start); wav_close(w); }
     app_action(&app, A_UNDO);
 
     /* the second input pair on a stereo track, and a loop: one pass, however long it plays */
@@ -5367,11 +5367,11 @@ static __attribute__((noinline)) void test_audio_recording(void) {
     app.player.playhead = 0;
     app_update(&app);
     app_key(&app, SDLK_SPACE, 0);
-    CHECK(app.recording && app.arec);
+    CHECK(app.recording && app.natake == 1);
     for (int i = 0; i < 100; i++) render_input(e, 2, levels, 1);
     app_key(&app, SDLK_SPACE, 0);
     r = &app.song.tracks[base].parts[0];
-    CHECK(app.song.tracks[base].nparts == 1 && r->start == 0 && r->length >= 238 && r->length <= 240);
+    CHECK(app.song.tracks[base].nparts == 1 && r->start <= 2 && r->length >= 236 && r->length <= 240);
     take_file_path(&app, r, path, sizeof path);
     w = wav_open(path, NULL);
     CHECK(w && wav_channels(w) == 2 && wav_frames(w) > 10500 && wav_frames(w) <= 11025);
@@ -5384,7 +5384,7 @@ static __attribute__((noinline)) void test_audio_recording(void) {
     app_key(&app, SDLK_SPACE, 0);
     render_input(e, 2, levels, 2);
     app_key(&app, SDLK_SPACE, 0);
-    CHECK(app.song.tracks[base].nparts == 0 && !app.recording && app.arec == NULL);
+    CHECK(app.song.tracks[base].nparts == 0 && !app.recording && app.natake == 0);
 
     /* cannot record: no input at all, or an input that is None, or not on the device: told, nothing starts */
     snprintf(app.song.tracks[base].input, NAME_MAX_LEN, "%s", PORT_NONE);
@@ -5401,6 +5401,159 @@ static __attribute__((noinline)) void test_audio_recording(void) {
     app_key(&app, SDLK_SPACE, 0);
     CHECK(!app.player.playing && modal_kind(&app) == PANEL_ALERT);
     answer_alert(&app, 0);
+    app_close(&app);
+    audio_engine_free(e);
+    fb_free(&fb);
+    remove_files_dir();
+}
+
+/* Several audio tracks record at once (each armed with its A box, each from its own input), together with the MIDI track that is selected, as one undo step; a punched take (by the locators, or by hand) is only a stretch of the
+ * song, which in Replace mode takes the audio under it away; and which tracks are armed is not part of the song's history. */
+static __attribute__((noinline)) void test_multi_audio_recording(void) {
+    make_files_dir();
+    App app;
+    Fb fb = {0};
+    fresh_in_files(&app, &fb, NULL);
+    AudioEngine *e = audio_engine_new(44100);
+    audio_engine_set_inputs(e, 2);
+    app_set_audio_engine(&app, e);
+    app_set_audio_inputs(&app, 2);
+    int keys = 0;                                                                      /* the demo's first track is a MIDI track */
+    int gtr = app.song.ntracks, vox = gtr + 1;
+    Track *g = song_add_track(&app.song, "Gtr", 5), *v = song_add_track(&app.song, "Vox", 6);
+    g->audio = v->audio = 1;
+    g->audio_mono = v->audio_mono = 1;
+    g->audio_in = 1; v->audio_in = 2;                                                  /* inputs 1 and 2 */
+    app.arrange.selected = keys;
+    app_update(&app);
+    app_draw(&app, &fb);
+    const float levels[2] = {0.5f, -0.25f};
+    char path[1500];
+
+    /* the A box of an audio track arms it (and again disarms it); a MIDI track's only chooses it; arming is not an edit */
+    int depth = app.history.npast;
+    int ax = app.arrange.content.x + 7;
+    app_mouse_down(&app, ax, row_py(&app, gtr)); app_mouse_up(&app, ax, row_py(&app, gtr));
+    CHECK(app.song.tracks[gtr].rec_arm == 1 && app.arrange.selected == gtr && app.history.npast == depth && !app_dirty(&app));
+    app_mouse_down(&app, ax, row_py(&app, gtr)); app_mouse_up(&app, ax, row_py(&app, gtr));
+    CHECK(app.song.tracks[gtr].rec_arm == 0);
+    app_mouse_down(&app, ax, row_py(&app, keys)); app_mouse_up(&app, ax, row_py(&app, keys));
+    CHECK(app.arrange.selected == keys && app.song.tracks[keys].rec_arm == 0);
+    app.song.tracks[gtr].rec_arm = app.song.tracks[vox].rec_arm = 1;
+    app_draw(&app, &fb);
+
+    /* the arms are carried across Undo (they are not what is undone) */
+    app.arrange.selected = gtr;
+    app_action(&app, A_NEW_TRACK);
+    CHECK(app.song.ntracks == vox + 2);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.ntracks == vox + 1 && app.song.tracks[gtr].rec_arm == 1 && app.song.tracks[vox].rec_arm == 1);
+    app_action(&app, A_REDO);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[gtr].rec_arm == 1 && app.song.tracks[vox].rec_arm == 1 && app.song.tracks[keys].rec_arm == 0);
+
+    /* two tracks and the MIDI track at once: each audio track has what came in on its own input, the MIDI part its note; one undo step takes all three away */
+    app.arrange.selected = keys;
+    app.armed = 1;
+    app.rec_mode = REC_NEW;
+    app.player.playhead = 0;
+    depth = app.history.npast;
+    int midi_parts = app.song.tracks[keys].nparts;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.recording && app.natake == 2);
+    send_at(&app, app.player.origin + 0.25, 0x90, 72, 100);
+    send_at(&app, app.player.origin + 0.50, 0x80, 72, 0);
+    sleep_ms(600);
+    for (int i = 0; i < 400; i++) render_input(e, 2, levels, 1);
+    app_update(&app);                                                                  /* (the notes that came in are taken in) */
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(!app.recording && app.natake == 0 && app.history.npast == depth + 1);
+    CHECK(app.song.tracks[gtr].nparts == 1 && app.song.tracks[vox].nparts == 1 && app.song.tracks[keys].nparts == midi_parts + 1 && strcmp(app.song.tracks[gtr].parts[0].file, app.song.tracks[vox].parts[0].file) != 0);
+    CHECK(has_note_at(&app, keys, 240, 72));
+    take_file_path(&app, &app.song.tracks[gtr].parts[0], path, sizeof path);
+    Wav *w = wav_open(path, NULL);
+    float f[2] = {0, 0};
+    if (w) { wav_read(w, 1000, 1, f); CHECK(wav_channels(w) == 1 && near_d(f[0], 0.5)); wav_close(w); } else CHECK(0);
+    take_file_path(&app, &app.song.tracks[vox].parts[0], path, sizeof path);
+    w = wav_open(path, NULL);
+    if (w) { wav_read(w, 1000, 1, f); CHECK(near_d(f[0], -0.25)); wav_close(w); } else CHECK(0);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[gtr].nparts == 0 && app.song.tracks[vox].nparts == 0 && app.song.tracks[keys].nparts == midi_parts && app.song.tracks[gtr].rec_arm == 1);
+
+    /* one of them cannot record (its input is None): told by name, nothing starts and nothing is left behind */
+    snprintf(app.song.tracks[vox].input, NAME_MAX_LEN, "%s", PORT_NONE);
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(!app.player.playing && !app.recording && app.natake == 0 && modal_kind(&app) == PANEL_ALERT);
+    answer_alert(&app, 0);
+    app.song.tracks[vox].input[0] = 0;
+
+    /* a punched take by the locators: with Punch In and Out on, only the stretch between them (bar 1 beat 2 to beat 3: ticks 480 to 960 is half a second) is recorded */
+    app.song.tracks[vox].rec_arm = 0;                                                  /* just the guitar now (and the MIDI track is not the record track) */
+    app.arrange.selected = gtr;
+    app.left_loc = 480; app.right_loc = 960;
+    app.punch_in = app.punch_out = 1;
+    app.player.playhead = 0;
+    depth = app.history.npast;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.recording && app.natake == 1);
+    for (int i = 0; i < 120; i++) render_input(e, 2, levels, 1);                       /* (more than the half second: the window ends it) */
+    sleep_ms(700);
+    app_update(&app);                                                                  /* the player reaches the right locator: the take ends and the song goes on */
+    CHECK(!app.recording && app.player.playing && app.natake == 0 && app.history.npast == depth + 1);
+    const Part *pr = &app.song.tracks[gtr].parts[0];
+    CHECK(app.song.tracks[gtr].nparts == 1 && pr->start >= 480 && pr->start <= 482 && pr->length >= 470 && pr->length <= 482);
+    take_file_path(&app, pr, path, sizeof path);
+    w = wav_open(path, NULL);
+    CHECK(w && wav_frames(w) > 21000 && wav_frames(w) <= 22050);                       /* half a second of frames, not the 120 buffers that were rendered */
+    if (w) wav_close(w);
+    app_key(&app, SDLK_SPACE, 0);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[gtr].nparts == 0);
+
+    /* Replace: what is under the punched stretch goes (a region across it is cut at both ends); New Part or Overdub lays the take over it */
+    Part *old = track_add_part(&app.song.tracks[gtr], 0, 2400, "old");
+    snprintf(old->file, sizeof old->file, "Audio/old.wav");
+    app.rec_mode = REC_REPLACE;
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    for (int i = 0; i < 120; i++) render_input(e, 2, levels, 1);
+    sleep_ms(700);
+    app_update(&app);
+    app_key(&app, SDLK_SPACE, 0);
+    int nold = 0, ntake = 0;
+    for (int i = 0; i < app.song.tracks[gtr].nparts; i++) { if (strcmp(app.song.tracks[gtr].parts[i].file, "Audio/old.wav") == 0) nold++; else ntake++; }
+    CHECK(nold == 2 && ntake == 1 && app.song.tracks[gtr].nparts == 3);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[gtr].nparts == 1 && app.song.tracks[gtr].parts[0].length == 2400);
+    app.rec_mode = REC_MERGE;
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    for (int i = 0; i < 120; i++) render_input(e, 2, levels, 1);
+    sleep_ms(700);
+    app_update(&app);
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.song.tracks[gtr].nparts == 2 && app.song.tracks[gtr].parts[0].length == 2400);       /* the old region is whole, the take over it */
+    app_action(&app, A_UNDO);
+    app.punch_in = app.punch_out = 0;
+    app.armed = 0;
+
+    /* a punch by hand while the song plays: Record (keypad *) begins a take where the song is and again ends it; the region begins at the frame the first sample was */
+    app.song.tracks[gtr].nparts = 0;
+    app.rec_mode = REC_NEW;
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.player.playing && !app.recording);
+    for (int i = 0; i < 50; i++) render_input(e, 2, levels, 1);                        /* 12800 frames go by (0.29 s: tick 278) */
+    app_key(&app, SDLK_KP_MULTIPLY, 0);
+    CHECK(app.recording && app.natake == 1);
+    for (int i = 0; i < 100; i++) render_input(e, 2, levels, 1);
+    app_key(&app, SDLK_KP_MULTIPLY, 0);                                                /* out again: the song goes on */
+    CHECK(!app.recording && app.player.playing && app.natake == 0 && app.song.tracks[gtr].nparts == 1);
+    pr = &app.song.tracks[gtr].parts[0];
+    CHECK(pr->start >= 270 && pr->start <= 290 && pr->length >= 540 && pr->length <= 575);
+    app_key(&app, SDLK_SPACE, 0);
+    app_action(&app, A_UNDO);
+
     app_close(&app);
     audio_engine_free(e);
     fb_free(&fb);
@@ -13267,7 +13420,7 @@ int main(int argc, char **argv) {
     if (WANT("loopedges")) { test_loop_edges(); test_start_trim_keeps_notes(); }
     if (WANT("noneports")) test_no_input_or_output();
     if (WANT("monitoring")) test_input_monitoring();
-    if (WANT("audiorecord")) test_audio_recording();
+    if (WANT("audiorecord")) { test_audio_recording(); test_multi_audio_recording(); }
     if (WANT("exportaudio")) test_export_audio();
     if (WANT("clipgain")) test_clip_gain();
     if (WANT("automation")) test_automation_view();

@@ -996,7 +996,34 @@ static void test_duck_sources(void) {
     song_free(&s);
 }
 
+/* What a replace take does to the audio under it: regions across the edges are cut, those inside go, the rest stay. */
+static void test_clear_audio_range(void) {
+    Song s;
+    song_init(&s, 480);
+    Track *t = song_add_track(&s, "Audio", 0);
+    t->audio = 1;
+    int starts[3] = {0, 1200, 3000}, lengths[3] = {1000, 1200, 500};
+    for (int i = 0; i < 3; i++) {
+        Part *p = track_add_part(t, starts[i], lengths[i], "r");
+        snprintf(p->file, sizeof p->file, "Audio/x.wav");
+        p->fade_out_us = 1000;
+    }
+    Track *midi = song_add_track(&s, "Notes", 1);
+    CHECK(arr_clear_audio_range(&s, 1, 0, 100) == 0 && arr_clear_audio_range(&s, 5, 0, 100) == 0 && arr_clear_audio_range(&s, 0, 500, 500) == 0 && arr_clear_audio_range(&s, 0, 900, 100) == 0);       /* not audio, no such track, nothing between */
+    (void)midi;
+    CHECK(arr_clear_audio_range(&s, 0, 600, 1800) == 4);                                     /* two cuts, two pieces inside gone */
+    t = &s.tracks[0];
+    const Part *at0 = NULL, *at1800 = NULL, *at3000 = NULL;                                    /* (a cut piece is added at the end of the list: look them up by where they start) */
+    for (int i = 0; i < t->nparts; i++) { if (t->parts[i].start == 0) at0 = &t->parts[i]; if (t->parts[i].start == 1800) at1800 = &t->parts[i]; if (t->parts[i].start == 3000) at3000 = &t->parts[i]; }
+    CHECK(t->nparts == 3 && at0 && at1800 && at3000 && at0->length == 600 && at1800->length == 600 && at3000->length == 500);
+    CHECK(at0 && at1800 && at0->fade_out_us == 0 && at1800->fade_out_us == 1000);               /* a cut ends the left piece plainly; the right keeps the original end's fade */
+    CHECK(at0 && at1800 && at3000 && at0->file_offset_us == 0 && at1800->file_offset_us == 625000 && at3000->file_offset_us == 0);       /* 600 ticks at 120 bpm is 0.625 s further into the file */
+    CHECK(arr_clear_audio_range(&s, 0, 0, 10000) == 3 && s.tracks[0].nparts == 0);           /* all of it */
+    song_free(&s);
+}
+
 int main(void) {
+    test_clear_audio_range();
     test_audio_regions();
     test_automation_copies();
     test_duck_sources();

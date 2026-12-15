@@ -134,6 +134,7 @@ typedef struct {
     int audio_invert;            /* (audio) the polarity is inverted: every sample is turned upside down (before the fader), for a microphone that is out of phase with another */
     int volume;                  /* (audio) in tenths of a dB, -600 (off) to +60; 0 is 0 dB */
     int pan;                     /* (audio) -100 (left) to +100 (right) */
+    int rec_arm;                 /* (audio) armed to record: runtime only, never saved and not an undo step (the App carries it across Undo); a copy of the track is not armed */
     int monitor;                 /* (audio) hear the input while armed: 0 Auto, 1 On, 2 Off */
     int audio_in, audio_out;     /* (audio) which input and output of the device: 0 is the default, then 1, 2... */
     AutoPoint *autom[AUTO_PARAMS]; int nautom[AUTO_PARAMS], cautom[AUTO_PARAMS];    /* (audio) the volume and pan automation (see AutoPoint) */

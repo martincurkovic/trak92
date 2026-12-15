@@ -574,7 +574,37 @@ static void test_recording(void) {
     audiorec_close(r, NULL);
     audio_engine_stop(e);
     audio_engine_render_in(e, out, in, 4, N, 31.0);
+
+    /* several recorders at once, each on its own channels; one of them with a window (a punched take: only song frames 300 to 600), whose start is where its first frame was */
+    const char *path2 = "build/test_engine_rec_tmp2.wav";
+    AudioRec *ra = audiorec_open(path, 1, RATE, 2.0, NULL), *rb = audiorec_open(path2, 2, RATE, 2.0, NULL);
+    int sa = audio_engine_record_attach(e, ra, 0, 1), sb = audio_engine_record_attach_window(e, rb, 2, 2, 300, 600);
+    CHECK(sa >= 0 && sb >= 0 && sa != sb && audio_engine_record_start(e, sa) == -1 && audio_engine_record_start(e, sb) == -1);
+    audio_engine_play(e, 0, 0.0, 0, 0, 0);
+    for (block = 0; block < 4; block++) { FEED(); audio_engine_render_in(e, out, in, 4, N, 40.0 + block * 0.005); }
+    CHECK(audiorec_frames(ra) == 4 * N && audiorec_frames(rb) == 300);
+    CHECK(audio_engine_record_start(e, sa) == 0 && audio_engine_record_start(e, sb) == 300 && audio_engine_record_start(e, 99) == -1);
+    audio_engine_stop(e);
+    audio_engine_render_in(e, out, in, 4, N, 41.0);
+    audio_engine_record_detach(e);
+    CHECK(audiorec_close(ra, &written) && written == 4 * N);
+    CHECK(audiorec_close(rb, &written) && written == 300);
+    w = wav_open(path2, NULL);
+    if (w) {
+        float f[2];
+        wav_read(w, 0, 1, f);
+        CHECK(near_f(f[0], 300 * 1e-5f * 3, 1e-6) && near_f(f[1], -300 * 1e-5f * 4, 1e-6));               /* its first frame is input frame 300 (channels 3 and 4) */
+        wav_close(w);
+    }
+    int taken[AUDIO_REC_SLOTS + 1];                                                                      /* all the slots, and then none free */
+    AudioRec *spare = audiorec_open(path, 1, RATE, 1.0, NULL);
+    int got = 0;
+    for (int i = 0; i < AUDIO_REC_SLOTS + 1; i++) { taken[i] = audio_engine_record_attach(e, spare, 0, 1); if (taken[i] >= 0) got++; }
+    CHECK(got == AUDIO_REC_SLOTS && taken[AUDIO_REC_SLOTS] == -1);
+    audio_engine_record_detach(e);
+    audiorec_close(spare, NULL);
     remove(path);
+    remove(path2);
     audio_engine_free(e);
     #undef FEED
 }

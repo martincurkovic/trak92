@@ -298,6 +298,31 @@ static void remove_part(Track *t, int index) {
     memset(&t->parts[t->nparts], 0, sizeof *t->parts);
 }
 
+int arr_clear_audio_range(Song *s, int track, int from, int to) {
+    if (track < 0 || track >= s->ntracks || !s->tracks[track].audio || to <= from) return 0;
+    int changed = 0;
+    for (int pass = 0; pass < 2; pass++) {                           /* cut at `from`, then at `to` */
+        int tick = pass == 0 ? from : to;
+        const Track *t = &s->tracks[track];
+        PartRef *cuts = malloc((size_t)(t->nparts + 1) * sizeof *cuts);
+        if (!cuts) return changed;
+        int n = 0;
+        for (int i = 0; i < t->nparts; i++)
+            if (t->parts[i].start < tick && part_end(&t->parts[i]) > tick) cuts[n++] = (PartRef){track, i};
+        if (n > 0) changed += arr_split_parts(s, cuts, n, tick);
+        free(cuts);
+    }
+    const Track *t = &s->tracks[track];
+    PartRef *gone = malloc((size_t)(t->nparts + 1) * sizeof *gone);
+    if (!gone) return changed;
+    int n = 0;
+    for (int i = 0; i < t->nparts; i++)
+        if (t->parts[i].start >= from && part_end(&t->parts[i]) <= to) gone[n++] = (PartRef){track, i};
+    if (n > 0) changed += arr_delete_parts(s, gone, n);
+    free(gone);
+    return changed;
+}
+
 int arr_delete_parts(Song *s, const PartRef *refs, int n) {
     int count;
     PartRef *list = valid_desc(s, refs, n, &count);

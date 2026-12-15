@@ -109,6 +109,14 @@ typedef struct {
     const char *backup_path;    /* where auto save writes, or NULL: no auto save */
 } AppOptions;
 
+/* An audio take being recorded: the track it is for, its place in the engine's recorders, and the file it is written to. */
+typedef struct {
+    struct AudioRec *rec;
+    int track, slot;
+    char name[96];               /* (AUDIO_FILE_MAX) */
+    char path[1400];
+} AudioTake;
+
 typedef struct App {
     MenuBar menubar;
     Arrange arrange;
@@ -142,11 +150,10 @@ typedef struct App {
     unsigned audio_sig;          /* a summary of the audio tracks' settings the engine's plan was last built for (audio_plan_ok: it was), to see when it must be again */
     int audio_plan_ok;
     unsigned char audio_mon[256]; /* which tracks the engine was last told to monitor (256 is AUDIO_METERS) */
-    struct AudioRec *arec;       /* an audio take being recorded (see audio_record_open): the file it is written to, where it began, and what the round trip costs it */
-    char arec_name[96];          /* (AUDIO_FILE_MAX) */
-    char arec_path[1400];
-    int arec_track, arec_start;
-    int64_t arec_comp;           /* frames the take is moved earlier by */
+    AudioTake atake[16];         /* the audio takes being recorded (see audio_record_open): one for each audio track that records */
+    int natake;
+    int arec_start, arec_from;   /* the tick the song began playing at, and where a punched take is waiting to begin (0: it is not): where the takes are drawn from */
+    int64_t arec_comp;           /* frames a take is moved earlier by: what the round trip costs it */
     int audio_rt_frames;         /* the device's round-trip latency (app_set_audio_latency) */
     int audio_outputs;           /* how many output channels the audio device has (app_set_audio_outputs): the choices in an audio track's Out list */
     int audio_inputs;            /* how many input channels the audio device has (app_set_audio_inputs): the choices in an audio track's In list */

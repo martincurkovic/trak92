@@ -58,15 +58,17 @@ typedef struct {
     int drop_tick, drop_track;  /* a file is being dragged over the window: where a WAV would start (-1: nothing is) and the audio track it would go on (-1: a new one) */
     float meter_l, meter_r;     /* the selected audio track's peak on each side since the last draw (1.0 is full scale), from the engine; meter_track is which track (-1: none) */
     int meter_track;
-    int rec_audio_start, rec_audio_track;   /* an audio take is being recorded on this track from this tick (-1: none): drawn growing from there to the playhead */
+    int rec_audio_start;        /* audio takes are being recorded from this tick (-1: none): each drawn growing from there to the playhead, on the tracks listed (a take that is waiting for its punch in is not yet there) */
+    int rec_audio_tracks[16], rec_audio_n;
     struct AudioFiles *audio;   /* the song's audio files, for the waveforms in audio regions (or NULL: none are drawn) */
 } ArrangeView;
 
 typedef enum {
     AR_NONE, AR_TOGGLE_MUTE, AR_BUTTON, AR_EDIT_TEMPO, AR_EDIT_SIGNATURE, AR_OPEN_PART,
-    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_NEW_PART_AT, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS, AR_TRIM_PARTS, AR_MOVE_TRACK, AR_OPEN_MENU, AR_BEND, AR_PANE, AR_TEMPO_POINT, AR_TEMPO_EDIT, AR_SIG_EDIT, AR_TOGGLE_FOLDER, AR_TEMPO_GLIDE, AR_LANE_SIZE, AR_SIG_ADD, AR_SIG_MOVE, AR_TRACK_TYPE, AR_MARKER_MOVE, AR_TRACK_GAIN, AR_LOOP_SEAM, AR_LANE_TOGGLE, AR_AUTO_EDIT, AR_TOOL_ERASE, AR_TOOL_SPLIT, AR_FADE,
+    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_NEW_PART_AT, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS, AR_TRIM_PARTS, AR_MOVE_TRACK, AR_OPEN_MENU, AR_BEND, AR_PANE, AR_TEMPO_POINT, AR_TEMPO_EDIT, AR_SIG_EDIT, AR_TOGGLE_FOLDER, AR_TEMPO_GLIDE, AR_LANE_SIZE, AR_SIG_ADD, AR_SIG_MOVE, AR_TRACK_TYPE, AR_MARKER_MOVE, AR_TRACK_GAIN, AR_LOOP_SEAM, AR_LANE_TOGGLE, AR_AUTO_EDIT, AR_TOOL_ERASE, AR_TOOL_SPLIT, AR_FADE, AR_TOGGLE_ARM,
 } ArrangeEventKind;
-/* index: the track, or the button; part: for AR_OPEN_PART, a double-click on a part.
+/* AR_TOGGLE_ARM: the A box of an audio track: it is armed or disarmed for recording (track `index`); a MIDI track's A box only chooses it, as before.
+ * index: the track, or the button; part: for AR_OPEN_PART, a double-click on a part.
  * AR_TRACK_GAIN: an audio track's volume (part 0, tenths of a dB) or pan (part 1, -100..100) is being set from the pane's fader or knob: track `index`, new value `tick`; `tick2` is 1
  * on the first of a drag, where the app takes its undo step.
  * AR_LANE_TOGGLE: the arrow of a global lane was clicked (index 0 the Tempo lane, 1 the Signature lane) and the lane has folded away or come back: the app remembers it.

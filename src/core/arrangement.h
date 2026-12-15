@@ -63,6 +63,9 @@ int  arr_merge_song(Song *dst, const Song *src);
 
 /* A new empty part at [start, start + length). Returns its index in the track, or -1. */
 int  arr_new_part(Track *t, int start, int length, const char *name);
+/* Make an audio track's row empty from tick `from` to tick `to`: a region that runs across either edge is cut there (the part inside begins further into its file, as in a split), and a region
+ * wholly inside goes. A looped region is not cut (it is only removed if it is wholly inside). What a "replace" take does to the audio under it. Returns how many regions were cut or removed (0: nothing was there). */
+int  arr_clear_audio_range(Song *s, int track, int from, int to);
 /* Remove the listed parts (any order, duplicates ignored). Returns how many were removed. */
 int  arr_delete_parts(Song *s, const PartRef *refs, int n);
 /* Move (or, with copy, duplicate) parts by `dtick` and `dtrack`. The group is clamped so that nothing

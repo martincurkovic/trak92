@@ -675,8 +675,18 @@ while it records. The region starts at where the song did, entered by the **devi
 offset** in Preferences, so what you played in time lands in time. The front of the file is kept, and the region's start
 can be dragged back out to see it. If the disk could not keep up, you are told how much is missing.
 
-Audio recording takes one armed track. Punch In/Out does not apply to audio yet: the take starts and ends with the
-transport.
+**Several tracks at once.** Click the **A** box of an audio track to arm it (a small dot; it fills when the Record button is armed),
+and click it again to disarm. Every armed audio track records on one press of Record, each from its own input, into its own file
+and region. If no audio track is armed, the selected audio track records. A MIDI track that is selected records at the same time,
+so a synth part and a guitar can be played together; the whole take, MIDI and audio, is **one undo step**. Which tracks are armed
+is not part of the song: it is not saved, it is not undone, and Undo leaves it as it was.
+
+**Punching in and out** works for audio as it does for MIDI (chapter 6): with **Punch In** and **Punch Out** on, only the stretch
+between the locators is kept; or, with the song playing, press Record (or keypad `*`) where you want a take to begin and again
+where it should end, as often as you like. A punched take is just that stretch of the song, as a region that begins where the first
+sample was taken. What happens to audio already under it follows the **Rec** mode: **Replace** takes it away (a region that runs
+across either edge is cut there, and what lies wholly inside goes), while **New Part** and **Overdub** lay the take over it, and the
+older region keeps playing underneath.
 
 ### Exporting the audio mix
 
@@ -1012,7 +1022,6 @@ less tight.
 To save you looking for them: Miditrak does not have plugins, a virtual-instrument host, notation, audio time-stretching,
 audio editing beyond region and fade operations, or MIDI Machine Control. In the list of things still to come:
 
-- Audio recording on several tracks at once, and punch in/out for audio.
 - A mark on the ruler for the punch range, preroll, and Punch Cycle.
 - Touch and Latch automation (writing automation by moving the fader while the song plays), and automation of MIDI
   controllers.

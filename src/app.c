@@ -724,7 +724,10 @@ static void tool_erase(App *app, int track, int part);
 static void tool_split(App *app, int track, int part, int tick);
 static void fade_edit(App *app, int track, int part, int us, int flags);
 static int song_has_audio_regions(const Song *s);
-static void audio_record_finish(App *app);
+static void structure_changed(App *app);
+typedef struct { int track, start, length; int64_t offset_us; char name[96]; } AudioTakeResult;        /* what a finished audio take becomes: a region on its track */
+static int audio_record_collect(App *app, AudioTakeResult *out, int *dropped_ms);
+static int audio_take_apply(App *app, const AudioTakeResult *r);
 static void end_edit(App *app, int changed);
 
 void app_close(App *app) {
@@ -1165,7 +1168,7 @@ void app_draw(App *app, Fb *fb) {
         .punch_in = app->punch_in, .punch_out = app->punch_out,
         .punch_wait = app->recording && app->record_exact && app->player.playhead < app->record_start,
         .typing_text = app->typing ? typing_text : NULL, .sync_text = sync_text, .sync_bpm = app->sync_following ? clocksync_bpm(&app->clk) : 0, .time_text = time_text, .midi_in_lit = app_midi_in_lit(app), .midi_out_lit = app_midi_out_lit(app),
-        .left = app->left_loc, .right = app->right_loc, .song_start = app->song_start, .song_end = app->song_end, .snap_ticks = app_grid_for_zoom(app, app->arrange.px_per_tick), .snap_off = app->snap_off, .meter_track = -1, .rec_audio_start = app->arec ? app->arec_start : -1, .rec_audio_track = app->arec_track, .audio = app->audio, .drop_tick = -1, .drop_track = -1,
+        .left = app->left_loc, .right = app->right_loc, .song_start = app->song_start, .song_end = app->song_end, .snap_ticks = app_grid_for_zoom(app, app->arrange.px_per_tick), .snap_off = app->snap_off, .meter_track = -1, .rec_audio_start = app->natake ? (app->arec_from > app->arec_start ? app->arec_from : app->arec_start) : -1, .rec_audio_n = app->natake, .audio = app->audio, .drop_tick = -1, .drop_track = -1,
         .cue = app->cue, .ncue = CUE_POINTS, .markers = app->markers, .nmarkers = app->nmarkers, .tips = &app->tips,
         .tempo_edit = app->editing_tempo ? app->tempo_buf : NULL,
         .capture = app->capture, .ncapture = app->ncapture,
@@ -1180,7 +1183,7 @@ void app_draw(App *app, Fb *fb) {
         float in[2] = {0, 0};
         int ch = st->audio_in > 0 && st->audio_in < 255 ? st->audio_in - 1 : 0, first = st->audio_mono ? ch : 2 * ch, count = st->audio_mono ? 1 : 2;
         for (int c = 0; c < count && first + c < inputs && strcmp(st->input, PORT_NONE) != 0; c++) audio_engine_input_peak(app->engine, first + c, &in[c]);
-        if (!app->audio_mon[sel] && (!app->player.playing || app->arec) && inputs > 0 && strcmp(st->input, PORT_NONE) != 0) {  /* not heard through it and nothing playing: the level coming in, to set a recording level by */
+        if (!app->audio_mon[sel] && (!app->player.playing || app->natake > 0) && inputs > 0 && strcmp(st->input, PORT_NONE) != 0) {  /* not heard through it and nothing playing: the level coming in, to set a recording level by */
             view.meter_l = in[0];
             view.meter_r = count == 2 ? in[1] : in[0];
         }
@@ -1243,48 +1246,68 @@ static void begin_punch(App *app, int start, int end) {
 static void finish_recording(App *app, double end_position) {
     if (!app->recording) return;
     app->recording = 0;
-    if (app->arec) {                                                              /* an audio take: its file is the take (what was played on a MIDI keyboard is not kept) */
-        audio_record_finish(app);
-        app->ncapture = 0;
-        return;
-    }
+    AudioTakeResult results[AUDIO_REC_SLOTS];                                     /* the audio takes first: their files are closed (what was recorded is in them whatever else happens) */
+    int dropped_ms = 0, naudio = app->natake > 0 ? audio_record_collect(app, results, &dropped_ms) : 0;
+
     int exact = app->record_exact, end = app->record_end > 0 && end_position > app->record_end ? app->record_end : (int)end_position;
     app->record_exact = 0;
     int ranged = exact || app->record_end > 0;
     app->record_end = 0;
-    if (exact && end_position < app->record_start) { app->ncapture = 0; return; }       /* stopped before the punch in: no take at all */
-
+    int target = app->arrange.selected;                                           /* the MIDI goes to the selected track, if it is a MIDI one: an audio track is recorded from its file */
+    int midi_target = target < 0 || target >= app->song.ntracks || (!app->song.tracks[target].audio && !app->song.tracks[target].folder);
+    int have_midi = 0;
     Take take;
-    int built = ranged && !app->record_loop_end
-                    ? recording_build_range(app->capture, app->ncapture, app->record_start, end, &take)
-                    : recording_build_loop(app->capture, app->ncapture, app->record_start, app->record_loop_end, &take);
-    if (!built) {
-        app->ncapture = 0;
-        return;
-    }
-    app->ncapture = 0;
-
-    /* An empty take still means something in replace mode: it erases. */
-    if (take.nnotes == 0 && take.nevents == 0 && app->rec_mode != REC_REPLACE) { take_free(&take); return; }
-
-    if (app->song.ntracks == 0 && !song_add_track(&app->song, "Track 1", 0)) { take_free(&take); return; }
-    int index = app->arrange.selected;
-    if (index >= app->song.ntracks) index = app->song.ntracks - 1;
-    if (index < 0) index = 0;
-    int end_tick = app->record_loop_end ? app->record_loop_end : end;
-    if (end_tick < app->record_start + 1) end_tick = app->record_start + 1;
-
-    if (history_push(&app->history, &app->song)) {
-        int oom;
-        Part *part = overdub_apply(&app->song.tracks[index], app->record_start, &take, app->rec_mode,
-                                   end_tick, "Rec", &oom);
-        if (!part) history_drop_last(&app->history);        /* nothing changed: nothing to undo */
-        else if (app->record_loop_end) {                    /* a take recorded round a loop is as long as the loop */
-            int covers = app->record_loop_end - part->start;
-            if (part->length < covers) part->length = covers;
+    if (midi_target && !(exact && end_position < app->record_start)) {            /* (stopped before the punch in: no take at all) */
+        int built = ranged && !app->record_loop_end
+                        ? recording_build_range(app->capture, app->ncapture, app->record_start, end, &take)
+                        : recording_build_loop(app->capture, app->ncapture, app->record_start, app->record_loop_end, &take);
+        if (built) {
+            if (take.nnotes == 0 && take.nevents == 0 && app->rec_mode != REC_REPLACE) take_free(&take);        /* (an empty take still means something in replace mode: it erases) */
+            else have_midi = 1;
         }
     }
-    take_free(&take);
+    app->ncapture = 0;
+    if (!have_midi && naudio == 0) {
+        if (dropped_ms > 0) { char m[200]; snprintf(m, sizeof m, "The disk could not keep up while recording: about %d ms of the take is missing from the file.", dropped_ms); tell(app, m); }
+        return;
+    }
+
+    /* One undo step for the whole take, whatever it holds: the MIDI part and the audio regions. */
+    if (have_midi && app->song.ntracks == 0 && !song_add_track(&app->song, "Track 1", 0)) { take_free(&take); have_midi = 0; if (naudio == 0) return; }
+    int changed = 0;
+    if (history_push(&app->history, &app->song)) {
+        if (have_midi) {
+            int index = app->arrange.selected;
+            if (index >= app->song.ntracks) index = app->song.ntracks - 1;
+            if (index < 0) index = 0;
+            int end_tick = app->record_loop_end ? app->record_loop_end : end;
+            if (end_tick < app->record_start + 1) end_tick = app->record_start + 1;
+            int oom;
+            Part *part = overdub_apply(&app->song.tracks[index], app->record_start, &take, app->rec_mode, end_tick, "Rec", &oom);
+            if (part) {
+                changed = 1;
+                if (app->record_loop_end) {                                          /* a take recorded round a loop is as long as the loop */
+                    int covers = app->record_loop_end - part->start;
+                    if (part->length < covers) part->length = covers;
+                }
+            }
+        }
+        int last = -1;
+        for (int i = 0; i < naudio; i++) if (audio_take_apply(app, &results[i])) { changed = 1; last = i; }
+        if (last >= 0) {                                                             /* the take is what is selected, as a recorded part is */
+            const Track *lt = &app->song.tracks[results[last].track];
+            for (int j = 0; j < lt->nparts; j++)
+                if (lt->parts[j].start == results[last].start && strcmp(lt->parts[j].file, results[last].name) == 0) arrange_select(&app->arrange, &(PartRef){results[last].track, j}, 1);
+        }
+        if (!changed) history_drop_last(&app->history);                              /* nothing changed: nothing to undo */
+        else if (naudio > 0) structure_changed(app);
+    }
+    if (have_midi) take_free(&take);
+    if (dropped_ms > 0) {
+        char message[200];
+        snprintf(message, sizeof message, "The disk could not keep up while recording: about %d ms of the take is missing from the file.", dropped_ms);
+        tell(app, message);
+    }
 }
 
 /* What the transport needs to know before it plays or carries on: the click, the loop, the clock, where each track goes and how late it sounds. */
@@ -1304,7 +1327,7 @@ static void configure_player(App *app) {
 /* -- the audio tracks: the engine plays them in step with the song ------------------------------------------------------------- */
 
 void app_set_audio_engine(App *app, AudioEngine *engine) {
-    if (app->arec && engine != app->engine) stop(app, 0);                     /* a take cannot go on across a change of device: it is ended, and kept */
+    if (app->natake > 0 && engine != app->engine) stop(app, 0);                     /* a take cannot go on across a change of device: it is ended, and kept */
     if (engine != app->engine) {                                              /* a new engine has no plan and monitors nothing: start from there */
         app->audio_plan_ok = 0;
         memset(app->audio_mon, 0, sizeof app->audio_mon);
@@ -1351,7 +1374,7 @@ static int monitor_active(const App *app, int track) {
     if (!t->audio) return 0;
     if (t->monitor == 1) return 1;
     if (t->monitor == 2) return 0;
-    return track == app->arrange.selected && (!app->player.playing || app->recording);
+    return (track == app->arrange.selected || t->rec_arm) && (!app->player.playing || app->recording);
 }
 
 /* Keep the engine up to date with what is not about to change by itself: a plan (so that a track can be listened through with nothing on it, and the song plays the instant it is asked to), rebuilt when an audio track's
@@ -1399,68 +1422,127 @@ static void audio_refresh(App *app) {
 
 /* -- recording audio ------------------------------------------------------------------------------------------------------ */
 
-/* The record track is an audio track and the take can be made: open its file and attach the recorder to the engine, ready for the song to start. 0 (and the user told) if not. */
-static int audio_record_open(App *app) {
-    int t = app->arrange.selected;
-    const Track *tr = &app->song.tracks[t];
+/* The audio tracks a take records on: the ones armed (the A box of an audio track), or, if none is, the selected track when it is an audio track. */
+static int audio_record_tracks(const App *app, int *out, int max) {
+    int n = 0;
+    for (int t = 0; t < app->song.ntracks && n < max; t++)
+        if (app->song.tracks[t].audio && app->song.tracks[t].rec_arm && !app->song.tracks[t].folder) out[n++] = t;
+    int sel = app->arrange.selected;
+    if (n == 0 && sel >= 0 && sel < app->song.ntracks && app->song.tracks[sel].audio && !app->song.tracks[sel].folder) out[n++] = sel;
+    return n;
+}
+
+static void audio_takes_abandon(App *app) {                                           /* close every file opened for a take and remove it */
+    if (app->engine) audio_engine_record_detach(app->engine);
+    for (int i = 0; i < app->natake; i++) {
+        audiorec_close(app->atake[i].rec, NULL);
+        remove(app->atake[i].path);
+    }
+    app->natake = 0;
+}
+
+/* The audio tracks that are to record are given a file each and the recorder attached to the engine, ready for the song to start: from song tick `from_tick` to tick `to_tick` (0: from the start; 0: to the end), which is
+ * how a punched take takes only a stretch. 1 if there is nothing audio to record, or all is ready; 0 (and the user told, nothing left open) if a take cannot be made. */
+static int audio_record_open(App *app, int from_tick, int to_tick) {
+    int tracks[AUDIO_REC_SLOTS];
+    int n = audio_record_tracks(app, tracks, AUDIO_REC_SLOTS);
+    if (n == 0) return 1;
+    char message[300];
     if (!app->engine || audio_engine_inputs(app->engine) <= 0) { tell(app, "There is no audio input to record from. Choose an audio device with inputs in Preferences."); return 0; }
-    if (strcmp(tr->input, PORT_NONE) == 0) { tell(app, "This track's input is set to None, so there is nothing to record. Choose an input in the Track Info pane."); return 0; }
-    int ch = tr->audio_in > 0 && tr->audio_in < 255 ? tr->audio_in - 1 : 0, channels = tr->audio_mono ? 1 : 2, first = tr->audio_mono ? ch : 2 * ch;
-    if (first + channels > audio_engine_inputs(app->engine)) { tell(app, "This track's input is not one the audio device has. Choose another in the Track Info pane."); return 0; }
-    char stem[40], path[1400], name[AUDIO_FILE_MAX];
-    snprintf(stem, sizeof stem, "%s", tr->name[0] ? tr->name : "Take");
-    if (!af_new_name(app->audio, stem, name, sizeof name, path, sizeof path)) { tell(app, "The recording could not be given a file name."); return 0; }
-    const char *err = NULL;
+    for (int i = 0; i < n; i++) {                                                     /* every track can record before any starts (a message names the track when there are several) */
+        const Track *tr = &app->song.tracks[tracks[i]];
+        int ch = tr->audio_in > 0 && tr->audio_in < 255 ? tr->audio_in - 1 : 0, channels = tr->audio_mono ? 1 : 2, first = tr->audio_mono ? ch : 2 * ch;
+        const char *problem = NULL;
+        if (strcmp(tr->input, PORT_NONE) == 0) problem = "input is set to None, so there is nothing to record. Choose an input in the Track Info pane.";
+        else if (first + channels > audio_engine_inputs(app->engine)) problem = "input is not one the audio device has. Choose another in the Track Info pane.";
+        if (problem) {
+            if (n == 1) snprintf(message, sizeof message, "This track's %s", problem);
+            else snprintf(message, sizeof message, "The input of \"%.40s\" is not usable: its %s", tr->name, problem);
+            tell(app, message);
+            return 0;
+        }
+    }
     int rate = audio_engine_rate(app->engine);
-    AudioRec *r = audiorec_open(path, channels, rate, 8.0, &err);
-    if (!r) { notice(app, "record", path, err); return 0; }
-    snprintf(app->arec_name, sizeof app->arec_name, "%s", name);
-    snprintf(app->arec_path, sizeof app->arec_path, "%s", path);
-    app->arec = r;
-    app->arec_track = t;
-    app->arec_start = app->player.start_tick;
+    int64_t from = from_tick > 0 ? audio_frame_at_tick(&app->song, rate, from_tick) : 0, to = to_tick > 0 ? audio_frame_at_tick(&app->song, rate, to_tick) : 0;
     long long comp = (long long)app->audio_rt_frames + (long long)app->prefs.rec_offset_ms * rate / 1000;
     app->arec_comp = comp < 0 ? 0 : comp;
-    audio_engine_record_attach(app->engine, r, first, channels);
+    app->arec_start = app->player.start_tick;
+    app->arec_from = from_tick > 0 ? from_tick : 0;
+    for (int i = 0; i < n; i++) {
+        const Track *tr = &app->song.tracks[tracks[i]];
+        int ch = tr->audio_in > 0 && tr->audio_in < 255 ? tr->audio_in - 1 : 0, channels = tr->audio_mono ? 1 : 2, first = tr->audio_mono ? ch : 2 * ch;
+        AudioTake *k = &app->atake[app->natake];
+        char stem[40];
+        snprintf(stem, sizeof stem, "%s", tr->name[0] ? tr->name : "Take");
+        if (!af_new_name(app->audio, stem, k->name, sizeof k->name, k->path, sizeof k->path)) { tell(app, "The recording could not be given a file name."); audio_takes_abandon(app); return 0; }
+        const char *err = NULL;
+        k->rec = audiorec_open(k->path, channels, rate, 8.0, &err);
+        if (!k->rec) { char path[1400]; snprintf(path, sizeof path, "%s", k->path); notice(app, "record", path, err); audio_takes_abandon(app); return 0; }
+        k->track = tracks[i];
+        k->slot = audio_engine_record_attach_window(app->engine, k->rec, first, channels, from, to);
+        app->natake++;
+        if (k->slot < 0) { tell(app, "Too many audio tracks to record at once."); audio_takes_abandon(app); return 0; }
+    }
     return 1;
 }
 
-/* The take is over: close its file and, if there is something in it, put it on the track as a region (one undo step). It starts where the song did; the file is entered by the round trip, so what was
- * played in time is where it was played against, and the front of the file is still there to be brought back. */
-static void audio_record_finish(App *app) {
-    if (!app->arec) return;
+/* Close the takes' files (the recorders are detached first) and work out each region: it begins at the song frame the take's first frame was (the song's start, or the punch), moved on to the next tick, and the file is entered
+ * by the round trip (the device's latency and the Preferences offset) so that what was played in time lands in time, and a little more for the part of a tick between the frame and the tick. A take with nothing worth keeping
+ * leaves no file. Returns how many regions; `*dropped_ms` is the most any take lost to a disk that could not keep up. */
+static int audio_record_collect(App *app, AudioTakeResult *out, int *dropped_ms) {
+    int count = 0;
+    *dropped_ms = 0;
+    int64_t starts[AUDIO_REC_SLOTS];
+    for (int i = 0; i < app->natake; i++) starts[i] = app->engine ? audio_engine_record_start(app->engine, app->atake[i].slot) : -1;
     if (app->engine) audio_engine_record_detach(app->engine);
-    int64_t dropped = audiorec_dropped(app->arec), written = 0, comp = app->arec_comp;
-    int rate = audiorec_rate(app->arec);
-    int ok = audiorec_close(app->arec, &written);
-    app->arec = NULL;
-    int64_t usable = written - comp;
-    if (!ok) tell(app, "The recording could not be written to disk.");
-    if (!ok || usable < rate / 50 || app->arec_track >= app->song.ntracks) { remove(app->arec_path); return; }              /* nothing worth keeping */
-    int start = app->arec_start;
-    double secs = (double)usable / (double)rate;
-    int length = (int)ceil(song_tick_at(&app->song, song_seconds_at(&app->song, start) + secs) - 1e-9) - start;
-    if (length < 1) length = 1;
-    if (app->engine) { audio_engine_stop(app->engine); }
-    if (!begin_edit(app)) { remove(app->arec_path); return; }
-    Track *t = &app->song.tracks[app->arec_track];
-    int made = arr_new_part(t, start, length, t->name[0] ? t->name : "Take");
-    if (made >= 0) {
-        snprintf(t->parts[made].name, sizeof t->parts[made].name, "%s", app->arec_name[0] ? app->arec_name : "Take");
-        char *dot = strrchr(t->parts[made].name, '.');
-        if (dot) *dot = 0;
-        char *slash = strrchr(t->parts[made].name, '/');
-        if (slash) memmove(t->parts[made].name, slash + 1, strlen(slash));
-        snprintf(t->parts[made].file, sizeof t->parts[made].file, "%s", app->arec_name);
-        t->parts[made].file_offset_us = (int64_t)llround((double)comp / (double)rate * 1e6);
-        arrange_select(&app->arrange, &(PartRef){app->arec_track, made}, 1);
+    for (int i = 0; i < app->natake; i++) {
+        AudioTake *k = &app->atake[i];
+        int64_t dropped = audiorec_dropped(k->rec), written = 0, comp = app->arec_comp;
+        int rate = audiorec_rate(k->rec);
+        int ok = audiorec_close(k->rec, &written);
+        if (!ok) tell(app, "The recording could not be written to disk.");
+        int keep = ok && starts[i] >= 0 && k->track < app->song.ntracks;
+        double first_sec = keep ? (double)starts[i] / (double)rate : 0;
+        int start = 0;
+        int64_t offset = comp;
+        if (keep) {
+            start = (int)ceil(song_tick_at(&app->song, first_sec) - 0.1);              /* (a tick, less a little for the rounding of frames) */
+            if (start < 0) start = 0;
+            double extra = (song_seconds_at(&app->song, start) - first_sec) * (double)rate;
+            offset = comp + (extra > 0 ? (int64_t)llround(extra) : 0);
+            keep = written - offset >= rate / 50;                                      /* (less than a fiftieth of a second is nothing worth keeping) */
+        }
+        if (!keep) { remove(k->path); continue; }
+        double secs = (double)(written - offset) / (double)rate;
+        int length = (int)ceil(song_tick_at(&app->song, song_seconds_at(&app->song, start) + secs) - 1e-9) - start;
+        AudioTakeResult *r = &out[count++];
+        r->track = k->track;
+        r->start = start;
+        r->length = length < 1 ? 1 : length;
+        r->offset_us = (int64_t)llround((double)offset / (double)rate * 1e6);
+        snprintf(r->name, sizeof r->name, "%s", k->name);
+        int lost_ms = (int)(dropped * 1000 / rate);
+        if (lost_ms > *dropped_ms) *dropped_ms = lost_ms;
     }
-    end_edit(app, made >= 0);
-    if (dropped > 0) {
-        char message[200];
-        snprintf(message, sizeof message, "The disk could not keep up while recording: about %d ms of the take is missing from the file.", (int)(dropped * 1000 / rate));
-        tell(app, message);
-    }
+    app->natake = 0;
+    return count;
+}
+
+/* Put a take on its track as a region (in Replace mode the audio under it goes first). Returns 1 if it changed the song. */
+static int audio_take_apply(App *app, const AudioTakeResult *r) {
+    Track *t = &app->song.tracks[r->track];
+    if (app->rec_mode == REC_REPLACE) arr_clear_audio_range(&app->song, r->track, r->start, r->start + r->length);
+    t = &app->song.tracks[r->track];
+    int made = arr_new_part(t, r->start, r->length, t->name[0] ? t->name : "Take");
+    if (made < 0) return 0;
+    snprintf(t->parts[made].name, sizeof t->parts[made].name, "%s", r->name[0] ? r->name : "Take");
+    char *dot = strrchr(t->parts[made].name, '.');
+    if (dot) *dot = 0;
+    char *slash = strrchr(t->parts[made].name, '/');
+    if (slash) memmove(t->parts[made].name, slash + 1, strlen(slash));
+    snprintf(t->parts[made].file, sizeof t->parts[made].file, "%s", r->name);
+    t->parts[made].file_offset_us = r->offset_us;
+    return 1;
 }
 
 static void play(App *app) {
@@ -1474,13 +1556,18 @@ static void play(App *app) {
         app->player.playhead = app->left_loc;                        /* a take round a loop begins at the loop: it is the loop that is recorded */
     /* An armed song may be empty: recording into silence is the whole point. */
     int started = player_play(&app->player, &app->song, app->armed);
-    int to_audio = started && app->armed && app->song.ntracks > 0 && (select_record_track(app), app->song.tracks[app->arrange.selected].audio);
-    if (to_audio && !audio_record_open(app)) { stop(app, 0); return; }                  /* the record track is an audio track: the take is audio, and cannot be started */
+    int punch_wait = started && !app->armed && punching && app->punch_in && app->player.start_tick < app->left_loc;
+    if (started && (app->armed || punch_wait)) {                                       /* the audio tracks that record get their files, and the engine its recorders, before the song starts */
+        select_record_track(app);
+        int from = punch_wait ? app->left_loc : 0;
+        int to = punch_wait ? (app->punch_out ? app->right_loc : 0)
+                            : (app->punch_out && !app->player.looping && app->right_loc > (int)app->player.start_tick ? app->right_loc : 0);
+        if (!audio_record_open(app, from, to)) { stop(app, 0); return; }                  /* a take cannot be made: it is not started */
+    }
     if (started) audio_start(app);
     if (started) app->last_start = (int)app->player.start_tick;
     if (started && app->armed) begin_recording(app);
-    else if (started && punching && app->punch_in && app->player.start_tick < app->left_loc)
-        begin_punch(app, app->left_loc, app->punch_out ? app->right_loc : 0);
+    else if (punch_wait) begin_punch(app, app->left_loc, app->punch_out ? app->right_loc : 0);
 }
 
 static void stop(App *app, int rewind) {
@@ -2190,7 +2277,10 @@ static int punch_by_hand(App *app) {
     }
     if (app->player.looping) { app->armed = 1; restart_if_playing(app); return 1; }
     int at = song_position(app);
-    begin_punch(app, at, app->punch_out && app->right_loc > at ? app->right_loc : 0);
+    int to = app->punch_out && app->right_loc > at ? app->right_loc : 0;
+    select_record_track(app);
+    if (!audio_record_open(app, at, to)) return 1;                                      /* (the audio take cannot be made: told, and no take at all) */
+    begin_punch(app, at, to);
     app->armed = 1;                                          /* the Record button shows that a take is under way */
     return 1;
 }
@@ -2920,7 +3010,11 @@ static void apply_prompt(App *app, char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) { 
 static void undo_redo(App *app, int redo) {
     int carry_on = app->player.playing && !app->recording;      /* a song that plays carries on with the old or new one, as an edit would */
     if (!carry_on) stop(app, 0);
+    unsigned char arms[MTK_MAX_TRACKS];                         /* which audio tracks are armed is not part of the song's history: it is carried across */
+    int narms = app->song.ntracks < MTK_MAX_TRACKS ? app->song.ntracks : MTK_MAX_TRACKS;
+    for (int i = 0; i < narms; i++) arms[i] = (unsigned char)(app->song.tracks[i].rec_arm != 0);
     int ok = redo ? history_redo(&app->history, &app->song) : history_undo(&app->history, &app->song);
+    if (ok) for (int i = 0; i < narms && i < app->song.ntracks; i++) app->song.tracks[i].rec_arm = app->song.tracks[i].audio && arms[i];
     if (ok && carry_on) app->live_dirty = 1;
     if (ok) {                        /* the song object was replaced: panels' selections mean nothing now */
         arrange_song_replaced(&app->arrange);
@@ -4674,6 +4768,9 @@ static void handle_mouse_down(App *app, int x, int y) {
     if (e.kind != AR_EDIT_TEMPO) app->editing_tempo = 0;     /* clicking away abandons the edit */
     switch (e.kind) {
     case AR_TOGGLE_MUTE: toggle_mute(app, e.index); break;
+    case AR_TOGGLE_ARM:                                        /* the A box of an audio track: armed to record or not (not an edit: no undo step, the song is not changed) */
+        if (e.index >= 0 && e.index < app->song.ntracks && app->song.tracks[e.index].audio && !app->recording) app->song.tracks[e.index].rec_arm = !app->song.tracks[e.index].rec_arm;
+        break;
     case AR_LANE_TOGGLE:                                       /* a global lane folded away or back: remembered */
         app->prefs.tempo_collapsed = app->arrange.tempo_collapsed;
         app->prefs.sig_collapsed = app->arrange.sig_collapsed;

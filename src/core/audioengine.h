@@ -41,7 +41,14 @@ void         audio_engine_input_peak(AudioEngine *e, int channel, float *peak); 
 /* Recording: while a recorder is attached, the engine hands it the input channels `first_channel` to `first_channel + channels - 1` for every frame of the song it plays, from the frame the song's position begins
  * advancing (after any count-in, wherever the transport is started from) until it stops, or (looping) the first time the position goes round. A frame whose channels the device does not have is silence, so the file
  * stays the length of the take. Attach before the play request; detach after the stop; the recorder is the caller's to close. */
-void         audio_engine_record_attach(AudioEngine *e, AudioRec *rec, int first_channel, int channels);
+/* Several recorders may be attached at once (AUDIO_REC_SLOTS), each with its own channels: attach returns the slot (-1 if they are all taken). A slot takes every frame of the song from its window: by default from
+ * the start, with no end; audio_engine_record_window sets the song frames [from, to) it takes (to <= 0: no end), which is how a punched take (a stretch of the song only) is made. audio_engine_record_start says at
+ * which frame of the song the first frame given to a slot was (-1 if none yet), which is where its region begins. Detach lets go of all of them. */
+#define AUDIO_REC_SLOTS 16
+int          audio_engine_record_attach(AudioEngine *e, AudioRec *rec, int first_channel, int channels);
+int          audio_engine_record_attach_window(AudioEngine *e, AudioRec *rec, int first_channel, int channels, int64_t from, int64_t to);      /* with its window in place before the callback can see the slot */
+void         audio_engine_record_window(AudioEngine *e, int slot, int64_t from, int64_t to);
+int64_t      audio_engine_record_start(const AudioEngine *e, int slot);
 void         audio_engine_record_detach(AudioEngine *e);
 /* As audio_engine_render, with the device's input for the same buffer: `in` is interleaved, `in_channels` wide (NULL, 0: none). */
 void         audio_engine_render_in(AudioEngine *e, float *out, const float *in, int in_channels, int frames, double buffer_time);

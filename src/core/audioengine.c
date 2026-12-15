@@ -10,8 +10,12 @@ struct AudioEngine {
     int rate;
     _Atomic(AudioPlan *) plan;
     atomic_uint meter[AUDIO_METERS][2];    /* per song track, the peak since it was last read, in millionths (so that it can be kept with an atomic max) */
-    _Atomic(AudioRec *) rec;               /* the recorder being fed, or NULL */
-    atomic_int rec_first, rec_channels;
+    struct {                               /* the recorders being fed */
+        _Atomic(AudioRec *) rec;           /* NULL: the slot is free */
+        atomic_int first, channels;
+        atomic_llong from, to;             /* the song frames it takes: [from, to), to <= 0 for no end */
+        atomic_llong start;                /* the song frame the first frame it was given was, -1 until it has been given one */
+    } rec[AUDIO_REC_SLOTS];
     int rec_wrapped;                       /* (the callback's) the position has gone round a loop since the song began: the take is over */
     atomic_int inputs;                     /* the device's input channels */
     atomic_int outputs;                    /* ...and output channels (2 until it says) */
@@ -65,15 +69,37 @@ static void peak_max(atomic_uint *a, float v) {
     while (want > have && !atomic_compare_exchange_weak(a, &have, want)) {}
 }
 
-void audio_engine_record_attach(AudioEngine *e, AudioRec *rec, int first_channel, int channels) {
-    atomic_store(&e->rec_first, first_channel < 0 ? 0 : first_channel);
-    atomic_store(&e->rec_channels, channels);
-    atomic_store(&e->rec, rec);
+int audio_engine_record_attach(AudioEngine *e, AudioRec *rec, int first_channel, int channels) {
+    return audio_engine_record_attach_window(e, rec, first_channel, channels, 0, 0);
+}
+
+int audio_engine_record_attach_window(AudioEngine *e, AudioRec *rec, int first_channel, int channels, int64_t from, int64_t to) {
+    for (int i = 0; i < AUDIO_REC_SLOTS; i++) {
+        if (atomic_load(&e->rec[i].rec)) continue;
+        atomic_store(&e->rec[i].first, first_channel < 0 ? 0 : first_channel);
+        atomic_store(&e->rec[i].channels, channels);
+        atomic_store(&e->rec[i].from, from < 0 ? 0 : from);
+        atomic_store(&e->rec[i].to, to);
+        atomic_store(&e->rec[i].start, -1);
+        atomic_store(&e->rec[i].rec, rec);                                               /* (last: the callback takes a slot whole) */
+        return i;
+    }
+    return -1;
+}
+
+void audio_engine_record_window(AudioEngine *e, int slot, int64_t from, int64_t to) {
+    if (slot < 0 || slot >= AUDIO_REC_SLOTS) return;
+    atomic_store(&e->rec[slot].from, from < 0 ? 0 : from);
+    atomic_store(&e->rec[slot].to, to);
+}
+
+int64_t audio_engine_record_start(const AudioEngine *e, int slot) {
+    return slot < 0 || slot >= AUDIO_REC_SLOTS ? -1 : atomic_load(&e->rec[slot].start);
 }
 
 void audio_engine_record_detach(AudioEngine *e) {
-    atomic_store(&e->rec, NULL);
-    while (atomic_load(&e->busy)) sched_yield();                                         /* a callback that began before may still be pushing to it */
+    for (int i = 0; i < AUDIO_REC_SLOTS; i++) atomic_store(&e->rec[i].rec, NULL);
+    while (atomic_load(&e->busy)) sched_yield();                                         /* a callback that began before may still be pushing to them */
 }
 
 void audio_engine_set_inputs(AudioEngine *e, int n) { atomic_store(&e->inputs, n < 0 ? 0 : n > AUDIO_INPUTS ? AUDIO_INPUTS : n); }
@@ -157,8 +183,8 @@ void audio_engine_render(AudioEngine *e, float *out, int frames, double buffer_t
 }
 
 /* Give the recorder `count` frames of the input starting at frame `at` of this buffer. */
-static void record_frames(AudioEngine *e, AudioRec *rec, const float *in, int in_channels, int at, int count) {
-    int first = atomic_load(&e->rec_first), want = atomic_load(&e->rec_channels);
+static void record_frames(AudioEngine *e, int slot, AudioRec *rec, const float *in, int in_channels, int at, int count) {
+    int first = atomic_load(&e->rec[slot].first), want = atomic_load(&e->rec[slot].channels);
     if (want != audiorec_channels(rec)) return;
     if (!in || first + want > in_channels) { audiorec_push_silence(rec, count); return; }
     float block[MON_BLOCK * 2];
@@ -215,7 +241,6 @@ void audio_engine_render_out(AudioEngine *e, float *out, int oc, const float *in
         const int *ids = plan ? audioplan_ids(plan) : NULL;
         const MixAuto *autos = plan ? audioplan_autos(plan) : NULL;
         const MixRoute *routes = plan ? audioplan_routes(plan) : NULL;
-        AudioRec *rec = atomic_load(&e->rec);
         float peaks[2 * AUDIO_METERS];
         while (n > 0) {
             int chunk = n;
@@ -227,7 +252,16 @@ void audio_engine_render_out(AudioEngine *e, float *out, int oc, const float *in
                 for (int i = 0; metered && i < ntracks; i++)
                     if (ids[i] >= 0 && ids[i] < AUDIO_METERS) { peak_max(&e->meter[ids[i]][0], peaks[2 * i]); peak_max(&e->meter[ids[i]][1], peaks[2 * i + 1]); }
             }
-            if (rec && !e->rec_wrapped) record_frames(e, rec, in, in_channels, done, chunk);
+            if (!e->rec_wrapped)
+                for (int s = 0; s < AUDIO_REC_SLOTS; s++) {
+                    AudioRec *rec = atomic_load(&e->rec[s].rec);
+                    if (!rec) continue;
+                    int64_t from = atomic_load(&e->rec[s].from), to = atomic_load(&e->rec[s].to);
+                    int64_t lo = cursor > from ? cursor : from, hi = to > 0 && to < cursor + chunk ? to : cursor + chunk;
+                    if (hi <= lo) continue;                                              /* this stretch of the song is not in its window */
+                    if (atomic_load(&e->rec[s].start) < 0) atomic_store(&e->rec[s].start, lo);
+                    record_frames(e, s, rec, in, in_channels, done + (int)(lo - cursor), (int)(hi - lo));
+                }
             cursor += chunk;
             done += chunk;
             n -= chunk;
