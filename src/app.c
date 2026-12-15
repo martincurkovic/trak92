@@ -326,6 +326,7 @@ static void update_thru(App *app) {
 
 int app_init(App *app, const AppOptions *options) {
     memset(app, 0, sizeof *app);
+    app->marker_ctx = -1;                                   /* (zero would mean "the very start") */
     app->running = 1;
     app->zoom = 1;
     app->rec_mode = REC_MERGE;
@@ -600,6 +601,14 @@ int app_init(App *app, const AppOptions *options) {
         menu_add(recmode, "New Part", "", A_MODE_NEW);
         menu_add(recmode, "Overdub", "", A_MODE_MERGE);
         menu_add(recmode, "Replace", "", A_MODE_REPLACE);
+    }
+
+    Menu *markers = menubar_add(mb, "Markers");              /* not in the bar: the pop-up from a right-click on Arrange's ruler */
+    if (markers) {
+        markers->hidden = 1;
+        menu_add(markers, "Add Marker Here...", "", A_MARKER_ADD);
+        menu_add(markers, "Rename Marker...", "", A_MARKER_RENAME);
+        menu_add(markers, "Delete Marker", "", A_MARKER_DELETE);
     }
 
     Menu *lane = menubar_add(mb, "Lane");                    /* not in the bar: the pop-up from the label of Key Edit's lane */
@@ -1221,6 +1230,8 @@ static void seek(App *app, double tick) {
     if (was_playing) play(app);
 }
 
+void app_seek(App *app, double tick) { if (!app->recording) seek(app, tick); }
+
 /* Play from a given place, whether or not the song is going now (a song that is playing is stopped first and restarted there). */
 static void play_from(App *app, int tick) {
     if (app->recording || tick < 0) return;
@@ -1672,11 +1683,27 @@ static void play_pressed(App *app) {
 
 /* -- markers: named places, kept with the document (no undo, like the locators and cue points) ------------------------------ */
 
-static int marker_at(const App *app) {                       /* the marker exactly at the song position, or -1 */
-    int at = song_position(app);
+static int marker_pos(const App *app) { return app->marker_ctx >= 0 ? app->marker_ctx : song_position(app); }
+
+static int marker_at(const App *app) {                       /* the marker exactly at the song position (or where the ruler was right-clicked), or -1 */
+    int at = marker_pos(app);
     for (int i = 0; i < app->nmarkers; i++) if (app->markers[i].tick == at) return i;
     return -1;
 }
+/* A marker tag dragged along the ruler: the first marker at `from` is now at `to`, and the list stays in time order. */
+static void marker_move(App *app, int from, int to) {
+    for (int i = 0; i < app->nmarkers; i++) {
+        if (app->markers[i].tick != from) continue;
+        Marker m = app->markers[i];
+        m.tick = to;
+        for (int j = i; j + 1 < app->nmarkers; j++) app->markers[j] = app->markers[j + 1];
+        int at = app->nmarkers - 1;
+        while (at > 0 && app->markers[at - 1].tick > to) { app->markers[at] = app->markers[at - 1]; at--; }
+        app->markers[at] = m;
+        return;
+    }
+}
+
 static int marker_after(const App *app) {                    /* the first marker past the song position, or -1 */
     int at = song_position(app);
     for (int i = 0; i < app->nmarkers; i++) if (app->markers[i].tick > at) return i;
@@ -1693,7 +1720,7 @@ static void marker_prompt(App *app, int index) {              /* index < 0: a ne
     if (index >= 0) snprintf(initial, sizeof initial, "%s", app->markers[index].name);
     else snprintf(initial, sizeof initial, "Marker %d", app->nmarkers + 1);
     app->prompt_track = index;
-    app->prompt_part = song_position(app);
+    app->prompt_part = marker_pos(app);
     ask_text(app, PK_MARKER, index >= 0 ? "Rename Marker" : "Add Marker", "Name:", initial, 23, 0);
 }
 
@@ -3511,6 +3538,7 @@ void app_open_file(App *app, const char *path) {
 
 void app_action(App *app, int action) {
     if (wm_modal(&app->wm)) return;                     /* answer the dialog first */
+    if (action < A_MARKER_ADD || action > A_MARKER_DELETE) app->marker_ctx = -1;      /* (a right-click's place is for the marker commands only) */
     switch (action) {
     case A_QUIT: request(app, THEN_QUIT, NULL); break;
     case A_NEW: request(app, THEN_NEW, NULL); break;
@@ -3613,10 +3641,11 @@ void app_action(App *app, int action) {
         if (app->prefs.clock_out) app->player.resume_clock_start = 1;     /* on, while playing: it is told where we are and to continue */
         carry_on(app);
         break;
-    case A_MARKER_ADD: if (!app->recording && app->nmarkers < MARKER_MAX) marker_prompt(app, -1); break;
-    case A_MARKER_RENAME: { int i = marker_at(app); if (i >= 0) marker_prompt(app, i); break; }
+    case A_MARKER_ADD: if (!app->recording && app->nmarkers < MARKER_MAX) marker_prompt(app, -1); app->marker_ctx = -1; break;
+    case A_MARKER_RENAME: { int i = marker_at(app); if (i >= 0) marker_prompt(app, i); app->marker_ctx = -1; break; }
     case A_MARKER_DELETE: {
         int i = marker_at(app);
+        app->marker_ctx = -1;
         if (i < 0) break;
         for (int j = i; j + 1 < app->nmarkers; j++) app->markers[j] = app->markers[j + 1];
         app->nmarkers--;
@@ -3774,6 +3803,20 @@ void app_action(App *app, int action) {
 
 static void handle_mouse_down(App *app, int x, int y);
 
+void app_right_click(App *app, int x, int y) {
+    app->mouse_x = x;
+    app->mouse_y = y;
+    app->marker_ctx = -1;
+    if (wm_modal(&app->wm) || app->recording || app->mouse_down || wm_covers(&app->wm, x, y)) return;
+    int tick;
+    if (!arrange_ruler_at(&app->arrange, &app->song, x, y, &tick)) return;
+    int menu = menubar_find(&app->menubar, "Markers");
+    if (menu < 0) return;
+    app->marker_ctx = tick;
+    sync_menus(app);                                          /* (so the pop-up's items are enabled for this place) */
+    menubar_popup(&app->menubar, menu, x, y);
+}
+
 void app_mouse_down(App *app, int x, int y) {
     app->mouse_x = x;
     app->mouse_y = y;
@@ -3790,6 +3833,7 @@ static void handle_mouse_down(App *app, int x, int y) {
         app_action(app, action);
         return;
     }
+    app->marker_ctx = -1;                                    /* not a pick from the marker pop-up: it was dismissed */
     if (wm_mouse_down(&app->wm, app, x, y)) {                /* a floating window took the click */
         app->editing_tempo = 0;
         return;
@@ -3862,6 +3906,7 @@ void app_mouse_up(App *app, int x, int y) {
     ArrangeEvent e = arrange_mouse_up(&app->arrange, app->mods);
     if (dragged_loop && app->cycle) carry_on(app);                /* the new loop, once, not on every pixel */
     if (e.kind == AR_BEND) app_bend(app, e.index);
+    if (e.kind == AR_SEEK && !app->recording) seek(app, e.tick);                  /* a click on a marker's tag, let go without moving it */
     if (e.kind == AR_TEMPO_POINT) app_set_tempo_point(app, e.index, e.tick, e.tick2 / 100.0);
     if (e.kind == AR_SIG_MOVE && e.index >= 1 && e.index < app->song.nsigs && !app->recording) {         /* a tag dragged to another bar */
         const Signature g = app->song.sigs[e.index];
@@ -3904,6 +3949,7 @@ void app_mouse_move(App *app, int x, int y) {
     if (!wm_modal(&app->wm)) {
         ArrangeEvent e = arrange_mouse_move(&app->arrange, &app->song, x, y);
         if (e.kind == AR_LOCATORS) set_locators(app, e.tick, e.tick2);
+        else if (e.kind == AR_MARKER_MOVE) marker_move(app, e.tick, e.tick2);
         else if (e.kind == AR_SEEK && !app->recording) seek(app, e.tick);               /* dragging the playhead */
     }
 }

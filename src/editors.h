@@ -38,7 +38,7 @@ int editor_edits(const Panel *p, int track, int part);
 #define KEY_LANE_H 44            /* the velocity lane under the grid */
 #define KEY_PX_PER_TICK 0.08     /* the default horizontal zoom; see keyedit_zoom */
 
-typedef enum { KD_NONE, KD_PENDING, KD_BAND, KD_MOVE, KD_RESIZE, KD_TRIMSTART, KD_PREVIEW, KD_LANE_SIZE, KD_REGION_START, KD_REGION_END, KD_PENCIL, KD_SLOPE, KD_VELOCITY, KD_VTHUMB, KD_HTHUMB, KD_CTRL, KD_CTRL_PENCIL, KD_CTRL_SLOPE, KD_CTRL_BAND } KeyDrag;
+typedef enum { KD_NONE, KD_PENDING, KD_BAND, KD_MOVE, KD_RESIZE, KD_TRIMSTART, KD_PREVIEW, KD_LANE_SIZE, KD_REGION_START, KD_REGION_END, KD_PENCIL, KD_SLOPE, KD_VELOCITY, KD_VTHUMB, KD_HTHUMB, KD_CTRL, KD_CTRL_PENCIL, KD_CTRL_SLOPE, KD_CTRL_BAND, KD_PLAYHEAD } KeyDrag;
 
 /* The fields of the info strip that can be typed into. */
 enum { KF_LENGTH, KF_PITCH, KF_VELOCITY, KF_COUNT };
@@ -122,6 +122,7 @@ typedef struct {
     double last_cell_time;
     unsigned char *sel; int csel;   /* the hits selected, a flag per note index of the part (cleared by any edit that could move them) */
     unsigned char *base; int cbase; /* what was selected when a Shift band began, to keep */
+    int scrub;                      /* a press in the column heads is moving the song position, and a drag goes on doing so */
     int band;                       /* 0 none, 1 pressed on the grid (a click, unless it moves), 2 a rubber band being dragged */
     int press_x, press_y, cur_x, cur_y;   /* panel-local: where it began and where the pointer is */
 } DrumEdit;

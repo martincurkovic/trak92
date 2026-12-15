@@ -1659,6 +1659,23 @@ static __attribute__((noinline)) void test_key_edit(void) {
         CHECK(app.song.tracks[0].parts[0].nnotes == count && app.history.npast == depth);
     }
 
+    /* the ruler moves the song position: a press seeks (to a sixteenth), dragging carries on, nothing is edited or selected */
+    {
+        int sel_before = k->selected, edits = app.history.npast;
+        int rx = cc.x + KEY_W + 200, ry = cc.y + KEY_INFO_H + 5;
+        app.player.playhead = 0;
+        app_mouse_down(&app, rx, ry);
+        double first = app.player.playhead;
+        CHECK(first > 0 && k->drag == KD_PLAYHEAD && (int)first % (app.song.ppqn / 4) == 0);
+        app_mouse_move(&app, rx + 80, ry + 9);                                           /* (the pointer may stray off the ruler) */
+        CHECK(app.player.playhead > first);
+        app_mouse_move(&app, rx - 60, ry);
+        CHECK(app.player.playhead < first);
+        app_mouse_up(&app, rx - 60, ry);
+        CHECK(k->drag == KD_NONE && app.history.npast == edits && k->selected == sel_before);
+        app.player.playhead = 0;
+    }
+
     /* keys the editor does not use fall through to the app: Space still plays */
     app_key(&app, SDLK_SPACE, 0);
     CHECK(app.player.playing);
@@ -1764,6 +1781,27 @@ static __attribute__((noinline)) void test_drum_edit(void) {
     CHECK(app.song.tracks[3].parts[0].nnotes == before + 1);
     app_key(&app, SDLK_z, MOD_CMD);
     CHECK(app.song.tracks[3].parts[0].nnotes == before);
+
+    /* the column heads move the song position: a press goes to that column, dragging follows, and no hit is made or selected */
+    {
+        part = &app.song.tracks[3].parts[0];                              /* (the undos above replaced the song) */
+        Rect pc = chrome_content(p->rect);
+        int sw = pc.w > 0 ? drumedit_cell(d, part, pc.w, 0, 1).x - drumedit_cell(d, part, pc.w, 0, 0).x : 0;
+        int hx = pc.x + drumedit_cell(d, part, pc.w, 0, 0).x, hy = pc.y + DRUM_INFO_H + 4;
+        int hits = part->nnotes, sel_row = d->sel_row;
+        app.player.playhead = 0;
+        app_mouse_down(&app, hx + 3 * sw + 2, hy);
+        CHECK(d->scrub && (int)app.player.playhead == part->start + 3 * d->step_ticks);
+        app_mouse_move(&app, hx + 5 * sw + 2, hy + 20);
+        CHECK((int)app.player.playhead == part->start + 5 * d->step_ticks);
+        app_mouse_move(&app, hx - 40, hy);                                                /* off the left: the first column */
+        CHECK((int)app.player.playhead == part->start);
+        app_mouse_up(&app, hx, hy);
+        CHECK(!d->scrub && part->nnotes == hits && d->sel_row == sel_row && !history_can_undo(&app.history));
+        app_mouse_down(&app, pc.x + 10, hy);                                              /* the label corner is not the ruler */
+        CHECK(!d->scrub);
+        app_mouse_up(&app, pc.x + 10, hy);
+    }
 
     /* keys move the cursor and toggle */
     part = &app.song.tracks[3].parts[0];
@@ -2111,6 +2149,17 @@ static __attribute__((noinline)) void test_locator_flags(void) {
     app_mouse_down(&app, ruler_x(&app, 2 * beat * 4) - 20, y);                                   /* well away from it: a seek, as ever */
     CHECK(app.arrange.drag == DRAG_RULER);
     app_mouse_up(&app, ruler_x(&app, 2 * beat * 4) - 20, y);
+
+    /* the playhead sitting on a locator flag: the flag's tip is still the flag's, and below it (the handle) is the playhead's */
+    app.player.playhead = app.left_loc;
+    app_draw(&app, &fb);
+    int fx = ruler_x(&app, app.left_loc) + 2;
+    app_mouse_down(&app, fx, y);                                                                  /* y is on the flag's triangle */
+    CHECK(app.arrange.drag == DRAG_LOC_LEFT);
+    app_mouse_up(&app, fx, y);
+    app_mouse_down(&app, fx, y + 6);
+    CHECK(app.arrange.drag == DRAG_PLAYHEAD);
+    app_mouse_up(&app, fx, y + 6);
     fb_free(&fb);
     app_close(&app);
 }
@@ -10007,6 +10056,58 @@ static __attribute__((noinline)) void test_markers(void) {
     app_action(&app, A_MARKER_DELETE);                                     /* not on one any more: nothing */
     CHECK(app.nmarkers == 2);
 
+    /* a tag can be dragged along the ruler: the marker moves (to a sixteenth), the list stays in time order, the position stays put; a click does not move it */
+    app.player.playhead = 100;
+    app_draw(&app, &fb);
+    int mtick = app.markers[1].tick;
+    tag = app.arrange.marker_rect[1];
+    int tx = app.arrange.content.x + tag.x + 4, ty = app.arrange.content.y + tag.y + 4;
+    app_mouse_down(&app, tx, ty);
+    CHECK(app.arrange.drag == DRAG_MARKER && app.markers[1].tick == mtick && app.player.playhead == 100);
+    app_mouse_move(&app, tx + 1, ty);
+    CHECK(app.markers[1].tick == mtick);                                           /* a wobble is not a drag */
+    app_mouse_move(&app, tx - 80, ty);
+    CHECK(app.markers[1].tick < mtick && app.markers[1].tick % (app.song.ppqn / 4) == 0 && app.nmarkers == 2 && strcmp(app.markers[1].name, "Outro") == 0);
+    app_mouse_up(&app, tx - 80, ty);
+    CHECK(app.arrange.drag == DRAG_NONE && app.player.playhead == 100);
+    int moved_to = app.markers[1].tick;
+    CHECK(moved_to > app.markers[0].tick);
+    app_draw(&app, &fb);
+    int ix = app.arrange.content.x + app.arrange.marker_rect[0].x + 4;                                 /* the first dragged past the other one: the order follows */
+    app_mouse_down(&app, ix, ty);
+    app_mouse_move(&app, ix + 300, ty);
+    app_mouse_up(&app, ix + 300, ty);
+    CHECK(app.nmarkers == 2 && app.markers[0].tick < app.markers[1].tick && strcmp(app.markers[0].name, "Outro") == 0 && strcmp(app.markers[1].name, "Intro") == 0);
+    app_draw(&app, &fb);
+
+    /* right-click on the ruler: a pop-up of marker commands acting where it was clicked, not at the song position */
+    app.player.playhead = 100;
+    int rx = app.arrange.content.x + NAME_W + 150, ry = app.arrange.content.y + 15 + 12;        /* the ruler (info strip 15, then its lower part), clear of tags */
+    app_right_click(&app, rx, ry);
+    CHECK(app.marker_ctx > 0 && app.marker_ctx % (app.song.ppqn / 4) == 0 && !menu_item(&app, A_MARKER_ADD)->disabled && menu_item(&app, A_MARKER_DELETE)->disabled);
+    int where = app.marker_ctx;
+    app_action(&app, A_MARKER_ADD);
+    CHECK(wm_modal(&app.wm));
+    type(&app, "Bridge");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.nmarkers == 3 && app.marker_ctx == -1 && app.player.playhead == 100);
+    int found = -1;
+    for (int i = 0; i < app.nmarkers; i++) if (strcmp(app.markers[i].name, "Bridge") == 0) found = i;
+    CHECK(found >= 0 && app.markers[found].tick == where);
+    app_draw(&app, &fb);
+    Rect btag = app.arrange.marker_rect[found];
+    app_right_click(&app, app.arrange.content.x + btag.x + 4, app.arrange.content.y + btag.y + 4);      /* on a tag: delete it */
+    CHECK(app.marker_ctx == where && !menu_item(&app, A_MARKER_DELETE)->disabled && !menu_item(&app, A_MARKER_RENAME)->disabled);
+    app_action(&app, A_MARKER_DELETE);
+    CHECK(app.nmarkers == 2 && app.marker_ctx == -1);
+    app_right_click(&app, app.arrange.content.x + 10, app.arrange.content.y + 40);                   /* not on the ruler: nothing */
+    CHECK(app.marker_ctx == -1);
+    app_right_click(&app, rx, ry);                                                                    /* a click elsewhere drops the place */
+    CHECK(app.marker_ctx > 0);
+    app_mouse_down(&app, app.arrange.content.x + 10, app.arrange.content.y + 60);
+    app_mouse_up(&app, app.arrange.content.x + 10, app.arrange.content.y + 60);
+    CHECK(app.marker_ctx == -1);
+
     /* Cancel adds nothing; the app has no undo for them, and the song is not made "changed" by them */
     app_action(&app, A_MARKER_ADD);
     app_key(&app, SDLK_ESCAPE, 0);
@@ -10098,7 +10199,7 @@ static __attribute__((noinline)) void test_about(void) {
     app_mouse_up(&app, 7, 8);
     CHECK(app.menubar.open == diamond);
     app_draw(&app, &fb);
-    CHECK(app.menubar.drop.x == 0 && app.menubar.n == 16);                    /* the pop-up menus (record mode, lane, List Edit's two) are among them, unseen */
+    CHECK(app.menubar.drop.x == 0 && app.menubar.n == 17);                    /* the pop-up menus (record mode, lane, List Edit's two) are among them, unseen */
     app_key(&app, SDLK_ESCAPE, 0);
     CHECK(app.menubar.open == -1);
 

@@ -57,9 +57,10 @@ typedef struct {
 
 typedef enum {
     AR_NONE, AR_TOGGLE_MUTE, AR_BUTTON, AR_EDIT_TEMPO, AR_EDIT_SIGNATURE, AR_OPEN_PART,
-    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_NEW_PART_AT, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS, AR_TRIM_PARTS, AR_MOVE_TRACK, AR_OPEN_MENU, AR_BEND, AR_PANE, AR_TEMPO_POINT, AR_TEMPO_EDIT, AR_SIG_EDIT, AR_TOGGLE_FOLDER, AR_TEMPO_GLIDE, AR_LANE_SIZE, AR_SIG_ADD, AR_SIG_MOVE, AR_TRACK_TYPE,
+    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_NEW_PART_AT, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS, AR_TRIM_PARTS, AR_MOVE_TRACK, AR_OPEN_MENU, AR_BEND, AR_PANE, AR_TEMPO_POINT, AR_TEMPO_EDIT, AR_SIG_EDIT, AR_TOGGLE_FOLDER, AR_TEMPO_GLIDE, AR_LANE_SIZE, AR_SIG_ADD, AR_SIG_MOVE, AR_TRACK_TYPE, AR_MARKER_MOVE,
 } ArrangeEventKind;
 /* index: the track, or the button; part: for AR_OPEN_PART, a double-click on a part.
+ * AR_MARKER_MOVE: a marker tag is being dragged: the marker at `tick` is now at `tick2` (sent as it moves, not when it is let go).
  * AR_SEEK: a click on the ruler, to song position `tick`. AR_LOCATORS: dragging along the
  * ruler, which sets the locators to tick..tick2 (snapped to beats, tick < tick2).
  * AR_LOCATORS: also from dragging one flag of the pair on its own, the other staying where it is.
@@ -93,7 +94,7 @@ enum { PANE_NAME, PANE_INPUT, PANE_OUTPUT, PANE_TYPE, PANE_CHANNEL, PANE_SWING_G
 #define SIG_LANE_H 18                 /* the Signature lane under the tempo lane (shown with it) */
 #define TEMPO_SEL_MAX 128
 
-typedef enum { DRAG_NONE, DRAG_RULER, DRAG_PARTS, DRAG_BAND, DRAG_VTHUMB, DRAG_HTHUMB, DRAG_RESIZE, DRAG_LOOP, DRAG_TRIMSTART, DRAG_LOC_LEFT, DRAG_LOC_RIGHT, DRAG_TRACK, DRAG_TEMPO, DRAG_TBAND, DRAG_TLANE, DRAG_SIG, DRAG_PLAYHEAD } ArrangeDrag;
+typedef enum { DRAG_NONE, DRAG_RULER, DRAG_PARTS, DRAG_BAND, DRAG_VTHUMB, DRAG_HTHUMB, DRAG_RESIZE, DRAG_LOOP, DRAG_TRIMSTART, DRAG_LOC_LEFT, DRAG_LOC_RIGHT, DRAG_TRACK, DRAG_TEMPO, DRAG_TBAND, DRAG_TLANE, DRAG_SIG, DRAG_PLAYHEAD, DRAG_MARKER } ArrangeDrag;
 
 typedef struct {
     int selected;           /* selected (record) track */
@@ -151,6 +152,7 @@ typedef struct {
     Rect marker_rect[MARKER_MAX];     /* the marker tags as last drawn (content-relative), so a press on one can find it */
     int marker_tick[MARKER_MAX];      /* and where each is */
     int nmarker_rects;
+    int marker_cur, marker_moved;     /* DRAG_MARKER: where the marker held is now, and whether the press has turned into a drag (else it was a click) */
     int track_from, track_to;         /* DRAG_TRACK: the track held, and the place it would take */
     Rect info_field[3];               /* the Rec, Snap and Quantize fields of the info strip as last drawn (content-relative) */
     int loc_left, loc_right;          /* the locators as last drawn (ticks; right <= left: none shown), so a press on a flag can find it */
@@ -184,6 +186,8 @@ ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y);
 enum { ARR_CURSOR_ARROW = 0, ARR_CURSOR_TRIM, ARR_CURSOR_LOOP, ARR_CURSOR_VSIZE, ARR_CURSORS };
 int arrange_cursor(const Arrange *a, const Song *song, int x, int y);
 /* Returns AR_MOVE_PARTS, AR_RESIZE_PARTS or AR_LOOP_PARTS when a drag of parts is dropped somewhere new. */
+/* Is (x, y) in the bar ruler? If so, the song position it means (a marker tag's own tick if it is on one, else the point to a sixteenth), for a right-click. */
+int arrange_ruler_at(const Arrange *a, const Song *song, int x, int y, int *tick);
 ArrangeEvent arrange_mouse_up(Arrange *a, int mods);
 /* While a drag is held near an edge of the parts area, scroll the view by a step and keep the drag following
  * the pointer (which has not moved). Called each frame while the button is down; 1 if the view moved. */

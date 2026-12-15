@@ -34,7 +34,7 @@
 #define EDGE_STEP 2           /* pixels of scrolling a step, plus half of how far out the pointer is */
 #define HANDLE_W 7            /* a part's right edge at the default height: the upper half loops it, the lower half resizes it */
 #define START_EDGE_W 4        /* the left edge of a part, the whole height, trims its start */
-#define PLAYHEAD_GRAB 3       /* a press this close to the playhead in the ruler drags it, rather than starting a cycle region (pixels) */
+#define PLAYHEAD_GRAB 5       /* a press this close to the playhead in the ruler drags it, rather than starting a cycle region (pixels) */
 #define FLAG_GRAB 6           /* a press this close to a locator's flag takes hold of it (pixels, on the side the flag points) */
 #define SUBDIV_MIN_PX 8       /* snap divisions are drawn in the grid when they are at least this far apart */
 #define HANDLE_MIN_PART 18    /* narrower parts have no handles */
@@ -1322,6 +1322,13 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         if (px - 1 > NAME_W) p_vline(p, px - 1, top, len, WHITE);
         p_vline(p, px, top, len, BLACK);
         if (px + 1 < view_w) { p_vline(p, px + 1, top, len, BLACK); if (px + 2 < view_w) p_vline(p, px + 2, top, len, WHITE); }
+        int hy = rect_bottom(l.header) - 7;                                     /* a pointer head in the ruler: the handle to drag it by */
+        for (int r = 0; r < 4; r++) {
+            int x0 = px - 3 + r, w = 8 - 2 * r;
+            if (x0 < NAME_W) { w -= NAME_W - x0; x0 = NAME_W; }
+            if (x0 + w > view_w) w = view_w - x0;
+            if (w > 0) p_hline(p, x0, hy + r, w, BLACK);
+        }
     }
 
     /* Scroll bars. */
@@ -1612,26 +1619,34 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
                 return (ArrangeEvent){AR_OPEN_MENU, i, 0, c.x + a->info_field[i].x, c.y + rect_bottom(a->info_field[i])};
     }
     if (lx >= NAME_W && rect_contains(l.header, lx, ly)) {         /* the ruler: click to go there, drag to set the locators */
-        for (int i = 0; i < a->nmarker_rects; i++)                  /* a marker's tag: go to the marker, exactly */
-            if (rect_contains(a->marker_rect[i], lx, ly)) return (ArrangeEvent){AR_SEEK, 0, 0, a->marker_tick[i], 0};
-        {                                                           /* the playhead itself: drag it about (the press does not move it) */
-            int dp = lx - x_of(a, (int)a->playhead_tick);
-            if (a->playhead_tick >= a->scroll_tick && abs(dp) <= PLAYHEAD_GRAB) {
-                a->drag = DRAG_PLAYHEAD;
-                a->ruler_dragged = 0;
+        for (int i = 0; i < a->nmarker_rects; i++)
+            if (rect_contains(a->marker_rect[i], lx, ly)) {         /* a marker's tag: a click goes there, a drag moves the marker */
+                a->drag = DRAG_MARKER;
+                a->marker_cur = a->marker_tick[i];
+                a->marker_moved = 0;
                 a->press_x = lx;
+                a->press_tick = tick_of(a, lx) - a->marker_tick[i];        /* where in the tag it was taken hold of */
                 return none;
             }
+        int on_left = 0, on_right = 0, dl = 0, dr = 0;
+        if (a->loc_right > a->loc_left) {
+            dl = lx - x_of(a, a->loc_left); dr = x_of(a, a->loc_right) - lx;          /* the left flag points right, the right one left */
+            on_left = dl >= -2 && dl <= FLAG_GRAB; on_right = dr >= -2 && dr <= FLAG_GRAB;
         }
-        if (a->loc_right > a->loc_left) {                          /* ...or take hold of one flag and move only that one */
-            int dl = lx - x_of(a, a->loc_left), dr = x_of(a, a->loc_right) - lx;      /* the left flag points right, the right one left */
-            int on_left = dl >= -2 && dl <= FLAG_GRAB, on_right = dr >= -2 && dr <= FLAG_GRAB;
-            if (on_left || on_right) {
-                a->drag = on_left && (!on_right || dl <= dr) ? DRAG_LOC_LEFT : DRAG_LOC_RIGHT;
-                a->ruler_dragged = 0;
-                a->press_x = lx;
-                return none;
-            }
+        int dp = lx - x_of(a, (int)a->playhead_tick);                               /* the playhead: the line is drawn at dp 0 and 1, with its head across them */
+        int on_head = a->playhead_tick >= a->scroll_tick && dp >= -PLAYHEAD_GRAB && dp <= PLAYHEAD_GRAB + 1;
+        int on_flag_tip = (on_left || on_right) && ly - l.header.y < 8;              /* (where the flags' triangles are: on one that sits at the playhead, the flag wins) */
+        if (on_head && !on_flag_tip) {                                              /* drag it about; the press itself does not move it */
+            a->drag = DRAG_PLAYHEAD;
+            a->ruler_dragged = 0;
+            a->press_x = lx;
+            return none;
+        }
+        if (on_left || on_right) {                                                  /* ...or take hold of one flag and move only that one */
+            a->drag = on_left && (!on_right || dl <= dr) ? DRAG_LOC_LEFT : DRAG_LOC_RIGHT;
+            a->ruler_dragged = 0;
+            a->press_x = lx;
+            return none;
         }
         a->drag = DRAG_RULER;
         a->ruler_dragged = 0;
@@ -1771,6 +1786,15 @@ ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y) {
         if (to <= from) to = from + grid;
         return (ArrangeEvent){AR_LOCATORS, 0, 0, from, to};
     }
+    case DRAG_MARKER: {
+        if (!a->marker_moved && abs(lx - a->press_x) < DRAG_SLOP) return none_event();
+        a->marker_moved = 1;
+        int to = imax(0, snap_to(tick_of(a, lx) - a->press_tick, song->ppqn / 4));
+        if (to == a->marker_cur) return none_event();
+        ArrangeEvent e = {AR_MARKER_MOVE, 0, 0, a->marker_cur, to};
+        a->marker_cur = to;
+        return e;
+    }
     case DRAG_PLAYHEAD:
         return (ArrangeEvent){AR_SEEK, 0, 0, imax(0, snap_to(tick_of(a, lx), song->ppqn / 4)), 0};
     case DRAG_LOC_LEFT:
@@ -1871,8 +1895,20 @@ ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y) {
     }
 }
 
+int arrange_ruler_at(const Arrange *a, const Song *song, int x, int y, int *tick) {
+    Rect c = a->content;
+    Layout l = layout(a, c.w, c.h);
+    int lx = x - c.x, ly = y - c.y;
+    if (lx < NAME_W || !rect_contains(l.header, lx, ly)) return 0;
+    for (int i = 0; i < a->nmarker_rects; i++)
+        if (rect_contains(a->marker_rect[i], lx, ly)) { *tick = a->marker_tick[i]; return 1; }
+    *tick = imax(0, snap_to(tick_of(a, lx), song->ppqn / 4));
+    return 1;
+}
+
 ArrangeEvent arrange_mouse_up(Arrange *a, int mods) {
     ArrangeEvent e = none_event();
+    if (a->drag == DRAG_MARKER && !a->marker_moved) e = (ArrangeEvent){AR_SEEK, 0, 0, a->marker_cur, 0};       /* a click on a tag goes to it */
     if (a->drag == DRAG_TLANE && a->drag_moved) e = (ArrangeEvent){AR_LANE_SIZE, 0, 0, a->tl_h, 0};
     if (a->drag == DRAG_SIG && a->drag_moved && a->sig_drag_bar != a->sig_drag_from) e = (ArrangeEvent){AR_SIG_MOVE, a->sig_drag_index, 0, a->sig_drag_bar, 0};
     if (a->drag == DRAG_TBAND) a->tband = rect_make(0, 0, 0, 0);                                         /* (the changes inside it were chosen as it was drawn) */

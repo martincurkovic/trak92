@@ -223,6 +223,7 @@ typedef struct App {
     char recent_label[PREFS_MAX_RECENT][96];   /* the File menu's recent items point at these */
     int precount;               /* bars of count-in before a recording starts: 0, 1, 2 or 4 */
     int record_loop_end;        /* the loop end if the take being recorded is going round a loop, else 0 */
+    int marker_ctx;              /* a right-click on the ruler chose this song position for the marker commands to act at (-1: none; they use the song position) */
     int mouse_x, mouse_y;
     int mouse_down;              /* the button is held: the loop wakes to let a drag at an edge scroll, and to follow it */
     int zoom;                   /* mirrored from Screen, for the menu check mark */
@@ -239,6 +240,8 @@ int  app_waiting_for_tip(const App *app);   /* 1 while a tooltip is about to app
 void app_draw(App *app, Fb *fb);
 void app_action(App *app, int action);
 void app_mouse_down(App *app, int x, int y);
+/* The right button: on Arrange's ruler, a pop-up of marker commands (add one there, rename or delete the one under the pointer). */
+void app_right_click(App *app, int x, int y);
 void app_mouse_up(App *app, int x, int y);
 void app_mouse_move(App *app, int x, int y);
 void app_wheel(App *app, int x, int y, int dx, int dy);   /* dy > 0: scroll up, dx > 0: scroll left */
@@ -301,6 +304,8 @@ void app_drum_sound_prompt(App *app, int track, int pitch);
  * app also calls when the mouse button is up. Starting another note ends the one sounding. */
 void app_preview_note(App *app, int track, int part, int pitch);
 void app_preview_stop(App *app);
+/* Move the song position (a song that is playing carries on from there), as dragging the playhead in an editor does; not while recording. */
+void app_seek(App *app, double tick);
 /* The default MIDI output / input by name ("" is the virtual port): reopened at once, remembered in the preferences. 1 if it worked
  * (otherwise the old one stays). Stops playing first; refused while recording. */
 int  app_set_output(App *app, const char *name);

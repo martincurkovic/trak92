@@ -107,6 +107,7 @@ static int shot(const char *file, const char *path, int w, int h, int menu, unsi
     if (editors & 256) app_action(&app, A_METRONOME_DIALOG);
     if (editors & 1024) app_action(&app, A_PREFS);
     if (editors & 2147483648u) { app_action(&app, A_SIG_ADD); app_draw(&app, &fb); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_SPACE, 0); }    /* sig: the Time Signature dialog with the Note Value list open */
+    if (editors & 8589934592ull) app.player.playhead = app.song.ppqn * 9;                    /* playhead: the song position off the left edge, to see the playhead's handle */
     if (editors & 4294967296ull) { app_set_audio(&app, shot_audio_count, shot_audio_name, shot_audio_configure, NULL); app_action(&app, A_PREFS); app_draw(&app, &fb); for (int i = 0; i < 7; i++) app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_SPACE, 0); }    /* prefsbuffer: Preferences with the buffer size list open */
     if (editors & 1073741824) { app_action(&app, A_TRACK_DUCK); app_draw(&app, &fb); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_SPACE, 0); }    /* duckshape: the Track Duck dialog with the Shape list open */
     if (editors & 536870912) { app_action(&app, A_TRACK_DUCK); app_draw(&app, &fb); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_SPACE, 0); }    /* duck: the Track Duck dialog, with the Follow list open */
@@ -233,6 +234,7 @@ int main(int argc, char **argv) {
                 else if (strcmp(argv[j], "duckshape") == 0) editors |= 1073741824;
                 else if (strcmp(argv[j], "sig") == 0) editors |= 2147483648u;
                 else if (strcmp(argv[j], "prefsbuffer") == 0) editors |= 4294967296ull;
+                else if (strcmp(argv[j], "playhead") == 0) editors |= 8589934592ull;
                 else if (strcmp(argv[j], "master") == 0) editors |= 2048;
                 else if (strcmp(argv[j], "punch") == 0) editors |= 4096;
                 else if (strcmp(argv[j], "inspector") == 0) editors |= 8192;
@@ -341,6 +343,12 @@ int main(int argc, char **argv) {
                 app_mouse_move(&app, lx, ly);
                 break;
             case SDL_MOUSEBUTTONDOWN:
+                if (e.button.button == SDL_BUTTON_RIGHT) {
+                    app_set_mods(&app, modifier_bits(SDL_GetModState()));
+                    screen_to_logical(&screen, e.button.x, e.button.y, &lx, &ly);
+                    app_right_click(&app, lx, ly);
+                    break;
+                }
                 if (e.button.button != SDL_BUTTON_LEFT) break;
                 app_set_mods(&app, modifier_bits(SDL_GetModState()));
                 screen_to_logical(&screen, e.button.x, e.button.y, &lx, &ly);

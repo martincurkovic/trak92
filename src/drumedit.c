@@ -142,10 +142,21 @@ static void band_select(App *app, Panel *p, DrumEdit *d, Part *part) {
     }
 }
 
+/* The song position at x in the column heads, to a column. */
+static void scrub_to(App *app, const DrumEdit *d, const Part *part, int x, const Panel *p) {
+    Rect content = chrome_content(p->rect);
+    int steps = steps_of(d, part), sw = step_width(d, part, content.w);
+    int step = (x - DRUM_LABEL_W) / sw;
+    if (x < DRUM_LABEL_W) step = 0;
+    step = imax(0, imin(step, steps - 1));
+    app_seek(app, (double)(part->start + step * d->step_ticks));
+}
+
 static void mouse_move(Panel *p, void *vapp, int x, int y) {
     App *app = vapp;
     DrumEdit *d = p->data;
     Part *part = part_of(app, d);
+    if (part && d->scrub) { scrub_to(app, d, part, x, p); return; }
     if (!part || !d->band) return;
     d->cur_x = x;
     d->cur_y = y;
@@ -296,8 +307,8 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
         pen_frame(pen, band, BLACK);
     }
 
-    int current = (int)app->player.playhead / d->step_ticks;
-    if (current < steps) {
+    int current = ((int)app->player.playhead - part->start) / d->step_ticks;       /* (the part's own time) */
+    if ((int)app->player.playhead >= part->start && current < steps) {
         int x = DRUM_LABEL_W + current * sw;
         for (int y = DRUM_HEADER_H; y < h; y += 2) { pen_pixel(pen, x, y, BLACK); pen_pixel(pen, x + 1, y, BLACK); }
     }
@@ -322,6 +333,7 @@ static void mouse_up(Panel *p, void *vapp, int x, int y) {
     (void)x; (void)y;
     DrumEdit *dd = p->data;
     dd->band = 0;
+    dd->scrub = 0;
     free(dd->base);
     dd->base = NULL;
     dd->cbase = 0;
@@ -343,7 +355,12 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
         }
         return 1;
     }
-    if (y < DRUM_HEADER_H) return 0;
+    if (y < DRUM_HEADER_H) {                                /* the column heads: a press moves the song position there, and dragging goes on moving it */
+        if (x < DRUM_LABEL_W) return 0;
+        d->scrub = 1;
+        scrub_to(app, d, part, x, p);
+        return 1;
+    }
     Rect content = chrome_content(p->rect);
     int steps = steps_of(d, part), sw = step_width(d, part, content.w);
     int rows[128];

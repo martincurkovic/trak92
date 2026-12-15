@@ -135,7 +135,7 @@ MIDI message comes in from the input port or goes out to the output (playing, th
 being passed through), however fast they come, so you can see that the keyboard and the synth connection are alive.
 
 **Markers:** named places in the song. **Transport > Add Marker...** names one at the song position (a second one at the same place
-renames it); it shows as a tag, a flag and its name, at the top of Arrange's ruler. Click a tag to go to its marker, or use Go to
+renames it); it shows as a tag, a flag and its name, at the top of Arrange's ruler. Click a tag to go to its marker, drag it along the ruler to move the marker (to a sixteenth; the list stays in time order), right-click the ruler for a pop-up that adds a marker where you clicked or renames / deletes the one you clicked on, or use Go to
 Next / Previous Marker. **Rename Marker...** and **Delete Marker** act on the marker the song position is exactly on (click its tag to
 get there). There can be 64. They are kept with the song in the .mtk, like the locators and the cue points (no undo, and changing
 them does not mark the song as having unsaved changes), and a MIDI file has no place for them.
@@ -234,7 +234,7 @@ preferences file). It is hidden on a window too narrow to fit it beside Snap and
 not saved in the file). Click the ruler to move the song position, or take hold of the playhead (the line) and drag it about (it follows the pointer, snapped to a sixteenth, playing or not); drag elsewhere along it to set the
 locators to the beats you cover, or drag one flag on its own to move just that locator (to a beat, never past the
 other). The Left and Right fields show them, and flags and a bar mark
-them on the ruler. Cycle (the button, C, or Transport > Cycle) loops between them: the
+them on the ruler. In Key Edit, click or drag along the time ruler to move the song position there too (to a sixteenth), and in Drum Edit the column heads do the same, a column at a time. Cycle (the button, C, or Transport > Cycle) loops between them: the
 dispatcher repeats the pass by itself, so the loop does not stutter and cannot drift. Play starts where the
 song position is, with Cycle on or off: before the loop it plays up to it and then goes round; inside it, it plays on and wraps; past it, it plays on
 from there, without going into the loop. (Recording round a loop is the exception: a take starts at the loop's left end.) A loop round a silent stretch plays

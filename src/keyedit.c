@@ -1070,6 +1070,13 @@ int keyedit_cursor(const Panel *p, const App *app, int x, int y) {
     return hit >= 0 && edge_at(k, part, hit, lx) ? ARR_CURSOR_TRIM : ARR_CURSOR_ARROW;
 }
 
+/* The song position under x in the ruler, to a sixteenth. */
+static void scrub_to(App *app, const KeyEdit *k, const Part *part, int x) {
+    int q = imax(1, app->song.ppqn / 4);
+    int tick = (int)floor((double)tick_at(k, x) / q) * q;
+    app_seek(app, (double)imax(0, part->start + tick));
+}
+
 static int mouse_down(Panel *p, void *vapp, int x, int y) {
     App *app = vapp;
     KeyEdit *k = p->data;
@@ -1111,7 +1118,10 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
         k->region_target = flag == KD_REGION_START ? 0 : part->length;
         return 1;
     }
-    if (y < KEY_TOP) return 1;                                 /* the ruler only shows time: a press there does nothing */
+    if (y < KEY_TOP) {                                         /* the ruler: a press moves the song position there, and dragging carries on moving it */
+        if (x >= KEY_W && x < w - KEY_SCROLL) { k->drag = KD_PLAYHEAD; scrub_to(app, k, part, x); }
+        return 1;
+    }
     if (rect_contains(vbar_rect(k, w, h), x, y) || rect_contains(hbar_rect(w, h), x, y)) { scroll_press(p, app, k, part, x, y); return 1; }
     if (on_lane_grip(k, w, h, x, y)) {                        /* the lane's top edge: drag it to resize */
         k->drag = KD_LANE_SIZE;
@@ -1208,6 +1218,7 @@ static void mouse_move(Panel *p, void *vapp, int x, int y) {
     k->last_y = y;
     switch (k->drag) {
     case KD_MOVE: drag_move(app, k, x, y); break;
+    case KD_PLAYHEAD: scrub_to(app, k, part, x); break;
     case KD_RESIZE: drag_resize(app, k, x); break;
     case KD_TRIMSTART: drag_trim_start(app, k, x); break;
     case KD_PENCIL: { int w, h; content_size(p, &w, &h); drag_pencil(app, k, h, x, y); break; }
@@ -1299,7 +1310,7 @@ static int autoscroll(Panel *p, void *vapp, int x, int y) {
     KeyEdit *k = p->data;
     Part *part = part_of(app, k);
     if (!part) return 0;
-    if (k->drag != KD_MOVE && k->drag != KD_RESIZE && k->drag != KD_TRIMSTART && k->drag != KD_BAND) return 0;
+    if (k->drag != KD_MOVE && k->drag != KD_RESIZE && k->drag != KD_TRIMSTART && k->drag != KD_BAND && k->drag != KD_PLAYHEAD) return 0;
     int w, h;
     content_size(p, &w, &h);
     int left = KEY_W, right = w - KEY_SCROLL, top = KEY_TOP, bottom = h - KEY_SCROLL - lane_h(k);
@@ -1311,7 +1322,7 @@ static int autoscroll(Panel *p, void *vapp, int x, int y) {
         k->first_tick += imax(1, (int)((EDGE_STEP + (x - (right - EDGE_PX)) / 2) / ppt(k)));
         moved = 1;
     }
-    if (k->drag != KD_RESIZE && k->drag != KD_TRIMSTART) {    /* trimming only has a horizontal meaning */
+    if (k->drag != KD_RESIZE && k->drag != KD_TRIMSTART && k->drag != KD_PLAYHEAD) {    /* trimming and scrubbing only have a horizontal meaning */
         if (y < top + EDGE_PX) { k->top_pitch += 1; moved = 1; }
         else if (y > bottom - EDGE_PX) { k->top_pitch -= 1; moved = 1; }
     }
@@ -1321,6 +1332,7 @@ static int autoscroll(Panel *p, void *vapp, int x, int y) {
     case KD_MOVE: drag_move(app, k, k->last_x, k->last_y); break;
     case KD_RESIZE: drag_resize(app, k, k->last_x); break;
     case KD_TRIMSTART: drag_trim_start(app, k, k->last_x); break;
+    case KD_PLAYHEAD: scrub_to(app, k, part, k->last_x); break;
     case KD_BAND: update_band(k, part, k->last_x, k->last_y); break;
     default: break;
     }
