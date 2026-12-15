@@ -30,11 +30,18 @@ static void add_matrix(float *out, const float *src, int src_channels, int n, Pa
     }
 }
 
-/* How loud a fade is x of the way through it (0 to 1): a straight line, or the quarter of a sine that keeps two overlapping regions' power constant when one fades in as the other fades out. */
-static float fade_shape(int curve, float x) {
+/* How loud a fade is x of the way through it (0 to 1): a straight line, the quarter of a sine that keeps two overlapping regions' power constant when one fades in as
+ * the other fades out, a quick rise that eases (fast), a slow start that quickens (slow), or smooth at both ends (S-curve). */
+float mix_fade_shape(int curve, float x) {
     if (x <= 0.0f) return 0.0f;
     if (x >= 1.0f) return 1.0f;
-    return curve == 1 ? sinf(x * (float)M_PI * 0.5f) : x;
+    switch (curve) {
+    case 1: return sinf(x * (float)M_PI * 0.5f);
+    case 2: return 1.0f - (1.0f - x) * (1.0f - x);
+    case 3: return x * x;
+    case 4: return 0.5f - 0.5f * cosf(x * (float)M_PI);
+    default: return x;
+    }
 }
 
 /* One region over the engine frames [from, to) (already inside the region), into out, which starts at engine frame `base`. */
@@ -57,8 +64,8 @@ static void mix_region(const MixRegion *r, const PanMatrix *m, int rate, int64_t
                     if (in < e) e = in;
                     if (outv < e) e = outv;
                 }
-                if (r->fade_in > 0 && k < r->fade_in) e *= fade_shape(r->curve_in, ((float)k + 0.5f) / (float)r->fade_in);
-                if (r->fade_out > 0 && r->length - k <= r->fade_out) e *= fade_shape(r->curve_out, ((float)(r->length - k) - 0.5f) / (float)r->fade_out);
+                if (r->fade_in > 0 && k < r->fade_in) e *= mix_fade_shape(r->curve_in, ((float)k + 0.5f) / (float)r->fade_in);
+                if (r->fade_out > 0 && r->length - k <= r->fade_out) e *= mix_fade_shape(r->curve_out, ((float)(r->length - k) - 0.5f) / (float)r->fade_out);
                 env[i] = e;
             }
         if (ratio == 1.0) {

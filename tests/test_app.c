@@ -4312,7 +4312,7 @@ static __attribute__((noinline)) void test_track_info(void) {
     app_draw(&app, &fb);
     CHECK(app.arrange.pane.w == PANE_W && app.arrange.content.x == app.arrange.pane.x + PANE_W);
     for (int i = 0; i < PANE_FIELDS; i++) {
-        if (i == PANE_MONO || i == PANE_PAN || i == PANE_VOLUME || i == PANE_MONITOR || i == PANE_CLIP || i == PANE_INVERT) { CHECK(app.arrange.pane_field[i].w == 0); continue; }      /* (an audio track's) */
+        if (i == PANE_MONO || i == PANE_PAN || i == PANE_VOLUME || i == PANE_MONITOR || i == PANE_CLIP || i == PANE_INVERT || i == PANE_FADES) { CHECK(app.arrange.pane_field[i].w == 0); continue; }      /* (an audio track's) */
         CHECK(app.arrange.pane_field[i].w > 0 && rect_right(app.arrange.pane_field[i]) <= rect_right(app.arrange.pane));
     }
 
@@ -5792,6 +5792,70 @@ static __attribute__((noinline)) void test_tools(void) {
     app_mouse_up(&app, part_px(&app, astart + 2880 - 400), row_py(&app, base));
     pa = &app.song.tracks[base].parts[0]; pb = &app.song.tracks[base].parts[1];
     CHECK(pb->fade_in_us == 0 && pa->fade_out_us == 0 && pb->fade_in_curve == FADE_LINEAR && pa->fade_out_curve == FADE_LINEAR);
+
+    /* the Fade row of the Track Info pane: a dialog types the length of the selected region's fades in milliseconds and chooses their curves; one undo step; Esc changes nothing */
+    app.arrange.pane_collapsed = 0;
+    app.arrange.selected = base;
+    arrange_select(&app.arrange, &(PartRef){base, 0}, 1);
+    app_draw(&app, &fb);
+    CHECK(app.arrange.pane_field[PANE_FADES].w > 0);
+    click_abs(&app, app.arrange.pane_field[PANE_FADES]);
+    CHECK(wm_find(&app.wm, PANEL_FADES) != NULL && wm_modal(&app.wm));
+    app_key(&app, SDLK_ESCAPE, 0);
+    app_draw(&app, &fb);
+    CHECK(wm_find(&app.wm, PANEL_FADES) == NULL && app.song.tracks[base].parts[0].fade_in_us == 0);
+    depth = app.history.npast;
+    click_abs(&app, app.arrange.pane_field[PANE_FADES]);
+    type(&app, "250");                                                                               /* (the offered 0 is highlighted: typing replaces it) */
+    app_key(&app, SDLK_TAB, 0);
+    app_key(&app, SDLK_SPACE, 0);                                                                    /* the curve list: down to Slow */
+    for (int i = 0; i < 3; i++) app_key(&app, SDLK_DOWN, 0);
+    app_key(&app, SDLK_RETURN, 0);
+    app_key(&app, SDLK_TAB, 0);
+    type(&app, "100");
+    app_key(&app, SDLK_TAB, 0);
+    app_key(&app, SDLK_SPACE, 0);
+    for (int i = 0; i < 4; i++) app_key(&app, SDLK_DOWN, 0);                                         /* S-curve is the last */
+    app_key(&app, SDLK_DOWN, 0);                                                                     /* (and the list stops there) */
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(wm_find(&app.wm, PANEL_FADES) != NULL);                                                    /* (Return closed the list, not the dialog) */
+    app_key(&app, SDLK_RETURN, 0);
+    app_draw(&app, &fb);
+    const Part *typed = &app.song.tracks[base].parts[0];
+    CHECK(wm_find(&app.wm, PANEL_FADES) == NULL && typed->fade_in_us == 250000 && typed->fade_out_us == 100000 && typed->fade_in_curve == FADE_SLOW && typed->fade_out_curve == FADE_SCURVE && app.history.npast == depth + 1);
+    plan = audioplan_build(&app.song, app.audio, 44100);
+    mt = audioplan_tracks(plan, &n);
+    CHECK(n == 1 && mt[0].regions[0].fade_in == 11025 && mt[0].regions[0].curve_in == FADE_SLOW && mt[0].regions[0].fade_out == 4410 && mt[0].regions[0].curve_out == FADE_SCURVE);
+    audioplan_free(plan);
+    click_abs(&app, app.arrange.pane_field[PANE_FADES]);                                             /* the dialog starts from what the region has */
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[base].parts[0].fade_in_us == 250000 && app.history.npast == depth + 1);   /* OK with nothing changed is not an undo step */
+    click_abs(&app, app.arrange.pane_field[PANE_FADES]);
+    type(&app, "99999999");                                                                          /* six digits at most, and never past the region */
+    app_key(&app, SDLK_RETURN, 0);
+    double span_us = (song_seconds_at(&app.song, part_end(&app.song.tracks[base].parts[0])) - song_seconds_at(&app.song, app.song.tracks[base].parts[0].start)) * 1e6;
+    CHECK(app.song.tracks[base].parts[0].fade_in_us > 0 && app.song.tracks[base].parts[0].fade_in_us <= (int)span_us && app.history.npast == depth + 2);
+    app_action(&app, A_UNDO);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[base].parts[0].fade_in_us == 0 && app.song.tracks[base].parts[0].fade_out_curve == FADE_LINEAR);
+    /* a track that is not audio, or no region selected: no field to click */
+    arrange_select_none(&app.arrange);
+    app_draw(&app, &fb);
+    CHECK(app.arrange.pane_field[PANE_FADES].w == 0);
+
+    /* the Fade tool keeps the curve chosen in the dialog; taken to nothing it is plain again */
+    app.arrange.pane_collapsed = 1;
+    app.song.tracks[base].parts[0].fade_in_us = 300000; app.song.tracks[base].parts[0].fade_in_curve = FADE_SLOW;
+    app_draw(&app, &fb);
+    app_mouse_down(&app, part_px(&app, astart + 100), row_py(&app, base));
+    app_mouse_move(&app, part_px(&app, astart + 700), row_py(&app, base));
+    app_mouse_up(&app, part_px(&app, astart + 700), row_py(&app, base));
+    CHECK(app.song.tracks[base].parts[0].fade_in_us > 0 && app.song.tracks[base].parts[0].fade_in_curve == FADE_SLOW);
+    app_draw(&app, &fb);
+    app_mouse_down(&app, part_px(&app, astart + 700), row_py(&app, base));
+    app_mouse_move(&app, part_px(&app, astart - 200), row_py(&app, base));
+    app_mouse_up(&app, part_px(&app, astart - 200), row_py(&app, base));
+    CHECK(app.song.tracks[base].parts[0].fade_in_us == 0 && app.song.tracks[base].parts[0].fade_in_curve == FADE_LINEAR);
 
     app_close(&app);
     fb_free(&fb);

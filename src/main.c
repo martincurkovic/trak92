@@ -188,6 +188,17 @@ static int shot(const char *file, const char *path, int w, int h, int menu, unsi
         Part *fp = &app.song.tracks[app.song.ntracks - 1].parts[0];
         fp->fade_in_us = 700000; fp->fade_out_us = 500000; fp->fade_out_curve = FADE_EQUAL_POWER;
         app.arrange.tool = TOOL_FADE;
+        if (editors & 4398046511104ull) {                                                         /* fadepane: the region selected, the Track Info pane's Fade row clicked, the dialog open with the Curve list down */
+            app.arrange.selected = app.song.ntracks - 1;
+            arrange_select(&app.arrange, &(PartRef){app.song.ntracks - 1, 0}, 1);
+            app_draw(&app, &fb);
+            Rect f = app.arrange.pane_field[PANE_FADES];
+            app_mouse_down(&app, f.x + f.w / 2, f.y + f.h / 2);
+            app_mouse_up(&app, f.x + f.w / 2, f.y + f.h / 2);
+            app_draw(&app, &fb);
+            app_key(&app, SDLK_TAB, 0);
+            app_key(&app, SDLK_SPACE, 0);
+        }
     }
     if (editors & 1099511627776ull) { app.song_start = 1920; app.song_end = 7680; }                  /* songmarks */
     if (editors & 549755813888ull) {                                                              /* automation: the automation view with a volume envelope and a pan envelope on the audio track */
@@ -330,6 +341,7 @@ int main(int argc, char **argv) {
                 else if (strcmp(argv[j], "meter") == 0) editors |= 274877906944ull;
                 else if (strcmp(argv[j], "automation") == 0) editors |= 549755813888ull;
                 else if (strcmp(argv[j], "fades") == 0) editors |= 2199023255552ull;
+                else if (strcmp(argv[j], "fadepane") == 0) editors |= 2199023255552ull | 4398046511104ull;
                 else if (strcmp(argv[j], "songmarks") == 0) editors |= 1099511627776ull;
                 else if (strcmp(argv[j], "tempofold") == 0) editors |= 68719476736ull;
                 else if (strcmp(argv[j], "sigfold") == 0) editors |= 137438953472ull;

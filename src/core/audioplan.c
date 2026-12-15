@@ -160,8 +160,8 @@ AudioPlan *audioplan_build(const Song *song, AudioFiles *files, int rate) {
                 if (fo > len) fo = len;
                 r->fade_in = (int)fi;
                 r->fade_out = (int)fo;
-                r->curve_in = part->fade_in_curve == FADE_EQUAL_POWER;
-                r->curve_out = part->fade_out_curve == FADE_EQUAL_POWER;
+                r->curve_in = part->fade_in_curve >= 0 && part->fade_in_curve < FADE_CURVES ? part->fade_in_curve : FADE_LINEAR;
+                r->curve_out = part->fade_out_curve >= 0 && part->fade_out_curve < FADE_CURVES ? part->fade_out_curve : FADE_LINEAR;
             }
             if (r->length <= 0) continue;
             if (first + r->length > p->end) p->end = first + r->length;

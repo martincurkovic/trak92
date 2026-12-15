@@ -640,3 +640,8 @@ double song_tick_at(const Song *s, double seconds) {
     }
     return 0.0;
 }
+
+const char *fade_curve_name(int curve) {
+    static const char *const names[FADE_CURVES] = {"Linear", "Equal power", "Fast", "Slow", "S-curve"};
+    return curve >= 0 && curve < FADE_CURVES ? names[curve] : names[0];
+}

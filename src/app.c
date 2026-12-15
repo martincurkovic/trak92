@@ -3457,8 +3457,8 @@ static void fade_edit(App *app, int track, int part, int us, int flags) {
         int curve = us > 0 ? FADE_EQUAL_POWER : FADE_LINEAR;
         if (!out) { q->fade_in_us = us; q->fade_in_curve = curve; o->fade_out_us = us; o->fade_out_curve = curve; }
         else { q->fade_out_us = us; q->fade_out_curve = curve; o->fade_in_us = us; o->fade_in_curve = curve; }
-    } else if (!out) { q->fade_in_us = us; q->fade_in_curve = FADE_LINEAR; }
-    else { q->fade_out_us = us; q->fade_out_curve = FADE_LINEAR; }
+    } else if (!out) { q->fade_in_us = us; if (us == 0) q->fade_in_curve = FADE_LINEAR; }                 /* (the curve chosen for it stays; taken to nothing it is plain again) */
+    else { q->fade_out_us = us; if (us == 0) q->fade_out_curve = FADE_LINEAR; }
     audio_refresh(app);
 }
 
@@ -3490,6 +3490,25 @@ static void set_clip_gain(App *app, int tenths) {
     for (int i = 0; i < n; i++) {
         Part *q = &app->song.tracks[refs[i].track].parts[refs[i].part];
         if (q->file[0] && q->gain != tenths) { q->gain = tenths; changed++; }
+    }
+    end_edit(app, changed > 0);
+    audio_refresh(app);
+}
+
+/* Every selected audio clip gets these fades (never longer than the clip); one undo step, heard at once. */
+static void set_clip_fades(App *app, const FadeValues *fv) {
+    PartRef refs[ARR_MAX_SEL + 1];
+    int n = selected_parts(app, refs, ARR_MAX_SEL + 1), changed = 0;
+    if (n == 0 || app->recording || !begin_edit(app)) return;
+    for (int i = 0; i < n; i++) {
+        Part *q = &app->song.tracks[refs[i].track].parts[refs[i].part];
+        if (!q->file[0]) continue;
+        double len_us = (song_seconds_at(&app->song, part_end(q)) - song_seconds_at(&app->song, q->start)) * 1e6;
+        int in_us = fv->in_us > (int)len_us ? (int)len_us : fv->in_us, out_us = fv->out_us > (int)len_us ? (int)len_us : fv->out_us;
+        if (q->fade_in_us != in_us || q->fade_out_us != out_us || q->fade_in_curve != fv->in_curve || q->fade_out_curve != fv->out_curve) {
+            q->fade_in_us = in_us; q->fade_out_us = out_us; q->fade_in_curve = fv->in_curve; q->fade_out_curve = fv->out_curve;
+            changed++;
+        }
     }
     end_edit(app, changed > 0);
     audio_refresh(app);
@@ -4068,6 +4087,16 @@ static void pump(App *app) {
         }
         wm_remove(&app->wm, duck);
     }
+    Panel *fades = wm_find(&app->wm, PANEL_FADES);
+    int fades_answer = fades ? fadedialog_result(fades) : 0;
+    if (fades_answer) {
+        if (fades_answer > 0) {
+            FadeValues fv = {0, 0, 0, 0};
+            fadedialog_values(fades, &fv);
+            set_clip_fades(app, &fv);
+        }
+        wm_remove(&app->wm, fades);
+    }
     Panel *keys = wm_find(&app->wm, PANEL_KEYS);
     int keys_answer = keys ? keysdialog_result(keys) : 0;
     if (keys_answer) {
@@ -4537,6 +4566,19 @@ static void handle_mouse_down(App *app, int x, int y) {
                 int g = app->song.tracks[refs[first].track].parts[refs[first].part].gain;
                 snprintf(initial, sizeof initial, "%.1f", g / 10.0);
                 ask_text(app, PK_CLIP_GAIN, "Clip Gain", "Gain in dB (-60 to +24, or -inf):", initial, 7, 0);
+            }
+            break;
+        }
+        case PANE_FADES: {                                                     /* the selected clips' fades: a dialog */
+            PartRef refs[ARR_MAX_SEL + 1];
+            int n = selected_parts(app, refs, ARR_MAX_SEL + 1);
+            for (int i = 0; i < n; i++) {
+                const Part *q = &app->song.tracks[refs[i].track].parts[refs[i].part];
+                if (!q->file[0]) continue;
+                FadeValues fv = {q->fade_in_us, q->fade_out_us, q->fade_in_curve, q->fade_out_curve};
+                Panel *dlg = fadedialog_new(app->canvas_w, app->canvas_h, &fv);
+                if (dlg) wm_add(&app->wm, dlg);
+                break;
             }
             break;
         }

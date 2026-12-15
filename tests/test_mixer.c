@@ -443,6 +443,41 @@ static void test_invert_and_duck(void) {
     free(bm);
 }
 
+/* The fade curves: every one starts at nothing and ends at all of it, climbs all the way, and what the mixer plays is the same function (a fade out the same curve backwards). */
+static void test_fade_curves(void) {
+    for (int c = 0; c < 5; c++) {
+        CHECK(mix_fade_shape(c, 0.0f) == 0.0f && mix_fade_shape(c, 1.0f) == 1.0f && mix_fade_shape(c, -1.0f) == 0.0f && mix_fade_shape(c, 2.0f) == 1.0f);
+        int rises = 1;
+        for (int k = 1; k <= 100; k++) if (mix_fade_shape(c, k / 100.0f) < mix_fade_shape(c, (k - 1) / 100.0f)) rises = 0;
+        CHECK(rises);
+    }
+    CHECK(near_f(mix_fade_shape(0, 0.3f), 0.3f, 1e-6f) && near_f(mix_fade_shape(1, 0.5f), sinf((float)M_PI / 4.0f), 1e-6f));
+    CHECK(near_f(mix_fade_shape(2, 0.5f), 0.75f, 1e-6f) && near_f(mix_fade_shape(3, 0.5f), 0.25f, 1e-6f) && near_f(mix_fade_shape(4, 0.5f), 0.5f, 1e-6f));
+    CHECK(near_f(mix_fade_shape(4, 0.2f) + mix_fade_shape(4, 0.8f), 1.0f, 1e-6f));                    /* the S-curve is symmetrical about the middle */
+    CHECK(mix_fade_shape(2, 0.25f) > mix_fade_shape(0, 0.25f) && mix_fade_shape(3, 0.25f) < mix_fade_shape(0, 0.25f));      /* fast is above the line, slow below it */
+    CHECK(near_f(mix_fade_shape(77, 0.4f), 0.4f, 1e-6f));                                                                  /* (an unknown curve is a line) */
+
+    float mono[3000];
+    for (int i = 0; i < 3000; i++) mono[i] = 1.0f;
+    size_t sm;
+    uint8_t *bm = make(&sm, 1, 44100, 3000, mono);
+    Wav *wm = wav_open_memory(bm, sm, NULL);
+    const float c = 0.70710678f;
+    for (int curve = 2; curve <= 4; curve++) {
+        MixRegion r = region(wm, 0, 2000);
+        r.fade = 0; r.fade_in = 500; r.fade_out = 400; r.curve_in = r.curve_out = curve;
+        MixTrack t = {0};
+        t.regions = &r; t.nregions = 1; t.gain = 1.0f;
+        static float out[2 * 3000];
+        memset(out, 0, sizeof out);
+        mix_tracks(&t, 1, 44100, 0, 2000, out);
+        CHECK(near_f(out[2 * 250] / c, mix_fade_shape(curve, 250.5f / 500.0f), 1e-4f));                                        /* in: the curve */
+        CHECK(near_f(out[2 * 1800] / c, mix_fade_shape(curve, 199.5f / 400.0f), 1e-4f) && out[2 * 1000] / c > 0.999f);        /* out: the same curve, backwards */
+    }
+    wav_close(wm);
+    free(bm);
+}
+
 /* A region's own fades: a linear one is a straight line over its length, an equal-power one a quarter of a sine, and an overlapping pair (the first fading out, the second in, over the overlap) keeps its power constant. */
 static void test_region_fades(void) {
     float mono[4000];
@@ -551,6 +586,7 @@ int main(void) {
     test_automation();
     test_invert_and_duck();
     test_region_fades();
+    test_fade_curves();
     test_routes();
     test_peaks();
     test_mono_track();

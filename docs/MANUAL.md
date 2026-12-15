@@ -649,6 +649,8 @@ as long as you like).
 | Mon | input monitoring: Auto, On or Off |
 | Out | the output: Default, None, or a specific output or pair (see below) |
 | Duck | the same dialog as a MIDI track (chapter 10), done as gain in the mixer |
+| Clip | the selected clips' own gain, typed in dB |
+| Fade | the selected clips' fade in and fade out (in / out, milliseconds): click for the Region Fades dialog |
 
 **Monitoring:** On always sends the input through the track's fader and pan; Off never does; Auto does it for the track
 you are recording on (the selected one) while the song is not playing back. When the input is not being heard and nothing is
@@ -712,7 +714,20 @@ When several regions are under the pointer, a tool takes the one on top (the lat
 
 An audio region has its own **fade in** and **fade out**, on top of the 2 ms click guard it always has. Drag with the
 Fade tool, snapped to the Snap setting. A fade is a length of time, so a tempo change leaves it alone, and is never longer
-than the region. A fade shows as a line across the region (curved for an equal-power one).
+than the region. A fade shows as a line across the region (curved unless it is linear).
+
+To type a length and choose a curve, select the region and click the **Fade** row of the Track Info pane. The **Region Fades**
+dialog sets the fade in and fade out of every selected audio region: a length in milliseconds (0 is none) and a curve for each.
+
+| Curve | What it sounds like |
+|---|---|
+| Linear | a straight line from silence to full level |
+| Equal power | a quarter sine: the level that keeps loudness steady in a crossfade |
+| Fast | loud early: a fade in jumps up then eases, a fade out holds and drops away at the end |
+| Slow | the other way about: a fade in lingers then rises, a fade out drops quickly then tails off |
+| S-curve | gentle at both ends, quickest in the middle |
+
+A fade out is the same curve run backwards. The Fade tool keeps the curve you chose when you drag a length.
 
 When a region begins inside an earlier one, dragging the **Fade** tool on the later region's start makes a **crossfade**:
 the two get the same length, held to the overlap, and an equal-power curve that keeps the loudness constant while one comes
@@ -986,7 +1001,6 @@ audio editing beyond region and fade operations, or MIDI Machine Control. In the
 
 - Audio recording on several tracks at once, and punch in/out for audio.
 - A mark on the ruler for the punch range, preroll, and Punch Cycle.
-- Typing a fade's length and choosing its curve (a fade is a straight line, or equal-power for a crossfade).
 - Touch and Latch automation (writing automation by moving the fader while the song plays), and automation of MIDI
   controllers.
 - Triggering a duck from an audio track's own level (a true sidechain).

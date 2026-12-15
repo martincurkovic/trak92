@@ -155,7 +155,17 @@ static void test_plan(void) {
     tr = audioplan_tracks(p, &n);
     CHECK(tr[0].regions[0].fade_in == RATE / 4 && tr[0].regions[0].fade_out == tr[0].regions[0].length && tr[0].regions[0].curve_in == 1 && tr[0].regions[0].curve_out == 0 && tr[1].regions[0].fade_in == 0 && tr[1].regions[0].fade_out == 0);
     audioplan_free(p);
-    s.tracks[0].parts[0].fade_in_us = s.tracks[0].parts[0].fade_out_us = s.tracks[0].parts[0].fade_in_curve = 0;
+    s.tracks[0].parts[0].fade_out_curve = FADE_SCURVE; s.tracks[0].parts[0].fade_in_curve = FADE_FAST;           /* every curve goes to the mixer as it is, and a value out of range is a straight line */
+    p = audioplan_build(&s, af, RATE);
+    tr = audioplan_tracks(p, &n);
+    CHECK(tr[0].regions[0].curve_in == FADE_FAST && tr[0].regions[0].curve_out == FADE_SCURVE);
+    audioplan_free(p);
+    s.tracks[0].parts[0].fade_in_curve = 99;
+    p = audioplan_build(&s, af, RATE);
+    tr = audioplan_tracks(p, &n);
+    CHECK(tr[0].regions[0].curve_in == FADE_LINEAR);
+    audioplan_free(p);
+    s.tracks[0].parts[0].fade_in_us = s.tracks[0].parts[0].fade_out_us = s.tracks[0].parts[0].fade_in_curve = s.tracks[0].parts[0].fade_out_curve = 0;
 
     /* automation: the plan has the lanes in frames (through the tempo map), only for the tracks that have them */
     track_auto_set(&s.tracks[0], AUTO_VOLUME, 0, 0);

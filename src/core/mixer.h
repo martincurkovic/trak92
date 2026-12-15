@@ -20,7 +20,7 @@ typedef struct {
     float gain;              /* linear */
     int fade;                /* engine frames of fade in and out at its ends, to avoid clicks (0 none) */
     int fade_in, fade_out;   /* the region's own fades, in engine frames from its start and back from its end (0 none), on top of the click guard */
-    int curve_in, curve_out; /* their curves: 0 linear, 1 equal power (sine) */
+    int curve_in, curve_out; /* their curves, as mix_fade_shape takes them: 0 linear, 1 equal power (sine), 2 fast, 3 slow, 4 S-curve (these are the FADE_ values of the model) */
 } MixRegion;
 
 typedef struct {
@@ -65,5 +65,9 @@ void mix_tracks_peaks(const MixTrack *tracks, int ntracks, int rate, int64_t at,
 
 /* Add live input (interleaved, 1 or 2 channels) to `out` through a gain and pan: input monitoring. */
 void mix_monitor(const float *in, int channels, int frames, float gain, float pan, float *out);
+
+/* How loud a fade is x of the way through it (0 to 1), by curve: the same function the mixer applies and the Arrange window draws, so what is seen is what is heard.
+ * A fade out is this run backwards (the level at the point `remaining` of the way to its end). Anything past the last curve is a straight line. */
+float mix_fade_shape(int curve, float x);
 
 #endif

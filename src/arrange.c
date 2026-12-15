@@ -1,5 +1,6 @@
 #include "arrange.h"
 #include "core/audiofiles.h"
+#include "core/mixer.h"
 #include "core/audioplan.h"
 #include <limits.h>
 
@@ -701,8 +702,7 @@ static void draw_part_fades(Pen *p, const Arrange *a, const Song *song, const Pa
         if (w > block.w - 4) w = block.w - 4;
         for (int k = 0; k <= w; k++) {
             double x = (double)k / (double)w;                                    /* how far along the fade: the level at that point */
-            double level = curve == FADE_EQUAL_POWER ? sin(x * M_PI / 2.0) : x;
-            if (which == 1) level = curve == FADE_EQUAL_POWER ? cos(x * M_PI / 2.0) : 1.0 - x;
+            double level = mix_fade_shape(curve, (float)(which == 0 ? x : 1.0 - x));        /* (a fade out is the curve run backwards) */
             int px = which == 0 ? block.x + 2 + k : rect_right(block) - 3 - w + k;
             int py = bottom - (int)lround(level * (bottom - top));
             p_fill(p, px, py, 1, 1, WHITE);
@@ -1150,6 +1150,7 @@ static void audio_io_text(const Track *t, int none, int pick, const char *what, 
     else snprintf(text, size, "%ss %d-%d", what, 2 * pick - 1, 2 * pick);
 }
 
+#define ROW_GAP 3                                                         /* between the audio pane's rows: it has more of them than a MIDI track's, and the knob and fader need their room at the shortest window */
 static void draw_audio_pane(Arrange *a, const ArrangeView *v, Pen *p, Rect r, const Track *t, int x, int y, int fw) {
     int lw = text_width("Delay", 1) + 8, bx = x + lw;
     p_text(p, x, y + 3, "In", BLACK, 1);                                         /* where it records from and plays to: the default, or nowhere (the device's channels come with recording) */
@@ -1157,16 +1158,16 @@ static void draw_audio_pane(Arrange *a, const ArrangeView *v, Pen *p, Rect r, co
     audio_io_text(t, strcmp(t->input, PORT_NONE) == 0, t->audio_in, "Input", io_text, sizeof io_text);
     pane_box(p, rect_make(bx, y, fw - lw, 17), io_text, PANE_INPUT, a, 1);
     pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_INPUT));
-    y += 17 + 5;
+    y += 17 + ROW_GAP;
     p_text(p, x, y + 3, "Out", BLACK, 1);
     audio_io_text(t, strcmp(t->port, PORT_NONE) == 0, t->audio_out, "Output", io_text, sizeof io_text);
     pane_box(p, rect_make(bx, y, fw - lw, 17), io_text, PANE_OUTPUT, a, 1);
     pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_OUTPUT));
-    y += 17 + 5;
+    y += 17 + ROW_GAP;
     p_text(p, x, y + 3, "Type", BLACK, 1);
     pane_box(p, rect_make(bx, y, fw - lw, 17), "Audio", PANE_TYPE, a, 1);
     pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_TYPE));
-    y += 17 + 5;
+    y += 17 + ROW_GAP;
     p_text(p, x, y + 3, "Chan", BLACK, 1);
     int inv_w = text_width("Inv", 1) + 10, chan_w = fw - lw - inv_w - 3;
     pane_box(p, rect_make(bx, y, chan_w, 17), t->audio_mono ? "Mono" : "Stereo", PANE_MONO, a, 0);
@@ -1175,11 +1176,11 @@ static void draw_audio_pane(Arrange *a, const ArrangeView *v, Pen *p, Rect r, co
     pane_box(p, inv, "Inv", PANE_INVERT, a, 0);
     if (t->audio_invert) { p_fillr(p, inv, BLACK); p_text(p, inv.x + 4, inv.y + (inv.h - FONT_CAP) / 2, "Inv", WHITE, 1); }
     pen_tip(p, inv, tip_text(TIP_PANE_INVERT));
-    y += 17 + 5;
+    y += 17 + ROW_GAP;
     p_text(p, x, y + 3, "Mon", BLACK, 1);                                       /* whether its input is heard through it: Auto, On or Off */
     pane_box(p, rect_make(bx, y, fw - lw, 17), t->monitor == 1 ? "On" : t->monitor == 2 ? "Off" : "Auto", PANE_MONITOR, a, 1);
     pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_MONITOR));
-    y += 17 + 5;
+    y += 17 + ROW_GAP;
     {                                                                            /* the duck: what it follows (a MIDI track's notes, or the grid) and how far it dips */
         char dtext[48];
         duck_text(t, v->song, dtext, sizeof dtext);
@@ -1187,7 +1188,7 @@ static void draw_audio_pane(Arrange *a, const ArrangeView *v, Pen *p, Rect r, co
         pane_box(p, rect_make(bx, y, fw - lw, 17), dtext, PANE_DUCK, a, 0);
         pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_DUCK));
     }
-    y += 17 + 5;
+    y += 17 + ROW_GAP;
     {                                                                            /* the selected clips' own gain, as Logic's region inspector has: "--" with none selected, "Mixed" when they differ */
         PartRef refs[ARR_MAX_SEL + 1];
         int n = arrange_selection(a, v->song, refs, ARR_MAX_SEL + 1), audio = 0, same = 1, gain = 0;
@@ -1207,7 +1208,24 @@ static void draw_audio_pane(Arrange *a, const ArrangeView *v, Pen *p, Rect r, co
         if (audio == 0) a->pane_field[PANE_CLIP] = rect_make(0, 0, 0, 0);                  /* (nothing to set: not a button) */
         pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_CLIP));
     }
-    y += 17 + 8;
+    y += 17 + ROW_GAP;
+    {                                                                            /* the selected regions' fades: the first one's fade in and fade out (a dialog sets length and curve) */
+        PartRef refs[ARR_MAX_SEL + 1];
+        int n = arrange_selection(a, v->song, refs, ARR_MAX_SEL + 1), found = 0, in_us = 0, out_us = 0;
+        for (int i = 0; i < n && !found; i++) {
+            const Part *q = &v->song->tracks[refs[i].track].parts[refs[i].part];
+            if (q->file[0]) { found = 1; in_us = q->fade_in_us; out_us = q->fade_out_us; }
+        }
+        char shown[32];
+        if (!found) snprintf(shown, sizeof shown, "--");
+        else if (!in_us && !out_us) snprintf(shown, sizeof shown, "None");
+        else snprintf(shown, sizeof shown, "%d / %d ms", in_us / 1000, out_us / 1000);
+        p_text(p, x, y + 3, "Fade", BLACK, 1);
+        pane_box(p, rect_make(bx, y, fw - lw, 17), shown, PANE_FADES, a, 0);
+        if (!found) a->pane_field[PANE_FADES] = rect_make(0, 0, 0, 0);
+        pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_FADES));
+    }
+    y += 17 + 5;
 
     /* The knob and the fader hang from the bottom of the pane, the volume's reading at the very bottom; the fader takes what room there is between them and the rows above (36-120 px). */
     char text[32];

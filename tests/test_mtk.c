@@ -1022,13 +1022,13 @@ static void test_audio_file(void) {
     snprintf(p->file, sizeof p->file, "Audio/take-001.wav");
     p->file_offset_us = 5000000000LL;
     p->gain = -75;
-    p->fade_in_us = 250000; p->fade_out_us = 100000; p->fade_in_curve = FADE_EQUAL_POWER;
+    p->fade_in_us = 250000; p->fade_out_us = 100000; p->fade_in_curve = FADE_SLOW; p->fade_out_curve = FADE_SCURVE;
     size_t size;
     uint8_t *data = mtk_write(&s, NULL, &size);
     Song back;
     const char *err = NULL;
     CHECK(data && reads(data, size, &back, &err) && same_song(&s, &back) && back.tracks[0].volume == -600 && back.tracks[0].pan == -100 && back.tracks[0].parts[0].gain == -75);
-    CHECK(back.tracks[0].parts[0].fade_in_us == 250000 && back.tracks[0].parts[0].fade_out_us == 100000 && back.tracks[0].parts[0].fade_in_curve == FADE_EQUAL_POWER && back.tracks[0].parts[0].fade_out_curve == FADE_LINEAR);
+    CHECK(back.tracks[0].parts[0].fade_in_us == 250000 && back.tracks[0].parts[0].fade_out_us == 100000 && back.tracks[0].parts[0].fade_in_curve == FADE_SLOW && back.tracks[0].parts[0].fade_out_curve == FADE_SCURVE);
     song_free(&back);
     size_t at = 0, len = strlen(p->file);
     for (size_t i = 0; i + len < size && !at; i++) if (memcmp(data + i, p->file, len) == 0) at = i;

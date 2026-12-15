@@ -9,7 +9,7 @@
 #include "core/model.h"
 #include "wm.h"
 
-enum { PANEL_FILE = 10, PANEL_ALERT = 11, PANEL_PROMPT = 12, PANEL_PREFS = 13, PANEL_PARTINFO = 14, PANEL_PICKER = 15, PANEL_KEYS = 16, PANEL_DUCK = 17, PANEL_SIG = 18 };
+enum { PANEL_FILE = 10, PANEL_ALERT = 11, PANEL_PROMPT = 12, PANEL_PREFS = 13, PANEL_PARTINFO = 14, PANEL_PICKER = 15, PANEL_KEYS = 16, PANEL_DUCK = 17, PANEL_SIG = 18, PANEL_FADES = 19 };
 
 /* The character a key types in a text field, or 0: letters (shifted for capitals), digits, space and a few
  * safe symbols (. - _ ( ) # + '), never '/' or ':'. The keyboard is assumed US, as SDL keycodes are. */
@@ -140,5 +140,14 @@ void   duckdialog_values(const Panel *p, DuckSettings *out);
 Panel *sigdialog_new(int canvas_w, int canvas_h, const char *title, int with_bar, int bar, int num, int den);
 int    sigdialog_result(const Panel *p);            /* 0 while open, 1 OK, -1 cancelled */
 void   sigdialog_values(const Panel *p, int *bar, int *num, int *den);     /* bar: 1-based as typed; 1 when there is no Bar field */
+
+/* -- Region fades -------------------------------------------------------------------------------- */
+
+/* The fade in and fade out of the selected audio regions: a length typed in milliseconds (0 is none) and a curve from a list (Linear, Equal power, Fast, Slow, S-curve,
+ * each drawn as a little picture). `in_us` and the rest are the values to start from. OK hands back every value. */
+typedef struct { int in_us, out_us, in_curve, out_curve; } FadeValues;
+Panel *fadedialog_new(int canvas_w, int canvas_h, const FadeValues *start);
+int    fadedialog_result(const Panel *p);           /* 0 while open, 1 OK, -1 cancelled */
+void   fadedialog_values(const Panel *p, FadeValues *out);
 
 #endif
