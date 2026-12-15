@@ -224,7 +224,7 @@ static void draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t) {
     if (bpm > 999.99) bpm = 999.99;
     char tempo[16], position[24];
     if (v->tempo_edit) snprintf(tempo, sizeof tempo, "%s_", v->tempo_edit);   /* typing: show the cursor */
-    else snprintf(tempo, sizeof tempo, "%6.2f", bpm);
+    else snprintf(tempo, sizeof tempo, "%6.2f", v->rate > 0 ? bpm * v->rate : bpm);      /* while bent: the tempo it comes to */
     int ticks = (int)(v->playhead < 0 ? 0 : v->playhead);
     BarPos here;
     song_bar_at(song, ticks, &here);
@@ -235,6 +235,16 @@ static void draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t) {
     Rect box = labelled_field(p, x, y, "Tempo", tempo, 5);
     a->tempo_field = rect_make(p->ox + box.x, p->oy + box.y, box.w, box.h);
     pen_tip(p, rect_make(box.x, box.y, box.w, box.h + 14), tip_text(TIP_TEMPO));
+    for (int i = 0; i < 2; i++) {                                              /* the bend buttons, either side of the label */
+        Rect b = rect_make(i == 0 ? box.x + 1 : rect_right(box) - 10, rect_bottom(box) + 3, 9, 9);
+        int on = a->bend_held == (i == 0 ? -1 : 1);
+        p_fillr(p, b, on ? BLACK : WHITE);
+        p_frame(p, b, BLACK);
+        int cx = b.x + 4, cy = b.y + 4;                                        /* a small arrow: < slower, > faster */
+        for (int k = 0; k < 3; k++) p_vline(p, i == 0 ? cx - 1 + k : cx + 1 - k, cy - k, 1 + 2 * k, on ? WHITE : BLACK);
+        a->bend_btn[i] = rect_make(p->ox + b.x, p->oy + b.y, b.w, b.h);
+        pen_tip(p, b, tip_text(i == 0 ? TIP_BEND_SLOWER : TIP_BEND_FASTER));
+    }
     x = rect_right(box) + 15;
     box = labelled_field(p, x, y, "Song Position", position, 10);
     pen_tip(p, rect_make(box.x, box.y, box.w, box.h + 14), tip_text(TIP_POSITION));
@@ -1081,6 +1091,8 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
             a->pressed = i;
             return (ArrangeEvent){AR_BUTTON, i, 0, 0, 0};
         }
+    for (int i = 0; i < 2; i++)
+        if (rect_contains(a->bend_btn[i], x, y)) { a->bend_held = i == 0 ? -1 : 1; return (ArrangeEvent){AR_BEND, a->bend_held, 0, 0, 0}; }
     if (rect_contains(a->tempo_field, x, y)) return (ArrangeEvent){AR_EDIT_TEMPO, 0, 0, 0, 0};
     if (rect_contains(a->sig_field, x, y)) return (ArrangeEvent){AR_EDIT_SIGNATURE, 0, 0, 0, 0};
 
@@ -1320,6 +1332,7 @@ ArrangeEvent arrange_mouse_up(Arrange *a, int mods) {
     } else {
         a->last_empty_track = 0;
     }
+    if (a->bend_held) { a->bend_held = 0; e = (ArrangeEvent){AR_BEND, 0, 0, 0, 0}; }
     a->empty_press_track = 0;
     a->empty_double = 0;
     a->pressed = -1;

@@ -397,3 +397,6 @@ appended to the track's TINF (after the output name; 0 is "the Quantize menu's",
   and the others are ended at once. Whatever delay compensation was holding back is sent first, so nothing is lost. If the number of tracks
   changed the held record cannot be trusted and everything is ended. The app sets `live_dirty` whenever an undo step is taken while playing
   (a dropped step takes it back) and `live_sync` swaps at most every 0.1 s, so a drag is heard as it goes.
+- **Playback rate is a multiplier on the schedule, not a tempo edit.** `Player.rate` divides every time the schedule holds (notes, click, clock,
+  pre-roll, loop lengths) and multiplies the position maths, so the tempo map is untouched and a rate change is a `player_resync` with the new
+  number. `play_rate` is the one the running schedule was built with. Tempo bend uses it now, and following an external clock will.

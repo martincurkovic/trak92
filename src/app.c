@@ -893,6 +893,7 @@ void app_draw(App *app, Fb *fb) {
         .left = app->left_loc, .right = app->right_loc, .snap_ticks = app_snap_for_zoom(app, app->arrange.px_per_tick),
         .cue = app->cue, .ncue = CUE_POINTS, .markers = app->markers, .nmarkers = app->nmarkers, .tips = &app->tips,
         .tempo_edit = app->editing_tempo ? app->tempo_buf : NULL,
+        .rate = app->bend ? app->player.rate : 0,
         .capture = app->capture, .ncapture = app->ncapture,
         .active = app->wm.n == 0,
     };
@@ -1216,7 +1217,15 @@ static int typing_key(App *app, int key, int mods) {
     return key >= SDLK_a && key <= SDLK_z;                              /* the other letters are not shortcuts while typing */
 }
 
+void app_bend(App *app, int dir) {
+    dir = dir < 0 ? -1 : dir > 0 ? 1 : 0;
+    if (dir == app->bend) return;
+    app->bend = dir;
+    player_set_rate(&app->player, &app->song, 1.0 + dir * BEND_PERCENT / 100.0);
+}
+
 void app_key_up(App *app, int key) {
+    if ((key == SDLK_COMMA && app->bend < 0) || (key == SDLK_PERIOD && app->bend > 0)) { app_bend(app, 0); return; }
     if (key < 0 || key >= 128 || app->typing_pitch[key] < 0) return;
     typed_note(app, app->typing_track, app->typing_pitch[key], 0);
     app->typing_pitch[key] = -1;
@@ -3101,6 +3110,7 @@ static void handle_mouse_down(App *app, int x, int y) {
     switch (e.kind) {
     case AR_TOGGLE_MUTE: toggle_mute(app, e.index); break;
     case AR_BUTTON: button(app, e.index); break;
+    case AR_BEND: app_bend(app, e.index); break;
     case AR_OPEN_PART: app_open_key_edit(app, e.index, e.part); break;
     case AR_SEEK: if (!app->recording) seek(app, e.tick); break;
     case AR_RENAME_TRACK: rename_track(app); break;
@@ -3128,6 +3138,7 @@ void app_mouse_up(App *app, int x, int y) {
     int dragged_loop = app->arrange.ruler_dragged;
     ArrangeEvent e = arrange_mouse_up(&app->arrange, app->mods);
     if (dragged_loop && app->cycle) restart_if_playing(app);      /* the new loop, once, not on every pixel */
+    if (e.kind == AR_BEND) app_bend(app, e.index);
     if (e.kind == AR_MOVE_PARTS) move_selected_parts(app, e.tick, e.tick2, e.index);
     if (e.kind == AR_TRIM_PARTS) trim_selected_parts(app, e.tick);
     if (e.kind == AR_MOVE_TRACK) { if (e.tick2) copy_track_to(app, e.index, e.tick); else move_track_to(app, e.index, e.tick); }
@@ -3266,6 +3277,8 @@ static int handle_key(App *app, int key, int mods) {
     case SDLK_m: app_action(app, A_METRO); return 1;
     case SDLK_c: app_action(app, A_CYCLE); return 1;
     case SDLK_i: app_action(app, A_PUNCH_IN); return 1;
+    case SDLK_COMMA: app_bend(app, -1); return 1;
+    case SDLK_PERIOD: app_bend(app, 1); return 1;
     case SDLK_o: app_action(app, A_PUNCH_OUT); return 1;
     case SDLK_s: app_action(app, A_SOLO); return 1;
     case SDLK_q: app_action(app, A_OVER_QUANTIZE); return 1;

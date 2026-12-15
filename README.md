@@ -129,6 +129,11 @@ notes play on the selected track's output and go into a recording as if they cam
 work, the other letters do nothing (so Q does not quantize), and Esc or the menu item ends it, letting go of what is held. The
 info strip shows `Keys C4 v100` while it is on.
 
+**Tempo bend.** Two small arrow buttons either side of the word Tempo (and the **,** and **.** keys) slow the playback down or speed it up by
+4% for as long as you hold them, to bring the beat in line with another player or a drummer; let go and it returns to the song's tempo. While
+bent, the Tempo field shows the tempo it comes to. The song's tempo map is never changed. The click, the position, MIDI clock out and what you
+record all follow the bent speed, and it carries on from the same place without a gap.
+
 **Live edits.** The song need not be stopped to change it. An edit made while it plays (a note dragged or drawn in Key Edit, a part moved, a
 controller drawn, a Quantize, Undo and Redo ...) is carried into the play within a tenth of a second: what has been sent stays sent, the
 notes that were sounding go on and end where the edited song says (a note you deleted or cut short is ended at once), and everything after

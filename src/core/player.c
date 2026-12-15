@@ -73,10 +73,18 @@ void player_panic(Player *p) {
     }
 }
 
+static double rate_of(const Player *p) { return p->rate >= 0.5 && p->rate <= 2.0 ? p->rate : 1.0; }
+
 double player_tick_at(const Player *p, const Song *song, double when) {
-    double s = when - p->origin - p->pre_roll;             /* seconds since the song itself began */
-    if (!p->looping || s < 0 || s < p->first_seconds) return song_tick_at(song, p->start_seconds + s);
-    return song_tick_at(song, p->loop_origin + fmod(s - p->first_seconds, p->loop_seconds));
+    double r = p->play_rate > 0 ? p->play_rate : 1.0;
+    double s = when - p->origin - p->pre_roll;             /* real seconds since the song itself began (pre_roll, first_seconds and loop_seconds are real) */
+    if (!p->looping || s < 0 || s < p->first_seconds) return song_tick_at(song, p->start_seconds + s * r);
+    return song_tick_at(song, p->loop_origin + fmod(s - p->first_seconds, p->loop_seconds) * r);
+}
+
+void player_set_rate(Player *p, const Song *song, double rate) {
+    p->rate = rate < 0.5 ? 0.5 : rate > 2.0 ? 2.0 : rate;
+    if (p->playing && !player_counting_in(p)) player_resync(p, song);
 }
 
 int player_counting_in(const Player *p) { return p->playing && clock_now() < p->origin + p->pre_roll; }
@@ -128,8 +136,17 @@ int player_play(Player *p, const Song *song, int allow_empty) {
     if (p->looping) {
         p->first_seconds = song_seconds_at(song, p->loop_end) - p->start_seconds;
         p->loop_seconds = song_seconds_at(song, p->loop_end) - p->loop_origin;
-        first_len = p->pre_roll + p->first_seconds;
     }
+    double rate = rate_of(p);                                /* everything from here on is real time: the song's seconds divided by the rate */
+    p->play_rate = rate;
+    if (rate != 1.0) {
+        schedule_scale(&first, 1.0 / rate);
+        schedule_scale(&loop, 1.0 / rate);
+        p->pre_roll /= rate;
+        p->first_seconds /= rate;
+        p->loop_seconds /= rate;
+    }
+    if (p->looping) first_len = p->pre_roll + p->first_seconds;
     silenced = malloc((size_t)(song->ntracks > 0 ? song->ntracks : 1));
     if (!silenced) goto fail;
     for (int t = 0; t < song->ntracks; t++) silenced[t] = !track_audible(song, t);
@@ -208,11 +225,11 @@ int player_resync(Player *p, const Song *song) {
         } else if (next_tick >= 0) {
             tick_now = next_tick;
         } else {                                             /* all sent: only the tempo map can say how far on we are */
-            tick_now = last_tick + (now - last_time) / song_seconds_per_tick(song, song_bpm_at(song, last_tick));
+            tick_now = last_tick + (now - last_time) * (p->play_rate > 0 ? p->play_rate : 1.0) / song_seconds_per_tick(song, song_bpm_at(song, last_tick));
         }
         from = (int)floor(tick_now) + 1;
         if (from <= last_tick) from = last_tick + 1;         /* never send again what has gone */
-        due = now + (from - tick_now) * song_seconds_per_tick(song, song_bpm_at(song, from));
+        due = now + (from - tick_now) * song_seconds_per_tick(song, song_bpm_at(song, from)) / rate_of(p);
     }
 
     if (p->looping && p->disp.loop_len > 0 && from >= p->loop_end) {   /* past the end of the loop: the next pass is what is due, when it was due to begin */

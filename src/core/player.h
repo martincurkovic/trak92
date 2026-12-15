@@ -19,6 +19,8 @@ typedef struct Player {
     int nroutes;
     int playing;
     int metronome;
+    double rate;              /* how fast the song plays relative to its own tempo (0 or 1: as written); see player_set_rate */
+    double play_rate;         /* the rate the running schedule was built with */
     int clock;                /* send MIDI clock (and Start / Continue / Stop) to the default output as the song plays; set before player_play */
     double playhead;          /* ticks; the song position when stopped */
     int start_tick;
@@ -61,6 +63,9 @@ void player_set_latencies(Player *p, const int *milliseconds, int n);
 /* Change the default sink (the output), while stopped. */
 void player_set_sink(Player *p, SinkFn sink, void *ud);
 int  player_track_silenced(const Player *p, int track);
+/* Play faster (rate > 1) or slower than the song's tempo map says, from now on and without stopping (clamped to 0.5 .. 2). The song's own
+ * tempo is not changed; the schedule, the position and the click all run at the new speed. */
+void player_set_rate(Player *p, const Song *song, double rate);
 /* The song has been edited while playing: carry on from where it is, with the edited song. The schedule is rebuilt from the first thing not yet
  * sent, the new thread takes over at the same moment, notes sounding that the edit left alone go on and end where the edit says, and notes it
  * removed are ended at once. The song position carries on without a jump. Not during a count-in. Returns 0 (stopped, silent) if it could not. */

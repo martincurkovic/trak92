@@ -108,6 +108,7 @@ typedef struct App {
     Wm wm;                      /* the floating editor windows over Arrange */
     int preview_track;          /* the track the sounding preview note belongs to, so its note-off goes to the same output */
     int preview_on, preview_pitch, preview_channel;   /* a note being auditioned from a keyboard or a drum name (see app_preview_note) */
+    int bend;                   /* the tempo bend held: -1 slower, +1 faster, 0 none (the buttons by Tempo, the , and . keys) */
     int live_dirty;             /* the song was edited while playing: the player carries on with the new song soon (see live_sync) */
     int live_prev_dirty;        /* what live_dirty was before the last undo step was taken, in case that step is dropped */
     double live_last;           /* when it last did */
@@ -222,6 +223,9 @@ void app_set_mods(App *app, int mods);      /* the platform layer reports the mo
 int  app_key(App *app, int key, int mods);
 /* A key came up: ends the note Musical Typing started with it. */
 void app_key_up(App *app, int key);
+/* Bend the playback speed by BEND_PERCENT while held (dir -1 slower, +1 faster); dir 0 lets go. A held bend ends if another one starts. */
+#define BEND_PERCENT 4
+void app_bend(App *app, int dir);
 
 /* Has the song changed since it was opened or saved? (Undo and redo count as changes,
  * so undoing back to the saved state still asks: wrong in the safe direction.) */

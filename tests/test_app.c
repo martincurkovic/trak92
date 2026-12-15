@@ -4652,7 +4652,7 @@ static __attribute__((noinline)) void test_tooltips(void) {
     }
     Rect tempo = app.arrange.tempo_field;
     CHECK(has(tip_at(&app, &fb, tempo.x + 5, tempo.y + 5), "Tempo"));
-    CHECK(has(tip_at(&app, &fb, tempo.x + 5, tempo.y + tempo.h + 8), "Tempo"));          /* the label below the field too */
+    CHECK(has(tip_at(&app, &fb, tempo.x + tempo.w / 2, tempo.y + tempo.h + 8), "Tempo"));          /* the label below the field too */
     /* the fields follow one another along the bar, each sized by its text, so find them by sweeping rather than by offset */
     static const char *const fields[] = {"Song position", "Time signature", "Left locator", "Right locator"};
     int found_at[4] = {-1, -1, -1, -1};
@@ -8547,6 +8547,62 @@ static __attribute__((noinline)) void test_track_delay(void) {
     app_close(&app);
 }
 
+/* Tempo bend: the buttons by Tempo and the , and . keys speed the playback up or down by 4% while held. */
+static __attribute__((noinline)) void test_tempo_bend(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app.tips.delay = 0.0;
+    app_draw(&app, &fb);
+    CHECK(app.bend == 0 && app.player.rate == 0);
+
+    app_key(&app, SDLK_PERIOD, 0);                                          /* the keys, stopped: the setting is made, and let go of */
+    CHECK(app.bend == 1 && fabs(app.player.rate - 1.04) < 1e-9);
+    app_key_up(&app, SDLK_COMMA);                                           /* the other key coming up changes nothing */
+    CHECK(app.bend == 1);
+    app_key_up(&app, SDLK_PERIOD);
+    CHECK(app.bend == 0 && app.player.rate == 1.0);
+    app_key(&app, SDLK_COMMA, 0);
+    CHECK(app.bend == -1 && fabs(app.player.rate - 0.96) < 1e-9);
+    app_key_up(&app, SDLK_COMMA);
+    CHECK(app.bend == 0 && app.player.rate == 1.0);
+
+    /* the buttons: down bends, up lets go; they are drawn pressed meanwhile, and the Tempo field shows the tempo it makes */
+    Rect slow = app.arrange.bend_btn[0], fast = app.arrange.bend_btn[1];
+    CHECK(slow.w > 0 && fast.w > 0 && slow.x < fast.x);
+    app_mouse_down(&app, fast.x + 4, fast.y + 4);
+    CHECK(app.bend == 1 && app.arrange.bend_held == 1);
+    app_draw(&app, &fb);
+    app_mouse_up(&app, fast.x + 4, fast.y + 4);
+    CHECK(app.bend == 0 && app.arrange.bend_held == 0 && app.player.rate == 1.0);
+    app_mouse_down(&app, slow.x + 4, slow.y + 4);
+    CHECK(app.bend == -1);
+    app_mouse_up(&app, slow.x + 4, slow.y + 4);
+    CHECK(app.bend == 0);
+    const char *tip = tip_at(&app, &fb, fast.x + 4, fast.y + 4);
+    CHECK(has(tip, "speed the playback up"));
+
+    /* while playing the play carries on at the new speed, from where it was, and back again on release */
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.player.playing && app.player.play_rate == 1.0);
+    sleep_ms(150);
+    app_update(&app);
+    double before = player_position(&app.player, &app.song);
+    app_key(&app, SDLK_PERIOD, 0);
+    CHECK(app.player.playing && fabs(app.player.play_rate - 1.04) < 1e-9);
+    double after = player_position(&app.player, &app.song);
+    CHECK(fabs(after - before) < 60);
+    app_key_up(&app, SDLK_PERIOD);
+    CHECK(app.player.playing && app.player.play_rate == 1.0);
+    app_key(&app, SDLK_SPACE, 0);
+
+    /* not typed into a text field: the tempo field being edited takes the keys */
+    app_action(&app, A_NEW);
+    fb_free(&fb);
+    app_close(&app);
+}
+
 /* The wheel in List Edit, Cmd+wheel zoom in Arrange and Key Edit, Zoom to Fit, and Alt-dragging a track to copy it. */
 static __attribute__((noinline)) void test_small_conveniences(void) {
     App app;
@@ -9197,6 +9253,7 @@ int main(int argc, char **argv) {
     if (WANT("about")) test_about();
     if (WANT("typing")) test_musical_typing();
     if (WANT("lanes")) test_controller_lanes();
+    if (WANT("bend")) test_tempo_bend();
     if (WANT("live")) test_live_edit();
     if (WANT("stepinput")) test_step_input();
     if (WANT("listkinds")) test_list_kinds();

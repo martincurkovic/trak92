@@ -281,7 +281,58 @@ static void test_resync(void) {
     player_free(&p);
 }
 
+/* Playback rate: the song's own tempo scaled, from the start and while playing, with the position following. */
+static void test_rate(void) {
+    Player p;
+    player_init(&p, clock_sink, NULL);
+    Song song = three_notes();
+
+    p.rate = 2.0;                                                       /* twice as fast: the note at 1.0 s is heard at 0.5 s */
+    g_n = 0;
+    CHECK(player_play(&p, &song, 0));
+    sleep_ms(300);
+    double pos = player_position(&p, &song);
+    CHECK(fabs(pos - 0.3 * 2 * 960) < 80);                              /* ticks: 0.3 s at twice 960 ticks a second */
+    sleep_ms(350);
+    player_stop(&p, &song, 1);
+    double on60 = msg_time(0x90, 60, 0), on62 = msg_time(0x90, 62, 0), off60 = msg_time(0x80, 60, 0);
+    CHECK(on60 > 0 && on62 > 0 && fabs(on62 - on60 - 0.5) < 0.025 && fabs(off60 - on60 - 0.25) < 0.025);
+
+    /* changed while playing: a quarter of the song has gone by at normal speed, the rest at one and a half times */
+    p.rate = 1.0;
+    g_n = 0;
+    CHECK(player_play(&p, &song, 0));
+    sleep_ms(200);
+    double before = player_position(&p, &song);
+    player_set_rate(&p, &song, 1.5);
+    double after = player_position(&p, &song);
+    CHECK(p.playing && fabs(after - before) < 60);                      /* no jump */
+    sleep_ms(700);
+    player_stop(&p, &song, 1);
+    on60 = msg_time(0x90, 60, 0);
+    on62 = msg_time(0x90, 62, 0);
+    CHECK(count_msgs(0x90, 60) == 1 && count_msgs(0x90, 62) == 1 && count_msgs(0x80, 60) == 1);
+    CHECK(fabs(on62 - on60 - (0.2 + 0.8 / 1.5)) < 0.04);                /* 1.0 s of music, 0.2 s of it slower... less: 0.2 + 0.533 */
+
+    /* back to normal while playing, and the limits */
+    p.rate = 1.25;
+    g_n = 0;
+    CHECK(player_play(&p, &song, 0));
+    sleep_ms(100);
+    player_set_rate(&p, &song, 1.0);
+    CHECK(p.rate == 1.0);
+    player_stop(&p, &song, 1);
+    player_set_rate(&p, &song, 9.0);
+    CHECK(p.rate == 2.0);
+    player_set_rate(&p, &song, 0.01);
+    CHECK(p.rate == 0.5);
+    CHECK(!p.playing);                                                  /* stopped: only the setting changes */
+    song_free(&song);
+    player_free(&p);
+}
+
 int main(void) {
+    test_rate();
     test_resync();
     test_clock();
     test_latency();

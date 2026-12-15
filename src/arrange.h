@@ -49,6 +49,7 @@ typedef struct {
     int ncue;
     int snap_ticks;         /* what dragging a part snaps to */
     const char *tempo_edit; /* text being typed into the tempo field, or NULL */
+    double rate;            /* playback speed against the song's tempo (0 or 1: as written); the Tempo field shows the tempo it makes */
     const Event *capture;   /* what has been recorded so far, absolute ticks (note-ons are shown) */
     int ncapture;
     int active;             /* the front window: drawn with the ruled title bar */
@@ -56,7 +57,7 @@ typedef struct {
 
 typedef enum {
     AR_NONE, AR_TOGGLE_MUTE, AR_BUTTON, AR_EDIT_TEMPO, AR_EDIT_SIGNATURE, AR_OPEN_PART,
-    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_NEW_PART_AT, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS, AR_TRIM_PARTS, AR_MOVE_TRACK, AR_OPEN_MENU,
+    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_NEW_PART_AT, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS, AR_TRIM_PARTS, AR_MOVE_TRACK, AR_OPEN_MENU, AR_BEND,
 } ArrangeEventKind;
 /* index: the track, or the button; part: for AR_OPEN_PART, a double-click on a part.
  * AR_SEEK: a click on the ruler, to song position `tick`. AR_LOCATORS: dragging along the
@@ -65,6 +66,7 @@ typedef enum {
  * AR_MOVE_TRACK: a track was dragged by its name in the list: track `index` goes to place `tick` (the others shift); tick2 is 1 for a copy
  * (Alt held when released), which leaves the original where it is.
  * AR_OPEN_MENU: a click on a field of the info strip: index 0 Rec (record mode), 1 Snap, 2 Quantize; tick, tick2 where its pop-up menu drops from.
+ * AR_BEND: a bend button under the Tempo field went down (index -1: slower, +1: faster) or came up (index 0).
  * AR_NEW_PART_AT: a double-click on empty space in track `index`, at song position `tick`: make a part there.
  * AR_MOVE_PARTS: the selected parts were dragged by `tick` ticks and `tick2` tracks; index is 1 to copy
  * (Alt held when released). AR_RESIZE_PARTS / AR_LOOP_PARTS: the selected parts' ends were dragged by `tick` ticks (from
@@ -79,6 +81,8 @@ typedef struct {
     int selected_part;      /* part of that track last clicked, or -1 */
     PartRef sel[ARR_MAX_SEL]; int nsel;   /* more selected parts (not including the one above) */
     int pressed;            /* transport button being held, or -1 */
+    Rect bend_btn[2];       /* the slower and faster bend buttons (absolute, as drawn last) */
+    int bend_held;          /* which of them is down: -1, 0 (none) or +1 */
     int first_track;        /* scroll: the track at the top of the list */
     int scroll_tick;        /* scroll: the tick at the left edge of the parts */
 

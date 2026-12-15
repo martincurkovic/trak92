@@ -85,6 +85,7 @@ reference only: describe what Cubase does, write our own code.
   The top-row digits stay the nine cue points. `(` / `)` are Shift+9/0 on a Mac keyboard, so rewind and
   fast forward remain on the transport buttons.
 - [x] **MIDI clock out + Song Position Pointer** (MIDI > Clock Out; Start / Continue / Stop too).
+- [x] Tempo bend (hold-to-bend buttons by Tempo, the , and . keys): the playback rate, 4%.
 - [ ] MIDI clock **in**, to follow another machine [chapter 17, "Synchronization"]. **L**
 - [x] Musical Typing: the letter keys as a piano (MIDI menu). Still to do: key-up length shown while recording.
 - [x] **Tempo changes over time** ["The Master Track"]: the Master Track window lists them (add at the song position,

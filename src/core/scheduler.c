@@ -171,6 +171,10 @@ int schedule_add_precount(Schedule *s, const Song *song, int start_tick, int bar
     return 1;
 }
 
+void schedule_scale(Schedule *s, double factor) {
+    for (int i = 0; i < s->n; i++) s->items[i].seconds *= factor;
+}
+
 void schedule_shift(Schedule *s, double seconds) {
     for (int i = 0; i < s->n; i++) s->items[i].seconds += seconds;
 }

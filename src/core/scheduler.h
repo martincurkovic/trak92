@@ -66,6 +66,7 @@ int  schedule_add_clicks(Schedule *s, const Song *song, int start_tick, int end_
 #define CLOCK_TRACK (-2)
 int  schedule_add_clock(Schedule *s, const Song *song, int start_tick, int end_tick, int with_start);
 void schedule_sort(Schedule *s);       /* stable, by seconds */
+void schedule_scale(Schedule *s, double factor);   /* every time multiplied by factor */
 void schedule_free(Schedule *s);
 
 /* Monotonic seconds. The only clock the dispatcher and transport use. */

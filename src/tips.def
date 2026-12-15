@@ -24,6 +24,8 @@ TIP(TIP_BTN_CYCLE,      "Cycle: loop between the locators (C)\nA count-in, if se
 TIP(TIP_BTN_PUNCH_IN,   "Punch In: recording starts at the left locator (I)\nPlay from before it; with Record armed, play starts at it")
 TIP(TIP_BTN_PUNCH_OUT,  "Punch Out: recording ends at the right locator (O)\nThe song carries on playing")
 TIP(TIP_TEMPO,          "Tempo in beats per minute\nClick, type a number from 20 to 300 and press Return")
+TIP(TIP_BEND_SLOWER,    "Hold to slow the playback by 4% (also the , key)\nFor matching the beat of another player; let go to return")
+TIP(TIP_BEND_FASTER,    "Hold to speed the playback up by 4% (also the . key)\nFor matching the beat of another player; let go to return")
 TIP(TIP_POSITION,       "Song position: bar . beat . tick")
 TIP(TIP_SIGNATURE,      "Time signature where the song is\nClick to add a signature change at this bar")
 TIP(TIP_LOCATOR_LEFT,   "Left locator: where a cycle begins\n[ sets it to the song position; or drag its flag")
