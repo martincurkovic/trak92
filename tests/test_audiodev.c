@@ -69,6 +69,21 @@ int main(void) {
         CHECK(other && audiodev_as_asked(other) && strcmp(audiodev_name(other), name) == 0);
         audiodev_close(other);
     }
+    /* changing the buffer size, as Preferences does, close and open: going up as well as down (a larger buffer once left the new unit running and never called, about half the time) */
+    {
+        static const int sizes[] = {256, 128, 512, 64, 1024, 32, 2048, 256, 512, 1024};
+        int silent = 0;
+        for (int i = 0; i < 10; i++) {
+            audiodev_close(d);
+            d = audiodev_open("", sizes[i]);
+            CHECK(d != NULL);
+            if (!d) { d = audiodev_open("", 256); break; }
+            unsigned long start = audiodev_callbacks(d);
+            for (int k = 0; k < 200 && audiodev_callbacks(d) < start + 5; k++) usleep(5000);
+            if (audiodev_callbacks(d) < start + 5) silent++;
+        }
+        CHECK(silent == 0);
+    }
     audiodev_close(d);
     audiodev_close(NULL);
     return finish();

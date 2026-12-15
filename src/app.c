@@ -1257,7 +1257,12 @@ static void configure_player(App *app) {
 
 void app_set_audio_engine(App *app, AudioEngine *engine) {
     if (app->arec && engine != app->engine) stop(app, 0);                     /* a take cannot go on across a change of device: it is ended, and kept */
+    if (engine != app->engine) {                                              /* a new engine has no plan and monitors nothing: start from there */
+        app->audio_plan_ok = 0;
+        memset(app->audio_mon, 0, sizeof app->audio_mon);
+    }
     app->engine = engine;
+    if (engine && app->player.playing) audio_sync(app);                        /* playing while the device changed: carry on through the new one */
 }
 void app_set_audio_latency(App *app, int round_trip_frames) { app->audio_rt_frames = round_trip_frames < 0 ? 0 : round_trip_frames; }
 void app_set_audio_inputs(App *app, int channels) { app->audio_inputs = channels < 0 ? 0 : channels; }

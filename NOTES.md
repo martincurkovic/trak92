@@ -548,4 +548,8 @@ appended to the track's TINF (after the output name; 0 is "the Quantize menu's",
   `A_SNAP_OFF` had been given 110, which is `A_QUANT_DIV0` (it was moved to 136; a test now keeps the two apart). `FILE_FIXED` counts the File menu's fixed items.
 - **Export gain and clipping choices.** `audio_export` takes a `gain` and a NULL path measures (peak, clipped samples at that gain, frames) without writing. The app measures first; with `prefs.export_normalise` it exports at `0.9999 / peak` (a hair under full scale so that rounding to
   24 bits cannot cut), else at 1.0 if the peak is within full scale, else asks (`ASK_EXPORT_CLIP`: Stop, Clip, Normalise, the path, the locator flag and the peak kept in `App.export_*` until the answer). A silent mix has peak 0 and is exported as it is.
+- **Changing the buffer size left the audio dead (fixed).** `start()` in `audiodev_macos.c` used to set `kAudioDevicePropertyBufferFrameSize` after the HAL unit had been given the device. A unit remembers the buffer size the device had when it took it, so when the size was
+  then made larger (and only then: smaller was fine) the unit started and was never called, silently, about half the time a size was changed in Preferences. The size is now set on the device before any unit exists (`test_audiodev` cycles sizes up and down and checks the
+  callbacks run each time; the stress run before the fix: 19 of 40 reopens silent, after: 0). Two safety nets: `app_set_audio_engine` gives a new engine a clean start (no plan, no monitors, `audio_plan_ok = 0`) and, if the song is playing, carries on through it; and main's
+  `audio_watchdog` reopens the device from the preferences if it is not open, or its callback count has not moved for 1.5 s, at most every 2 s.
 

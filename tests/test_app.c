@@ -4980,6 +4980,21 @@ static __attribute__((noinline)) void test_audio_transport(void) {
     CHECK(render_some(e, 4, 256) > 0.05f);
     app_key(&app, SDLK_SPACE, 0);
 
+    /* the device changed while it plays (Preferences, a buffer size): the new engine has no plan and monitors nothing, and the song carries on through it, in time with where it is */
+    app.player.playhead = 0;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(render_some(e, 4, 256) > 0.05f);
+    usleep(120000);
+    AudioEngine *e2 = audio_engine_new(44100);
+    app_set_audio_engine(&app, NULL);
+    audio_engine_free(e);
+    app_set_audio_engine(&app, e2);
+    CHECK(render_some(e2, 4, 256) > 0.05f && audio_engine_playing(e2) && app.player.playing);
+    CHECK(audio_engine_position(e2) > 4000 && audio_engine_position(e2) < 44100 * 2);
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(render_some(e2, 2, 256) == 0.0f && !audio_engine_playing(e2));
+    e = e2;
+
     /* a cycle goes round in the engine as it does in the player: past the loop's end (one bar, two seconds) the cursor has wrapped */
     app.left_loc = 0; app.right_loc = 1920;
     app.cycle = 1;

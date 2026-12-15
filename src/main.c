@@ -51,14 +51,36 @@ static const char *audio_name(void *ud, int index) { (void)ud; return beep_devic
 typedef struct { Beep *beep; AudioDev *dev; App *app; } AudioCtx;
 static AudioCtx g_audio;
 
-static int audio_configure(void *ud, const char *device, int frames) {
-    AudioCtx *c = ud;
+static void audio_open_device(AudioCtx *c, const char *device, int frames) {
     app_set_audio_engine(c->app, NULL);                          /* lets go of the engine (and its plan) before the device goes */
     audiodev_close(c->dev);
     c->dev = audiodev_open(device, frames);
     app_set_audio_engine(c->app, c->dev ? audiodev_engine(c->dev) : NULL);
     app_set_audio_inputs(c->app, c->dev ? audiodev_input_channels(c->dev) : 0);
     app_set_audio_latency(c->app, c->dev ? audiodev_latency_frames(c->dev) + audiodev_input_latency_frames(c->dev) : 0);
+}
+
+/* The audio device is watched: if it is not there (a reopen failed), or its callback has stopped for a second and a half (a device that went away, or a unit that started and was never called), it is opened
+ * again from the preferences, at most every two seconds. A device that cannot be had is not retried in a tight loop. */
+static void audio_watchdog(AudioCtx *c, const Prefs *prefs) {
+    static double last_try = 0, last_progress = 0;
+    static unsigned long seen = 0;
+    double now = clock_now();
+    if (c->dev) {
+        unsigned long cb = audiodev_callbacks(c->dev);
+        if (cb != seen || last_progress == 0) { seen = cb; last_progress = now; return; }
+        if (now - last_progress < 1.5) return;
+    } else if (now - last_try < 2.0) return;
+    last_try = now;
+    fprintf(stderr, "the audio device %s: opening it again\n", c->dev ? "has stopped" : "is not open");
+    audio_open_device(c, prefs->audio_device, prefs->audio_frames);
+    seen = c->dev ? audiodev_callbacks(c->dev) : 0;
+    last_progress = now;
+}
+
+static int audio_configure(void *ud, const char *device, int frames) {
+    AudioCtx *c = ud;
+    audio_open_device(c, device, frames);
     return beep_reopen(c->beep, device, frames);
 }
 
@@ -447,6 +469,7 @@ int main(int argc, char **argv) {
             }
             if (app_drop_hover(&app, over, hx, hy)) dirty = 1;
         }
+        audio_watchdog(&g_audio, &app.prefs);
         int cursor = app_cursor(&app);
         if (cursor != cursor_shown) { SDL_SetCursor(cursors[cursor]); cursor_shown = cursor; }
 

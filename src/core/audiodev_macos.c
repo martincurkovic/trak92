@@ -172,6 +172,13 @@ static int start(AudioDev *d, AudioDeviceID id, int frames) {
     free(d->in_buf);                                                    /* (a try on the device asked for that failed leaves nothing for this one to leak) */
     d->in_buf = NULL;
     d->in_channels = 0;
+    /* The buffer size is set on the device BEFORE a unit is given the device: a unit that has taken the device remembers the size it had, and when the size is then made larger the unit starts and is never
+     * called (half the time a buffer size was changed in Preferences, the audio went silent for good). */
+    UInt32 want = (UInt32)frames;                                     /* the buffer: asked of the device, which may keep another size (it is read back) */
+    AudioObjectPropertyAddress fa = {kAudioDevicePropertyBufferFrameSize, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
+    AudioObjectSetPropertyData(id, &fa, 0, NULL, sizeof want, &want);
+    UInt32 got = u32_prop(id, kAudioDevicePropertyBufferFrameSize, kAudioObjectPropertyScopeGlobal);
+    d->frames = got ? (int)got : frames;
     AudioComponentDescription desc = {kAudioUnitType_Output, kAudioUnitSubType_HALOutput, kAudioUnitManufacturer_Apple, 0, 0};
     AudioComponent comp = AudioComponentFindNext(NULL, &desc);
     if (!comp || AudioComponentInstanceNew(comp, &d->unit) != noErr) { d->unit = NULL; return 0; }
@@ -187,11 +194,6 @@ static int start(AudioDev *d, AudioDeviceID id, int frames) {
     UInt32 n = sizeof rate;
     if (AudioObjectGetPropertyData(id, &ra, 0, NULL, &n, &rate) != noErr || rate < 8000 || rate > 384000) rate = 44100;
 
-    UInt32 want = (UInt32)frames;                                     /* the buffer: asked of the device, which may keep another size (it is read back) */
-    AudioObjectPropertyAddress fa = {kAudioDevicePropertyBufferFrameSize, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
-    AudioObjectSetPropertyData(id, &fa, 0, NULL, sizeof want, &want);
-    UInt32 got = u32_prop(id, kAudioDevicePropertyBufferFrameSize, kAudioObjectPropertyScopeGlobal);
-    d->frames = got ? (int)got : frames;
 
     AudioStreamBasicDescription fmt = {0};
     fmt.mSampleRate = rate;
