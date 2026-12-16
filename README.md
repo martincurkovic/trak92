@@ -37,7 +37,9 @@ Needs SDL2 (`brew install sdl2`) and the Xcode command-line tools.
     make manual                              build/Trak92-Manual.html from docs/MANUAL.md (make manual-pdf: a PDF of it, if a
                                               Chromium-based browser is installed); make app puts it in the bundle
     make dmg                                 build/Trak92-<version>.dmg: that app and a link to /Applications in a
-                                              disk image (not signed or notarised)
+                                              disk image, with a background and an arrow from one to the other
+                                              (not signed or notarised; the first run installs dmgbuild into
+                                              build/dmgenv, which needs the network once)
 
 By default the app offers a virtual MIDI output called "Trak92" (point a
 synth at it) and a virtual input called "Trak92 in". Do not route the

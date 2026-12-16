@@ -4,7 +4,7 @@
  *   trak92 --midi NAME                   send to the destination matching NAME
  *   trak92 --midi-in NAME                record from the source matching NAME
  *   trak92 --list-midi                   list MIDI destinations and sources, then exit
- *   trak92 --shot out.bmp [WxH] [N] [key] [drum] [list] [open] [save] [ask] [metro] [prefs] [master] [punch] [inspector] [tempo] [sig] [position] [partinfo] [drumsound] [tall] [zoomin] [zoomout] [autosnap] [selpart] [quantize] [picker] [popup] [keyzoom] [lane] [folder] [folderclosed] [hover=X,Y]
+ *   trak92 --shot out.bmp [WxH] [N] [key] [drum] [list] [open] [save] [ask] [metro] [prefs] [master] [punch] [inspector] [tempo] [sig] [position] [partinfo] [drumsound] [tall] [zoomin] [zoomout] [autosnap] [selpart] [quantize] [picker] [popup] [keyzoom] [lane] [folder] [folderclosed] [dmgbg] [hover=X,Y]
  *                                           render one frame to a BMP, no window: size, menu N open,
  *                                           windows opened first (editors, file dialogs, the unsaved-changes alert)
  *   trak92 --bench                       time drawing, presenting and live-resize steps */
@@ -145,7 +145,35 @@ static int shot_audio_count(void *ud) { (void)ud; return 9; }
 static const char *shot_audio_name(void *ud, int i) { static char n[40]; (void)ud; snprintf(n, sizeof n, i == 0 ? "Built-in Output" : "Audio Output %d", i + 1); return n; }
 static int shot_audio_configure(void *ud, const char *d, const char *i, int f) { (void)ud; (void)d; (void)i; (void)f; return 1; }
 
+/* The picture behind the icons of the disk image (tools/make_dmg.sh): the window in tools/dmg_settings.py is 660x400 points with the app's icon centred at (170, 210) and the Applications link
+ * at (490, 210); this draws a title and an arrow between them, in the program's own type, at 1x (w = 660) or 2x (w = 1320). */
+static int dmg_background(const char *path, int w, int h) {
+    int s = w >= 660 ? w / 660 : 1;
+    Fb fb = {0};
+    if (!fb_resize(&fb, w, h)) return 1;
+    fb_fill(&fb, rect_make(0, 0, w, h), FACE);
+    const char *title = "Drag Trak92 to the Applications folder";
+    fb_text(&fb, (w - text_width(title, 1) * 2 * s) / 2, 40 * s, title, BLACK, 2 * s);
+    int cy = 210 * s, shaft_h = 14 * s, head_len = 40 * s, head_half = 30 * s, x0 = 250 * s, tip = 410 * s;
+    for (int shadow = 1; shadow >= 0; shadow--) {                       /* a drop shadow below and to the right, as a System 7 window has */
+        int d = shadow ? 3 * s : 0;
+        uint32_t ink = shadow ? 0xFF6A6A6A : BLACK;
+        fb_fill(&fb, rect_make(x0 + d, cy - shaft_h / 2 + d, tip - head_len - x0, shaft_h), ink);
+        for (int x = 0; x < head_len; x++) {
+            int half = head_half * (head_len - x) / head_len;
+            fb_fill(&fb, rect_make(tip - head_len + x + d, cy - half + d, 1, 2 * half + 1), ink);
+        }
+    }
+    char footer[64];
+    snprintf(footer, sizeof footer, "Trak92 %s", TRAK92_VERSION);
+    fb_text(&fb, (w - text_width(footer, 1) * s) / 2, 366 * s, footer, BLACK, s);
+    int ok = save_bmp(&fb, path);
+    fb_free(&fb);
+    return ok ? 0 : 1;
+}
+
 static int shot(const char *file, const char *path, int w, int h, int menu, unsigned long long editors, int hover_x, int hover_y) {
+    if (editors & 70368744177664ull) return dmg_background(path, w, h);                       /* dmgbg: not the window, the picture behind a disk image's icons */
     App app;
     AppOptions opt = {file, NULL, NULL, 0, NULL, NULL};
     if (!app_init(&app, &opt)) return 1;
@@ -483,6 +511,7 @@ int main(int argc, char **argv) {
                 else if (strcmp(argv[j], "punch") == 0) editors |= 4096;
                 else if (strcmp(argv[j], "inspector") == 0) editors |= 8192;
                 else if (strcmp(argv[j], "zoomout") == 0) editors |= 524288;
+                else if (strcmp(argv[j], "dmgbg") == 0) editors |= 70368744177664ull;
                 else if (strcmp(argv[j], "autosnap") == 0) editors |= 2097152;
                 else if (strcmp(argv[j], "selpart") == 0) editors |= 1048576;
                 else if (strcmp(argv[j], "tempo") == 0) editors |= 16384;

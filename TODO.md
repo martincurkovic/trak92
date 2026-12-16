@@ -125,8 +125,7 @@ the Logical Editor and the MIDI Mixer (sections below), and the non-code decisio
   and while a part is dragged to an edge. **Zoom** in and out is in the View menu [2.4].
 - [ ] **Merge parts** (drag one onto another with a modifier: notes merge at the drop position, or
   replace in Replace mode) ["Merging Parts"]. **M**
-- [ ] **Toolbox** [3.13]: pencil, eraser, scissors, glue, magnifier, part-mute as clickable tools, with the
-  tear-off palette as on the Mac [20.10]. (Split and glue exist as commands.) **M**
+- [x] **Toolbox** [3.13]: pencil, eraser, scissors, trim, fade, glue, mute and zoom as clickable tools in a palette at the pointer (T), each with its picture as the cursor. Still to do: a tear-off palette as on the Mac [20.10].
 - [x] **Part resize and looping** by dragging the lower / upper right corner of a part (non-destructive; Unloop Parts).
 - [x] **Part mute** (Structure > Mute Parts; a muted part is still saved in a MIDI file, the mute itself is not).
 - [x] **Resizable editor windows** (grow box; each kind remembers its size) and **zoom in Arrange** (time, and track height).
@@ -174,7 +173,7 @@ the Logical Editor and the MIDI Mixer (sections below), and the non-code decisio
   velocity for new notes.
 - [x] **Controller display** ["The Controller Display"]: the lane shows velocity, pitch bend, channel pressure or any controller, with a pop-up
   to choose, click / drag / pencil / slope / delete. Program change, moving an event in time and selecting several are in too.
-- [ ] **Toolbox**: pencil, eraser, scissors, glue, paintbrush (draw a run of notes). **M**
+- [ ] **Paintbrush** in the toolbox: draw a run of notes. **M**
 - [x] **Tool icons as the cursors, and a key for each tool** (after Logic's toolbox): each tool's icon is drawn in the palette and is the pointer's shape while it is in hand (`cursorart.c`); with the palette open a letter picks a tool (T Pointer, P Pencil, E Eraser, I Scissors, A Fade...) and **T, T** in quick succession goes back to the Pointer. Glue, Mute and Zoom are in the palette too. **M**
 - [x] **Step input** from the keyboard: play a note, it is entered and the position advances (MIDI > Step Input). Drum Edit takes it too. Still to do: entering a note length other than the Quantize value.
 - [ ] **Edit loop** and **realtime correction** (hear the loop while you edit). **M**
@@ -265,7 +264,7 @@ Chosen not to build, because they do not fit a MIDI-only, no-notation, simple to
 - [ ] The manual (`docs/MANUAL.md`) was written from the README and the menus, not from sitting at every screen: read it through at the program and correct what is wrong. (Its pictures are made by `tools/make_manual_images.sh`; run it again when a screen changes.)
 - [ ] Untested on the original target hardware (old ThinkPads / Linux). There is now a Linux backend (ALSA sequencer, PCM) that builds and passes the suite in a container (`tools/linux/run.sh`); what is left is trying it on a real machine: the sequencer, a real card, PipeWire / PulseAudio, a second interface as input, and real-time priority.
 - [ ] **Drag preview for files from Finder**: show the clip's outline in the timeline while a WAV is dragged over the window, before the drop. SDL2 only reports a drop on release, so this needs a small Objective-C drag destination on the window (draggingEntered/Updated reading the file URL and its length) feeding the app.
-- [ ] **Audio track Input and Output as the device's channel pairs, and Monitor, in the Track Info pane** (with recording, phase 5; today they are Default or None), a per-track audio delay, and level meters.
+- [x] **Audio track Input, Output and Monitor in the Track Info pane** (channel pairs for a stereo track, single channels for a mono one) and a level meter. Still to do: a per-track audio delay.
 - [ ] **Audio, still to do:** check the monitoring and recording latency compensation against real hardware; a way to tell when macOS has refused the audio input.
 - [ ] **Automation, still to do:** automation of the MIDI tracks' controllers as lanes, and copying points with clips.
 - [ ] **Audio ducking from audio:** a real sidechain, triggered by another audio track's level (an envelope follower) instead of a MIDI track's notes or a grid.
