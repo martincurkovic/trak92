@@ -280,6 +280,83 @@ static void test_clipboard(void) {
     song_free(&s);
 }
 
+/* The volume and pan points under an audio region go with it: moved, copied, repeated, cut and pasted, and removed when it is deleted. */
+static int lane_has(const Track *t, int k, int tick, int value) {
+    for (int i = 0; i < t->nautom[k]; i++) if (t->autom[k][i].tick == tick && t->autom[k][i].value == value) return 1;
+    return 0;
+}
+
+static Song travel_song(void) {
+    Song s;
+    song_init(&s, 480);
+    Track *t = song_add_track(&s, "A", 0);
+    t->audio = 1;
+    song_add_track(&s, "B", 1)->audio = 1;
+    track_add_part(t, 1000, 2000, "r");                              /* 1000..3000 */
+    track_auto_set(t, AUTO_VOLUME, 500, -100);                       /* before it */
+    track_auto_set(t, AUTO_VOLUME, 1200, -50);
+    track_auto_set(t, AUTO_VOLUME, 2000, -20);
+    track_auto_set(t, AUTO_VOLUME, 3500, -10);                       /* after it */
+    track_auto_set(t, AUTO_PAN, 1500, 40);
+    return s;
+}
+
+static void test_audio_automation_travels(void) {
+    Song s = travel_song();
+    Track *t = &s.tracks[0];
+    /* a move: the points under it go, the others stay */
+    PartRef out[1];
+    CHECK(arr_move_parts(&s, &(PartRef){0, 0}, 1, 5000, 0, 0, out) == 1);
+    t = &s.tracks[0];
+    CHECK(t->nparts == 1 && t->parts[0].start == 6000);
+    CHECK(lane_has(t, AUTO_VOLUME, 6200, -50) && lane_has(t, AUTO_VOLUME, 7000, -20) && lane_has(t, AUTO_PAN, 6500, 40));
+    CHECK(lane_has(t, AUTO_VOLUME, 500, -100) && lane_has(t, AUTO_VOLUME, 3500, -10) && t->nautom[AUTO_VOLUME] == 4 && t->nautom[AUTO_PAN] == 1);
+    /* a copy to another track: the original's stay, the copy has its own */
+    CHECK(arr_move_parts(&s, &(PartRef){0, 0}, 1, 0, 1, 1, out) == 1);
+    CHECK(lane_has(&s.tracks[0], AUTO_VOLUME, 6200, -50) && lane_has(&s.tracks[1], AUTO_VOLUME, 6200, -50) && lane_has(&s.tracks[1], AUTO_VOLUME, 7000, -20) && lane_has(&s.tracks[1], AUTO_PAN, 6500, 40));
+    CHECK(s.tracks[1].nautom[AUTO_VOLUME] == 2);
+    /* a move onto points that are there: they are replaced, not mixed with */
+    track_auto_set(&s.tracks[1], AUTO_VOLUME, 7500, -33);            /* inside where it will land */
+    track_auto_set(&s.tracks[1], AUTO_VOLUME, 6000, -44);            /* at the very start of it */
+    CHECK(arr_move_parts(&s, &(PartRef){0, 0}, 1, 1000, 1, 0, out) == 1);          /* from track 0, 6000..8000, to track 1 at 7000..9000 */
+    CHECK(!lane_has(&s.tracks[1], AUTO_VOLUME, 7500, -33) && lane_has(&s.tracks[1], AUTO_VOLUME, 6000, -44) && lane_has(&s.tracks[1], AUTO_VOLUME, 7200, -50));
+    CHECK(s.tracks[0].nautom[AUTO_VOLUME] == 2 && s.tracks[0].nautom[AUTO_PAN] == 0);   /* what was under it left the first track with it */
+    song_free(&s);
+
+    /* repeat: each copy has the automation, shifted by its length */
+    s = travel_song();
+    CHECK(arr_repeat_parts(&s, &(PartRef){0, 0}, 1, 2) == 2);
+    t = &s.tracks[0];
+    CHECK(lane_has(t, AUTO_VOLUME, 1200, -50) && lane_has(t, AUTO_VOLUME, 3200, -50) && lane_has(t, AUTO_VOLUME, 5200, -50) && lane_has(t, AUTO_PAN, 3500, 40) && lane_has(t, AUTO_PAN, 5500, 40));
+    song_free(&s);
+
+    /* delete: the region's points go, the rest stay */
+    s = travel_song();
+    CHECK(arr_delete_parts(&s, &(PartRef){0, 0}, 1) == 1);
+    t = &s.tracks[0];
+    CHECK(t->nparts == 0 && t->nautom[AUTO_VOLUME] == 2 && lane_has(t, AUTO_VOLUME, 500, -100) && lane_has(t, AUTO_VOLUME, 3500, -10) && t->nautom[AUTO_PAN] == 0);
+    song_free(&s);
+
+    /* the clipboard: copy takes the points, paste puts them where the region lands */
+    s = travel_song();
+    Clip clip;
+    memset(&clip, 0, sizeof clip);
+    CHECK(clip_copy(&clip, &s, &(PartRef){0, 0}, 1));
+    PartRef placed[1];
+    CHECK(clip_paste(&clip, &s, 10000, 1, placed) == 1);
+    CHECK(lane_has(&s.tracks[1], AUTO_VOLUME, 10200, -50) && lane_has(&s.tracks[1], AUTO_VOLUME, 11000, -20) && lane_has(&s.tracks[1], AUTO_PAN, 10500, 40));
+    CHECK(s.tracks[0].nautom[AUTO_VOLUME] == 4);                              /* (copy: the original's are still there) */
+    clip_free(&clip);
+    song_free(&s);
+
+    /* a MIDI part has none of this */
+    Song m;
+    song_init(&m, 480);
+    track_add_part(song_add_track(&m, "M", 0), 0, 480, "p");
+    CHECK(arr_move_parts(&m, &(PartRef){0, 0}, 1, 960, 0, 0, out) == 1 && m.tracks[0].nautom[AUTO_VOLUME] == 0);
+    song_free(&m);
+}
+
 /* Merging one part's notes into another (Alt-drag one onto the other): at the drop position, the target growing to hold them, Replace clearing the range first. */
 static void test_merge_part(void) {
     Song s;
@@ -1118,6 +1195,7 @@ int main(void) {
     test_split();
     test_glue();
     test_clipboard();
+    test_audio_automation_travels();
     test_merge_part();
     test_merge_song();
     test_mute_parts();

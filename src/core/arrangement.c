@@ -323,11 +323,51 @@ int arr_clear_audio_range(Song *s, int track, int from, int to) {
     return changed;
 }
 
+/* -- the automation under an audio region goes with it ------------------------------------------------------------------------------------ */
+
+static void autoslice_free(AutoSlice *a) {
+    for (int k = 0; k < AUTO_PARAMS; k++) { free(a->p[k]); a->p[k] = NULL; a->n[k] = 0; }
+}
+
+/* A copy of the points of `t` from tick t0 up to (not including) t1. */
+static int autoslice_copy(const Track *t, int t0, int t1, AutoSlice *out) {
+    memset(out, 0, sizeof *out);
+    for (int k = 0; k < AUTO_PARAMS; k++) {
+        int n = 0;
+        for (int i = 0; i < t->nautom[k]; i++) if (t->autom[k][i].tick >= t0 && t->autom[k][i].tick < t1) n++;
+        if (n == 0) continue;
+        out->p[k] = malloc((size_t)n * sizeof *out->p[k]);
+        if (!out->p[k]) { autoslice_free(out); return 0; }
+        for (int i = 0; i < t->nautom[k]; i++) if (t->autom[k][i].tick >= t0 && t->autom[k][i].tick < t1) out->p[k][out->n[k]++] = t->autom[k][i];
+    }
+    return 1;
+}
+
+/* Take the points from tick t0 up to t1 out of `t`. */
+static void autoslice_remove(Track *t, int t0, int t1) {
+    for (int k = 0; k < AUTO_PARAMS; k++)
+        for (int i = t->nautom[k] - 1; i >= 0; i--) if (t->autom[k][i].tick >= t0 && t->autom[k][i].tick < t1) track_auto_remove(t, k, i);
+}
+
+/* Put a slice in `t`, `shift` ticks along: what the track has in the span it covers (t0 + shift up to t1 + shift) goes first. */
+static void autoslice_put(Track *t, int t0, int t1, const AutoSlice *a, int shift) {
+    autoslice_remove(t, t0 + shift, t1 + shift);
+    for (int k = 0; k < AUTO_PARAMS; k++)
+        for (int i = 0; i < a->n[k]; i++) {
+            int tick = a->p[k][i].tick + shift;
+            if (tick >= 0) track_auto_set(t, k, tick, a->p[k][i].value);
+        }
+}
+
 int arr_delete_parts(Song *s, const PartRef *refs, int n) {
     int count;
     PartRef *list = valid_desc(s, refs, n, &count);
     if (!list) return 0;
-    for (int i = 0; i < count; i++) remove_part(&s->tracks[list[i].track], list[i].part);
+    for (int i = 0; i < count; i++) {
+        Track *t = &s->tracks[list[i].track];
+        if (t->audio) autoslice_remove(t, t->parts[list[i].part].start, part_end(&t->parts[list[i].part]));          /* an audio region's automation goes with it */
+        remove_part(t, list[i].part);
+    }
     free(list);
     return count;
 }
@@ -447,7 +487,14 @@ int arr_move_parts(Song *s, const PartRef *refs, int n, int dtick, int dtrack, i
         }
     int src_track[count], src_start[count];
     for (int i = 0; i < count; i++) { src_track[i] = list[i].track; src_start[i] = clones[i].start; }
-    if (!copy) arr_delete_parts(s, list, count);
+    AutoSlice *slices = calloc((size_t)count, sizeof *slices);                    /* an audio region takes the automation under it along (a copy leaves the original's) */
+    if (!slices) { for (int i = 0; i < count; i++) part_free(&clones[i]); free(clones); free(list); return 0; }
+    for (int i = 0; i < count; i++)
+        if (s->tracks[src_track[i]].audio) {
+            const Track *st = &s->tracks[src_track[i]];
+            if (!autoslice_copy(st, src_start[i], src_start[i] + clones[i].length, &slices[i])) memset(&slices[i], 0, sizeof slices[i]);
+        }
+    if (!copy) arr_delete_parts(s, list, count);                                 /* (which takes the originals' automation out) */
 
     /* `list` is highest-first; report results in the caller's order by matching them back. */
     int placed = 0;
@@ -455,7 +502,9 @@ int arr_move_parts(Song *s, const PartRef *refs, int n, int dtick, int dtrack, i
     for (int i = count - 1; i >= 0; i--) {                          /* original order within each track */
         int to = src_track[i] + dtrack;
         while (to < s->ntracks - 1 && s->tracks[to].folder) to++;
+        int length = clones[i].length;
         int index = adopt(&s->tracks[to], &clones[i], src_start[i] + dtick);
+        if (index >= 0 && s->tracks[to].audio) autoslice_put(&s->tracks[to], src_start[i], src_start[i] + length, &slices[i], dtick);
         if (result) result[i] = (PartRef){to, index};
         if (index >= 0) placed++;
     }
@@ -466,6 +515,8 @@ int arr_move_parts(Song *s, const PartRef *refs, int n, int dtick, int dtrack, i
                 if (list[j].track == refs[i].track && list[j].part == refs[i].part) out[i] = result[j];
         }
     free(result);
+    for (int i = 0; i < count; i++) autoslice_free(&slices[i]);
+    free(slices);
     free(clones);
     free(list);
     return placed;
@@ -711,12 +762,17 @@ int arr_repeat_parts(Song *s, const PartRef *refs, int n, int copies) {
     for (int i = 0; i < count; i++) {
         Track *t = &s->tracks[list[i].track];
         int start = t->parts[list[i].part].start, length = t->parts[list[i].part].length;
+        AutoSlice slice;
+        memset(&slice, 0, sizeof slice);
+        if (t->audio && !autoslice_copy(t, start, start + length, &slice)) memset(&slice, 0, sizeof slice);
         for (int c = 1; c <= copies; c++) {
             Part clone;
-            if (!part_clone(&clone, &t->parts[list[i].part])) goto done;
-            if (adopt(t, &clone, start + c * length) < 0) goto done;     /* adopt frees the clone on failure */
+            if (!part_clone(&clone, &t->parts[list[i].part])) { autoslice_free(&slice); goto done; }
+            if (adopt(t, &clone, start + c * length) < 0) { autoslice_free(&slice); goto done; }     /* adopt frees the clone on failure */
+            if (t->audio) autoslice_put(t, start, start + length, &slice, c * length);
             added++;
         }
+        autoslice_free(&slice);
     }
 done:
     free(list);
@@ -890,7 +946,7 @@ int arr_merge_part(Song *s, PartRef src, int dst_track, int dst_part, int dtick,
 /* -- clipboard ------------------------------------------------------------------------------ */
 
 void clip_free(Clip *c) {
-    for (int i = 0; i < c->n; i++) part_free(&c->items[i].part);
+    for (int i = 0; i < c->n; i++) { part_free(&c->items[i].part); autoslice_free(&c->items[i].autom); }
     free(c->items);
     memset(c, 0, sizeof *c);
 }
@@ -907,6 +963,7 @@ int clip_copy(Clip *c, const Song *s, const PartRef *refs, int n) {
         ClipItem *item = &next.items[next.n];
         if (!part_clone(&item->part, &s->tracks[list[i].track].parts[list[i].part])) { clip_free(&next); free(list); return 0; }
         item->track = list[i].track;
+        if (s->tracks[item->track].audio && !autoslice_copy(&s->tracks[item->track], item->part.start, part_end(&item->part), &item->autom)) { part_free(&item->part); clip_free(&next); free(list); return 0; }
         if (next.n == 0 || item->track < next.min_track) next.min_track = item->track;
         if (next.n == 0 || item->part.start < next.min_start) next.min_start = item->part.start;
         next.n++;
@@ -927,7 +984,9 @@ int clip_paste(const Clip *c, Song *s, int tick, int track, PartRef *out) {
         Part clone;
         if (!part_clone(&clone, &c->items[i].part)) break;
         int to = track + c->items[i].track - c->min_track;
+        int shift = tick - c->min_start;
         int index = adopt(&s->tracks[to], &clone, tick + c->items[i].part.start - c->min_start);
+        if (index >= 0 && s->tracks[to].audio) autoslice_put(&s->tracks[to], c->items[i].part.start, part_end(&c->items[i].part), &c->items[i].autom, shift);
         if (out) out[i] = (PartRef){to, index};
         if (index >= 0) placed++;
     }

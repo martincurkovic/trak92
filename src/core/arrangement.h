@@ -115,7 +115,9 @@ int  arr_merge_target(const Song *s, PartRef src, int track, int dtick);
 
 /* -- clipboard ------------------------------------------------------------------------ */
 
-typedef struct { int track; Part part; } ClipItem;      /* part.start is as copied; track is the source track */
+/* The volume and pan points under an audio region, which travel with it (move, copy, duplicate, cut and paste); `p[k]` is lane k's points, ticks as they were. */
+typedef struct { AutoPoint *p[AUTO_PARAMS]; int n[AUTO_PARAMS]; } AutoSlice;
+typedef struct { int track; Part part; AutoSlice autom; } ClipItem;      /* part.start is as copied; track is the source track; autom: its automation (audio regions only) */
 typedef struct { ClipItem *items; int n; int min_track, min_start; } Clip;
 
 void clip_free(Clip *c);

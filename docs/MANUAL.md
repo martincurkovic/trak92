@@ -858,6 +858,8 @@ tied to song time, so they follow tempo changes, and are saved with the song. Pl
 the envelope. While a parameter has points, the fader or knob shows the envelope's value at the playhead (with an "A") and
 cannot be dragged: delete the points to hand it back.
 
+**Automation goes with its region.** The volume and pan points under an audio region move with it when you drag it (and are copied when you Alt-drag, copy and paste, or repeat it); what the place it lands on had in that stretch is replaced. Deleting or cutting a region removes the points under it. (A region you only resize, trim or split leaves the points where they are.)
+
 ### Writing automation with the fader and knob
 
 Instead of drawing points you can **play** the automation. Choose the track's **Auto** mode in its Track Info pane:
