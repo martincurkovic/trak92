@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 
 #include <SDL.h>
 
@@ -107,6 +108,11 @@ static void wake_loop(void) {
     SDL_PushEvent(&e);
 }
 
+#define SLOW_FRAME_MS 6.0                                         /* a frame that takes more processor time than this on average (a slow machine) is shown 30 times a second, not 60 */
+static double thread_cpu_ms(void) {
+    struct timespec ts;
+    return clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) == 0 ? ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6 : 0.0;
+}
 #define PINCH_PER_MAGNIFICATION 0.25                              /* AppKit's magnification (about 1 for a pinch of the whole pad) in app_pinch's units, whose step is 0.05 */
 
 static void set_zoom(void *ud, int zoom) { screen_set_zoom(ud, zoom); }
@@ -313,6 +319,17 @@ static int bench(void) {
         present += now_ms() - t;
     }
     printf("canvas %dx%d, dpi %d\n", screen.fb.w, screen.fb.h, screen.dpi);
+    {                                                           /* the processor time of a frame while the song plays: the playhead moves, so a little changes each time */
+        app.player.playing = 1;
+        double cpu = thread_cpu_ms();
+        for (int i = 0; i < n; i++) {
+            app.player.playhead = i * 40;
+            app_draw(&app, &screen.fb);
+            screen_present(&screen);
+        }
+        printf("playing: %.2f ms of processor time per frame (draw and present)\n", (thread_cpu_ms() - cpu) / n);
+        app.player.playing = 0;
+    }
     printf("draw    %.2f ms/frame\n", draw / n);
     printf("present %.2f ms/frame\n", present / n);
 
@@ -567,13 +584,14 @@ int main(int argc, char **argv) {
     }
     int cursor_shown = ARR_CURSOR_ARROW;
     double last_draw = 0;                                           /* idle, the screen is still repainted twice a second */
+    double frame_cost_ms = 0;
 
     while (app.running) {
         SDL_Event e;
         int dirty = 0;
         /* While the song plays the playhead moves, so wake often; while a button is held a drag may
          * scroll at an edge, so wake fairly often; otherwise twice a second keeps the clock honest. */
-        int wait = app_animating(&app) ? 16 : (app_waiting_for_tip(&app) || app.mouse_down) ? 60 : 500;
+        int wait = app_animating(&app) ? (frame_cost_ms > SLOW_FRAME_MS ? 33 : 16) : (app_waiting_for_tip(&app) || app.mouse_down) ? 60 : 500;      /* (a machine that takes long over a frame draws 30 a second, not 60) */
         if ((app.midi || app.midi_in) && wait > 40) wait = 40;       /* so the MIDI lamps come on when a message does */
         if (!SDL_GetKeyboardFocus() && wait > 40) wait = 40;         /* while another program is in front, look for a file being dragged in */
         if (!SDL_WaitEventTimeout(&e, wait)) dirty = clock_now() - last_draw >= 0.5;
@@ -608,9 +626,11 @@ int main(int argc, char **argv) {
         app.zoom = screen.zoom;
         app_update(&app);
         if (dirty || app_animating(&app)) {
+            double began = thread_cpu_ms();
             app_draw(&app, &screen.fb);
             screen_present(&screen);
             last_draw = clock_now();
+            frame_cost_ms += (thread_cpu_ms() - began - frame_cost_ms) * 0.1;      /* a running average of the processor time a frame takes (not the wait for the display) */
         }
     }
 
