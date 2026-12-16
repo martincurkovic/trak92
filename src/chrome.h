@@ -30,6 +30,11 @@ int  chrome_scroll_hit(ScrollGeom g, Rect r, int vertical, int x, int y);
 void chrome_vscrollbar(Fb *fb, Rect r, double first, double visible);
 void chrome_hscrollbar(Fb *fb, Rect r, double first, double visible);
 
+/* A zoom slider: a groove with a tick for each of `n` zoom steps and a thumb on step `at` (0 is the most zoomed out). A horizontal one has the larger steps to the right, a vertical one
+ * above. chrome_zoom_hit gives the step nearest (x, y), for a click or a drag; the thumb jumps from step to step. */
+void chrome_zoom_slider(Fb *fb, Rect r, int vertical, int n, int at);
+int  chrome_zoom_hit(Rect r, int vertical, int n, int x, int y);
+
 /* A drop-down's open list that holds more than it shows (`n` entries, `rows` visible, `first` at the top): a scroll bar down its right edge, so it is plain that more is
  * there, as in the Mac's own long pop-ups. `list` is the list's outer rectangle. The caller keeps its text clear of LIST_BAR_W pixels on the right. chrome_list_bar_hit says what a
  * click at (x, y) on the bar does: the new `first` (an arrow moves one entry, the trough a page), or -1 if (x, y) is not on the bar. Nothing is drawn or hit if everything shows. */

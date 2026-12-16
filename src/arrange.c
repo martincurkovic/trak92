@@ -23,6 +23,8 @@
 #define TRANSPORT_H 52
 #define BUTTON_W 26
 #define BUTTON_H 24
+#define ZOOM_H_W 72           /* the zoom sliders: along the horizontal scroll bar's row, and down the vertical bar's column (when there is room) */
+#define ZOOM_V_H 40
 
 /* Track-list columns: A, M, C (type), Track, Chn. */
 #define COL_M 16
@@ -78,7 +80,7 @@ static void disclosure(Pen *p, int x, int y, int open, uint32_t c) {
 
 /* -- layout --------------------------------------------------------------- */
 
-typedef struct { Rect info, header, rows, lane, sig, vbar, hbar, corner, transport; } Layout;
+typedef struct { Rect info, header, rows, lane, sig, vbar, hbar, zoomh, zoomv, corner, transport; } Layout;
 
 static Layout layout(const Arrange *a, int w, int h) {
     Layout l;
@@ -98,6 +100,9 @@ static Layout layout(const Arrange *a, int w, int h) {
     l.vbar = rect_make(w - SCROLL_W, l.header.y, SCROLL_W, (lane_h > 0 ? rect_bottom(l.sig) : rect_bottom(l.rows)) - l.header.y);       /* it runs down beside the lanes too */
     l.hbar = rect_make(NAME_W, area_bottom, w - SCROLL_W - NAME_W, SCROLL_W);
     l.corner = rect_make(w - SCROLL_W, area_bottom, SCROLL_W, SCROLL_W);
+    l.zoomh = l.zoomv = rect_make(0, 0, 0, 0);
+    if (l.hbar.w >= ZOOM_H_W + 120) { l.zoomh = rect_make(rect_right(l.hbar) - ZOOM_H_W, l.hbar.y, ZOOM_H_W, SCROLL_W); l.hbar.w -= ZOOM_H_W; }
+    if (l.vbar.h >= ZOOM_V_H + 90) { l.zoomv = rect_make(l.vbar.x, rect_bottom(l.vbar) - ZOOM_V_H, SCROLL_W, ZOOM_V_H); l.vbar.h -= ZOOM_V_H; }
     return l;
 }
 
@@ -552,19 +557,31 @@ int arrange_can_zoom_time(const Arrange *a, int delta) {
     return delta < 0 ? at > 0 : at < NTIME_ZOOMS - 1;
 }
 
-int arrange_zoom_time(Arrange *a, int delta) {
+static int time_zoom_index(const Arrange *a) {
     int at = 0;
     for (int i = 0; i < NTIME_ZOOMS; i++) if (TIME_ZOOMS[i] <= ppt(a) * 1.001) at = i;
-    at += delta < 0 ? -1 : delta > 0 ? 1 : 0;
+    return at;
+}
+
+/* Zoom to step `at`, keeping the tick under content x `anchor` (a negative one: the middle of the view) where it is. */
+static int zoom_time_to(Arrange *a, int at, int anchor) {
     if (at < 0) at = 0;
     if (at >= NTIME_ZOOMS) at = NTIME_ZOOMS - 1;
     if (TIME_ZOOMS[at] == ppt(a)) return 0;
-    double centre = a->scroll_tick + a->view_ticks / 2.0;                   /* what is in the middle stays there */
+    int view_w = a->content.w - SCROLL_W - NAME_W;
+    double inside = anchor < NAME_W ? view_w / 2.0 : imin(anchor - NAME_W, view_w);        /* how far in from the left of the view the anchor is, in pixels */
+    double tick = a->scroll_tick + inside / ppt(a);
     a->px_per_tick = TIME_ZOOMS[at];
-    a->view_ticks = imax(1, (int)((a->content.w - SCROLL_W - NAME_W) / a->px_per_tick));
-    a->scroll_tick = imax(0, (int)(centre - a->view_ticks / 2.0));
+    a->view_ticks = imax(1, (int)(view_w / a->px_per_tick));
+    a->scroll_tick = imax(0, (int)(tick - inside / a->px_per_tick));
     return 1;
 }
+
+int arrange_zoom_time_at(Arrange *a, int delta, int x) {
+    return zoom_time_to(a, time_zoom_index(a) + (delta < 0 ? -1 : delta > 0 ? 1 : 0), x < 0 ? -1 : x - a->content.x);
+}
+
+int arrange_zoom_time(Arrange *a, int delta) { return arrange_zoom_time_at(a, delta, -1); }
 
 double arrange_zoom_value(const Arrange *a) { return ppt(a); }
 
@@ -575,14 +592,29 @@ void arrange_restore_zoom(Arrange *a, double want) {
     a->px_per_tick = TIME_ZOOMS[at];
 }
 
-int arrange_set_row_height(Arrange *a, int delta) {
+static int row_height_index(const Arrange *a) {
     int at = 0;
     for (int i = 0; i < NROW_HEIGHTS; i++) if (ROW_HEIGHTS[i] == row_h(a)) at = i;
-    at += delta < 0 ? -1 : delta > 0 ? 1 : 0;
+    return at;
+}
+
+/* Taller or shorter tracks, to step `at`; with a content y `anchor` (not a negative one), the row under it stays under it. */
+static int rows_zoom_to(Arrange *a, int at, int anchor) {
     if (at < 0) at = 0;
     if (at >= NROW_HEIGHTS) at = NROW_HEIGHTS - 1;
-    int changed = ROW_HEIGHTS[at] != row_h(a);
+    if (ROW_HEIGHTS[at] == row_h(a)) return 0;
+    int top = INFO_H + HEADER_H, inside = anchor > top ? anchor - top : 0;
+    double row = a->first_track + (double)inside / row_h(a);
     a->row_h = ROW_HEIGHTS[at];
+    a->first_track = imax(0, (int)(row - (double)inside / a->row_h));
+    return 1;
+}
+
+int arrange_set_row_height(Arrange *a, int delta) { return rows_zoom_to(a, row_height_index(a) + (delta < 0 ? -1 : delta > 0 ? 1 : 0), -1); }
+
+int arrange_zoom_rows_at(Arrange *a, const Song *song, int delta, int y) {
+    int changed = rows_zoom_to(a, row_height_index(a) + (delta < 0 ? -1 : delta > 0 ? 1 : 0), y < 0 ? -1 : y - a->content.y);
+    if (changed) clamp_scroll(a, song);
     return changed;
 }
 
@@ -1582,6 +1614,8 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         pen_tip(p, rect_make(NAME_W + 1, l.rows.y, view_w - NAME_W - 1, l.rows.h), tip_text(TIP_ARR_EMPTY));
         pen_tip(p, l.vbar, tip_text(TIP_ARR_VSCROLL));
         pen_tip(p, l.hbar, tip_text(TIP_ARR_HSCROLL));
+        pen_tip(p, l.zoomh, tip_text(TIP_ARR_ZOOM_H));
+        pen_tip(p, l.zoomv, tip_text(TIP_ARR_ZOOM_V));
     }
     Rect parts_area = rect_clip(c, rect_make(c.x + NAME_W + 1, c.y, view_w - NAME_W - 1, c.h));
     /* The grid behind the parts, from faint to firm so the empty space reads as time without competing with the parts:
@@ -1898,6 +1932,8 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
     chrome_hscrollbar(fb, rect_make(c.x + l.hbar.x, c.y + l.hbar.y, l.hbar.w, l.hbar.h),
                       extent > a->view_ticks ? (double)a->scroll_tick / (extent - a->view_ticks) : 0.0,
                       (double)a->view_ticks / extent);
+    if (l.zoomh.w > 0) chrome_zoom_slider(fb, rect_make(c.x + l.zoomh.x, c.y + l.zoomh.y, l.zoomh.w, l.zoomh.h), 0, NTIME_ZOOMS, time_zoom_index(a));
+    if (l.zoomv.h > 0) chrome_zoom_slider(fb, rect_make(c.x + l.zoomv.x, c.y + l.zoomv.y, l.zoomv.w, l.zoomv.h), 1, NROW_HEIGHTS, row_height_index(a));
     p_fillr(p, l.corner, FACE);
     p_frame(p, l.corner, BLACK);
 
@@ -2130,6 +2166,17 @@ int arrange_autoscroll(Arrange *a, const Song *song, int x, int y) {
     return 1;
 }
 
+/* A press or drag on a zoom slider: the zoom goes to the step nearest the pointer, about the middle of the view (or the top of the tracks). */
+static void zoom_slider_drag(Arrange *a, const Song *song, const Layout *l, int lx, int ly) {
+    if (a->drag == DRAG_HZOOM) {
+        zoom_time_to(a, chrome_zoom_hit(l->zoomh, 0, NTIME_ZOOMS, lx, ly), -1);
+        clamp_scroll(a, song);
+    } else {
+        rows_zoom_to(a, chrome_zoom_hit(l->zoomv, 1, NROW_HEIGHTS, lx, ly), -1);
+        clamp_scroll(a, song);
+    }
+}
+
 static void scroll_bar_press(Arrange *a, const Song *song, const Layout *l, int vertical, int lx, int ly) {
     int rows = a->visible_rows, ntracks = a->nvis;
     (void)song;
@@ -2233,6 +2280,8 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
 
     Layout l = layout(a, c.w, c.h);
     int lx = x - c.x, ly = y - c.y;
+    if (rect_contains(l.zoomh, lx, ly)) { a->drag = DRAG_HZOOM; zoom_slider_drag(a, song, &l, lx, ly); return none; }
+    if (rect_contains(l.zoomv, lx, ly)) { a->drag = DRAG_VZOOM; zoom_slider_drag(a, song, &l, lx, ly); return none; }
     if (rect_contains(l.vbar, lx, ly)) { scroll_bar_press(a, song, &l, 1, lx, ly); return none; }
     if (rect_contains(l.hbar, lx, ly)) { scroll_bar_press(a, song, &l, 0, lx, ly); return none; }
     if (l.lane.h > 0 && !a->tempo_collapsed && lx >= 0 && lx < l.lane.w && ly >= l.lane.y - 1 && ly < l.lane.y + 3) {           /* the lane's top edge: drag it to resize the lane (not a folded one) */
@@ -2610,6 +2659,7 @@ ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y) {
         update_band(a, song, &l, x, y);
         return none_event();
     }
+    case DRAG_HZOOM: case DRAG_VZOOM: zoom_slider_drag(a, song, &l, lx, ly); return none_event();
     case DRAG_VTHUMB: {
         int rows = a->visible_rows;
         double vis = a->nvis > rows ? (double)rows / a->nvis : 1.0;
@@ -2668,6 +2718,7 @@ ArrangeEvent arrange_mouse_up(Arrange *a, int mods) {
     if (a->drag == DRAG_PARTS && !a->drag_moved && a->shift_unselect_track > 0) sel_remove(a, a->shift_unselect_track - 1, a->shift_unselect_part);      /* a Shift-click on a selected part: out of the selection */
     a->shift_unselect_track = 0;
     if (a->drag == DRAG_MARKER && !a->marker_moved) e = (ArrangeEvent){AR_SEEK, 0, 0, a->marker_cur, 0};       /* a click on a tag goes to it */
+    if (a->drag == DRAG_HZOOM || a->drag == DRAG_VZOOM) e = (ArrangeEvent){AR_ZOOMED, 0, 0, 0, 0};
     if (a->drag == DRAG_TLANE && a->drag_moved) e = (ArrangeEvent){AR_LANE_SIZE, 0, 0, a->tl_h, 0};
     if (a->drag == DRAG_SIG && a->drag_moved && a->sig_drag_bar != a->sig_drag_from) e = (ArrangeEvent){AR_SIG_MOVE, a->sig_drag_index, 0, a->sig_drag_bar, 0};
     if (a->drag == DRAG_TBAND) a->tband = rect_make(0, 0, 0, 0);                                         /* (the changes inside it were chosen as it was drawn) */

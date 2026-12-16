@@ -256,8 +256,10 @@ too; only a song with nothing in it at all is refused. A note held
 across the loop end is released at it. The Transport menu also has Go to Left / Right Locator, **Play from Last Start** (back to where playing last began, and on from there; handy after you have moved the song position) and **Play from Selection** (from the start of the selected part, the earliest if several, or the part in the front editor). Space and Return still play from where the song is.
 
 **Zoom and window size.** View > **Zoom In / Zoom Out** (Cmd+ + / Cmd+ -) changes how much time Arrange shows (five steps out, down to 32 times the
-default stretch of time, and three in; **Zoom to Fit** shows the whole song and a bar of room; Cmd with the wheel zooms the time of
-what is under the pointer, Arrange or a Key Edit, and with Shift as well the rows of the Key Edit), and
+default stretch of time, and three in; **Zoom to Fit** shows the whole song and a bar of room). The mouse zooms too: **Option** (or Cmd) with the wheel zooms the time
+of what is under the pointer, Arrange or a Key Edit, about the pointer, and **Shift+Option** zooms the heights (the tracks, or the pitch rows of a Key Edit). There are
+**zoom sliders** beside the scroll bars: one along the bottom of Arrange (and under the piano keys in a Key Edit) for time, and a short one at the foot of the vertical bar for the
+heights; click a step or drag the thumb. **Shift with the wheel scrolls sideways** in Arrange and the Key Edit. On a trackpad, **pinching** zooms time about the pointer (with Shift held, the heights). In the View menu,
 **Taller Tracks / Shorter Tracks** (Shift+Cmd+ + / Shift+Cmd+ -) changes the height of the tracks. A bigger track makes the zones at a part's
 end bigger too, which helps when you are looping or resizing. With Key Edit in front the same two commands zoom
 *its* time axis and its pitch rows (the piano keys get taller), so what you edit is what zooms. All of them step
@@ -515,6 +517,7 @@ does nothing, and leaves no undo step, if no note would move.
 pitch and velocity; a count when several are selected) and scroll bars. It opens showing the part's notes, and
 scrolls in both directions (wheel, sideways wheel, arrows, page areas, thumbs; the view follows the song while it
 plays).
+- The wheel zooms and scrolls here as in Arrange (Option, Shift+Option, Shift), and it has the same two zoom sliders by its scroll bars.
 - View > Zoom In / Zoom Out and Taller / Shorter Tracks zoom this window when it is in front: more or less time
   across, and taller or shorter pitch rows. A drag held at an edge of the grid scrolls it, in time and in pitch.
 - Notes that touch (four 16ths in a row) are drawn with a one-pixel gap of grid between them, so each one can be seen.

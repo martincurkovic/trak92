@@ -270,6 +270,7 @@ typedef struct App {
     int mouse_x, mouse_y;
     int mouse_down;              /* the button is held: the loop wakes to let a drag at an edge scroll, and to follow it */
     int zoom;                   /* mirrored from Screen, for the menu check mark */
+    double pinch_acc, pinch_time;   /* app_pinch: the spread changes added up so far, and when the last came */
     int running;
     void (*set_zoom)(void *ud, int zoom);   /* provided by the platform layer */
     void *set_zoom_ud;
@@ -297,7 +298,10 @@ void app_mouse_down(App *app, int x, int y);
 void app_right_click(App *app, int x, int y);
 void app_mouse_up(App *app, int x, int y);
 void app_mouse_move(App *app, int x, int y);
-void app_wheel(App *app, int x, int y, int dx, int dy);   /* dy > 0: scroll up, dx > 0: scroll left */
+void app_wheel(App *app, int x, int y, int dx, int dy);
+/* A pinch on the trackpad: `dist` is how much the two fingers' spread changed (positive: apart, zoom in). The changes add up until they come to a step of the zoom, so a slow pinch
+ * and a quick one both move step by step; it zooms time about the pointer, or with Shift held the heights. A two-finger scroll sends tiny changes too, so a wheel turn clears the sum. */
+void app_pinch(App *app, int x, int y, double dist);   /* dy > 0: scroll up, dx > 0: scroll left */
 void app_set_mods(App *app, int mods);      /* the platform layer reports the modifier keys before mouse events */
 /* mods: MOD_CMD / MOD_SHIFT. Returns 1 if handled. */
 int  app_key(App *app, int key, int mods);

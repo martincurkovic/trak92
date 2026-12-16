@@ -354,8 +354,15 @@ static void handle_event(App *app, Screen *screen, const SDL_Event *e) {
         break;
     case SDL_MOUSEWHEEL:
         {
+            app_set_mods(app, modifier_bits(SDL_GetModState()));
             int flip = e->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1 : 1;
             app_wheel(app, app->mouse_x, app->mouse_y, -flip * e->wheel.x, flip * e->wheel.y);
+        }
+        break;
+    case SDL_MULTIGESTURE:                                     /* a pinch on the trackpad zooms (two fingers, their spread changing) */
+        if (e->mgesture.numFingers == 2) {
+            app_set_mods(app, modifier_bits(SDL_GetModState()));
+            app_pinch(app, app->mouse_x, app->mouse_y, (double)e->mgesture.dDist);
         }
         break;
     case SDL_DROPFILE:

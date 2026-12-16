@@ -134,30 +134,52 @@ int keyedit_can_zoom(const Panel *p, int delta, int rows) {
     return delta > 0 ? at < (rows ? NROW_HEIGHTS : NTIME_ZOOMS) - 1 : at > 0;
 }
 
-int keyedit_zoom(App *app, Panel *p, int delta, int rows) {
+/* Zoom to step `at` (of the pitch rows if `rows`, else of time). What is under panel-local (ax, ay) stays under it: the tick along time, the pitch down the rows; a point outside the grid
+ * (the menu and the sliders pass -1) keeps the middle of the view where it is. */
+static int zoom_to(App *app, Panel *p, int at, int rows, int ax, int ay) {
     KeyEdit *k = p->data;
     Part *part = part_of(app, k);
-    if (!part || delta == 0) return 0;
+    if (!part) return 0;
     int w, h;
     content_size(p, &w, &h);
     if (rows) {
-        int at = row_height_index(k), was = at;
-        at = delta > 0 ? (at < NROW_HEIGHTS - 1 ? at + 1 : at) : (at > 0 ? at - 1 : at);
-        if (at == was) return 0;
-        int middle = k->top_pitch - (rows_in(k, h) - 1) / 2;      /* the middle pitch stays in the middle */
-        k->row_h = ROW_HEIGHTS[at];
-        k->top_pitch = middle + (rows_in(k, h) - 1) / 2;
+        if (at < 0) at = 0;
+        if (at > NROW_HEIGHTS - 1) at = NROW_HEIGHTS - 1;
+        if (ROW_HEIGHTS[at] == row_h(k)) return 0;
+        if (ay >= KEY_TOP && ay < h - KEY_SCROLL - lane_h(k)) {
+            double pitch = k->top_pitch - (double)(ay - KEY_TOP) / row_h(k);
+            k->row_h = ROW_HEIGHTS[at];
+            k->top_pitch = (int)lround(pitch + (double)(ay - KEY_TOP) / row_h(k));
+        } else {
+            int middle = k->top_pitch - (rows_in(k, h) - 1) / 2;      /* the middle pitch stays in the middle */
+            k->row_h = ROW_HEIGHTS[at];
+            k->top_pitch = middle + (rows_in(k, h) - 1) / 2;
+        }
     } else {
-        int at = time_zoom_index(k), was = at;
-        at = delta > 0 ? (at < NTIME_ZOOMS - 1 ? at + 1 : at) : (at > 0 ? at - 1 : at);
-        if (at == was) return 0;
-        double middle = k->first_tick + ticks_in(k, w) / 2.0;
-        k->px_per_tick = TIME_ZOOMS[at];
-        k->first_tick = imax(0, (int)(middle - ticks_in(k, w) / 2.0));
+        if (at < 0) at = 0;
+        if (at > NTIME_ZOOMS - 1) at = NTIME_ZOOMS - 1;
+        if (TIME_ZOOMS[at] == ppt(k)) return 0;
+        if (ax >= KEY_W && ax < w - KEY_SCROLL) {
+            double tick = k->first_tick + (ax - KEY_W) / ppt(k);
+            k->px_per_tick = TIME_ZOOMS[at];
+            k->first_tick = imax(0, (int)(tick - (ax - KEY_W) / ppt(k)));
+        } else {
+            double middle = k->first_tick + ticks_in(k, w) / 2.0;
+            k->px_per_tick = TIME_ZOOMS[at];
+            k->first_tick = imax(0, (int)(middle - ticks_in(k, w) / 2.0));
+        }
     }
     clamp_view(k, part, app->song.ppqn, w, h);
     return 1;
 }
+
+int keyedit_zoom_at(App *app, Panel *p, int delta, int rows, int x, int y) {
+    if (!p || !p->data || delta == 0) return 0;
+    const KeyEdit *k = p->data;
+    return zoom_to(app, p, (rows ? row_height_index(k) : time_zoom_index(k)) + (delta > 0 ? 1 : -1), rows, x, y);
+}
+
+int keyedit_zoom(App *app, Panel *p, int delta, int rows) { return keyedit_zoom_at(app, p, delta, rows, -1, -1); }
 
 /* -- selection ------------------------------------------------------------------ */
 
@@ -614,7 +636,18 @@ static void update_band(KeyEdit *k, const Part *part, int x, int y) {
 
 /* -- scroll bars ------------------------------------------------------------------- */
 
-static Rect vbar_rect(const KeyEdit *k, int w, int h) { return rect_make(w - KEY_SCROLL, KEY_TOP, KEY_SCROLL, h - KEY_TOP - lane_h(k) - KEY_SCROLL); }
+/* The zoom sliders: the one for time fills the corner under the piano keys; the one for the pitch rows takes the foot of the vertical scroll bar's column when the window is tall enough. */
+#define ZOOM_V_H 40
+static int zoom_v_h(const KeyEdit *k, int h) { return h - KEY_TOP - lane_h(k) - KEY_SCROLL >= ZOOM_V_H + 60 ? ZOOM_V_H : 0; }
+
+static Rect vbar_rect(const KeyEdit *k, int w, int h) { return rect_make(w - KEY_SCROLL, KEY_TOP, KEY_SCROLL, h - KEY_TOP - lane_h(k) - KEY_SCROLL - zoom_v_h(k, h)); }
+
+static Rect zoomv_rect(const KeyEdit *k, int w, int h) {
+    int zh = zoom_v_h(k, h);
+    return rect_make(w - KEY_SCROLL, h - lane_h(k) - KEY_SCROLL - zh, KEY_SCROLL, zh);
+}
+
+static Rect zoomh_rect(int w, int h) { return rect_make(0, h - KEY_SCROLL, w > KEY_W ? KEY_W : 0, KEY_SCROLL); }
 
 static Rect hbar_rect(int w, int h) { return rect_make(KEY_W, h - KEY_SCROLL, w - KEY_W - KEY_SCROLL, KEY_SCROLL); }
 
@@ -651,6 +684,14 @@ static void scroll_press(Panel *p, App *app, KeyEdit *k, const Part *part, int x
         }
     }
     clamp_view(k, part, ppqn, w, h);
+}
+
+/* A press or drag on a zoom slider: the zoom goes to the step nearest the pointer. */
+static void zoom_slider(Panel *p, App *app, KeyEdit *k, int x, int y) {
+    int w, h;
+    content_size(p, &w, &h);
+    if (k->drag == KD_HZOOM) zoom_to(app, p, chrome_zoom_hit(zoomh_rect(w, h), 0, NTIME_ZOOMS, x, y), 0, -1, -1);
+    else zoom_to(app, p, chrome_zoom_hit(zoomv_rect(k, w, h), 1, NROW_HEIGHTS, x, y), 1, -1, -1);
 }
 
 static void thumb_drag(Panel *p, App *app, KeyEdit *k, const Part *part, int x, int y) {
@@ -1022,6 +1063,8 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
         pen_tip(pen, lane_rect(k, w, h), tip_text(TIP_KEY_LANE));
         pen_tip(pen, vbar_rect(k, w, h), tip_text(TIP_KEY_VSCROLL));
         pen_tip(pen, hbar_rect(w, h), tip_text(TIP_KEY_HSCROLL));
+        pen_tip(pen, zoomh_rect(w, h), tip_text(TIP_KEY_ZOOM_H));
+        pen_tip(pen, zoomv_rect(k, w, h), tip_text(TIP_KEY_ZOOM_V));
     }
     draw_lane(app, k, part, pen, w, h);
     draw_ruler(app, k, part, pen, w);
@@ -1033,6 +1076,11 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
     pen_fill(pen, w - KEY_SCROLL, h - KEY_SCROLL - lane_h(k), KEY_SCROLL, lane_h(k), FACE);     /* under the scroll bar, beside the lane */
     pen_fill(pen, 0, h - KEY_SCROLL, KEY_W, KEY_SCROLL, FACE);
     pen_hline(pen, 0, h - KEY_SCROLL, KEY_W, BLACK);
+    {
+        Rect zh = zoomh_rect(w, h), zv = zoomv_rect(k, w, h);
+        if (zh.w > 0) chrome_zoom_slider(pen->fb, rect_make(pen->ox + zh.x, pen->oy + zh.y, zh.w, zh.h), 0, NTIME_ZOOMS, time_zoom_index(k));
+        if (zv.h > 0) chrome_zoom_slider(pen->fb, rect_make(pen->ox + zv.x, pen->oy + zv.y, zv.w, zv.h), 1, NROW_HEIGHTS, row_height_index(k));
+    }
     pen_fill(pen, w - KEY_SCROLL, h - KEY_SCROLL, KEY_SCROLL, KEY_SCROLL, FACE);
     pen_frame(pen, rect_make(w - KEY_SCROLL, h - KEY_SCROLL, KEY_SCROLL, KEY_SCROLL), BLACK);
 }
@@ -1122,6 +1170,8 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
         if (x >= KEY_W && x < w - KEY_SCROLL) { k->drag = KD_PLAYHEAD; scrub_to(app, k, part, x); }
         return 1;
     }
+    if (rect_contains(zoomh_rect(w, h), x, y)) { k->drag = KD_HZOOM; zoom_slider(p, app, k, x, y); return 1; }
+    if (rect_contains(zoomv_rect(k, w, h), x, y)) { k->drag = KD_VZOOM; zoom_slider(p, app, k, x, y); return 1; }
     if (rect_contains(vbar_rect(k, w, h), x, y) || rect_contains(hbar_rect(w, h), x, y)) { scroll_press(p, app, k, part, x, y); return 1; }
     if (on_lane_grip(k, w, h, x, y)) {                        /* the lane's top edge: drag it to resize */
         k->drag = KD_LANE_SIZE;
@@ -1253,6 +1303,7 @@ static void mouse_move(Panel *p, void *vapp, int x, int y) {
         break;
     case KD_BAND: update_band(k, part, x, y); break;
     case KD_VTHUMB: case KD_HTHUMB: thumb_drag(p, app, k, part, x, y); break;
+    case KD_HZOOM: case KD_VZOOM: zoom_slider(p, app, k, x, y); break;
     default: break;
     }
 }

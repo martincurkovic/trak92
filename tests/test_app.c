@@ -3112,6 +3112,7 @@ static __attribute__((noinline)) void test_arrange_scrolling(void) {
     app_draw(&app, &fb);
     Rect c = app.arrange.content;
     int vx = c.x + c.w - 8, vtop = c.y + 15, vbottom = c.y + c.h - 52 - 16;      /* the bar spans the header band and the rows */
+    if (vbottom - vtop >= 130) vbottom -= 40;                           /* (a tall enough bar gives its foot to the height slider) */
     app_mouse_down(&app, vx, vbottom - 4);                             /* the down arrow */
     app_mouse_up(&app, 0, 0);
     CHECK(app.arrange.first_track == 1);
@@ -3153,10 +3154,10 @@ static __attribute__((noinline)) void test_arrange_scrolling(void) {
     int h_y = c.y + c.h - 52 - 8;
     app.arrange.scroll_tick = 0;
     app_draw(&app, &fb);
-    app_mouse_down(&app, c.x + c.w - 16 - 14, h_y);                    /* the right arrow */
+    app_mouse_down(&app, c.x + c.w - 16 - 72 - 14, h_y);               /* the right arrow (the time slider has the end of the bar) */
     app_mouse_up(&app, 0, 0);
     CHECK(app.arrange.scroll_tick == app.song.ppqn);
-    app_mouse_down(&app, c.x + c.w - 16 - 60, h_y);                    /* the track beyond the thumb: a page */
+    app_mouse_down(&app, c.x + c.w - 16 - 72 - 60, h_y);               /* the track beyond the thumb: a page */
     app_mouse_up(&app, 0, 0);
     CHECK(app.arrange.scroll_tick > app.song.ppqn);
     app.arrange.scroll_tick = 0;
@@ -3421,6 +3422,168 @@ static int note_selected(App *app, Panel *p, int note) {
     return 0;
 }
 
+/* The wheel with Shift (sideways), with Option (zoom along time, about the pointer), with Option and Shift (zoom the heights), and the zoom sliders beside the scroll bars. */
+static __attribute__((noinline)) void test_zoom_controls(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    fb_resize(&fb, 900, 420);                                                  /* short enough that thirty tracks do not all show */
+    CHECK(arr_ensure_tracks(&app.song, 30));
+    track_add_part(&app.song.tracks[25], 400 * app.song.ppqn, app.song.ppqn, "far");          /* a long song, so there is somewhere to scroll to */
+    app_draw(&app, &fb);
+    Rect c = app.arrange.content;
+    int ppqn = app.song.ppqn, px = c.x + 170 + 300, py = c.y + 100;           /* (the pointer is on the tracks' grid) */
+
+    /* Shift and the wheel scroll sideways: the turn up is a step back in time, as a sideways one is; a wheel that sends it sideways already does the same */
+    app.arrange.scroll_tick = 4 * ppqn;
+    app.arrange.first_track = 3;
+    app.mods = MOD_SHIFT;
+    app_wheel(&app, px, py, 0, 1);
+    CHECK(app.arrange.scroll_tick == 3 * ppqn && app.arrange.first_track == 3);
+    app_wheel(&app, px, py, 1, 0);
+    CHECK(app.arrange.scroll_tick == 2 * ppqn && app.arrange.first_track == 3);
+    app_wheel(&app, px, py, 0, -2);
+    CHECK(app.arrange.scroll_tick == 4 * ppqn);
+    app.mods = 0;
+    app_wheel(&app, px, py, 0, -1);                                          /* without it, the wheel still scrolls the tracks */
+    CHECK(app.arrange.first_track == 4 && app.arrange.scroll_tick == 4 * ppqn);
+
+    /* Option and the wheel zoom along time, the tick under the pointer staying under it */
+    app.arrange.scroll_tick = 8 * ppqn;
+    double was = app.arrange.px_per_tick, tick = app.arrange.scroll_tick + 300 / was;
+    app.mods = MOD_ALT;
+    app_wheel(&app, px, py, 0, 1);
+    CHECK(app.arrange.px_per_tick > was);
+    double under = app.arrange.scroll_tick + 300 / app.arrange.px_per_tick;
+    CHECK(fabs(under - tick) <= 1.5 / app.arrange.px_per_tick);
+    double in = app.arrange.px_per_tick;
+    app_wheel(&app, px, py, 1, 0);                                           /* (Shift held, a mouse sends it sideways: still one turn of the wheel) */
+    CHECK(app.arrange.px_per_tick > in);                                     /* (up, so in again) */
+    app_wheel(&app, px, py, -1, 0);
+    CHECK(app.arrange.px_per_tick == in);
+    app.mods = MOD_CMD;                                                      /* Cmd keeps its old meaning */
+    double before = app.arrange.px_per_tick;
+    app_wheel(&app, px, py, 0, 1);
+    CHECK(app.arrange.px_per_tick > before);
+    app_wheel(&app, px, py, 0, 1000);
+    for (int i = 0; i < 20; i++) app_wheel(&app, px, py, 0, 1);
+    CHECK(app.arrange.px_per_tick == arrange_zoom_value(&app.arrange));
+    double most = app.arrange.px_per_tick;
+    app_wheel(&app, px, py, 0, 1);
+    CHECK(app.arrange.px_per_tick == most);                                  /* no further than the last step */
+
+    /* with Shift, Option zooms the heights: the track under the pointer stays under it */
+    app.arrange.first_track = 5;
+    int row_was = app.arrange.row_h > 0 ? app.arrange.row_h : 16, under_row = 5 + (py - c.y - 31) / row_was;
+    app.mods = MOD_ALT | MOD_SHIFT;
+    app_wheel(&app, px, py, 0, 1);
+    CHECK(app.arrange.row_h > row_was);
+    CHECK(fabs((double)app.arrange.first_track + (double)(py - c.y - 31) / app.arrange.row_h - (5 + (double)(py - c.y - 31) / row_was)) <= 1.0);
+    CHECK(app.arrange.first_track <= under_row);
+    app_wheel(&app, px, py, 0, -1);
+    CHECK(app.arrange.row_h == row_was);
+    app_wheel(&app, px, py, 0, -1);
+    CHECK(app.arrange.row_h == 16);                                          /* the shortest */
+    app.mods = 0;
+
+    /* a pinch on the trackpad: the spread changes add up to a step, apart is in, together is out; a wheel turn clears the sum */
+    app.arrange.scroll_tick = 8 * ppqn;
+    arrange_restore_zoom(&app.arrange, 0.04);                                 /* (back from the furthest step) */
+    double pin = app.arrange.px_per_tick;
+    app_pinch(&app, px, py, 0.02);
+    CHECK(app.arrange.px_per_tick == pin);                                   /* not a step yet */
+    app_pinch(&app, px, py, 0.02);
+    CHECK(app.arrange.px_per_tick == pin);
+    app_pinch(&app, px, py, 0.02);
+    CHECK(app.arrange.px_per_tick > pin);                                    /* 0.06: one step in */
+    double pinned = app.arrange.px_per_tick;
+    app_pinch(&app, px, py, -0.03);
+    app_wheel(&app, px, py, 0, 0);                                           /* (a scroll gesture's own tiny changes do not add up to a pinch) */
+    app_pinch(&app, px, py, -0.03);
+    CHECK(app.arrange.px_per_tick == pinned);
+    app_pinch(&app, px, py, -0.03);
+    CHECK(app.arrange.px_per_tick < pinned);                                 /* together: out */
+    app.mods = MOD_SHIFT;                                                    /* with Shift, the heights */
+    int rows_then = app.arrange.row_h > 0 ? app.arrange.row_h : 16;
+    app_pinch(&app, px, py, 0.06);
+    CHECK(app.arrange.row_h > rows_then);
+    app.mods = 0;
+    app.arrange.row_h = 16;
+
+    /* the sliders: a press at one end takes the zoom to its first or last step, a drag follows the pointer, and letting go remembers it */
+    app.prefs.remember_zoom = 1;
+    app_draw(&app, &fb);
+    int bottom = c.h - 52 - 16, hx = c.w - 16 - 72;                          /* (the scroll bars' row, and where the slider along it begins) */
+    int hy = c.y + bottom + 8;
+    app_mouse_down(&app, c.x + hx + 71, hy);
+    CHECK(app.arrange.px_per_tick == 0.32);
+    app_mouse_up(&app, c.x + hx + 71, hy);
+    app_mouse_down(&app, c.x + hx + 1, hy);
+    CHECK(app.arrange.px_per_tick == 0.00125);
+    app_mouse_move(&app, c.x + hx + 36, hy);                                 /* dragged to the middle */
+    CHECK(app.arrange.px_per_tick == 0.01 || app.arrange.px_per_tick == 0.02);
+    app_mouse_up(&app, c.x + hx + 36, hy);
+    CHECK(arrange_zoom_value(&app.arrange) == app.arrange.px_per_tick);
+    int vx = c.x + c.w - 8;
+    app_mouse_down(&app, vx, c.y + bottom - 40 + 5);                         /* the top: the tallest */
+    CHECK(app.arrange.row_h == 64);
+    app_mouse_up(&app, vx, c.y + bottom - 40 + 5);
+    app_mouse_down(&app, vx, c.y + bottom - 6);                              /* the foot: the shortest */
+    CHECK(app.arrange.row_h == 16);
+    app_mouse_up(&app, vx, c.y + bottom - 6);
+    app_mouse_down(&app, c.x + hx + 50, c.y + 40);                           /* (the track list's row at this height is no slider: nothing zoomed) */
+    app_mouse_up(&app, c.x + hx + 50, c.y + 40);
+    CHECK(app.arrange.row_h == 16);
+
+    /* the same in Key Edit */
+    NoteSpec spec[] = {{0, 480, 60}, {480, 480, 64}, {960, 480, 67}};
+    set_notes(&app, spec, 3);
+    app_open_key_edit(&app, 2, 0);
+    Panel *p = wm_find(&app.wm, PANEL_KEY);
+    KeyEdit *k = p->data;
+    app_draw(&app, &fb);
+    Rect kc = chrome_content(p->rect);
+    int kx = kc.x + 300, ky = kc.y + 200;
+    k->first_tick = 480;
+    k->top_pitch = 90;
+    app.mods = MOD_SHIFT;
+    app_wheel(&app, kx, ky, 0, -1);                                          /* sideways: later in the part, the pitches where they were */
+    CHECK(k->first_tick == 480 + ppqn && k->top_pitch == 90);
+    k->first_tick = 480;
+    app.mods = MOD_ALT;
+    double kppt = k->px_per_tick > 0 ? k->px_per_tick : KEY_PX_PER_TICK;
+    double ktick = k->first_tick + (300 - KEY_W) / kppt;
+    app_wheel(&app, kx, ky, 0, 1);
+    CHECK(k->px_per_tick > kppt);
+    CHECK(fabs(k->first_tick + (300 - KEY_W) / k->px_per_tick - ktick) <= 1.5 / k->px_per_tick + 1);
+    int krow = k->row_h > 0 ? k->row_h : KEY_ROW_H;
+    app.mods = MOD_ALT | MOD_SHIFT;
+    app_wheel(&app, kx, ky, 0, 1);
+    CHECK(k->row_h > krow);
+    app_wheel(&app, kx, ky, 0, -1);
+    CHECK(k->row_h == krow);
+    app.mods = 0;
+    app_draw(&app, &fb);
+    int sy = kc.y + kc.h - 7;                                                /* the slider in the corner under the piano keys */
+    app_mouse_down(&app, kc.x + KEY_W - 7, sy);
+    CHECK(k->px_per_tick == 0.64);
+    app_mouse_up(&app, kc.x + KEY_W - 7, sy);
+    app_mouse_down(&app, kc.x + 3, sy);
+    CHECK(k->px_per_tick == 0.02);
+    app_mouse_up(&app, kc.x + 3, sy);
+    int zx = kc.x + kc.w - 7;                                                /* the one for the pitch rows, at the foot of the vertical bar */
+    int zy = kc.y + kc.h - KEY_SCROLL - KEY_LANE_H - 6;
+    app_mouse_down(&app, zx, zy);
+    CHECK(k->row_h == 8);
+    app_mouse_up(&app, zx, zy);
+    app_mouse_down(&app, zx, zy - 34);
+    CHECK(k->row_h == 32);
+    app_mouse_up(&app, zx, zy - 34);
+    wm_remove(&app.wm, p);
+    app_close(&app);
+    fb_free(&fb);
+}
+
 static __attribute__((noinline)) void test_keyedit_view(void) {
     App app;
     Fb fb = {0};
@@ -3486,6 +3649,7 @@ static __attribute__((noinline)) void test_keyedit_view(void) {
     app_draw(&app, &fb);
     int w = c.w, h = c.h;
     int vx = w - KEY_SCROLL / 2, vtop = KEY_TOP, vbottom = h - KEY_SCROLL - KEY_LANE_H;
+    if (vbottom - vtop >= 100) vbottom -= 40;                        /* (the pitch zoom slider has the foot of the bar) */
     kdown(&app, p, vx, vtop + 4); kup(&app, p, 0, 0);                 /* the up arrow: toward higher pitches */
     CHECK(k->top_pitch == 81);
     kdown(&app, p, vx, vbottom - 4); kup(&app, p, 0, 0);
@@ -3502,7 +3666,7 @@ static __attribute__((noinline)) void test_keyedit_view(void) {
     app_draw(&app, &fb);
     k->top_pitch = 127;
     app_draw(&app, &fb);
-    ScrollGeom g = chrome_vscroll_geom(rect_make(w - KEY_SCROLL, KEY_TOP, KEY_SCROLL, h - KEY_TOP - KEY_LANE_H - KEY_SCROLL),
+    ScrollGeom g = chrome_vscroll_geom(rect_make(w - KEY_SCROLL, KEY_TOP, KEY_SCROLL, vbottom - vtop),
                                        0.0, (double)rows / 128);
     kdown(&app, p, vx, g.thumb_pos + 3);
     CHECK(k->drag == KD_VTHUMB);
@@ -13544,6 +13708,7 @@ int main(int argc, char **argv) {
     Fb fb = {0};
     CHECK(fb_resize(&fb, 1024, 768));
 
+    if (WANT("zoomcontrols")) test_zoom_controls();
     if (WANT("transport")) test_transport(&app, &fb);
     if (WANT("tkeys")) test_transport_keys();
     if (WANT("playopts")) test_play_options();

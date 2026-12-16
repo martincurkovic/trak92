@@ -131,6 +131,7 @@ the Logical Editor and the MIDI Mixer (sections below), and the non-code decisio
 - [x] **Part mute** (Structure > Mute Parts; a muted part is still saved in a MIDI file, the mute itself is not).
 - [x] **Resizable editor windows** (grow box; each kind remembers its size) and **zoom in Arrange** (time, and track height).
 - [x] Arrange zoom: Zoom to Fit and Cmd+wheel (remembered in the preferences). **S**
+- [x] Zoom sliders beside the scroll bars of Arrange and Key Edit; Option+wheel zooms time about the pointer, Shift+Option+wheel the heights, Shift+wheel scrolls sideways. **S**
 - [x] **Move and copy tracks by dragging** in the list (Alt copies). **S**
 - [x] **Inspector** [4.1-4.2]: non-destructive *play parameters* per track and part, applied at playback (and to an
   exported MIDI file), never to the stored data: Transpose, Velocity (offset), Compression (%), Length (%) and Delay

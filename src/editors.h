@@ -38,7 +38,7 @@ int editor_edits(const Panel *p, int track, int part);
 #define KEY_LANE_H 44            /* the velocity lane under the grid */
 #define KEY_PX_PER_TICK 0.08     /* the default horizontal zoom; see keyedit_zoom */
 
-typedef enum { KD_NONE, KD_PENDING, KD_BAND, KD_MOVE, KD_RESIZE, KD_TRIMSTART, KD_PREVIEW, KD_LANE_SIZE, KD_REGION_START, KD_REGION_END, KD_PENCIL, KD_SLOPE, KD_VELOCITY, KD_VTHUMB, KD_HTHUMB, KD_CTRL, KD_CTRL_PENCIL, KD_CTRL_SLOPE, KD_CTRL_BAND, KD_PLAYHEAD } KeyDrag;
+typedef enum { KD_NONE, KD_PENDING, KD_BAND, KD_MOVE, KD_RESIZE, KD_TRIMSTART, KD_PREVIEW, KD_LANE_SIZE, KD_REGION_START, KD_REGION_END, KD_PENCIL, KD_SLOPE, KD_VELOCITY, KD_VTHUMB, KD_HTHUMB, KD_HZOOM, KD_VZOOM, KD_CTRL, KD_CTRL_PENCIL, KD_CTRL_SLOPE, KD_CTRL_BAND, KD_PLAYHEAD } KeyDrag;
 
 /* The fields of the info strip that can be typed into. */
 enum { KF_LENGTH, KF_PITCH, KF_VELOCITY, KF_COUNT };
@@ -94,6 +94,8 @@ int  keyedit_cursor(const Panel *p, const struct App *app, int x, int y);
 /* Zoom in (delta > 0) or out by one step, keeping what is in the middle of the view there: along time, or,
  * with `rows`, the pitch rows. Returns 1 if it changed. */
 int  keyedit_zoom(struct App *app, Panel *p, int delta, int rows);
+/* The same, keeping what is under the panel-local point (x, y) there, as the wheel does; a point outside the grid is the middle. */
+int  keyedit_zoom_at(struct App *app, Panel *p, int delta, int rows, int x, int y);
 /* 1 if a step that way exists (for dimming the menu). */
 int  keyedit_can_zoom(const Panel *p, int delta, int rows);
 /* The selected notes (the one last clicked and any others), valid and without repeats. Returns how many fit. */

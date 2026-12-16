@@ -65,7 +65,9 @@ TIP(TIP_ARR_COL_NAME,   "Track name\nClick to select, double-click to rename; dr
 TIP(TIP_ARR_COL_CHAN,   "MIDI channel\nDouble-click to change it for the whole track")
 TIP(TIP_ARR_EMPTY,      "Drag across parts to select them\nDouble-click empty space to make a part")
 TIP(TIP_ARR_VSCROLL,    "Scroll the tracks")
-TIP(TIP_ARR_HSCROLL,    "Scroll the song")
+TIP(TIP_ARR_HSCROLL,    "Scroll the song\nShift and the wheel scrolls sideways")
+TIP(TIP_ARR_ZOOM_H,     "Zoom in and out along the song\nOr Option and the wheel")
+TIP(TIP_ARR_ZOOM_V,     "Make the tracks taller or shorter\nOr Shift, Option and the wheel")
 TIP(TIP_ARR_PART,       "Double-click to edit it. Drag to move, Alt-drag to copy")   /* under the part's name */
 TIP(TIP_ARR_LOOP,       "Drag to make the part longer by repeating it\nIt repeats; Unloop Parts (Structure menu) makes real copies")
 TIP(TIP_ARR_SEAM,       "Where the loop starts over: drag to change its length\nThe end of the whole part stays where it is")
@@ -85,7 +87,9 @@ TIP(TIP_KEY_RULER,      "Time ruler: song bars and beats. Repeat sign: a loop\nC
 TIP(TIP_KEY_KEYBOARD,   "Keyboard: the pitch of each row\nClick or slide over the keys to hear them")
 TIP(TIP_KEY_LANE,       "Click the name to choose what it shows\nDrag a bar; Alt pencils, Alt+Shift slopes, Delete removes")
 TIP(TIP_KEY_VSCROLL,    "Scroll the pitches")
-TIP(TIP_KEY_HSCROLL,    "Scroll through the part")
+TIP(TIP_KEY_HSCROLL,    "Scroll through the part\nShift and the wheel scrolls sideways")
+TIP(TIP_KEY_ZOOM_H,     "Zoom in and out along the part\nOr Option and the wheel")
+TIP(TIP_KEY_ZOOM_V,     "Make the pitch rows taller or shorter\nOr Shift, Option and the wheel")
 
 /* -- Drum Edit and List Edit ------------------------------------------------------------------------------ */
 TIP(TIP_DRUM_PANEL,     "Drum Edit: one row per drum sound, one column per step\nThe steps follow the Snap value")

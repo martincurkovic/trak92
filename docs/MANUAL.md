@@ -317,9 +317,22 @@ While a Key Edit is in front, those commands are about notes instead.
 
 View > **Zoom In / Zoom Out** (Cmd+ + / Cmd+ -) change how much time is shown; **Zoom to Fit** shows the whole song.
 **Taller Tracks / Shorter Tracks** (Shift+Cmd+ + / -) change the track height, which also makes the zones at a part's
-end bigger. Holding Cmd with the mouse wheel zooms time around the pointer. With a Key Edit in front, the same commands
-zoom *its* time and its pitch rows. If **Remember the Arrange zoom** is ticked in Preferences, the zoom is kept for the
-next run.
+end bigger. With a Key Edit in front, the same commands zoom *its* time and its pitch rows. If **Remember the Arrange
+zoom** is ticked in Preferences, the zoom is kept for the next run.
+
+The mouse does it too, in Arrange and in a Key Edit:
+
+| Do this | To get this |
+|---|---|
+| Option + wheel (or Cmd + wheel) | zoom time, about the pointer: what is under it stays under it |
+| Shift + Option + wheel | taller or shorter tracks (pitch rows in a Key Edit) |
+| Shift + wheel | scroll sideways |
+| pinch on a trackpad | zoom time about the pointer (with Shift held, the heights) |
+| the zoom sliders | click a step, or drag the thumb |
+
+The **time slider** sits at the right end of the horizontal scroll bar (in a Key Edit, in the corner under the piano
+keys) and the **height slider** at the foot of the vertical bar; each has a tick for every step. A window too small
+for them goes without.
 
 ---
 

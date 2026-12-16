@@ -65,9 +65,10 @@ typedef struct {
 
 typedef enum {
     AR_NONE, AR_TOGGLE_MUTE, AR_BUTTON, AR_EDIT_TEMPO, AR_EDIT_SIGNATURE, AR_OPEN_PART,
-    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_NEW_PART_AT, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS, AR_TRIM_PARTS, AR_MOVE_TRACK, AR_OPEN_MENU, AR_BEND, AR_PANE, AR_TEMPO_POINT, AR_TEMPO_EDIT, AR_SIG_EDIT, AR_TOGGLE_FOLDER, AR_TEMPO_GLIDE, AR_LANE_SIZE, AR_SIG_ADD, AR_SIG_MOVE, AR_TRACK_TYPE, AR_MARKER_MOVE, AR_TRACK_GAIN, AR_LOOP_SEAM, AR_LANE_TOGGLE, AR_AUTO_EDIT, AR_TOOL_ERASE, AR_TOOL_SPLIT, AR_FADE, AR_TOGGLE_ARM, AR_GAIN_RELEASE,
+    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_NEW_PART_AT, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS, AR_TRIM_PARTS, AR_MOVE_TRACK, AR_OPEN_MENU, AR_BEND, AR_PANE, AR_TEMPO_POINT, AR_TEMPO_EDIT, AR_SIG_EDIT, AR_TOGGLE_FOLDER, AR_TEMPO_GLIDE, AR_LANE_SIZE, AR_SIG_ADD, AR_SIG_MOVE, AR_TRACK_TYPE, AR_MARKER_MOVE, AR_TRACK_GAIN, AR_LOOP_SEAM, AR_LANE_TOGGLE, AR_AUTO_EDIT, AR_TOOL_ERASE, AR_TOOL_SPLIT, AR_FADE, AR_TOGGLE_ARM, AR_GAIN_RELEASE, AR_ZOOMED,
 } ArrangeEventKind;
-/* AR_GAIN_RELEASE: the fader (part 0) or knob (part 1) of audio track `index` was let go of: with an automation mode other than Read, the app ends what it was writing.
+/* AR_ZOOMED: a zoom slider was let go of: the zoom is to be remembered (see the preference).
+ * AR_GAIN_RELEASE: the fader (part 0) or knob (part 1) of audio track `index` was let go of: with an automation mode other than Read, the app ends what it was writing.
  * AR_TOGGLE_ARM: the A box of an audio track: it is armed or disarmed for recording (track `index`); a MIDI track's A box only chooses it, as before.
  * index: the track, or the button; part: for AR_OPEN_PART, a double-click on a part.
  * AR_TRACK_GAIN: an audio track's volume (part 0, tenths of a dB) or pan (part 1, -100..100) is being set from the pane's fader or knob: track `index`, new value `tick`; `tick2` is 1
@@ -112,7 +113,7 @@ enum { PANE_NAME, PANE_INPUT, PANE_OUTPUT, PANE_TYPE, PANE_CHANNEL, PANE_SWING_G
 #define SIG_LANE_H 18                 /* the Signature lane under the tempo lane (shown with it) */
 #define TEMPO_SEL_MAX 128
 
-typedef enum { DRAG_NONE, DRAG_RULER, DRAG_PARTS, DRAG_BAND, DRAG_VTHUMB, DRAG_HTHUMB, DRAG_RESIZE, DRAG_LOOP, DRAG_TRIMSTART, DRAG_LOC_LEFT, DRAG_LOC_RIGHT, DRAG_TRACK, DRAG_TEMPO, DRAG_TBAND, DRAG_TLANE, DRAG_SIG, DRAG_PLAYHEAD, DRAG_MARKER, DRAG_PAN, DRAG_VOLUME, DRAG_SEAM, DRAG_AUTO, DRAG_FADE } ArrangeDrag;
+typedef enum { DRAG_NONE, DRAG_RULER, DRAG_PARTS, DRAG_BAND, DRAG_VTHUMB, DRAG_HTHUMB, DRAG_RESIZE, DRAG_LOOP, DRAG_TRIMSTART, DRAG_LOC_LEFT, DRAG_LOC_RIGHT, DRAG_TRACK, DRAG_TEMPO, DRAG_TBAND, DRAG_TLANE, DRAG_SIG, DRAG_PLAYHEAD, DRAG_MARKER, DRAG_PAN, DRAG_VOLUME, DRAG_SEAM, DRAG_AUTO, DRAG_FADE, DRAG_HZOOM, DRAG_VZOOM } ArrangeDrag;
 
 /* The tools of the mouse in Arrange (T opens the palette; Logic has the same). The Pointer is the ordinary behaviour; the others change what a click on a part, or on empty row, does. */
 enum { TOOL_POINTER, TOOL_PENCIL, TOOL_ERASER, TOOL_SCISSORS, TOOL_TRIM, TOOL_FADE, TOOLS };
@@ -260,6 +261,10 @@ int  arrange_set_row_height(Arrange *a, int delta);
 /* Zoom in (delta > 0) or out (delta < 0) along time by one step, keeping what is in the middle of the view there.
  * Returns 1 if the zoom changed. */
 int  arrange_zoom_time(Arrange *a, int delta);
+/* The same, keeping the tick under screen x where it is (the wheel zooms about the pointer); a negative x is the middle of the view. */
+int  arrange_zoom_time_at(Arrange *a, int delta, int x);
+/* Taller or shorter tracks by a step, the track under screen y staying under it (negative y: the top stays). 1 if the height changed. */
+int  arrange_zoom_rows_at(Arrange *a, const Song *song, int delta, int y);
 /* The closest zoom at which the whole song (and a bar of room) fits the window, scrolled to the start. 1 if the zoom changed. */
 int  arrange_zoom_fit(Arrange *a, const Song *song);
 /* 1 if a step that way exists (for dimming the menu). */

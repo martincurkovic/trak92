@@ -5062,6 +5062,7 @@ void app_mouse_up(App *app, int x, int y) {
     ArrangeEvent e = arrange_mouse_up(&app->arrange, app->mods);
     if (dragged_loop && app->cycle) carry_on(app);                /* the new loop, once, not on every pixel */
     if (e.kind == AR_BEND) app_bend(app, e.index);
+    if (e.kind == AR_ZOOMED && app->prefs.remember_zoom) app_save_prefs(app);
     if (e.kind == AR_GAIN_RELEASE) gain_release(app, e.index, e.part);
     if (e.kind == AR_SEEK && !app->recording) seek(app, e.tick);                  /* a click on a marker's tag, let go without moving it */
     if (e.kind == AR_TEMPO_POINT) app_set_tempo_point(app, e.index, e.tick, e.tick2 / 100.0);
@@ -5081,18 +5082,47 @@ void app_mouse_up(App *app, int x, int y) {
     pump(app);
 }
 
+/* Zoom what is under the pointer by one step, about the pointer: time, or with `rows` the heights (tracks, or a Key Edit's pitch rows). */
+static void zoom_at(App *app, int x, int y, int step, int rows) {
+    Panel *over = wm_panel_at(&app->wm, x, y);
+    if (over && over->kind == PANEL_KEY) {
+        Rect c = chrome_content(over->rect);
+        keyedit_zoom_at(app, over, step, rows, x - c.x, y - c.y);
+    } else if (!over) {
+        if (rows) arrange_zoom_rows_at(&app->arrange, &app->song, step, y);
+        else if (arrange_zoom_time_at(&app->arrange, step, x) && app->prefs.remember_zoom) app_save_prefs(app);
+    }
+}
+
+#define PINCH_STEP 0.05                                                      /* spread change that makes a step (the trackpad's width is 1) */
+#define PINCH_GAP 0.4                                                        /* seconds without one that start the sum afresh */
+
+void app_pinch(App *app, int x, int y, double dist) {
+    app->mouse_x = x;
+    app->mouse_y = y;
+    if (wm_modal(&app->wm)) return;
+    double now = clock_now();
+    if (now - app->pinch_time > PINCH_GAP) app->pinch_acc = 0;
+    app->pinch_time = now;
+    app->pinch_acc += dist;
+    if (app->pinch_acc > -PINCH_STEP && app->pinch_acc < PINCH_STEP) return;
+    int step = app->pinch_acc > 0 ? 1 : -1;
+    app->pinch_acc = 0;
+    zoom_at(app, x, y, step, (app->mods & MOD_SHIFT) != 0);
+}
+
 void app_wheel(App *app, int x, int y, int dx, int dy) {
     app->mouse_x = x;
     app->mouse_y = y;
+    app->pinch_acc = 0;
     if (app->prefs.reverse_scroll) { dx = -dx; dy = -dy; }
-    if ((app->mods & MOD_CMD) && dy != 0 && !wm_modal(&app->wm)) {          /* Cmd and the wheel zoom what is under the pointer */
-        Panel *over = wm_panel_at(&app->wm, x, y);
-        if (over && over->kind == PANEL_KEY) { keyedit_zoom(app, over, dy > 0 ? 1 : -1, (app->mods & MOD_SHIFT) != 0); return; }
-        if (!over) {
-            if (arrange_zoom_time(&app->arrange, dy > 0 ? 1 : -1) && app->prefs.remember_zoom) app_save_prefs(app);
-            return;
-        }
+    int zooming = (app->mods & (MOD_ALT | MOD_CMD)) != 0, shift = (app->mods & MOD_SHIFT) != 0;
+    int amount = dy != 0 ? dy : dx;                                          /* (a mouse wheel turned with Shift held may come as sideways: it is the same turn of the wheel) */
+    if (zooming && amount != 0 && !wm_modal(&app->wm)) {                    /* Option (or Cmd) and the wheel zoom what is under the pointer, about the pointer; with Shift, the heights */
+        zoom_at(app, x, y, amount > 0 ? 1 : -1, shift);
+        return;
     }
+    if (shift && !zooming && amount != 0) { dx = amount; dy = 0; }           /* Shift and the wheel scroll sideways */
     if (!wm_wheel(&app->wm, app, x, y, dx, dy) && !wm_modal(&app->wm)) arrange_wheel(&app->arrange, &app->song, dx, dy);
 }
 

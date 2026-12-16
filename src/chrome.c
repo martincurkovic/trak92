@@ -1,5 +1,7 @@
 #include "chrome.h"
 
+#include <stdlib.h>
+
 static int imax(int a, int b) { return a > b ? a : b; }
 
 Rect chrome_content(Rect w) {
@@ -116,6 +118,44 @@ void chrome_hscrollbar(Fb *fb, Rect r, double first, double visible) {
     Rect thumb = rect_make(g.thumb_pos, r.y, g.thumb_len, r.h);
     fb_fill(fb, thumb, WHITE);
     fb_frame(fb, thumb, BLACK);
+}
+
+#define ZOOM_PAD 6                                  /* the first and last step's distance from the slider's end */
+
+static int zoom_pos(Rect r, int vertical, int n, int i) {
+    int len = (vertical ? r.h : r.w) - 2 * ZOOM_PAD - 1, k = n > 1 ? (vertical ? n - 1 - i : i) : 0;
+    return (vertical ? r.y : r.x) + ZOOM_PAD + (n > 1 ? k * len / (n - 1) : len / 2);
+}
+
+void chrome_zoom_slider(Fb *fb, Rect r, int vertical, int n, int at) {
+    fb_fill(fb, r, FACE);
+    fb_frame(fb, r, BLACK);
+    if (n < 1) return;
+    if (at < 0) at = 0;
+    if (at > n - 1) at = n - 1;
+    int cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+    if (vertical) fb_vline(fb, cx, r.y + ZOOM_PAD, r.h - 2 * ZOOM_PAD, BLACK);
+    else fb_hline(fb, r.x + ZOOM_PAD, cy, r.w - 2 * ZOOM_PAD, BLACK);
+    for (int i = 0; i < n; i++) {                                    /* a tick for each step */
+        int pos = zoom_pos(r, vertical, n, i);
+        if (vertical) fb_hline(fb, cx - 3, pos, 7, BLACK);
+        else fb_vline(fb, pos, cy - 3, 7, BLACK);
+    }
+    int pos = zoom_pos(r, vertical, n, at);
+    Rect thumb = vertical ? rect_make(r.x + 2, pos - 3, r.w - 4, 7) : rect_make(pos - 3, r.y + 2, 7, r.h - 4);
+    fb_fill(fb, thumb, WHITE);
+    fb_frame(fb, thumb, BLACK);
+    if (vertical) fb_hline(fb, thumb.x + 2, pos, thumb.w - 4, BLACK);   /* a line across its middle */
+    else fb_vline(fb, pos, thumb.y + 2, thumb.h - 4, BLACK);
+}
+
+int chrome_zoom_hit(Rect r, int vertical, int n, int x, int y) {
+    int best = 0, away = 1 << 30, here = vertical ? y : x;
+    for (int i = 0; i < n; i++) {
+        int d = abs(zoom_pos(r, vertical, n, i) - here);
+        if (d < away) { away = d; best = i; }
+    }
+    return best;
 }
 
 double chrome_scroll_fraction(int first, int n, int rows) {
