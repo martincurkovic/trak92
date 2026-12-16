@@ -610,6 +610,19 @@ static int rows_zoom_to(Arrange *a, int at, int anchor) {
     return 1;
 }
 
+void arrange_set_auto_view(Arrange *a, int on) {
+    on = on != 0;
+    if (on == a->auto_view) return;
+    a->auto_view = on;
+    if (on) {
+        a->auto_saved_row_h = 0;
+        if (row_h(a) < 48) { a->auto_saved_row_h = row_h(a); a->row_h = 48; }
+    } else {
+        if (a->auto_saved_row_h && row_h(a) == 48) a->row_h = a->auto_saved_row_h;           /* (a height chosen meanwhile stays) */
+        a->auto_saved_row_h = 0;
+    }
+}
+
 int arrange_set_row_height(Arrange *a, int delta) { return rows_zoom_to(a, row_height_index(a) + (delta < 0 ? -1 : delta > 0 ? 1 : 0), -1); }
 
 int arrange_zoom_rows_at(Arrange *a, const Song *song, int delta, int y) {
@@ -745,6 +758,7 @@ static void draw_part_fades(Pen *p, const Arrange *a, const Song *song, const Pa
 }
 
 static ArrangeEvent none_event(void);
+static Rect auto_box(int row_y, int rh) { return rect_make(COL_NAME + 2, row_y + rh - 19, COL_CHN - COL_NAME - 8, 15); }    /* the parameter box under an audio track's name */
 static int auto_top(const Arrange *a, int row_y) { (void)a; return row_y + 3; }
 static int auto_span(const Arrange *a) { return imax(6, row_h(a) - 7); }
 static int auto_y(const Arrange *a, int param, int row_y, double value) {
@@ -769,7 +783,7 @@ static void draw_auto_envelopes(Arrange *a, const ArrangeView *v, Pen *p, const 
         int i = arrange_track_of_row(a, a->first_track + row);
         const Track *t = &song->tracks[i];
         if (!t->audio) continue;
-        int ry = l->rows.y + row * row_h(a), param = a->auto_param, n = t->nautom[param];
+        int ry = l->rows.y + row * row_h(a), param = t->auto_param, n = t->nautom[param];
         const AutoPoint *pts = t->autom[param];
         double stat = param == AUTO_VOLUME ? t->volume : t->pan;
         int prev = -1;
@@ -798,7 +812,7 @@ static void draw_auto_envelopes(Arrange *a, const ArrangeView *v, Pen *p, const 
 /* A press on an audio track's row while the automation view is on: on a point (take hold of it; twice, delete it) or on empty row (make a point there and carry on dragging it). */
 static ArrangeEvent auto_press(Arrange *a, const Song *song, int track, int row, const Layout *l, int lx, int ly) {
     const Track *t = &song->tracks[track];
-    int param = a->auto_param, ry = l->rows.y + row * row_h(a), n = t->nautom[param];
+    int param = t->auto_param, ry = l->rows.y + row * row_h(a), n = t->nautom[param];
     for (int k = 0; k < n; k++) {
         int x = x_of(a, t->autom[param][k].tick), y = auto_y(a, param, ry, t->autom[param][k].value);
         if (abs(x - lx) > AUTO_HIT || abs(y - ly) > AUTO_HIT) continue;
@@ -842,7 +856,7 @@ static ArrangeEvent auto_press(Arrange *a, const Song *song, int track, int row,
 static ArrangeEvent auto_drag(Arrange *a, const Song *song, int lx, int ly) {
     if (a->auto_track < 0 || a->auto_track >= song->ntracks) return none_event();
     const Track *t = &song->tracks[a->auto_track];
-    int param = a->auto_param, n = t->nautom[param], at = -1;
+    int param = t->auto_param, n = t->nautom[param], at = -1;
     for (int k = 0; k < n; k++) if (t->autom[param][k].tick == a->auto_tick) at = k;
     if (at < 0) return none_event();
     Layout l = layout(a, a->content.w, a->content.h);
@@ -1701,9 +1715,16 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         int indent = t->depth * INDENT_PX, nx = COL_NAME + indent + (t->folder ? 12 : 0);
         fb_set_clip(fb, rect_clip(c, rect_make(c.x + COL_NAME, c.y, COL_CHN - COL_NAME - 3, c.h)));
         if (t->folder) disclosure(p, COL_NAME + indent, y + (rh - 9) / 2, !t->collapsed, ink);
-        int taller = t->port[0] && rh >= 24;                                 /* a track with an output of its own names it under its name, when there is room */
+        int boxed = a->auto_view && t->audio && rh >= 32;                      /* with the automation view on, an audio track has a box for the parameter under its name */
+        int taller = (t->port[0] && rh >= 24) || boxed;                      /* a track with an output of its own names it under its name, when there is room */
         p_text(p, nx, taller ? y + 3 : y + (rh - 8) / 2, label, ink, 1);
-        if (taller) pen_text_small(p, nx + 2, y + rh - 11, strcmp(t->port, PORT_NONE) == 0 ? "No output" : t->port, ink);
+        if (boxed) {
+            Rect box = auto_box(y, rh);
+            p_fillr(p, box, WHITE);
+            p_frame(p, box, BLACK);
+            for (int k = 0; k < 3; k++) p_hline(p, box.x + box.w - 12 + k, box.y + box.h / 2 - 1 + k, 7 - 2 * k, BLACK);
+            p_text(p, box.x + 4, box.y + (box.h - FONT_CAP) / 2, t->auto_param == AUTO_PAN ? "Pan" : "Volume", BLACK, 1);
+        } else if (taller) pen_text_small(p, nx + 2, y + rh - 11, strcmp(t->port, PORT_NONE) == 0 ? "No output" : t->port, ink);
         fb_set_clip(fb, c);
         if (!t->folder) {
             channel_label(t, chn, sizeof chn);
@@ -2424,6 +2445,8 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
             if (song->tracks[i].audio || a->multirecord) return (ArrangeEvent){AR_TOGGLE_ARM, i, 0, 0, 0};
             return none;
         }
+        if (a->auto_view && song->tracks[i].audio && row_h(a) >= 32 && rect_contains(auto_box(l.rows.y + row * row_h(a), row_h(a)), lx, ly))
+            return (ArrangeEvent){AR_AUTO_PARAM, i, 0, c.x + COL_NAME + 2, c.y + l.rows.y + row * row_h(a) + row_h(a) - 4};
         if (a->auto_view && song->tracks[i].audio && lx > NAME_W && ly >= l.rows.y + row * row_h(a) && ly < l.rows.y + (row + 1) * row_h(a)) return auto_press(a, song, i, row, &l, lx, ly);
         if (a->tool != TOOL_POINTER && a->tool != TOOL_TRIM)                          /* a tool takes the region on top (the last of those under the pointer: later ones are drawn over earlier ones) */
             for (int j = song->tracks[i].nparts - 1; j >= 0; j--)

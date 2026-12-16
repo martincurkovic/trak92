@@ -139,6 +139,7 @@ typedef struct {
     int volume;                  /* (audio) in tenths of a dB, -600 (off) to +60; 0 is 0 dB */
     int pan;                     /* (audio) -100 (left) to +100 (right) */
     int auto_mode;               /* (audio) AUTO_READ ... AUTO_WRITE: saved with the song */
+    int auto_param;              /* (audio) which lane its envelope shows while the automation view is on: AUTO_VOLUME or AUTO_PAN. Runtime only (a view setting, not saved, and not an undo step; the App carries it across Undo) */
     int auto_smooth;             /* (audio) its automation runs along a smooth curve through the points instead of straight lines: saved with the song */
     int auto_live;               /* (audio) runtime only: the lanes whose bits (1 << AUTO_VOLUME, 1 << AUTO_PAN) are set are being written, so the plan uses the control's own value and ignores the lane until the pass is merged */
     int rec_arm;                 /* (audio) armed to record: runtime only, never saved and not an undo step (the App carries it across Undo); a copy of the track is not armed */

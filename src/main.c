@@ -235,7 +235,8 @@ static int shot(const char *file, const char *path, int w, int h, int menu, unsi
         Track *at = &app.song.tracks[app.song.ntracks - 1];
         track_auto_set(at, AUTO_VOLUME, 0, 0); track_auto_set(at, AUTO_VOLUME, 960, -250); track_auto_set(at, AUTO_VOLUME, 1920, -20); track_auto_set(at, AUTO_VOLUME, 3000, -600);
         track_auto_set(at, AUTO_PAN, 0, -100); track_auto_set(at, AUTO_PAN, 2400, 100);
-        app.arrange.auto_view = 1;
+        arrange_set_auto_view(&app.arrange, 1);
+        arrange_show_track(&app.arrange, app.song.ntracks - 1);
         app.arrange.auto_sel_track = app.song.ntracks - 1; app.arrange.auto_sel_tick = 960;
     }
     if (editors & 8589934592ull) app.player.playhead = app.song.ppqn * 9;                    /* playhead: the song position off the left edge, to see the playhead's handle */

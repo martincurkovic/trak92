@@ -824,8 +824,10 @@ half and the fade out on its second.
 
 ![The automation view: a volume envelope and a pan envelope over an audio track's row.](images/automation.png)
 
-Press **A** (or View > **Show Automation**) to draw, over every audio track's row, the envelope of a parameter. Choose
-View > **Automation: Volume** or **Automation: Pan** to pick which. While it is on, a click on an audio track's row edits the
+Press **A** (or View > **Show Automation**) to draw, over every audio track's row, the envelope of a parameter. The tracks
+grow taller (to 48 pixels) to give the envelopes room, and each audio track gets a **box under its name** that says
+**Volume** or **Pan**: click it to choose which envelope that track shows. Press **A** again and the tracks go back to the
+height they had. While it is on, a click on an audio track's row edits the
 envelope instead of its clips:
 
 - Click empty row to **make a point** (its time snapped, Shift to leave it free; its height is the value: volume from

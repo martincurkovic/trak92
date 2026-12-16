@@ -66,9 +66,10 @@ typedef struct {
 
 typedef enum {
     AR_NONE, AR_TOGGLE_MUTE, AR_BUTTON, AR_EDIT_TEMPO, AR_EDIT_SIGNATURE, AR_OPEN_PART,
-    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_NEW_PART_AT, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS, AR_TRIM_PARTS, AR_MOVE_TRACK, AR_OPEN_MENU, AR_BEND, AR_PANE, AR_TEMPO_POINT, AR_TEMPO_EDIT, AR_SIG_EDIT, AR_TOGGLE_FOLDER, AR_TEMPO_GLIDE, AR_LANE_SIZE, AR_SIG_ADD, AR_SIG_MOVE, AR_TRACK_TYPE, AR_MARKER_MOVE, AR_TRACK_GAIN, AR_LOOP_SEAM, AR_LANE_TOGGLE, AR_AUTO_EDIT, AR_TOOL_ERASE, AR_TOOL_SPLIT, AR_FADE, AR_TOGGLE_ARM, AR_GAIN_RELEASE, AR_ZOOMED,
+    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_NEW_PART_AT, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS, AR_TRIM_PARTS, AR_MOVE_TRACK, AR_OPEN_MENU, AR_BEND, AR_PANE, AR_TEMPO_POINT, AR_TEMPO_EDIT, AR_SIG_EDIT, AR_TOGGLE_FOLDER, AR_TEMPO_GLIDE, AR_LANE_SIZE, AR_SIG_ADD, AR_SIG_MOVE, AR_TRACK_TYPE, AR_MARKER_MOVE, AR_TRACK_GAIN, AR_LOOP_SEAM, AR_LANE_TOGGLE, AR_AUTO_EDIT, AR_TOOL_ERASE, AR_TOOL_SPLIT, AR_FADE, AR_TOGGLE_ARM, AR_GAIN_RELEASE, AR_ZOOMED, AR_AUTO_PARAM,
 } ArrangeEventKind;
-/* AR_ZOOMED: a zoom slider was let go of: the zoom is to be remembered (see the preference).
+/* AR_AUTO_PARAM: the box under an audio track's name (shown while the automation view is on) was clicked: track `index`; `tick` and `tick2` are the screen point its list drops from.
+ * AR_ZOOMED: a zoom slider was let go of: the zoom is to be remembered (see the preference).
  * AR_GAIN_RELEASE: the fader (part 0) or knob (part 1) of audio track `index` was let go of: with an automation mode other than Read, the app ends what it was writing.
  * AR_TOGGLE_ARM: the A box of an audio track: it is armed or disarmed for recording (track `index`); a MIDI track's A box only chooses it, as before, unless Multirecord is on and it arms it too.
  * index: the track, or the button; part: for AR_OPEN_PART, a double-click on a part.
@@ -178,7 +179,8 @@ typedef struct {
     Rect marker_rect[MARKER_MAX];     /* the marker tags as last drawn (content-relative), so a press on one can find it */
     int marker_tick[MARKER_MAX];      /* and where each is */
     int nmarker_rects;
-    int auto_view, auto_param;        /* the automation view is on (audio tracks show a parameter's envelope over their regions and clicks edit it) and which parameter: AUTO_VOLUME or AUTO_PAN */
+    int auto_view;                    /* the automation view is on (audio tracks show a parameter's envelope over their regions and clicks edit it); which one is each track's own, Track.auto_param (the box under its name) */
+    int auto_saved_row_h;             /* the track height before the view made the rows taller (0: it did not) */
     int auto_sel_track, auto_sel_tick;   /* the point last clicked, to delete (track -1: none); a point is named by its tick, which is unique in its lane */
     int auto_track, auto_tick, auto_value, auto_pushed;   /* DRAG_AUTO: the track, where the point held is now (and its value), and whether the first change has been sent (the undo step) */
     double last_auto_time; int last_auto_track, last_auto_tick;   /* the last press on a point, for the double-click that deletes it */
@@ -263,6 +265,9 @@ int  arrange_set_row_height(Arrange *a, int delta);
 /* Zoom in (delta > 0) or out (delta < 0) along time by one step, keeping what is in the middle of the view there.
  * Returns 1 if the zoom changed. */
 int  arrange_zoom_time(Arrange *a, int delta);
+/* The automation view on or off. Turning it on makes the tracks taller (48 pixels, unless they are already) so the envelopes have room and each audio track has a line for its parameter box; turning it off puts the height back
+ * if the view is what changed it. */
+void arrange_set_auto_view(Arrange *a, int on);
 /* The same, keeping the tick under screen x where it is (the wheel zooms about the pointer); a negative x is the middle of the view. */
 int  arrange_zoom_time_at(Arrange *a, int delta, int x);
 /* Taller or shorter tracks by a step, the track under screen y staying under it (negative y: the top stays). 1 if the height changed. */

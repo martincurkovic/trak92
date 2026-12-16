@@ -6860,7 +6860,9 @@ static __attribute__((noinline)) void test_automation_view(void) {
 
     app_action(&app, A_AUTO_VIEW);
     app_draw(&app, &fb);
-    CHECK(app.arrange.auto_view && menu_item(&app, A_AUTO_VIEW)->checked && menu_item(&app, A_AUTO_VOLUME)->checked && !menu_item(&app, A_AUTO_PAN)->checked);
+    CHECK(app.arrange.auto_view && menu_item(&app, A_AUTO_VIEW)->checked && app.arrange.row_h == 48);        /* the tracks are taller, so there is room for the envelopes */
+    int rh = app.arrange.row_h;
+    ry = app.arrange.content.y + 31 + (base - app.arrange.first_track) * rh;
 
     /* a click on empty row makes a point there (the tick to the Snap setting); dragging goes on moving it: one undo step for the whole gesture */
     depth = app.history.npast;
@@ -6886,7 +6888,7 @@ static __attribute__((noinline)) void test_automation_view(void) {
     app_mouse_up(&app, x2, mid);
     CHECK(app.song.tracks[base].nautom[AUTO_VOLUME] == 2 && app.song.tracks[base].autom[AUTO_VOLUME][1].tick > t1);
     app_draw(&app, &fb);
-    int xa = part_px(&app, app.song.tracks[base].autom[AUTO_VOLUME][0].tick), ya = ry + 3 + (int)lround((60.0 - app.song.tracks[base].autom[AUTO_VOLUME][0].value) / 660.0 * 9);
+    int xa = part_px(&app, app.song.tracks[base].autom[AUTO_VOLUME][0].tick), ya = ry + 3 + (int)lround((60.0 - app.song.tracks[base].autom[AUTO_VOLUME][0].value) / 660.0 * (rh - 7));
     app.arrange.last_auto_time = 0;
     app_mouse_down(&app, xa, ya);
     CHECK(app.arrange.drag == DRAG_AUTO);
@@ -6905,7 +6907,7 @@ static __attribute__((noinline)) void test_automation_view(void) {
     CHECK(app.song.tracks[base].volume == vol_before);
     int n_before = app.song.tracks[base].nautom[AUTO_VOLUME];
     xa = part_px(&app, app.song.tracks[base].autom[AUTO_VOLUME][1].tick);
-    ya = ry + 3 + (int)lround((60.0 - app.song.tracks[base].autom[AUTO_VOLUME][1].value) / 660.0 * 9);
+    ya = ry + 3 + (int)lround((60.0 - app.song.tracks[base].autom[AUTO_VOLUME][1].value) / 660.0 * (rh - 7));
     app.arrange.last_auto_time = 0;
     app_mouse_down(&app, xa, ya);
     app_mouse_up(&app, xa, ya);
@@ -6916,7 +6918,7 @@ static __attribute__((noinline)) void test_automation_view(void) {
     CHECK(app.song.tracks[base].nautom[AUTO_VOLUME] == n_before);
     app_draw(&app, &fb);
     xa = part_px(&app, app.song.tracks[base].autom[AUTO_VOLUME][0].tick);
-    ya = ry + 3 + (int)lround((60.0 - app.song.tracks[base].autom[AUTO_VOLUME][0].value) / 660.0 * 9);
+    ya = ry + 3 + (int)lround((60.0 - app.song.tracks[base].autom[AUTO_VOLUME][0].value) / 660.0 * (rh - 7));
     app.arrange.last_auto_time = 0;
     app_mouse_down(&app, xa, ya);
     app_mouse_up(&app, xa, ya);
@@ -6924,12 +6926,29 @@ static __attribute__((noinline)) void test_automation_view(void) {
     CHECK(app.song.tracks[base].nautom[AUTO_VOLUME] == n_before - 1);
 
     /* the other parameter is its own lane: pan from the same row, and the lanes do not touch */
-    app_action(&app, A_AUTO_PAN);
+    CHECK(app.song.tracks[base].auto_param == AUTO_VOLUME);
     app_draw(&app, &fb);
-    CHECK(app.arrange.auto_param == AUTO_PAN && menu_item(&app, A_AUTO_PAN)->checked && !menu_item(&app, A_AUTO_VOLUME)->checked);
+    int bx = app.arrange.content.x + 48 + 2 + 6, by = ry + rh - 19 + 7;                 /* the box under the track's name */
+    depth = app.history.npast;
+    app_mouse_down(&app, bx, by);
+    app_mouse_up(&app, bx, by);
+    CHECK(app.menubar.open == menubar_find(&app.menubar, "Combo") && app.menubar.menus[app.menubar.open].n == 2);
+    app_action(&app, A_COMBO0 + 1);                                                           /* Pan */
+    app.menubar.open = -1;
+    CHECK(app.song.tracks[base].auto_param == AUTO_PAN && app.history.npast == depth && app.song.tracks[0].auto_param == AUTO_VOLUME);     /* a view setting: no undo step, and its own to each track */
+    app_draw(&app, &fb);
     app_mouse_down(&app, x480, mid);
     app_mouse_up(&app, x480, mid);
     CHECK(app.song.tracks[base].nautom[AUTO_PAN] == 1 && app.song.tracks[base].nautom[AUTO_VOLUME] == n_before - 1);
+
+    /* the view off again: the height it changed comes back (and the parameter stays chosen, and survives an undo) */
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[base].auto_param == AUTO_PAN);
+    app_action(&app, A_REDO);
+    app_action(&app, A_AUTO_VIEW);
+    CHECK(!app.arrange.auto_view && app.arrange.row_h == 16);
+    app_action(&app, A_AUTO_VIEW);
+    CHECK(app.arrange.auto_view && app.arrange.row_h == 48);
 
     /* MIDI tracks keep clicking as they did, with the view on */
     app_mouse_down(&app, part_px(&app, 100), row_py(&app, 0));
