@@ -4637,10 +4637,17 @@ static __attribute__((noinline)) void test_track_info(void) {
     app_draw(&app, &fb);
     CHECK(app.arrange.button[BTN_PLAY].x == play_x);
     app.arrange.pane_collapsed = 0;
-    fb_resize(&fb, 720, 500);                                              /* narrow, with the pane still open: the bar's first buttons lie under it */
+    fb_resize(&fb, 720, 500);                                              /* narrow, with the pane still open: the bar is in two rows (as Cubase's was) and all of it is in the window */
     app_draw(&app, &fb);
     Rect zero = app.arrange.button[BTN_ZERO];
-    CHECK(app.arrange.pane.w == PANE_W && zero.x < app.arrange.content.x && rect_right(app.arrange.button[BTN_PLAY]) < app.arrange.full.x + app.arrange.full.w);
+    CHECK(app.arrange.pane.w == PANE_W && zero.x >= app.arrange.full.x && rect_right(app.arrange.button[BTN_PLAY]) < app.arrange.full.x + app.arrange.full.w);
+    CHECK(app.arrange.button[BTN_STOP].y > app.arrange.button[BTN_ZERO].y && app.arrange.button[BTN_STOP].x == app.arrange.button[BTN_ZERO].x);        /* stop under the one to the start */
+    CHECK(rect_right(app.arrange.sig_field) <= app.arrange.full.x + app.arrange.full.w && app.arrange.tempo_field.y > app.arrange.sig_field.y && app.arrange.button[BTN_PUNCH_OUT].w > 0);
+    fb_resize(&fb, 1100, 500);                                             /* wide enough: the one row of it all */
+    app_draw(&app, &fb);
+    CHECK(app.arrange.button[BTN_STOP].y == app.arrange.button[BTN_ZERO].y);
+    fb_resize(&fb, 720, 500);
+    app_draw(&app, &fb);
     app.player.playhead = 1000;
     click_abs(&app, zero);
     CHECK(app.player.playhead == 0);                                       /* and they work there */

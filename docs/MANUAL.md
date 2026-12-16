@@ -145,8 +145,10 @@ Other windows open on top of Arrange when you need them: the **Key Edit** piano 
 ![The transport bar: the IN and OUT lamps, the buttons, Punch In and Out, the tempo and its bend arrows, the song position, the signature and the locators.](images/transport.png)
 
 The transport bar runs along the bottom of the window. In a window too narrow for one row of everything (under about 980
-pixels, counting the zoom) it makes two: the buttons above, and below them the tempo, song position, signature and
-locators, each with its small label beside it instead of under it. The bar is the same height either way.
+pixels, counting the zoom) it is laid out in two rows, as Cubase's own was: the buttons in two rows of three (to the start,
+back, forward; stop, play, record), Click over Cycle, the locators Left over Right, Song Position over the Punch In and Out
+buttons, and Signature over Tempo with its bend arrows, each field with its small label underneath. The bar is the same
+height either way.
 
 | Control | What it does |
 |---|---|
