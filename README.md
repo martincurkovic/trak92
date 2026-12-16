@@ -688,7 +688,7 @@ keyboard, per-sound quantize, the book's four fixed levels per sound, reordering
   with nearest-neighbour, so pixels are crisp squares on Retina too.
 - Window minimum size = 640x400 x zoom (the transport bar needs about 930 to show every field; below that the last fields drop off the right), so zoom is never silently lowered.
 - Vsync is on (`TRAK92_NOVSYNC=1` turns it off): a fast drag of a window tore without it. We still draw only when something changed, so there is no loop to pace; a drag
-  step now takes a whole refresh (16 ms against 9 ms on an M1), which is as often as the screen can show one, and the processor time per frame is unchanged (`--bench`).
+  step now takes a whole refresh (16 ms against 9 ms on an M1), which is as often as the screen can show one, and the processor time per frame is unchanged (`--bench`). While a mouse button is held the frame is drawn late in the refresh (about 5 ms before the vblank, `present_end`/`refresh` in `main.c`; `TRAK92_NOLATCH=1` turns that off), so that what is dragged is where the pointer is then and not where it was a refresh ago; the system draws the pointer itself with no delay, which is what made a dragged window feel behind it.
 - macOS freezes the main loop during an edge drag; an SDL event watch repaints
   from inside it (screen.c, `watch`).
 - Do not link AddressSanitizer into the SDL app: libSDL2's initializer aborts at

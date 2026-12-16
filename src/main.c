@@ -660,6 +660,8 @@ int main(int argc, char **argv) {
     int cursor_shown = ARR_CURSOR_ARROW;
     double last_draw = 0;                                           /* idle, the screen is still repainted twice a second */
     double frame_cost_ms = 0;
+    double present_end = 0, refresh = 0;                            /* when the last frame's present returned (at a vblank), and the time between those: the display's refresh */
+    int latch = getenv("TRAK92_NOLATCH") == NULL;
 
     while (app.running) {
         SDL_Event e;
@@ -706,10 +708,24 @@ int main(int argc, char **argv) {
         app.zoom = screen.zoom;
         app_update(&app);
         if (dirty || app_animating(&app)) {
+            if (latch && app.mouse_down && refresh > 0.006 && refresh < 0.040 && clock_now() - present_end < 1.5 * refresh) {
+                /* A drag, with vsync: the frame is shown at the next vblank whenever it is drawn, so draw it as late as will still make it (a few milliseconds before), and the picture is of where the pointer is
+                 * then, not up to a refresh ago: what is dragged keeps closer to the pointer, which the system draws without delay. */
+                double wake = present_end + refresh - 0.005;
+                double now = clock_now();
+                if (wake > now + 0.001) {
+                    SDL_Delay((Uint32)((wake - now) * 1000.0));
+                    while (SDL_PollEvent(&e)) handle_event(&app, &screen, &e);
+                }
+            }
             double began = thread_cpu_ms();
             app_draw(&app, &screen.fb);
             screen_present(&screen);
-            last_draw = clock_now();
+            double done = clock_now();
+            double interval = done - present_end;
+            if (present_end > 0 && interval > 0.006 && interval < 0.040 && (refresh == 0 || interval < refresh * 1.3)) refresh = refresh > 0 ? refresh * 0.9 + interval * 0.1 : interval;      /* (a frame that missed a vblank took two: not the refresh) */
+            present_end = done;
+            last_draw = done;
             frame_cost_ms += (thread_cpu_ms() - began - frame_cost_ms) * 0.1;      /* a running average of the processor time a frame takes (not the wait for the display) */
         }
     }
