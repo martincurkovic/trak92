@@ -196,7 +196,7 @@ static void draw_info(App *app, DrumEdit *d, const Part *part, Pen *pen, int w, 
     pen_hline(pen, 0, DRUM_INFO_H - 1, w, BLACK);
     d->vel_field = rect_make(0, 0, 0, 0);
     {                                                                   /* the Brush button, at the right end */
-        int on = d->brush || app->arrange.tool == TOOL_BRUSH || app->arrange.tool == TOOL_PENCIL;       /* (the Pencil paints hits too: a drum hit is a cell, so its length is the step's) */
+        int on = d->brush || d->tool == TOOL_BRUSH || d->tool == TOOL_PENCIL;       /* (the Pencil paints hits too: a drum hit is a cell, so its length is the step's) */
         int bw = text_width_small("Brush") + 10;
         d->brush_box = rect_make(w - bw - 6, 2, bw, DRUM_INFO_H - 5);
         pen_fillr(pen, d->brush_box, on ? BLACK : WHITE);
@@ -387,6 +387,22 @@ static void toggle(App *app, DrumEdit *d) {
     else if (editing_insert_note(part, tick, pitch, d->step_ticks, app->new_velocity, channel_of(part)) < 0) app_drop_undo(app);
 }
 
+/* The pointer's shape over Drum Edit: the tool's over the grid. */
+int drumedit_cursor(const Panel *p, const App *app, int x, int y) {
+    (void)app;
+    const DrumEdit *d = p->data;
+    int tool = d->tool;
+    if (d->band == 4) return ARR_CURSOR_ERASER;
+    if (d->band == 3) return d->tool == TOOL_PENCIL ? ARR_CURSOR_PENCIL : ARR_CURSOR_BRUSH;
+    Rect c = chrome_content(p->rect);
+    int lx = x - c.x, ly = y - c.y;
+    if (lx < DRUM_LABEL_W || ly < DRUM_HEADER_H) return ARR_CURSOR_ARROW;
+    if (tool == TOOL_ERASER) return ARR_CURSOR_ERASER;
+    if (tool == TOOL_PENCIL) return ARR_CURSOR_PENCIL;
+    if (tool == TOOL_BRUSH || d->brush) return ARR_CURSOR_BRUSH;
+    return ARR_CURSOR_ARROW;
+}
+
 static void mouse_up(Panel *p, void *vapp, int x, int y) {
     (void)x; (void)y;
     DrumEdit *dd = p->data;
@@ -443,7 +459,7 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
     }
     int step = (x - DRUM_LABEL_W) / sw, row = d->first_row + (y - DRUM_HEADER_H) / DRUM_ROW_H;
     if (step >= steps || row >= nrows) return 0;
-    if (app->arrange.tool == TOOL_ERASER) {                 /* the Tools palette's Eraser: a stroke deletes the hit in each cell it crosses, as one undo step */
+    if (d->tool == TOOL_ERASER) {                 /* the Tools palette's Eraser: a stroke deletes the hit in each cell it crosses, as one undo step */
         if (!app_push_undo(app)) return 1;
         clear_sel(d);
         d->band = 4;
@@ -453,7 +469,7 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
         erase_stroke(p, app, d, x, y);
         return 1;
     }
-    if (d->brush || app->arrange.tool == TOOL_BRUSH || app->arrange.tool == TOOL_PENCIL) {   /* the brush (or the palette's Brush or Pencil): a stroke paints a hit in each cell it crosses, as one undo step */
+    if (d->brush || d->tool == TOOL_BRUSH || d->tool == TOOL_PENCIL) {   /* the brush (or the palette's Brush or Pencil): a stroke paints a hit in each cell it crosses, as one undo step */
         if (!app_push_undo(app)) return 1;
         clear_sel(d);
         d->band = 3;

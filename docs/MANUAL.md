@@ -489,8 +489,7 @@ song and appear in an exported MIDI file.
 
 #### The Tools palette in Key Edit
 
-The tool chosen in the Tools palette (View > Tool Palette, or **T** then a letter, in the Arrange window) also works on the notes in
-Key Edit: the **Pencil** makes a note where you press (to the grid), and dragging along makes it as long as the drag; the **Eraser**
+Key Edit has its own tool (see "The tool palette" below: the palette opened over Key Edit sets Key Edit's), which works on the notes: the **Pencil** makes a note where you press (to the grid), and dragging along makes it as long as the drag; the **Eraser**
 deletes the notes you press on, and dragging it deletes everything in its path; the **Scissors** cut the note you click at the pointer
 (to the grid); the **Glue** joins a note you click to the next note of its pitch, and dragged across several notes it joins those of each pitch
 into one, from the first one's start to the last one's end; the **Zoom** zooms in on the point you click (Alt-click zooms out); and the **Brush** paints notes along a
@@ -867,6 +866,10 @@ Pointer. (The letters mean something else with the palette closed, so they work 
 | Mute | M | click a part to mute it, or unmute it |
 | Zoom | Y | click to zoom in about the pointer (Alt-click: out); drag across the tracks to zoom to fit what you drag over |
 | Brush | B | drag along an empty stretch of a MIDI track to make one part as long as the drag, from the nearest bar to the nearest bar (a click makes one bar; it stops at the next part) |
+
+**Each window has its own tool.** The palette sets the tool of the window it was opened over (opened from the menu bar, of the window in front), and a new
+window starts with the Pointer. Key Edit has the Pointer, Pencil, Eraser, Scissors, Glue, Zoom and Brush; Drum Edit the Pointer, Pencil, Eraser and Brush; the other windows only the
+Pointer; the palette greys out what the window has not, and choosing a tool a window has not (with its letter) gives that window the Pointer. The pointer's shape over a window is the tool of that window.
 
 When several regions are under the pointer, a tool takes the one on top (the later one). Each action, and each stroke of the Pencil, Eraser or Glue, is one undo step. The Pencil, Eraser and Glue work the same way in Key Edit on notes (and in Drum Edit on hits: the Pencil paints them, the Eraser deletes the ones it crosses; a hit is one cell, so there is nothing to glue).
 

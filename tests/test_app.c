@@ -7030,7 +7030,7 @@ static __attribute__((noinline)) void test_keyedit_tools(void) {
     Part *part = &app.song.tracks[2].parts[0];
     Rect r = keyedit_note_rect(k, &part->notes[0]);
 
-    app.arrange.tool = TOOL_ERASER;
+    k->tool = TOOL_ERASER;
     kdown(&app, p, r.x + r.w / 2, r.y + r.h / 2); kup(&app, p, r.x + r.w / 2, r.y + r.h / 2);
     part = &app.song.tracks[2].parts[0];
     CHECK(part->nnotes == 1 && part->notes[0].tick == 960 && app.history.npast == depth + 1);
@@ -7039,7 +7039,7 @@ static __attribute__((noinline)) void test_keyedit_tools(void) {
     part = &app.song.tracks[2].parts[0];
     CHECK(part->nnotes == 2);
 
-    app.arrange.tool = TOOL_SCISSORS;
+    k->tool = TOOL_SCISSORS;
     r = keyedit_note_rect(k, &part->notes[0]);
     kdown(&app, p, r.x + r.w / 2, r.y + r.h / 2); kup(&app, p, r.x + r.w / 2, r.y + r.h / 2);
     part = &app.song.tracks[2].parts[0];
@@ -7048,7 +7048,7 @@ static __attribute__((noinline)) void test_keyedit_tools(void) {
     for (int i = 0; i < part->nnotes; i++) if (part->notes[i].tick < 960) { total += part->notes[i].length; firsts++; }
     CHECK(firsts == 2 && total == 480);                                                  /* the two halves are the whole note */
     app_draw(&app, &fb);
-    app.arrange.tool = TOOL_GLUE;
+    k->tool = TOOL_GLUE;
     r = keyedit_note_rect(k, &part->notes[0]);
     int glued_at = r.x + 2;
     for (int i = 0; i < part->nnotes; i++) if (part->notes[i].tick == 0) { r = keyedit_note_rect(k, &part->notes[i]); glued_at = r.x + r.w / 2; }
@@ -7061,7 +7061,7 @@ static __attribute__((noinline)) void test_keyedit_tools(void) {
     part = &app.song.tracks[2].parts[0];
     CHECK(part->nnotes == 2 && part->notes[0].length == 480);
 
-    app.arrange.tool = TOOL_PENCIL;
+    k->tool = TOOL_PENCIL;
     int row_y = KEY_TOP + (k->top_pitch - 70) * KEY_ROW_H + 3;                           /* pitch 70, no note there */
     kdown(&app, p, KEY_W + 4 * 40, row_y); kup(&app, p, KEY_W + 4 * 40, row_y);
     part = &app.song.tracks[2].parts[0];
@@ -7073,7 +7073,7 @@ static __attribute__((noinline)) void test_keyedit_tools(void) {
     set_notes(&app, row, 3);
     app_draw(&app, &fb);
     depth = app.history.npast;
-    app.arrange.tool = TOOL_PENCIL;
+    k->tool = TOOL_PENCIL;
     int py = KEY_TOP + (k->top_pitch - 72) * KEY_ROW_H + 3;
     int sx = KEY_W + 20 * 8, ex = sx + 80;                                               /* 80 pixels along: about two bars' worth of ticks at this zoom, however many ticks that is */
     kdown(&app, p, sx, py);
@@ -7088,7 +7088,7 @@ static __attribute__((noinline)) void test_keyedit_tools(void) {
     app_action(&app, A_UNDO);
     app_draw(&app, &fb);
 
-    app.arrange.tool = TOOL_ERASER;
+    k->tool = TOOL_ERASER;
     part = &app.song.tracks[2].parts[0];
     Rect a0 = keyedit_note_rect(k, &part->notes[0]), a2 = keyedit_note_rect(k, &part->notes[2]);
     depth = app.history.npast;
@@ -7103,7 +7103,7 @@ static __attribute__((noinline)) void test_keyedit_tools(void) {
     CHECK(app.song.tracks[2].parts[0].nnotes == 3);                                        /* a stroke over nothing: no change, and no undo step */
     CHECK(app.history.npast == depth);
 
-    app.arrange.tool = TOOL_GLUE;
+    k->tool = TOOL_GLUE;
     part = &app.song.tracks[2].parts[0];
     a0 = keyedit_note_rect(k, &part->notes[0]);
     a2 = keyedit_note_rect(k, &part->notes[2]);
@@ -7113,7 +7113,7 @@ static __attribute__((noinline)) void test_keyedit_tools(void) {
     part = &app.song.tracks[2].parts[0];
     CHECK(part->nnotes == 1 && part->notes[0].tick == 0 && part->notes[0].length == 1200);   /* from the first's start to the last's end */
     app_action(&app, A_UNDO);
-    app.arrange.tool = TOOL_POINTER;
+    k->tool = TOOL_POINTER;
 
     /* the region's start flag: in, and then back out past the left edge of the view, which follows */
     int old_start = app.song.tracks[2].parts[0].start;
@@ -7215,6 +7215,49 @@ static __attribute__((noinline)) void test_arrange_stroke_tools(void) {
     app_mouse_down(&app, part_px(&app, 4000), y);                                       /* a click: the usual one-bar part, made when the button is let go */
     app_mouse_up(&app, part_px(&app, 4000), y);
     CHECK(app.song.tracks[1].nparts == 4 && app.song.tracks[1].parts[3].length == 1920);
+    app_close(&app);
+    fb_free(&fb);
+}
+
+/* The Tools palette is per window: each keeps its own tool, a window starts with the Pointer, a tool a window has not falls back to the Pointer there, and the pointer's shape is the tool of the window it is over. */
+static __attribute__((noinline)) void test_window_tools(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_action(&app, A_TOOL_SCISSORS);                                                   /* in hand in Arrange */
+    CHECK(app.arrange.tool == TOOL_SCISSORS);
+    app.arrange.selected = 3;
+    app_action(&app, A_DRUM_EDIT);
+    Panel *dp = wm_find(&app.wm, PANEL_DRUM);
+    DrumEdit *d = dp->data;
+    app_draw(&app, &fb);
+    CHECK(d->tool == TOOL_POINTER && app.arrange.tool == TOOL_SCISSORS);                 /* a new window starts with the Pointer, and Arrange keeps its own */
+    app_action(&app, A_TOOL_SCISSORS);                                                   /* Drum Edit has no Scissors: the Pointer there, and Arrange's tool is not touched */
+    CHECK(d->tool == TOOL_POINTER && app.arrange.tool == TOOL_SCISSORS);
+    app_action(&app, A_TOOL_ERASER);
+    CHECK(d->tool == TOOL_ERASER && app.arrange.tool == TOOL_SCISSORS);
+    Rect c = chrome_content(dp->rect);
+    app.mouse_x = c.x + DRUM_LABEL_W + 20;
+    app.mouse_y = c.y + DRUM_HEADER_H + 6;
+    CHECK(app_cursor(&app) == ARR_CURSOR_ERASER);                                        /* the pointer over the grid wears the window's tool */
+    d->tool = TOOL_PENCIL;
+    CHECK(app_cursor(&app) == ARR_CURSOR_PENCIL);
+    app.mouse_x = c.x + 4;                                                               /* over the sound names: the arrow */
+    CHECK(app_cursor(&app) == ARR_CURSOR_ARROW);
+    app.mouse_x = app.arrange.content.x + 230;                                           /* over Arrange (outside the window): its own tool's shape */
+    app.mouse_y = app.arrange.content.y + 40;
+    if (!wm_panel_at(&app.wm, app.mouse_x, app.mouse_y)) CHECK(app_cursor(&app) == ARR_CURSOR_SCISSORS);
+    wm_remove(&app.wm, dp);
+
+    app_action(&app, A_LIST_EDIT);                                                       /* a window with no tools at all: nothing is set, and the palette offers only the Pointer */
+    app_action(&app, A_TOOL_ERASER);
+    CHECK(app.arrange.tool == TOOL_SCISSORS);
+    app_action(&app, A_TOOL_MENU);
+    CHECK(menu_item(&app, A_TOOL_ERASER)->disabled && !menu_item(&app, A_TOOL_POINTER)->disabled);
+    app.menubar.open = -1;
+    Panel *lp = wm_find(&app.wm, PANEL_LIST);
+    if (lp) wm_remove(&app.wm, lp);
+
     app_close(&app);
     fb_free(&fb);
 }
@@ -15071,6 +15114,7 @@ int main(int argc, char **argv) {
     if (WANT("duckaudio")) test_duck_follows_audio();
     if (WANT("logicaledit")) test_logical_edit();
     if (WANT("keytools")) test_keyedit_tools();
+    if (WANT("windowtools")) test_window_tools();
     if (WANT("stroketools")) test_arrange_stroke_tools();
     if (WANT("droppreview")) test_drop_preview();
     if (WANT("midimixer")) { test_midi_mixer(); test_midi_pane_faders(); }

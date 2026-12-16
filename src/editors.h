@@ -82,6 +82,7 @@ typedef struct {
     double click_time;           /* the last plain click on the grid, for a double-click: when (0: none), where, and on which note (-1: empty grid) */
     int click_x, click_y, click_note;
     int double_click;            /* the press now held is the second of a double-click */
+    int tool;                    /* this window's tool from the Tools palette (TOOL_*, from arrange.h): each window keeps its own, and a window starts with the Pointer */
     int tool_tick, tool_note, tool_count, tool_x, tool_y;   /* the palette's Pencil, Eraser and Glue held down: where the new note starts and which it is, how many an Eraser stroke deleted, and where the pointer was last */
     int brush, brush_step, brush_count;   /* the Brush is on (B, or its button): a drag over the grid paints a note a grid step long at each step; the last step painted, and how many notes this stroke made */
     Rect brush_box;
@@ -97,6 +98,7 @@ Rect keyedit_note_rect(const KeyEdit *k, const Note *n);        /* panel-local, 
 /* The pointer's shape over Key Edit at canvas point (x, y): the trim cursor (ARR_CURSOR_TRIM, from arrange.h) over either end of a
  * note, where a drag changes its length, and for as long as such a drag lasts wherever the pointer goes; else 0 (the arrow). */
 int  keyedit_cursor(const Panel *p, const struct App *app, int x, int y);
+int  drumedit_cursor(const Panel *p, const struct App *app, int x, int y);          /* the same for Drum Edit */
 /* Zoom in (delta > 0) or out by one step, keeping what is in the middle of the view there: along time, or,
  * with `rows`, the pitch rows. Returns 1 if it changed. */
 int  keyedit_zoom(struct App *app, Panel *p, int delta, int rows);
@@ -134,6 +136,7 @@ typedef struct {
     int scrub;                      /* a press in the column heads is moving the song position, and a drag goes on doing so */
     int band;                       /* 0 none, 1 pressed on the grid (a click, unless it moves), 2 a rubber band being dragged */
     int press_x, press_y, cur_x, cur_y;   /* panel-local: where it began and where the pointer is */
+    int tool;                    /* this window's tool from the Tools palette (see KeyEdit): the Pointer, Pencil, Eraser or Brush mean something here */
     int brush, brush_row, brush_step, brush_count;   /* the Brush is on (B, or its button): a drag paints a hit in each cell it crosses; the row and step last painted (brush_row -1: none yet), and how many hits this stroke made */
     Rect brush_box;              /* its button in the info line (panel-local) */
 } DrumEdit;

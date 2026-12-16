@@ -795,7 +795,7 @@ static void draw_info(App *app, KeyEdit *k, const Part *part, Pen *pen, int w) {
     }
 #undef FIELD
     {                                                          /* the Brush button beside it */
-        int on = k->brush || app->arrange.tool == TOOL_BRUSH;                 /* (the small face: the strip is too short for the big one, which looked squashed) */
+        int on = k->brush || k->tool == TOOL_BRUSH;                 /* (the small face: the strip is too short for the big one, which looked squashed) */
         int bw = text_width_small("Brush") + 10;
         k->brush_box = rect_make(w - KEY_SCROLL - (text_width_small("Loop") + 10) - 4 - bw - 6, 2, bw, KEY_INFO_H - 5);
         pen_fillr(pen, k->brush_box, on ? BLACK : WHITE);
@@ -1139,8 +1139,8 @@ int keyedit_cursor(const Panel *p, const App *app, int x, int y) {
     if (on_lane_grip(k, c.w, c.h, lx, ly)) return ARR_CURSOR_VSIZE;
     if (region_flag_at(k, part, lx, ly) != KD_NONE) return ARR_CURSOR_TRIM;
     if (lx < KEY_W || ly < KEY_TOP || lx >= c.w - KEY_SCROLL || ly >= c.h - KEY_SCROLL - lane_h(k)) return ARR_CURSOR_ARROW;
-    if (k->brush || app->arrange.tool == TOOL_BRUSH) return ARR_CURSOR_BRUSH;
-    switch (app->arrange.tool) {
+    if (k->brush || k->tool == TOOL_BRUSH) return ARR_CURSOR_BRUSH;
+    switch (k->tool) {
     case TOOL_PENCIL: return ARR_CURSOR_PENCIL;
     case TOOL_ERASER: return ARR_CURSOR_ERASER;
     case TOOL_SCISSORS: return ARR_CURSOR_SCISSORS;
@@ -1276,7 +1276,7 @@ static void glue_finish(App *app, KeyEdit *k) {
 
 static int tool_press(Panel *p, App *app, KeyEdit *k, int x, int y) {
     Part *part = part_of(app, k);
-    int tool = app->arrange.tool;
+    int tool = k->tool;
     if (!part || tool == TOOL_POINTER || tool == TOOL_BRUSH) return 0;
     int hit = note_under(k, part, x, y), snap = tool_snap(app, k);
     k->tool_x = x;
@@ -1450,7 +1450,7 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
     }
     if (x < KEY_W || x >= w - KEY_SCROLL || y >= h - KEY_SCROLL - lane_h(k)) return 0;
     if (tool_press(p, app, k, x, y)) return 1;                 /* the Tools palette's Pencil, Eraser, Scissors, Glue or Zoom */
-    if (k->brush || app->arrange.tool == TOOL_BRUSH) {         /* the brush (its button, or the Tools palette's): a stroke paints a note at each grid step it crosses, as one undo step */
+    if (k->brush || k->tool == TOOL_BRUSH) {         /* the brush (its button, or the Tools palette's): a stroke paints a note at each grid step it crosses, as one undo step */
         if (!app_push_undo(app)) return 1;
         k->drag = KD_BRUSH;
         k->brush_step = INT_MIN;

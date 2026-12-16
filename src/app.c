@@ -1061,6 +1061,34 @@ static int marker_at(const App *app);
 static int marker_after(const App *app);
 static int marker_before(const App *app);
 
+/* -- the Tools palette: each window has its own tool -------------------------------------------------------------------------------------- */
+
+/* Which tools a window has: Arrange all of them; Key Edit the Pointer, Pencil, Eraser, Scissors, Glue, Zoom and Brush; Drum Edit the Pointer, Pencil, Eraser and Brush; any other window only the Pointer. */
+static int tool_ok(int kind, int tool) {
+    if (tool == TOOL_POINTER) return 1;
+    if (kind == 0) return 1;
+    if (kind == PANEL_KEY) return tool == TOOL_PENCIL || tool == TOOL_ERASER || tool == TOOL_SCISSORS || tool == TOOL_GLUE || tool == TOOL_ZOOM || tool == TOOL_BRUSH;
+    if (kind == PANEL_DRUM) return tool == TOOL_PENCIL || tool == TOOL_ERASER || tool == TOOL_BRUSH;
+    return 0;
+}
+
+/* The window the palette is for: the one it was opened over, if it is still there, else the one in front (Arrange when there is none): NULL is Arrange. */
+static Panel *tool_window(const App *app) {
+    if (app->tool_target_set) {
+        if (!app->tool_target) return NULL;
+        for (int i = 0; i < app->wm.n; i++) if (app->wm.panels[i] == app->tool_target) return app->tool_target;
+    }
+    return wm_top(&app->wm);
+}
+
+/* That window's tool, where it is kept (NULL: a window with none). */
+static int *tool_slot(App *app, Panel *w) {
+    if (!w) return &app->arrange.tool;
+    if (w->kind == PANEL_KEY) return &((KeyEdit *)w->data)->tool;
+    if (w->kind == PANEL_DRUM) return &((DrumEdit *)w->data)->tool;
+    return NULL;
+}
+
 static void sync_menus(App *app) {
     MenuBar *mb = &app->menubar;
     sync_recent_menu(app);                              /* the recent files come and go; Quit stays at the end */
@@ -1076,7 +1104,14 @@ static void sync_menus(App *app) {
     menubar_set_checked(mb, A_TIPS, app->tips.enabled);
     menubar_set_checked(mb, A_EXPORT_NORMALISE, app->prefs.export_normalise);
     menubar_set_checked(mb, A_AUTO_VIEW, app->arrange.auto_view);
-    for (int k = 0; k < TOOLS; k++) menubar_set_checked(mb, A_TOOL_POINTER + k, app->arrange.tool == k);
+    {                                                                       /* the palette shows the tool of the window it is for, and only the tools that window has */
+        Panel *tw = tool_window(app);
+        int *slot = tool_slot(app, tw), kind = tw ? tw->kind : 0;
+        for (int k = 0; k < TOOLS; k++) {
+            menubar_set_checked(mb, A_TOOL_POINTER + k, (slot ? *slot : TOOL_POINTER) == k);
+            menubar_set_disabled(mb, A_TOOL_POINTER + k, !tool_ok(kind, k));
+        }
+    }
     menubar_set_disabled(mb, A_CLICK_BEEP, app->beep_failed);
     menubar_set_disabled(mb, A_BEEP_PITCH, app->beep_failed);
     menubar_set_checked(mb, A_CYCLE, app->cycle);
@@ -5141,11 +5176,23 @@ void app_action(App *app, int action) {
     case A_SYNC_CLOCK: sync_set_on(app, !app->sync_on); break;
     case A_TOOL_MENU: {                                                            /* the palette, where the pointer is */
         int menu = menubar_find(&app->menubar, "Tool");
-        if (menu >= 0 && !wm_modal(&app->wm)) { app->editing_tempo = 0; app->menubar.open = -1; sync_menus(app); menubar_popup(&app->menubar, menu, app->mouse_x, app->mouse_y); }
+        if (menu >= 0 && !wm_modal(&app->wm)) {
+            app->editing_tempo = 0;
+            app->menubar.open = -1;
+            app->tool_target = app->mouse_y >= MENU_BAR_H ? wm_panel_at(&app->wm, app->mouse_x, app->mouse_y) : wm_top(&app->wm);       /* the window under the pointer (from the menu bar, the front one) */
+            app->tool_target_set = 1;
+            sync_menus(app);
+            menubar_popup(&app->menubar, menu, app->mouse_x, app->mouse_y);
+        }
         break;
     }
     case A_TOOL_POINTER: case A_TOOL_PENCIL: case A_TOOL_ERASER: case A_TOOL_SCISSORS: case A_TOOL_TRIM: case A_TOOL_FADE: case A_TOOL_GLUE: case A_TOOL_MUTE: case A_TOOL_ZOOM: case A_TOOL_BRUSH:
-        app->arrange.tool = action - A_TOOL_POINTER;
+        {
+            Panel *tw = tool_window(app);
+            int *slot = tool_slot(app, tw), tool = action - A_TOOL_POINTER;
+            if (slot) *slot = tool_ok(tw ? tw->kind : 0, tool) ? tool : TOOL_POINTER;                   /* (a tool the window has not: the Pointer) */
+            app->tool_target_set = 0;
+        }
         break;
     case A_AUTO_VIEW:                                           /* the envelopes: taller tracks, and each audio track's box under its name says volume or pan */
         arrange_set_auto_view(&app->arrange, !app->arrange.auto_view);
@@ -5600,7 +5647,7 @@ int app_cursor(const App *app) {
     }
     if (wm_modal(&app->wm) || app->menubar.open >= 0 || app->mouse_y < MENU_BAR_H) return ARR_CURSOR_ARROW;
     Panel *under = wm_panel_at(&app->wm, app->mouse_x, app->mouse_y);
-    if (under) return under->kind == PANEL_KEY ? keyedit_cursor(under, app, app->mouse_x, app->mouse_y) : ARR_CURSOR_ARROW;
+    if (under) return under->kind == PANEL_KEY ? keyedit_cursor(under, app, app->mouse_x, app->mouse_y) : under->kind == PANEL_DRUM ? drumedit_cursor(under, app, app->mouse_x, app->mouse_y) : ARR_CURSOR_ARROW;
     return held;
 }
 

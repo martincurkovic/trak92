@@ -273,6 +273,7 @@ typedef struct App {
     int precount;               /* bars of count-in before a recording starts: 0, 1, 2 or 4 */
     int record_loop_end;        /* the loop end if the take being recorded is going round a loop, else 0 */
     int drop_hover, drop_x, drop_y;   /* a file is being dragged over the window from outside (see app_drop_hover): where the pointer is */
+    Panel *tool_target; int tool_target_set;   /* the window the Tools palette was opened over (NULL: Arrange), while it is open: its choice is that window's tool */
     float meter_peak[AUDIO_METERS][2];   /* each audio track's output peak since the last draw (1.0 is full scale), read from the engine once a draw so that the pane and the Mixer both see it (the engine's are reset by asking) */
     char drop_path[1024];       /* ... and, when the system says which file it is (app_drop_preview), its path, and how long the WAV plays (0: not a WAV, or not known) */
     double drop_seconds;
