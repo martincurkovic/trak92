@@ -77,6 +77,8 @@ control.
 
 ## 2. A tour of the window
 
+![The Arrange window with an audio track selected: the menu bar, the info strip and ruler, the track list and parts, the global lanes, the Track Info pane on the left and the transport bar along the bottom.](images/window.png)
+
 The main window is the **Arrange** window. From top to bottom:
 
 - **The menu bar.** The diamond at the far left is the About menu, as in System 7. Then File, Edit, View, Options,
@@ -133,6 +135,8 @@ Other windows open on top of Arrange when you need them: the **Key Edit** piano 
 ---
 
 ## 4. The transport
+
+![The transport bar: the IN and OUT lamps, the buttons, Punch In and Out, the tempo and its bend arrows, the song position, the signature and the locators.](images/transport.png)
 
 The transport bar runs along the bottom of the window.
 
@@ -200,6 +204,8 @@ sixteenth, playing or not). While the song plays, the view follows it.
 
 ### Song start and end
 
+![The song start and end flags (S and E) on the ruler, with a dotted line down through the tracks.](images/markers.png)
+
 Transport > **Set Song Start** and **Set Song End** put the song's own boundaries at the song position. They show as
 black **S** and **E** flags with dotted lines down through the tracks. Stop goes back to the start flag, playing stops by
 itself at the end flag, and **Export Audio Mix** of the whole song covers just the start to the end. **Clear Song
@@ -228,11 +234,14 @@ can:
 
 ### The track type
 
-A track is a **MIDI** track, a **Drum** track or an **Audio** track. Change it from the type column of the track list or
-the Type field of the Track Info pane. (An audio track must have no parts on it to change; audio tracks are covered in
-chapter 11.) Drum tracks are covered in chapter 7.
+A track is a **MIDI** track, a **Drum** track or an **Audio** track. Change it from the type column of the track list (the
+small column between the mute box and the name), or, for a MIDI or drum track, the Type field of the Track Info pane. (An audio
+track's pane has an Auto row where the Type field is, so its type is changed from the track list; a track must have no parts on it
+to become an audio track. Audio tracks are covered in chapter 11.) Drum tracks are covered in chapter 7.
 
 ### Folders
+
+![Two tracks inside a folder.](images/folders.png)
 
 A **folder** is a row with a triangle: the tracks under it, indented, are inside it. Tracks > **New Folder** makes one
 around the selected track. **Move Into Folder** and **Move Out of Folder** change how deep a track is, and **Ungroup
@@ -241,6 +250,8 @@ grey blocks on the folder's row so you can still see where the music is. Mute on
 Solo lets only what is inside it sound. Deleting a folder deletes what is in it too (Cmd+Z brings it back).
 
 ### The Track Info pane
+
+![The Track Info pane of a MIDI track.](images/track-info.png)
 
 Select a track and the pane at the left shows:
 
@@ -302,6 +313,8 @@ While a Key Edit is in front, those commands are about notes instead.
 
 ### Zooming the Arrange window
 
+![With Taller Tracks, each part shows its notes as dashes.](images/window-tall.png)
+
 View > **Zoom In / Zoom Out** (Cmd+ + / Cmd+ -) change how much time is shown; **Zoom to Fit** shows the whole song.
 **Taller Tracks / Shorter Tracks** (Shift+Cmd+ + / -) change the track height, which also makes the zones at a part's
 end bigger. Holding Cmd with the mouse wheel zooms time around the pointer. With a Key Edit in front, the same commands
@@ -332,6 +345,8 @@ Choose it in the info strip's **Rec** field, or in the Options menu:
 
 ### Count-in and the click
 
+![Options > Metronome...: what the MIDI click sends.](images/metronome.png)
+
 Transport > **Count-in** gives 1, 2 or 4 bars of click before a recording starts (it follows the tempo and signature
 at that point). Plain playback has none. A note played less than a beat before the song starts is kept and lands on the
 first beat.
@@ -346,6 +361,8 @@ The **click** comes from two independent sources, either, both or neither of whi
 pitches (and plays one so you can hear it). The count-in uses the same notes.
 
 ### Punching in and out
+
+![With Punch In and Punch Out switched on, the lamps in the transport bar show it.](images/punch.png)
 
 - **By hand:** while the song plays (not recording), press **Record** (or keypad `*`) where you want to begin. A take starts
   right there with no restart. Press it again to punch out and the song keeps playing. You can punch in again as often as
@@ -377,6 +394,8 @@ Edit's part, the selected part, or makes a new one.
 ## 7. Editing notes
 
 ### Key Edit
+
+![Key Edit: the piano roll with its info strip, time ruler, piano keys and velocity lane.](images/key-edit.png)
 
 Double-click a part (or choose View > Key Edit) to open its piano roll. From the top:
 
@@ -422,6 +441,8 @@ song and appear in an exported MIDI file.
 
 ### Drum tracks and Drum Edit
 
+![Drum Edit: one row per sound, one column per step.](images/drum-edit.png)
+
 Tracks > **Drum Track** marks the selected track as a drum track (a **D** appears in its channel column). Its parts then
 play through the song's **drum map**: a list of sounds, each with an *input note* (how the track stores it, and the
 sound's row in Drum Edit), an *output note* and *channel* (what is actually sent), and a *name*. A new drum map is the
@@ -449,6 +470,8 @@ the map sends (**Out Notes**).
 
 ### List Edit
 
+![List Edit: every event of a part as a row.](images/list-edit.png)
+
 View > **List Edit** (Cmd+L) shows every event of a part in a table: time, kind, channel and values. Scroll with the
 wheel; arrows move; a digit starts editing the column (Return commits, Esc cancels); Delete removes a row; `-` and `+`
 nudge it one grid step; **N** adds an event (a pop-up asks which kind); **F**, or a click on the KIND heading, chooses
@@ -469,6 +492,8 @@ the size of a nudge. Choose a note value from 1/1 to 1/64, with **Triplet** or *
 - **Hold Shift while you drag** to move without snapping, whatever the setting.
 
 ### Quantize
+
+![The Quantize pop-up, opened from the info strip.](images/quantize-menu.png)
 
 **Quantize** (the Quantize menu) moves notes onto the grid of the Quantize value. It acts on the selected notes in Key
 Edit (or the whole part if none is selected), the part in Drum Edit, or otherwise the selected parts in Arrange (every part of
@@ -507,6 +532,8 @@ and the song position runs that long after the first message.
 
 ### The Master Track
 
+![The Master Track window lists the tempo and signature changes.](images/master-track.png)
+
 View > **Master Track** (Cmd+M) lists every tempo and time-signature change in order. Choose a row with the arrows;
 Return or double-click edits it; Delete removes it. The first of each kind is the song's own start and cannot be removed.
 **View > Add Tempo Change...** and **Add Signature Change...** add one at the song position. Tempos are typed as a bar, a
@@ -517,6 +544,8 @@ Everything follows the signatures: the rulers, the grids in all editors, the tra
 and count-in.
 
 ### The tempo lane
+
+![The tempo lane and the signature lane under the tracks.](images/global-lanes.png)
 
 Under the tracks the first global lane draws the tempo as a graph (60 to 200 beats a minute, wider if the song goes
 outside that). Click empty lane to add a change at the nearest beat; drag a change to move it in time and tempo; click
@@ -529,6 +558,8 @@ sixteenth note.
 Drag the lane's **top edge** to make it taller; click the **arrow** at the left of a lane's name to fold it.
 
 ### The signature lane
+
+![The dialog for a time signature change.](images/time-signature.png)
 
 Under the tempo lane, a tag for every time signature change. Double-click a tag for the dialog, or double-click empty lane
 to make a change at that bar. Click a tag and press Delete to remove it. Drag a tag sideways to move it to another bar.
@@ -558,6 +589,8 @@ fps chooses the frame rate.
 
 ### The Inspector: play parameters
 
+![The Inspector: play parameters for the selected track and part.](images/inspector.png)
+
 View > **Inspector** opens a window of parameters for the selected track and (beside them) the selected part. They change
 what is *played*, never what is stored, so you can always take them off again. Zero is Off.
 
@@ -579,11 +612,15 @@ Entering a value sends it at once so you can hear it. In these three, 0 is a rea
 
 ### Part Info
 
+![Structure > Part Info...: what the part should not send.](images/part-info.png)
+
 Structure > **Part Info...** (Cmd+I) lists kinds of data the selected parts should *not* send when they play: poly
 aftertouch, channel pressure, pitch bend, program change, every controller, and up to four single controllers by
 number. Nothing is deleted; the part still holds them and they come back when the box is unticked.
 
 ### Track Duck
+
+![Tracks > Track Duck...: the dialog, with the Follow list open.](images/duck.png)
 
 Tracks > **Track Duck...** makes a track's level pump the way a pad does under a kick through a sidechain compressor.
 Choose:
@@ -606,6 +643,8 @@ Miditrak can play audio files alongside the MIDI, record from your audio interfa
 file. Audio and MIDI start on the same instant.
 
 ### Choosing the audio device
+
+![Options > Preferences...: the audio output, input and buffer size, and the other settings.](images/preferences.png)
 
 Options > **Preferences...** has three drop-down lists:
 
@@ -637,6 +676,8 @@ as long as you like).
 
 ### The audio Track Info pane
 
+![The Track Info pane of an audio track that is armed to record and in Touch mode: its input and output, Auto mode, channels, phase, monitoring, duck, clip gain, fades, pan knob and volume fader.](images/track-info-audio.png)
+
 | Control | What it does |
 |---|---|
 | Auto | what the fader and knob do to the automation while the song plays: Read, Touch, Latch or Write (below). It is where the Type row was; a track's type is changed from the type column of the track list |
@@ -655,6 +696,8 @@ as long as you like).
 **Monitoring:** On always sends the input through the track's fader and pan; Off never does; Auto does it for the track
 you are recording on (the selected one) while the song is not playing back. When the input is not being heard and nothing is
 playing, the meter shows what is coming in, so you can set a recording level.
+
+![The level meter beside the fader: one bar for a mono track, two for a stereo one, with the peak held and a lamp above.](images/meter.png)
 
 ### Output channels
 
@@ -690,6 +733,8 @@ older region keeps playing underneath.
 
 ### Exporting the audio mix
 
+![A long export shows a progress window with a Cancel button.](images/progress.png)
+
 File > **Export Audio Mix...** renders the audio tracks to one stereo 24-bit WAV (the whole song, from the song start to
 the song end, or to the end of the last region). **Export Audio Mix Between Locators...** renders only between the locators.
 It is the same mixer as playback, run offline as fast as it goes, at the audio device's sample rate. What you hear is what
@@ -708,6 +753,8 @@ every export so its loudest sample is at full scale and asks nothing.
 
 ### The tool palette
 
+![The tool palette that T opens at the pointer.](images/tool-palette.png)
+
 Press **T** (or choose View > Tool Palette) to open a small palette at the pointer. Pick a tool and it stays in hand,
 shows as the pointer's shape over the tracks, and is ticked in the palette until you pick another. **Pointer** puts the
 ordinary behaviour back.
@@ -724,6 +771,8 @@ ordinary behaviour back.
 When several regions are under the pointer, a tool takes the one on top (the later one). Each action is one undo step.
 
 ### Fades and crossfades
+
+![An audio region with a fade in and a fade out drawn across it.](images/fades.png)
 
 An audio region has its own **fade in** and **fade out**, on top of the 2 ms click guard it always has. Drag with the
 Fade tool, snapped to the Snap setting. A fade is a length of time, so a tempo change leaves it alone, and is never longer
@@ -742,12 +791,16 @@ dialog sets the fade in and fade out of every selected audio region: a length in
 
 A fade out is the same curve run backwards. The Fade tool keeps the curve you chose when you drag a length.
 
+![The Region Fades dialog with the Curve list open.](images/region-fades.png)
+
 When a region begins inside an earlier one, dragging the **Fade** tool on the later region's start makes a **crossfade**:
 the two get the same length, held to the overlap, and an equal-power curve that keeps the loudness constant while one comes
 up and the other goes away. Drag it back to nothing and they are plain again. A split region keeps the fade in on its first
 half and the fade out on its second.
 
 ### Automation of volume and pan
+
+![The automation view: a volume envelope and a pan envelope over an audio track's row.](images/automation.png)
 
 Press **A** (or View > **Show Automation**) to draw, over every audio track's row, the envelope of a parameter. Choose
 View > **Automation: Volume** or **Automation: Pan** to pick which. While it is on, a click on an audio track's row edits the
@@ -867,6 +920,8 @@ or **Cancel**. Dropping a song or MIDI file on the window opens it.
 
 ### The file dialogs
 
+![The Open dialog.](images/open-dialog.png)
+
 Click selects and double-click opens. Return answers the heavy-outlined button and Esc cancels. Cmd+Up goes to the enclosing
 folder and Cmd+Down enters the selected one. In Open, type a letter to jump to a file and Backspace goes up a folder. In Save As,
 type the name (".mtk" is added if you leave it off); choosing an existing file asks before replacing.
@@ -900,6 +955,8 @@ The settings are kept in a plain text file, `preferences`, in `~/Library/Applica
 list of recent files.
 
 ### Keyboard shortcuts
+
+![Options > Keyboard Shortcuts...: every command with its key.](images/shortcuts.png)
 
 **Options > Keyboard Shortcuts...** lists every command with its key. Choose one and press Return (or double-click it, or
 choose *Set Key...*), then press the key or combination you want; it is taken from whichever command had it. Delete or

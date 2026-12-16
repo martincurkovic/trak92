@@ -58,8 +58,29 @@ check("<th>A</th>" in out and "<td>x | y</td>" in out, "a table, with an escaped
 check("<hr>" in out and "Miditrak 9.9" in out, "a rule and the version")
 check("<title>Title</title>" in out, "the title")
 
+# a picture on a line of its own is embedded, and one that is missing is an error (not a broken page)
+import tempfile
+with tempfile.TemporaryDirectory() as tmp:
+    with open(os.path.join(tmp, "p.png"), "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\nxx")
+    pic = md2html.convert("# T\n\n![A *caption*](p.png)\n\nafter\n", "", tmp)
+    check('<figure><img src="data:image/png;base64,' in pic and "<figcaption>A <em>caption</em></figcaption>" in pic and "<p>after</p>" in pic, "a picture is a figure with its file inside")
+    try:
+        md2html.convert("![x](nope.png)\n", "", tmp)
+        check(False, "a missing picture is refused")
+    except SystemExit:
+        check(True, "a missing picture is refused")
+check('<img src="p.png"' in md2html.convert("![x](p.png)\n"), "with no folder given the address is kept as it is")
+
 with open(os.path.join(root, "docs", "MANUAL.md"), encoding="utf-8") as f:
-    page = md2html.convert(f.read(), "x")
+    manual = f.read()
+page = md2html.convert(manual, "x", os.path.join(root, "docs"))
+used = re.findall(r"\]\(images/([^)]+)\)", manual)
+check(len(used) >= 20 and len(used) == len(set(used)), "the manual has its pictures, each once (%d)" % len(used))
+check(all(os.path.isfile(os.path.join(root, "docs", "images", u)) for u in used), "every picture is a file")
+check(page.count("<figure>") == len(used) and 'src="images/' not in page, "every picture is in the page")
+have = set(os.listdir(os.path.join(root, "docs", "images")))
+check(have == set(used), "every file in docs/images is used (%s)" % sorted(have ^ set(used)))
 ids = re.findall(r'<h[123] id="([^"]*)"', page)
 check(len(ids) == len(set(ids)) and "" not in ids, "heading ids are unique and not empty")
 chapters = re.findall(r'<h2 id="(\d+-[^"]*)"', page)

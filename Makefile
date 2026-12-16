@@ -144,7 +144,7 @@ test: $(TESTS)
 # and, if a Chromium-based browser is installed, a PDF of it (make manual-pdf).
 MANUAL_VERSION := $(shell sed -n 's/^\#define MIDITRAK_VERSION "\(.*\)".*/\1/p' src/app.h)
 manual: build/Miditrak-Manual.html
-build/Miditrak-Manual.html: docs/MANUAL.md tools/md2html.py src/app.h
+build/Miditrak-Manual.html: docs/MANUAL.md $(wildcard docs/images/*.png) tools/md2html.py src/app.h
 	@mkdir -p build
 	python3 -I tools/md2html.py docs/MANUAL.md $@ $(MANUAL_VERSION)
 manual-pdf: manual

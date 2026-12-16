@@ -59,7 +59,7 @@ somewhere else, and it plays once the synth is plugged in and Play pressed again
 browser: `make manual` turns the Markdown into one self-contained page (`tools/md2html.py`, standard-library Python, no other tools),
 `make app` puts that page in the bundle's Resources, and the program looks for it there, beside the binary, in `../share/doc/miditrak/`
 and in the folder above (a `build/` tree, so a development build finds it too). The page prints well, and `make manual-pdf`
-(`tools/manual_pdf.sh`) makes a PDF of it with whichever Chrome, Brave, Edge or Chromium is installed. Keep the manual in step with the
+(`tools/manual_pdf.sh`) makes a PDF of it with whichever Chrome, Brave, Edge or Chromium is installed. The manual has about thirty pictures, in `docs/images`: `tools/make_manual_images.sh` makes them with `--shot` (`tools/bmp2png.py` enlarges each by whole pixels and crops it) and they are kept in the repository, so the page embeds them and a fresh clone can make the manual without the program. Keep the manual in step with the
 features: a change that adds or alters something a user does belongs in it as well as in this README.
 
 **Hover help:** rest the pointer on a control for about half a second and a small box says what it is and how to use

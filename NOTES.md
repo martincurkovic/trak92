@@ -69,7 +69,7 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
   is not on most machines. So `tools/md2html.py` (about 150 lines of standard-library Python, tested by `tests/test_md2html.py`) writes one HTML page with its
   style inside it (light and dark, and a print sheet that starts each chapter on a new page), the diamond menu's User Manual hands its `file://`
   address to `SDL_OpenURL` (`src/manual.c` finds it; `App.open_url` is a hook so tests record the address instead of launching a browser), and a PDF is
-  an optional extra (`make manual-pdf`, through any Chromium-based browser) rather than a dependency of the build.
+  an optional extra (`make manual-pdf`, through any Chromium-based browser) rather than a dependency of the build. The pictures are screenshots of the program itself (`--shot`, so they cannot drift from what it draws), kept as 2x PNGs in `docs/images` and embedded in the page as data addresses: committed rather than made at build time, because making them needs the built program and a Mac-only image tool is not needed (`tools/bmp2png.py` is plain Python), and a clone should be able to make the manual with Python alone. `test_md2html` checks that every picture the text names is there and every file there is named.
 - **Snap and Quantize are two settings**, each a `NoteValue` (division + triplet/dotted), as in
   Cubase: Snap is for the mouse, Quantize is for Q. Grids are computed from the song's ppqn, never a
   fixed tick count. The quantize family lives in `core/quantize.c` and is pure (a Part in, a Part

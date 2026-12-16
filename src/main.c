@@ -174,6 +174,20 @@ static int shot(const char *file, const char *path, int w, int h, int menu, unsi
             remove(wav);
         }
     }
+    if (editors & 17592186044416ull) {                                                        /* arm: the audio track armed (the dot in its A box), Record armed too, and the pane on it */
+        int last = app.song.ntracks - 1;
+        app.song.tracks[last].rec_arm = 1;
+        app.song.tracks[last].auto_mode = AUTO_TOUCH;
+        app.arrange.selected = last;
+        app.armed = 1;
+        app_draw(&app, &fb);
+    }
+    if (editors & 35184372088832ull) {                                                        /* toolmenu: the tool palette T opens at the pointer, with the Fade tool in hand */
+        app.arrange.tool = TOOL_FADE;
+        app.mouse_x = 330; app.mouse_y = 150;
+        app_draw(&app, &fb);
+        app_action(&app, A_TOOL_MENU);
+    }
     if (editors & 34359738368ull) { app_draw(&app, &fb); app_drop_hover(&app, 1, app.arrange.content.x + 189 + 200, app.arrange.content.y + 15 + 16 + 4 * app.arrange.row_h + 6); app_draw(&app, &fb); }    /* dropline: a file being dragged over the window, above the fifth track (with audio, which is one) */
     if (editors & 68719476736ull) app.arrange.tempo_collapsed = 1;                                 /* tempofold: the Tempo lane folded to its strip */
     if (editors & 137438953472ull) app.arrange.sig_collapsed = 1;                                  /* sigfold: the Signature lane folded */
@@ -422,6 +436,8 @@ int main(int argc, char **argv) {
                 else if (strcmp(argv[j], "meter") == 0) editors |= 274877906944ull;
                 else if (strcmp(argv[j], "automation") == 0) editors |= 549755813888ull;
                 else if (strcmp(argv[j], "fades") == 0) editors |= 2199023255552ull;
+                else if (strcmp(argv[j], "arm") == 0) editors |= 17179869184ull | 17592186044416ull;
+                else if (strcmp(argv[j], "toolmenu") == 0) editors |= 35184372088832ull;
                 else if (strcmp(argv[j], "progress") == 0) editors |= 8796093022208ull;
                 else if (strcmp(argv[j], "fadepane") == 0) editors |= 2199023255552ull | 4398046511104ull;
                 else if (strcmp(argv[j], "songmarks") == 0) editors |= 1099511627776ull;
