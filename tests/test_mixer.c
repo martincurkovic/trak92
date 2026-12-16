@@ -332,7 +332,7 @@ static void test_automation(void) {
     MixTrack t = {&r, 1, 0.5f, 0.0f, 0, 0, 0};
     static const MixAutoPoint vol[] = {{0, 0.0f}, {1000, -200.0f}, {2000, -200.0f}, {3000, -600.0f}};         /* 0 dB, down to -20 dB, held, then off */
     static const MixAutoPoint pan[] = {{0, -100.0f}, {2000, 100.0f}, {0}};
-    MixAuto none = {{NULL, 0}, {NULL, 0}, {0}}, both = {{vol, 4}, {pan, 2}, {0}}, vol_only = {{vol, 4}, {NULL, 0}, {0}};
+    MixAuto none = {{NULL, 0, 0}, {NULL, 0, 0}, {0}}, both = {{vol, 4, 0}, {pan, 2, 0}, {0}}, vol_only = {{vol, 4, 0}, {NULL, 0, 0}, {0}};
     static float out[2 * 4000], ref[2 * 4000];
 
     /* no automation: the track's own gain and pan, as before */
@@ -349,12 +349,21 @@ static void test_automation(void) {
     CHECK(out[2 * 2900] > 0.0f && out[2 * 2900] < out[2 * 1500]);                                          /* on its way down to off */
     CHECK(out[2 * 3500] == 0.0f && out[2 * 3999] == 0.0f);                                                /* off, and held off after the last point */
 
+    /* a smooth lane: through the same points, but the curve between the first two is not the straight line (62.5 at the quarter point of 0 -> 100 above becomes -125 here at the half), and the level stretch stays level */
+    MixLane smooth_vol = {vol, 4, 1};
+    MixAuto smooth = {smooth_vol, {NULL, 0, 0}, {0}};
+    memset(out, 0, sizeof out);
+    mix_tracks_auto(&t, &smooth, 1, 44100, 0, 4000, out, NULL);
+    CHECK(near_f(out[2 * 500] / 0.70710678f, powf(10.0f, -125.0f / 200.0f), 0.01f));
+    CHECK(near_f(out[2 * 1500] / 0.70710678f, powf(10.0f, -200.0f / 200.0f), 1e-3f));
+    CHECK(near_f(out[2 * 1000] / 0.70710678f, powf(10.0f, -200.0f / 200.0f), 0.01f));
+
     /* pan: hard left at the first point, hard right at the last, equal in the middle; the sum of the squares stays 1 (constant power) */
     memset(out, 0, sizeof out);
     mix_tracks_auto(&t, &both, 1, 44100, 0, 4000, out, NULL);
     CHECK(out[2 * 16 + 1] < out[2 * 16] * 0.05f);
     memset(out, 0, sizeof out);
-    MixAuto pan_only = {{NULL, 0}, {pan, 2}, {0}};
+    MixAuto pan_only = {{NULL, 0, 0}, {pan, 2, 0}, {0}};
     mix_tracks_auto(&t, &pan_only, 1, 44100, 0, 4000, out, NULL);
     CHECK(out[0] > 0.45f && out[1] < 0.01f);                                                              /* all left at the start, at the track's 0.5 */
     CHECK(near_f(out[2 * 1008], out[2 * 1008 + 1], 0.02f));                                               /* the middle of the lane */
@@ -408,7 +417,7 @@ static void test_invert_and_duck(void) {
     /* a duck: triggers at frames 1000 and 4000, each dip 1000 frames long, to 25% of the level; the hard shape is a straight way back */
     t.invert = 0;
     static const int64_t start[] = {1000, 4000}, len[] = {1000, 1000};
-    MixAuto au = {{NULL, 0}, {NULL, 0}, {start, len, 2, 1000, 0.75f, DUCK_HARD}};
+    MixAuto au = {{NULL, 0, 0}, {NULL, 0, 0}, {start, len, 2, 1000, 0.75f, DUCK_HARD}};
     memset(out, 0, sizeof out);
     mix_tracks_auto(&t, &au, 1, 44100, 0, 6000, out, NULL);
     float free_level = out[2 * 500];
@@ -433,7 +442,7 @@ static void test_invert_and_duck(void) {
     CHECK(same && ref[2 * 1016] < 0.0f && near_f(ref[2 * 2500], -free_level, 1e-6f));
     /* a full-depth duck goes to silence at the trigger; overlapping dips take the deeper */
     static const int64_t s2[] = {500, 700}, l2[] = {1000, 1000};
-    MixAuto deep = {{NULL, 0}, {NULL, 0}, {s2, l2, 2, 1000, 1.0f, DUCK_HARD}};
+    MixAuto deep = {{NULL, 0, 0}, {NULL, 0, 0}, {s2, l2, 2, 1000, 1.0f, DUCK_HARD}};
     t.invert = 0;
     memset(out, 0, sizeof out);
     mix_tracks_auto(&t, &deep, 1, 44100, 0, 6000, out, NULL);

@@ -4476,7 +4476,7 @@ static __attribute__((noinline)) void test_track_info(void) {
     app_draw(&app, &fb);
     CHECK(app.arrange.pane.w == PANE_W && app.arrange.content.x == app.arrange.pane.x + PANE_W);
     for (int i = 0; i < PANE_FIELDS; i++) {
-        if (i == PANE_MONO || i == PANE_PAN || i == PANE_VOLUME || i == PANE_MONITOR || i == PANE_CLIP || i == PANE_INVERT || i == PANE_FADES || i == PANE_AUTO) { CHECK(app.arrange.pane_field[i].w == 0); continue; }      /* (an audio track's) */
+        if (i == PANE_MONO || i == PANE_PAN || i == PANE_VOLUME || i == PANE_MONITOR || i == PANE_CLIP || i == PANE_INVERT || i == PANE_FADES || i == PANE_AUTO || i == PANE_SMOOTH) { CHECK(app.arrange.pane_field[i].w == 0); continue; }      /* (an audio track's) */
         CHECK(app.arrange.pane_field[i].w > 0 && rect_right(app.arrange.pane_field[i]) <= rect_right(app.arrange.pane));
     }
 
@@ -6636,6 +6636,18 @@ static __attribute__((noinline)) void test_audio_phase_duck(void) {
     CHECK(app.song.tracks[base].audio_invert == 0);
     app_action(&app, A_REDO);
     CHECK(app.song.tracks[base].audio_invert == 1);
+
+    /* Curve: the pane's button makes the automation smooth, as one undo step */
+    CHECK(app.arrange.pane_field[PANE_SMOOTH].w > 0 && !app.song.tracks[base].auto_smooth);
+    depth = app.history.npast;
+    click_abs(&app, app.arrange.pane_field[PANE_SMOOTH]);
+    CHECK(app.song.tracks[base].auto_smooth == 1 && app.history.npast == depth + 1);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[base].auto_smooth == 0);
+    app_action(&app, A_REDO);
+    CHECK(app.song.tracks[base].auto_smooth == 1);
+    app_draw(&app, &fb);
+    CHECK(rect_right(app.arrange.pane_field[PANE_SMOOTH]) <= rect_right(app.arrange.pane) && app.arrange.pane_field[PANE_AUTO].w > 20);
 
     /* Duck: the dialog opens for an audio track */
     app_draw(&app, &fb);

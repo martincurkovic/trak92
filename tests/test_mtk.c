@@ -1017,7 +1017,7 @@ static void test_audio_file(void) {
     Song s;
     song_init(&s, 480);
     Track *t = song_add_track(&s, "Audio", 0);
-    t->audio = 1; t->volume = -600; t->pan = -100; t->auto_mode = AUTO_LATCH; t->audio_mono = 1;
+    t->audio = 1; t->volume = -600; t->pan = -100; t->auto_mode = AUTO_LATCH; t->audio_mono = 1; t->auto_smooth = 1;
     Part *p = track_add_part(t, 0, 480, "x");
     snprintf(p->file, sizeof p->file, "Audio/take-001.wav");
     p->file_offset_us = 5000000000LL;
@@ -1027,7 +1027,7 @@ static void test_audio_file(void) {
     uint8_t *data = mtk_write(&s, NULL, &size);
     Song back;
     const char *err = NULL;
-    CHECK(data && reads(data, size, &back, &err) && same_song(&s, &back) && back.tracks[0].volume == -600 && back.tracks[0].pan == -100 && back.tracks[0].parts[0].gain == -75 && back.tracks[0].auto_mode == AUTO_LATCH && back.tracks[0].audio_mono == 1 && back.tracks[0].audio_invert == 0);
+    CHECK(data && reads(data, size, &back, &err) && same_song(&s, &back) && back.tracks[0].volume == -600 && back.tracks[0].pan == -100 && back.tracks[0].parts[0].gain == -75 && back.tracks[0].auto_mode == AUTO_LATCH && back.tracks[0].audio_mono == 1 && back.tracks[0].audio_invert == 0 && back.tracks[0].auto_smooth == 1);
     CHECK(back.tracks[0].parts[0].fade_in_us == 250000 && back.tracks[0].parts[0].fade_out_us == 100000 && back.tracks[0].parts[0].fade_in_curve == FADE_SLOW && back.tracks[0].parts[0].fade_out_curve == FADE_SCURVE);
     song_free(&back);
     size_t at = 0, len = strlen(p->file);

@@ -1,4 +1,6 @@
 #include "model.h"
+
+#include "autocurve.h"
 #include "duck.h"
 #include "swing.h"
 
@@ -181,13 +183,18 @@ int track_auto_copy(Track *dst, const Track *src) {
     return 1;
 }
 
-double auto_value_at(const AutoPoint *p, int n, double tick, double dflt) {
+double auto_value_at(const AutoPoint *p, int n, double tick, double dflt) { return auto_value_curve(p, n, tick, dflt, 0); }
+
+double auto_value_curve(const AutoPoint *p, int n, double tick, double dflt, int smooth) {
     if (n <= 0) return dflt;
     if (tick <= p[0].tick) return p[0].value;
     if (tick >= p[n - 1].tick) return p[n - 1].value;
     int lo = 0, hi = n - 1;                                                  /* the segment holding the tick: p[lo].tick <= tick < p[hi].tick */
     while (hi - lo > 1) { int mid = (lo + hi) / 2; if (p[mid].tick <= tick) lo = mid; else hi = mid; }
     double span = (double)(p[hi].tick - p[lo].tick);
+    if (smooth)
+        return autocurve_at(p[lo].tick, p[lo].value, p[hi].tick, p[hi].value, lo > 0 ? p[lo - 1].tick : 0, lo > 0 ? p[lo - 1].value : 0, lo > 0,
+                            hi + 1 < n ? p[hi + 1].tick : 0, hi + 1 < n ? p[hi + 1].value : 0, hi + 1 < n, tick);
     return p[lo].value + (p[hi].value - p[lo].value) * ((tick - p[lo].tick) / span);
 }
 

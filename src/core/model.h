@@ -139,6 +139,7 @@ typedef struct {
     int volume;                  /* (audio) in tenths of a dB, -600 (off) to +60; 0 is 0 dB */
     int pan;                     /* (audio) -100 (left) to +100 (right) */
     int auto_mode;               /* (audio) AUTO_READ ... AUTO_WRITE: saved with the song */
+    int auto_smooth;             /* (audio) its automation runs along a smooth curve through the points instead of straight lines: saved with the song */
     int auto_live;               /* (audio) runtime only: the lanes whose bits (1 << AUTO_VOLUME, 1 << AUTO_PAN) are set are being written, so the plan uses the control's own value and ignores the lane until the pass is merged */
     int rec_arm;                 /* (audio) armed to record: runtime only, never saved and not an undo step (the App carries it across Undo); a copy of the track is not armed */
     int monitor;                 /* (audio) hear the input while armed: 0 Auto, 1 On, 2 Off */
@@ -200,6 +201,8 @@ void track_auto_remove(Track *t, int param, int index);                     /* o
 int  track_auto_copy(Track *dst, const Track *src);                         /* a deep copy of both lanes into a track that has none yet; 0 on out-of-memory (dst has none then) */
 /* The lane's value at a tick (fractional): straight between points, held outside them, `dflt` with no points. */
 double auto_value_at(const AutoPoint *points, int n, double tick, double dflt);
+/* The same, along a smooth curve through the points instead of straight lines when `smooth` (see core/autocurve.h). */
+double auto_value_curve(const AutoPoint *points, int n, double tick, double dflt, int smooth);
 Part  *track_add_part(Track *t, int start, int length, const char *name);
 int    part_add_note(Part *p, Note n);
 int    part_add_event(Part *p, Event e);

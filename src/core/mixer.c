@@ -3,6 +3,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "autocurve.h"
 #include "duck.h"                                      /* duck_envelope: the shape of a dip */
 
 #define CHUNK 256
@@ -105,6 +106,9 @@ static double lane_at(const MixLane *lane, double frame) {                      
     if (frame >= (double)p[n - 1].frame) return p[n - 1].value;
     int lo = 0, hi = n - 1;
     while (hi - lo > 1) { int mid = (lo + hi) / 2; if ((double)p[mid].frame <= frame) lo = mid; else hi = mid; }
+    if (lane->smooth)
+        return autocurve_at((double)p[lo].frame, p[lo].value, (double)p[hi].frame, p[hi].value, lo > 0 ? (double)p[lo - 1].frame : 0.0, lo > 0 ? p[lo - 1].value : 0.0, lo > 0,
+                            hi + 1 < n ? (double)p[hi + 1].frame : 0.0, hi + 1 < n ? p[hi + 1].value : 0.0, hi + 1 < n, frame);
     double span = (double)(p[hi].frame - p[lo].frame);
     return p[lo].value + (p[hi].value - p[lo].value) * ((frame - (double)p[lo].frame) / span);
 }

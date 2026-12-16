@@ -45,7 +45,7 @@ void mix_tracks(const MixTrack *tracks, int ntracks, int rate, int64_t at, int f
 /* Automation of a track, in engine frames: points of (frame, value) in time order, straight between them and held outside. A volume lane's values are tenths of a dB (-600 and below is silence), a pan lane's -100 to +100.
  * A lane with no points is not automated: the track's own gain or pan stands. While a lane is automated, its value replaces the track's. */
 typedef struct { int64_t frame; float value; } MixAutoPoint;
-typedef struct { const MixAutoPoint *points; int n; } MixLane;
+typedef struct { const MixAutoPoint *points; int n; int smooth; } MixLane;    /* smooth: a curve through the points (core/autocurve.h) instead of straight lines */
 /* A track's duck: its gain dips at each trigger and recovers along a curve (see duck.h). A trigger is a frame and the length of its dip in frames (the tempo can differ from one to the next); `start` is in order. The level at a frame
  * is 1 - amount * (the deepest of the dips under way, each the curve `shape` of how far through it the frame is). No triggers: not ducked. */
 typedef struct { const int64_t *start, *len; int n; int64_t longest; float amount; int shape; } MixDuck;

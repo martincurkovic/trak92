@@ -774,7 +774,7 @@ static void draw_auto_envelopes(Arrange *a, const ArrangeView *v, Pen *p, const 
         double stat = param == AUTO_VOLUME ? t->volume : t->pan;
         int prev = -1;
         for (int x = NAME_W + 1; x < view_w; x++) {
-            double value = n ? auto_value_at(pts, n, a->scroll_tick + (x - NAME_W) / PX_PER_TICK, stat) : stat;
+            double value = n ? auto_value_curve(pts, n, a->scroll_tick + (x - NAME_W) / PX_PER_TICK, stat, t->auto_smooth) : stat;
             int y = auto_y(a, param, ry, value);
             if (n == 0) { if ((x & 3) < 2) { pen_pixel(p, x, y - 1, WHITE); pen_pixel(p, x, y + 1, WHITE); pen_pixel(p, x, y, BLACK); } continue; }       /* not automated: the fader's own level, dotted */
             int y0 = prev < 0 ? y : prev;
@@ -1197,8 +1197,17 @@ static void draw_audio_pane(Arrange *a, const ArrangeView *v, Pen *p, Rect r, co
     pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_OUTPUT));
     y += 17 + ROW_GAP;
     p_text(p, x, y + 3, "Auto", BLACK, 1);                                       /* what the fader and knob do to the automation while the song plays (the track's type is changed from the track list) */
-    pane_box(p, rect_make(bx, y, fw - lw, 17), auto_mode_name(t->auto_mode), PANE_AUTO, a, 1);
-    pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_AUTO));
+    int curve_w = 26;
+    pane_box(p, rect_make(bx, y, fw - lw - curve_w - 3, 17), auto_mode_name(t->auto_mode), PANE_AUTO, a, 1);
+    pen_tip(p, rect_make(x, y, fw - curve_w - 3, 17), tip_text(TIP_PANE_AUTO));
+    Rect curve = rect_make(x + fw - curve_w, y, curve_w, 17);                  /* beside it, the shape of the lines between the points: a button that is black while they are smooth curves */
+    pane_box(p, curve, "", PANE_SMOOTH, a, 0);
+    if (t->auto_smooth) p_fillr(p, curve, BLACK);
+    for (int i = 0; i < curve.w - 8; i++) {                                    /* a small S-curve on it */
+        double u = (double)i / (curve.w - 9);
+        p_fill(p, curve.x + 4 + i, curve.y + curve.h - 5 - (int)lround((3 * u * u - 2 * u * u * u) * (curve.h - 10)), 1, 2, t->auto_smooth ? WHITE : BLACK);
+    }
+    pen_tip(p, curve, tip_text(TIP_PANE_SMOOTH));
     y += 17 + ROW_GAP;
     p_text(p, x, y + 3, "Chan", BLACK, 1);
     int inv_w = text_width("Inv", 1) + 10, chan_w = fw - lw - inv_w - 3;
@@ -1270,8 +1279,8 @@ static void draw_audio_pane(Arrange *a, const ArrangeView *v, Pen *p, Rect r, co
     int cy = lane_y - 14 - KNOB_R - 5;                                           /* the knob's centre */
     knob_disc(p, cx, cy, KNOB_R);
     int pan_auto = t->nautom[AUTO_PAN] > 0 && !(t->auto_live & 2), vol_auto = t->nautom[AUTO_VOLUME] > 0 && !(t->auto_live & 1);                       /* an automated parameter shows the envelope's value at the playhead, and is not set by the control */
-    int pan_val = pan_auto ? (int)lround(auto_value_at(t->autom[AUTO_PAN], t->nautom[AUTO_PAN], v->playhead, t->pan)) : t->pan;
-    int vol_val = vol_auto ? (int)lround(auto_value_at(t->autom[AUTO_VOLUME], t->nautom[AUTO_VOLUME], v->playhead, t->volume)) : t->volume;
+    int pan_val = pan_auto ? (int)lround(auto_value_curve(t->autom[AUTO_PAN], t->nautom[AUTO_PAN], v->playhead, t->pan, t->auto_smooth)) : t->pan;
+    int vol_val = vol_auto ? (int)lround(auto_value_curve(t->autom[AUTO_VOLUME], t->nautom[AUTO_VOLUME], v->playhead, t->volume, t->auto_smooth)) : t->volume;
     double angle = (double)pan_val / 100.0 * (135.0 * M_PI / 180.0);              /* a pointer from the middle, 135 degrees either way from straight up */
     int len = KNOB_R - 3;
     for (int k = 0; k <= len; k++) {
@@ -2216,7 +2225,7 @@ static ArrangeEvent gain_press(Arrange *a, const Song *song, int field, int y) {
     const Track *tk = &song->tracks[t];
     int lane = tk->nautom[pan ? AUTO_PAN : AUTO_VOLUME] > 0 && !(tk->auto_live & (pan ? 2 : 1));
     if (lane && tk->auto_mode == AUTO_READ) return none_event();                                          /* automated: the envelope sets it (View > Show Automation), not this */
-    if (lane) value = (int)lround(auto_value_at(tk->autom[pan ? AUTO_PAN : AUTO_VOLUME], tk->nautom[pan ? AUTO_PAN : AUTO_VOLUME], a->playhead_tick, value));       /* (what the control shows: the envelope where the song is) */
+    if (lane) value = (int)lround(auto_value_curve(tk->autom[pan ? AUTO_PAN : AUTO_VOLUME], tk->nautom[pan ? AUTO_PAN : AUTO_VOLUME], a->playhead_tick, value, tk->auto_smooth));       /* (what the control shows: the envelope where the song is) */
     double now = clock_now();
     int again = a->last_gain_field == field + 1 && now - a->last_gain_time < 0.4;
     a->last_gain_field = field + 1;

@@ -693,7 +693,7 @@ as long as you like).
 
 | Control | What it does |
 |---|---|
-| Auto | what the fader and knob do to the automation while the song plays: Read, Touch, Latch or Write (below). It is where the Type row was; a track's type is changed from the type column of the track list |
+| Auto | what the fader and knob do to the automation while the song plays: Read, Touch, Latch or Write (below). It is where the Type row was; a track's type is changed from the type column of the track list. The small **S-curve button** beside it makes the automation a smooth curve instead of straight lines |
 | Chan | Mono or Stereo (click to change). A stereo file on a mono track is mixed to one channel |
 | Inv | inverts the track's phase (polarity), for a microphone that fights another. Black while on |
 | Pan | a knob: drag up and down, double-click for centre. Mono sources pan at constant power; stereo ones as a balance |
@@ -824,7 +824,7 @@ envelope instead of its clips:
 - Click a point to **take hold of it**. It cannot pass its neighbours.
 - **Double-click a point, or press Delete,** to remove it.
 
-Between points the value goes in a straight line (volume in dB); before the first and after the last it holds. Points are
+Between points the value goes in a straight line (volume in dB); before the first and after the last it holds. The small **S-curve button** beside the Auto field in the Track Info pane (it turns black) joins the points with a smooth curve instead: it still passes through every point and never overshoots the two it runs between. Points are
 tied to song time, so they follow tempo changes, and are saved with the song. Playback, the meter and the export all follow
 the envelope. While a parameter has points, the fader or knob shows the envelope's value at the playhead (with an "A") and
 cannot be dragged: delete the points to hand it back.

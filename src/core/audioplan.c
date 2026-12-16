@@ -105,6 +105,7 @@ AudioPlan *audioplan_build(const Song *song, AudioFiles *files, int rate) {
             lane->points = &p->apoints[p->napoints];
             for (int i = 0; i < tr->nautom[k]; i++) p->apoints[p->napoints++] = (MixAutoPoint){audio_frame_at_tick(song, rate, tr->autom[k][i].tick), (float)tr->autom[k][i].value};
             lane->n = tr->nautom[k];
+            lane->smooth = tr->auto_smooth;
         }
         if (duck_active(song, t) && (tr->duck.source == DUCK_GRID || !song->tracks[tr->duck.track].audio)) {                    /* the duck: its triggers and the length of each dip, in frames (a track source only; an audio one has no notes) */
             int *trig = NULL, n = 0;

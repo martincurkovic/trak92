@@ -175,8 +175,14 @@ static void test_plan(void) {
     const MixAuto *au = audioplan_autos(p);
     tr = audioplan_tracks(p, &n);
     CHECK(n == 2 && au[0].volume.n == 2 && au[0].volume.points[0].frame == 0 && au[0].volume.points[1].frame == RATE && au[0].volume.points[1].value == -600.0f);
+    CHECK(au[0].volume.smooth == 0);
     CHECK(au[0].pan.n == 1 && au[0].pan.points[0].frame == RATE / 2 && au[0].pan.points[0].value == 50.0f && au[1].volume.n == 0 && au[1].pan.n == 0);
     audioplan_free(p);
+    s.tracks[0].auto_smooth = 1;                                          /* a smooth track: its lanes say so */
+    p = audioplan_build(&s, af, RATE);
+    CHECK(audioplan_autos(p)[0].volume.smooth == 1 && audioplan_autos(p)[0].pan.smooth == 1);
+    audioplan_free(p);
+    s.tracks[0].auto_smooth = 0;
     track_auto_remove(&s.tracks[0], AUTO_VOLUME, 1);
     track_auto_remove(&s.tracks[0], AUTO_VOLUME, 0);
     track_auto_remove(&s.tracks[0], AUTO_PAN, 0);

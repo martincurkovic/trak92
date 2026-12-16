@@ -76,6 +76,19 @@ static void test_automation(void) {
     CHECK(near_d(auto_value_at(v, 3, 0, 0), 60) && near_d(auto_value_at(v, 3, 480, 0), 5.0) && near_d(auto_value_at(v, 3, 960, 0), -50) && near_d(auto_value_at(v, 3, 1440, 0), -325.0));
     CHECK(near_d(auto_value_at(v, 3, 5000, 0), -600) && near_d(auto_value_at(v, 3, -10, 0), 60));              /* held outside */
 
+    /* smooth: through every point, held where the points are level, never past the two it runs between, and leaning as the first segment does at the start of a lane */
+    static const AutoPoint cv[] = {{0, 0}, {480, 100}, {960, 100}, {1440, -100}};
+    CHECK(near_d(auto_value_curve(cv, 4, 0, 0, 1), 0) && near_d(auto_value_curve(cv, 4, 480, 0, 1), 100) && near_d(auto_value_curve(cv, 4, 960, 0, 1), 100) && near_d(auto_value_curve(cv, 4, 1440, 0, 1), -100));
+    CHECK(near_d(auto_value_curve(cv, 4, 240, 0, 1), 62.5) && near_d(auto_value_curve(cv, 4, 240, 0, 0), 50.0));        /* (it differs from the straight line) */
+    CHECK(near_d(auto_value_curve(cv, 4, 720, 0, 1), 100));                                                           /* level stays level: no overshoot */
+    for (int tick = 0; tick <= 1440; tick += 10) {
+        double v0 = auto_value_curve(cv, 4, tick, 0, 1);
+        CHECK(v0 >= -100.0001 && v0 <= 100.0001);
+    }
+    for (int tick = 960; tick < 1440; tick += 10) CHECK(auto_value_curve(cv, 4, tick + 10, 0, 1) <= auto_value_curve(cv, 4, tick, 0, 1) + 1e-9);    /* going down all the way */
+    CHECK(near_d(auto_value_curve(cv, 4, 5000, 0, 1), -100) && near_d(auto_value_curve(cv, 4, -10, 0, 1), 0) && auto_value_curve(cv, 0, 5, 7.0, 1) == 7.0);
+    CHECK(near_d(auto_value_curve(cv, 2, 240, 0, 1), 50.0 + 0.0) || auto_value_curve(cv, 2, 240, 0, 1) > 50.0);        /* two points: the first segment alone */
+
     Song c;
     CHECK(song_clone(&c, &s) && c.tracks[0].nautom[AUTO_VOLUME] == 3 && c.tracks[0].autom[AUTO_VOLUME] != t->autom[AUTO_VOLUME] && c.tracks[0].nautom[AUTO_PAN] == 2);
     c.tracks[0].autom[AUTO_VOLUME][1].value = 0;

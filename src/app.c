@@ -1389,7 +1389,7 @@ static void audio_sync(App *app) {
     for (int t = 0; t < app->song.ntracks; t++) {
         const Track *tr = &app->song.tracks[t];
         if (!tr->audio) continue;
-        MIX(t); MIX(tr->volume); MIX(tr->pan); MIX(tr->audio_mono); MIX(tr->audio_invert); MIX(tr->audio_in); MIX(tr->audio_out); MIX(tr->mute); MIX(tr->solo);
+        MIX(t); MIX(tr->volume); MIX(tr->pan); MIX(tr->audio_mono); MIX(tr->audio_invert); MIX(tr->auto_smooth); MIX(tr->audio_in); MIX(tr->audio_out); MIX(tr->mute); MIX(tr->solo);
         MIX(strcmp(tr->input, PORT_NONE) == 0); MIX(strcmp(tr->port, PORT_NONE) == 0);
     }
 #undef MIX
@@ -3537,7 +3537,7 @@ static TouchSession *touch_find(App *app, int track, int param) {
 static int touch_value_now(const App *app, int track, int param, int tick) {      /* what the control shows: the lane where the song is, or its own value */
     const Track *t = &app->song.tracks[track];
     int own = param == AUTO_PAN ? t->pan : t->volume;
-    if (t->nautom[param] > 0 && !(t->auto_live & (1 << param))) return (int)lround(auto_value_at(t->autom[param], t->nautom[param], tick, own));
+    if (t->nautom[param] > 0 && !(t->auto_live & (1 << param))) return (int)lround(auto_value_curve(t->autom[param], t->nautom[param], tick, own, t->auto_smooth));
     return own;
 }
 
@@ -5058,6 +5058,9 @@ static void handle_mouse_down(App *app, int x, int y) {
         case PANE_MONITOR: open_combo(app, PICK_TRACK_MONITOR, t, app->arrange.pane_field[PANE_MONITOR]); break;
         case PANE_INVERT:
             if (app->song.tracks[t].audio && begin_edit(app)) { app->song.tracks[t].audio_invert = !app->song.tracks[t].audio_invert; end_edit(app, 1); audio_refresh(app); }
+            break;
+        case PANE_SMOOTH:
+            if (app->song.tracks[t].audio && begin_edit(app)) { app->song.tracks[t].auto_smooth = !app->song.tracks[t].auto_smooth; end_edit(app, 1); audio_refresh(app); }
             break;
         case PANE_MONO:
             if (app->song.tracks[t].audio && begin_edit(app)) { app->song.tracks[t].audio_mono = !app->song.tracks[t].audio_mono; end_edit(app, 1); audio_refresh(app); }
