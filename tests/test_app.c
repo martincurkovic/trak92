@@ -6598,6 +6598,54 @@ static __attribute__((noinline)) void test_drum_brush(void) {
     fb_free(&fb);
 }
 
+/* A selected audio region has a handle at each end of its fades, with the pointer tool: dragging one sets that fade, one undo step. */
+static __attribute__((noinline)) void test_fade_handles(void) {
+    make_files_dir();
+    write_test_wav("tone.wav", 4 * 44100, 1);
+    App app;
+    Fb fb = {0};
+    fresh_in_files(&app, &fb, NULL);
+    int base = app.song.ntracks;
+    app_action(&app, A_IMPORT_AUDIO);
+    type(&app, "tone");
+    app_key(&app, SDLK_RETURN, 0);
+    app_draw(&app, &fb);
+    const Part *a = &app.song.tracks[base].parts[0];
+    int astart = a->start, aend = part_end(a), y = row_py(&app, base);
+    int depth = app.history.npast;
+    arrange_select_none(&app.arrange);
+    app_mouse_down(&app, part_px(&app, astart) + 6, y);                       /* not selected: this is a click on the region, no handle */
+    CHECK(app.arrange.drag != DRAG_FADE);
+    app_mouse_up(&app, part_px(&app, astart) + 6, y);
+    CHECK(arrange_is_selected(&app.arrange, base, 0));
+    app_draw(&app, &fb);
+    app_mouse_down(&app, part_px(&app, astart) + 6, y);                       /* now the left handle */
+    CHECK(app.arrange.drag == DRAG_FADE && !app.arrange.fade_out);
+    app_mouse_move(&app, part_px(&app, astart + 500), y);
+    app_mouse_move(&app, part_px(&app, astart + 960), y);
+    app_mouse_up(&app, part_px(&app, astart + 960), y);
+    a = &app.song.tracks[base].parts[0];
+    CHECK(a->fade_in_us > 900000 && a->fade_in_us < 1100000 && a->fade_out_us == 0 && app.history.npast == depth + 1);
+    app_draw(&app, &fb);
+    app_mouse_down(&app, part_px(&app, aend) - 6, y);                         /* the right handle */
+    CHECK(app.arrange.drag == DRAG_FADE && app.arrange.fade_out);
+    app_mouse_move(&app, part_px(&app, aend - 300), y);
+    app_mouse_move(&app, part_px(&app, aend - 480), y);
+    app_mouse_up(&app, part_px(&app, aend - 480), y);
+    a = &app.song.tracks[base].parts[0];
+    CHECK(a->fade_out_us > 400000 && a->fade_out_us < 600000 && a->fade_in_us > 900000 && app.history.npast == depth + 2);
+    app_draw(&app, &fb);
+    app_mouse_down(&app, part_px(&app, astart + 960) + 6, y);                 /* the left handle has moved to where the fade ends: that is the one to take hold of */
+    CHECK(app.arrange.drag == DRAG_FADE && !app.arrange.fade_out);
+    app_mouse_up(&app, part_px(&app, astart + 960) + 6, y);
+    app_action(&app, A_UNDO);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[base].parts[0].fade_in_us == 0 && app.song.tracks[base].parts[0].fade_out_us == 0);
+    app_close(&app);
+    fb_free(&fb);
+    remove_files_dir();
+}
+
 /* Tracks > Crossfade Touching Regions...: asks for a length, then runs the earlier of two touching regions on into its file and crossfades; one undo step; told when nothing touches. */
 static __attribute__((noinline)) void test_crossfade_command(void) {
     make_files_dir();
@@ -14299,6 +14347,7 @@ int main(int argc, char **argv) {
     if (WANT("keybrush")) test_key_brush();
     if (WANT("drumbrush")) test_drum_brush();
     if (WANT("crossfadecmd")) test_crossfade_command();
+    if (WANT("fadehandles")) test_fade_handles();
     if (WANT("transport")) test_transport(&app, &fb);
     if (WANT("tkeys")) test_transport_keys();
     if (WANT("playopts")) test_play_options();

@@ -757,6 +757,22 @@ static void draw_part_fades(Pen *p, const Arrange *a, const Song *song, const Pa
     (void)a;
 }
 
+/* The little square at the end of a selected audio region's fade in (which 0) or fade out (1): drag it along the region to set that fade. It sits at the top of the region, at where the fade ends
+ * (a fade of nothing: at the corner). 7 pixels wide, so there is room to take hold of it. */
+#define FADE_HANDLE 7
+static Rect fade_handle(const Arrange *a, const Song *song, const Part *part, Rect block, int which) {
+    int us = which == 0 ? part->fade_in_us : part->fade_out_us, w = 0;
+    if (us > 0) {
+        double s0 = which == 0 ? song_seconds_at(song, part->start) : song_seconds_at(song, part_end(part));
+        int len = which == 0 ? (int)lround(song_tick_at(song, s0 + us / 1e6)) - part->start : part_end(part) - (int)lround(song_tick_at(song, s0 - us / 1e6));
+        w = (int)lround(len * PX_PER_TICK);
+        if (w > block.w - 4 - FADE_HANDLE) w = block.w - 4 - FADE_HANDLE;
+        if (w < 0) w = 0;
+    }
+    int x = which == 0 ? block.x + 3 + w : rect_right(block) - 3 - FADE_HANDLE - w;
+    return rect_make(x, block.y + 3, FADE_HANDLE, FADE_HANDLE);
+}
+
 static ArrangeEvent none_event(void);
 static Rect auto_box(int row_y, int rh) { return rect_make(COL_NAME + 2, row_y + rh - 19, COL_CHN - COL_NAME - 8, 15); }    /* the parameter box under an audio track's name */
 static int auto_top(const Arrange *a, int row_y) { (void)a; return row_y + 3; }
@@ -1774,6 +1790,13 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
             int waved = part->file[0] && draw_part_wave(p, a, song, v->audio, part, block, view_w, ink);
             draw_part_notes(p, a, part, block, view_w, ink);
             if (part->file[0]) draw_part_fades(p, a, song, part, block, ink);
+            if (part->file[0] && selected && block.w >= 4 * FADE_HANDLE + 8 && block.h >= 12 && !a->auto_view)                  /* its fade handles, while it is selected */
+                for (int which = 0; which < 2; which++) {
+                    Rect hd = fade_handle(a, song, part, block, which);
+                    p_fillr(p, hd, WHITE);
+                    p_frame(p, hd, BLACK);
+                    pen_tip(p, hd, tip_text(which == 0 ? TIP_FADE_HANDLE_IN : TIP_FADE_HANDLE_OUT));
+                }
             if (silent) {                                                 /* muted, or not soloed while another is */
                 Rect in = rect_inflate(block, -1, -1);
                 if (!selected) p_dither(p, in);
@@ -2039,6 +2062,20 @@ static void brush_span(const Arrange *a, const Song *song, int *start, int *leng
     *length = e - s;
 }
 
+/* Take hold of a region's fade in (out 0) or fade out (1): the pointer then sets its length (see fade_drag). */
+static void begin_fade_drag(Arrange *a, const Part *part, int i, int j, int out) {
+    arrange_select_none(a);
+    a->selected = i;
+    a->selected_part = j;
+    a->drag = DRAG_FADE;
+    a->drag_moved = 0;
+    a->fade_track = i;
+    a->fade_part = j;
+    a->fade_out = out;
+    a->fade_us = out ? part->fade_out_us : part->fade_in_us;
+    a->fade_pushed = 0;
+}
+
 static ArrangeEvent tool_press(Arrange *a, const Song *song, int i, int j, const Layout *l, int lx) {
     const Part *part = &song->tracks[i].parts[j];
     switch (a->tool) {
@@ -2053,16 +2090,7 @@ static ArrangeEvent tool_press(Arrange *a, const Song *song, int i, int j, const
     case TOOL_FADE: {
         if (!part->file[0]) return none_event();
         Rect block = part_rect(a, l, part, i);
-        arrange_select_none(a);
-        a->selected = i;
-        a->selected_part = j;
-        a->drag = DRAG_FADE;
-        a->drag_moved = 0;
-        a->fade_track = i;
-        a->fade_part = j;
-        a->fade_out = lx >= block.x + block.w / 2;
-        a->fade_us = a->fade_out ? part->fade_out_us : part->fade_in_us;
-        a->fade_pushed = 0;
+        begin_fade_drag(a, part, i, j, lx >= block.x + block.w / 2);
         return none_event();
     }
     default: return none_event();
@@ -2498,6 +2526,15 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
         if (a->auto_view && song->tracks[i].audio && row_h(a) >= 32 && rect_contains(auto_box(l.rows.y + row * row_h(a), row_h(a)), lx, ly))
             return (ArrangeEvent){AR_AUTO_PARAM, i, 0, c.x + COL_NAME + 2, c.y + l.rows.y + row * row_h(a) + row_h(a) - 4};
         if (a->auto_view && song->tracks[i].audio && lx > NAME_W && ly >= l.rows.y + row * row_h(a) && ly < l.rows.y + (row + 1) * row_h(a)) return auto_press(a, song, i, row, &l, lx, ly);
+        if (song->tracks[i].audio && a->tool == TOOL_POINTER && !a->auto_view)                  /* the fade handles of a selected audio region */
+            for (int j = song->tracks[i].nparts - 1; j >= 0; j--) {
+                const Part *q = &song->tracks[i].parts[j];
+                if (!q->file[0] || !arrange_is_selected(a, i, j)) continue;
+                Rect block = part_rect(a, &l, q, i);
+                if (block.w < 4 * FADE_HANDLE + 8 || block.h < 12) continue;
+                for (int which = 0; which < 2; which++)
+                    if (rect_contains(fade_handle(a, song, q, block, which), lx, ly)) { begin_fade_drag(a, q, i, j, which); return none; }
+            }
         if (a->tool != TOOL_POINTER && a->tool != TOOL_TRIM)                          /* a tool takes the region on top (the last of those under the pointer: later ones are drawn over earlier ones) */
             for (int j = song->tracks[i].nparts - 1; j >= 0; j--)
                 if (rect_contains(part_rect(a, &l, &song->tracks[i].parts[j], i), lx, ly)) return tool_press(a, song, i, j, &l, lx);

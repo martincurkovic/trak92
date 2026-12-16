@@ -66,6 +66,8 @@ TIP(TIP_ARR_COL_TYPE,   "Track type: click to change it\nS: soloed (S key). D: a
 TIP(TIP_ARR_COL_NAME,   "Track name\nClick to select, double-click to rename; drag up or down to move it")
 TIP(TIP_ARR_COL_CHAN,   "MIDI channel\nDouble-click to change it for the whole track")
 TIP(TIP_ARR_EMPTY,      "Drag across parts to select them\nDouble-click empty space to make a part")
+TIP(TIP_FADE_HANDLE_IN, "Drag to set the fade in of this region")
+TIP(TIP_FADE_HANDLE_OUT, "Drag to set the fade out of this region")
 TIP(TIP_ARR_AUTO_PARAM, "Which envelope this track shows while the automation\nview is on: Volume or Pan. Click to choose")
 TIP(TIP_ARR_VSCROLL,    "Scroll the tracks")
 TIP(TIP_ARR_HSCROLL,    "Scroll the song\nShift and the wheel scrolls sideways")

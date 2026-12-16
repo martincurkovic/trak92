@@ -819,6 +819,8 @@ An audio region has its own **fade in** and **fade out**, on top of the 2 ms cli
 Fade tool, snapped to the Snap setting. A fade is a length of time, so a tempo change leaves it alone, and is never longer
 than the region. A fade shows as a line across the region (curved unless it is linear).
 
+A selected audio region also shows a small white **handle** at each end of its fades, at the top of the region; with the ordinary pointer, drag the left one to set the fade in and the right one to set the fade out, as with the Fade tool (the handle sits where the fade ends, at the corner if there is none).
+
 To type a length and choose a curve, select the region and click the **Fade** row of the Track Info pane. The **Region Fades**
 dialog sets the fade in and fade out of every selected audio region: a length in milliseconds (0 is none) and a curve for each.
 
