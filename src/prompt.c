@@ -143,7 +143,7 @@ static int key_down(Panel *p, void *app, int key, int mods) {
         fd->fresh = 0;
     } else {
         int ch = dialog_typed_char(key, mods);
-        if (pr->numeric && !(ch >= '0' && ch <= '9')) ch = 0;
+        if (pr->numeric && !((ch >= '0' && ch <= '9') || (pr->numeric == 2 && ch == '-' && (fd->fresh || len == 0)))) ch = 0;           /* (numeric 2: a number that may begin with a minus) */
         if (ch) {
             if (fd->fresh) { fd->text[0] = 0; len = 0; }
             fd->fresh = 0;

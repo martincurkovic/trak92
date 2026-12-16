@@ -228,8 +228,7 @@ the Logical Editor and the MIDI Mixer (sections below), and the non-code decisio
 
 - [x] **Input filter** (MIDI > Input Filter...: drop kinds of data and up to four controllers on the way in, remembered). Still to do: dropping a channel, and **input split / layer** ["Useful: the Preferences"]. **M**
 - [x] **Multirecord** (Options > Multirecord: MIDI tracks arm with their A box, and one take gives each the notes of its own channel; one undo step). **M**
-- [ ] **Logical editor / transformer** [chapter 13]: select events by criteria and
-  transform them (transpose, scale velocity, invert, random...) with presets. **L**
+- [x] **Logical editor / transformer** [chapter 13] in its simplest form (MIDI > Logical Edit...: a filter by pitch, velocity and length, and one operation on the notes that match). Still to do: events other than notes, filters by position, invert and random, and presets. **L**
 - [ ] **MIDI Mixer** [chapter 12]: faders / pan / mutes that send controllers, can be
   recorded as events, with snapshots. **L**
 

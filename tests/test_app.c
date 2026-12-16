@@ -21,6 +21,7 @@
 #include "chrome.h"
 #include "cursorart.h"
 #include "core/editing.h"
+#include "core/logical.h"
 #include "core/eventlist.h"
 #include "core/midiout.h"
 #include "editors.h"
@@ -6684,6 +6685,64 @@ static __attribute__((noinline)) void test_duck_follows_audio(void) {
     app_close(&app);
     fb_free(&fb);
     remove_files_dir();
+}
+
+/* MIDI > Logical Edit...: an operation from the pop-up, then its numbers; it is done to the selected parts' notes that match, in one undo step. */
+static __attribute__((noinline)) void test_logical_edit(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    const Part *part = &app.song.tracks[0].parts[0];
+    int notes = part->nnotes, first = part->notes[0].pitch, depth = app.history.npast;
+    CHECK(!menu_item(&app, A_LOGICAL)->disabled);
+    arrange_select_none(&app.arrange);
+    app_action(&app, A_LOGICAL);                                          /* nothing selected: it asks for the operation, then says to select */
+    int combo = menubar_find(&app.menubar, "Combo");
+    CHECK(app.menubar.open == combo && app.menubar.menus[combo].n == LOP_COUNT);
+    app_action(&app, A_COMBO0 + LOP_TRANSPOSE);
+    app.menubar.open = -1;
+    CHECK(modal_kind(&app) == PANEL_PROMPT);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == PANEL_ALERT && app.history.npast == depth);
+    answer_alert(&app, 0);
+
+    arrange_select(&app.arrange, &(PartRef){0, 0}, 1);
+    app_action(&app, A_LOGICAL);
+    app_action(&app, A_COMBO0 + LOP_TRANSPOSE);
+    app.menubar.open = -1;
+    for (int i = 0; i < 6; i++) app_key(&app, SDLK_TAB, 0);                  /* to the amount (the filter is every note) */
+    for (int i = 0; i < 4; i++) app_key(&app, SDLK_BACKSPACE, 0);
+    type(&app, "-5");
+    app_key(&app, SDLK_RETURN, 0);
+    part = &app.song.tracks[0].parts[0];
+    CHECK(part->nnotes == notes && part->notes[0].pitch == first - 5 && app.history.npast == depth + 1);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[0].parts[0].notes[0].pitch == first);
+
+    arrange_select(&app.arrange, &(PartRef){0, 0}, 1);                       /* (an undo clears the selection) */
+    app_action(&app, A_LOGICAL);                                              /* a filter: delete the notes from pitch 0 to 0 (none): says so, no undo step */
+    app_action(&app, A_COMBO0 + LOP_DELETE);
+    app.menubar.open = -1;
+    for (int i = 0; i < 4; i++) app_key(&app, SDLK_BACKSPACE, 0);
+    type(&app, "0");                                                          /* Pitch from: 0 */
+    app_key(&app, SDLK_TAB, 0);
+    for (int i = 0; i < 4; i++) app_key(&app, SDLK_BACKSPACE, 0);
+    type(&app, "0");                                                          /* Pitch to: 0 */
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == PANEL_ALERT && app.history.npast == depth && app.song.tracks[0].parts[0].nnotes == notes);
+    answer_alert(&app, 0);
+
+    arrange_select(&app.arrange, &(PartRef){0, 0}, 1);
+    app_action(&app, A_LOGICAL);                                              /* and delete them all, from the selected part */
+    app_action(&app, A_COMBO0 + LOP_DELETE);
+    app.menubar.open = -1;
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[0].parts[0].nnotes == 0 && app.history.npast == depth + 1);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[0].parts[0].nnotes == notes);
+    app_close(&app);
+    fb_free(&fb);
 }
 
 /* Tracks > Crossfade Touching Regions...: asks for a length, then runs the earlier of two touching regions on into its file and crossfades; one undo step; told when nothing touches. */
@@ -14389,6 +14448,7 @@ int main(int argc, char **argv) {
     if (WANT("crossfadecmd")) test_crossfade_command();
     if (WANT("fadehandles")) test_fade_handles();
     if (WANT("duckaudio")) test_duck_follows_audio();
+    if (WANT("logicaledit")) test_logical_edit();
     if (WANT("transport")) test_transport(&app, &fb);
     if (WANT("tkeys")) test_transport_keys();
     if (WANT("playopts")) test_play_options();

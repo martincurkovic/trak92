@@ -511,6 +511,15 @@ which kinds of row to show.
 
 ---
 
+### Logical Edit
+
+**MIDI > Logical Edit...** changes many notes at once by a rule. A pop-up first asks *what to do* (Delete, Transpose,
+Add to Velocity, Set Velocity, Scale Velocity, Scale Length, Set Length), then a dialog asks *which notes* (a range of
+pitch, of velocity and of length: the defaults are every note) and, where the operation needs one, the amount (a
+minus sign is allowed for Transpose and Add to Velocity). It works on the notes of the **selected parts**, or of the
+part in the **Key Edit** in front. If no note matches, you are told and nothing changes; otherwise it is one undo
+step. Values are kept in range (pitch 0-127, velocity 1-127, length at least 1 tick).
+
 ## 8. Snap, Quantize, Swing and Track Delay
 
 ### Snap

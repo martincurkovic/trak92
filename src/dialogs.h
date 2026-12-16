@@ -18,7 +18,7 @@ int dialog_typed_char(int key, int mods);
 /* -- Prompt: typed fields and OK / Cancel ------------------------------------------------ */
 
 /* The most fields a prompt takes: more than two are laid out two to a row. */
-#define PROMPT_MAX_FIELDS 6
+#define PROMPT_MAX_FIELDS 8
 
 /* One field: its label, its starting text (the first thing typed replaces it) and its length limit. */
 typedef struct { const char *label; const char *initial; int maxlen; } PromptField;

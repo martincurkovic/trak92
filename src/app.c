@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "core/overdub.h"
+#include "core/logical.h"
 #include "core/recording.h"
 #include <sys/stat.h>
 
@@ -36,7 +37,7 @@ _Static_assert((int)REC_NEW == (int)OD_NEW && (int)REC_MERGE == (int)OD_MERGE &&
                "the UI's record modes and the engine's must agree");
 
 enum { PK_NONE, PK_TRACK_NAME, PK_PART_NAME, PK_CHANNEL, PK_REPEAT, PK_QUANTIZE, PK_BEEP, PK_METRONOME,
-       PK_DRUM_SOUND, PK_DRUM_NAME, PK_DRUM_VELOCITY, PK_TEMPO_CHANGE, PK_PART_POSITION, PK_MARKER, PK_TRACK_SWING, PK_TRACK_DELAY, PK_AUDIO_DELAY, PK_CROSSFADE, PK_LANE_CC, PK_CLIP_GAIN };      /* what a prompt is asking */
+       PK_DRUM_SOUND, PK_DRUM_NAME, PK_DRUM_VELOCITY, PK_TEMPO_CHANGE, PK_PART_POSITION, PK_MARKER, PK_TRACK_SWING, PK_TRACK_DELAY, PK_AUDIO_DELAY, PK_CROSSFADE, PK_LOGICAL, PK_LANE_CC, PK_CLIP_GAIN };      /* what a prompt is asking */
 
 #define PROMPT_TEXT 80                   /* what one prompt field can hold: room to spare */
 
@@ -657,6 +658,7 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(midi, "Output...", "", A_MIDI_OUTPUT);
     menu_add(midi, "Input...", "", A_MIDI_INPUT);
     menu_add(midi, "Input Filter...", "", A_INPUT_FILTER);
+    menu_add(midi, "Logical Edit...", "", A_LOGICAL);
     menu_add(midi, "Clock Out", "", A_CLOCK_OUT);
     menu_add(midi, "Sync Input...", "", A_SYNC_INPUT);
     menu_add(midi, "Sync to Clock", "", A_SYNC_CLOCK);
@@ -754,6 +756,8 @@ static void apply_part_position(App *app, char text[PROMPT_MAX_FIELDS][PROMPT_TE
 static void apply_part_filter(App *app, const PartFilter *filter);
 
 static void typing_release_all(App *app);
+static void ask_logical(App *app, int op);
+static void apply_logical(App *app, char text[][PROMPT_TEXT]);
 static int edit_loop_on(const App *app);
 static void audio_drop(App *app);
 static void audio_refresh(App *app);
@@ -1174,6 +1178,7 @@ static void sync_menus(App *app) {
     menubar_set_disabled(mb, A_MIDI_OUTPUT, app->recording);
     menubar_set_disabled(mb, A_MIDI_INPUT, app->recording);
     menubar_set_disabled(mb, A_INPUT_FILTER, app->recording);
+    menubar_set_disabled(mb, A_LOGICAL, app->recording);
     menubar_set_disabled(mb, A_TRACK_UP, tracks == 0 || sel <= 0);
     menubar_set_disabled(mb, A_TRACK_DOWN, tracks == 0 || sel >= tracks - 1);
     menubar_set_disabled(mb, A_NEW_PART, tracks == 0);
@@ -1702,7 +1707,7 @@ static void play_from(App *app, int tick) {
 
 /* -- choosing outputs and inputs ---------------------------------------------------------------------------------------- */
 
-enum { PICK_NONE = 0, PICK_OUTPUT, PICK_INPUT, PICK_TRACK, PICK_SYNC, PICK_TRACK_IN, PICK_CHANNEL, PICK_SWING_GRID, PICK_TRACK_TYPE, PICK_TRACK_MONITOR, PICK_TRACK_AUTO, PICK_AUTO_PARAM };
+enum { PICK_NONE = 0, PICK_OUTPUT, PICK_INPUT, PICK_TRACK, PICK_SYNC, PICK_TRACK_IN, PICK_CHANNEL, PICK_SWING_GRID, PICK_TRACK_TYPE, PICK_TRACK_MONITOR, PICK_TRACK_AUTO, PICK_AUTO_PARAM, PICK_LOGICAL_OP };
 
 typedef struct { int track, swing; } SwingEdit;
 static int track_swing_fn(Song *s, const void *arg) {              /* the amount; a track with none of the grid yet swings sixteenths */
@@ -1912,6 +1917,10 @@ static void open_combo(App *app, int kind, int track, Rect field) {
         n = AUTO_MODES;
         for (int i = 0; i < n; i++) { snprintf(label[i], sizeof label[i], "%s", auto_mode_name(i)); labels[i] = label[i]; }
         selected = app->song.tracks[track].auto_mode;
+    } else if (kind == PICK_LOGICAL_OP) {
+        n = LOP_COUNT;
+        for (int i = 0; i < n; i++) { snprintf(label[i], sizeof label[i], "%s", logical_op_name(i)); labels[i] = label[i]; }
+        selected = app->logical_op >= 0 && app->logical_op < LOP_COUNT ? app->logical_op : 0;
     } else if (kind == PICK_AUTO_PARAM) {
         n = 2;
         snprintf(label[0], sizeof label[0], "Volume"); snprintf(label[1], sizeof label[1], "Pan");
@@ -1973,7 +1982,7 @@ static void open_combo(App *app, int kind, int track, Rect field) {
     }
     m->n = 0;
     for (int i = 0; i < n; i++) {
-        if (kind != PICK_CHANNEL && kind != PICK_SWING_GRID && kind != PICK_TRACK_TYPE && kind != PICK_TRACK_MONITOR && kind != PICK_TRACK_AUTO && kind != PICK_AUTO_PARAM && !(kind == PICK_TRACK_IN && app->song.tracks[track].audio) && !(kind == PICK_TRACK && app->song.tracks[track].audio)) snprintf(label[i], sizeof label[i], "%s", labels[i]);
+        if (kind != PICK_CHANNEL && kind != PICK_SWING_GRID && kind != PICK_TRACK_TYPE && kind != PICK_TRACK_MONITOR && kind != PICK_TRACK_AUTO && kind != PICK_AUTO_PARAM && kind != PICK_LOGICAL_OP && !(kind == PICK_TRACK_IN && app->song.tracks[track].audio) && !(kind == PICK_TRACK && app->song.tracks[track].audio)) snprintf(label[i], sizeof label[i], "%s", labels[i]);
         menu_add(m, label[i], "", A_COMBO0 + i);
         m->items[m->n - 1].checked = i == selected;
     }
@@ -2040,6 +2049,7 @@ static void apply_combo(App *app, int row) {
     else if (app->pick_kind == PICK_TRACK_TYPE) set_track_type(app, app->pick_track, row);
     else if (app->pick_kind == PICK_SWING_GRID) edit_map(app, track_swing_grid_fn, &(SwingEdit){app->pick_track, row});
     else if (app->pick_kind == PICK_TRACK_MONITOR) edit_map(app, monitor_edit_fn, &(MonitorEdit){app->pick_track, row});
+    else if (app->pick_kind == PICK_LOGICAL_OP) ask_logical(app, row);
     else if (app->pick_kind == PICK_AUTO_PARAM) { app->song.tracks[app->pick_track].auto_param = row == 1 ? AUTO_PAN : AUTO_VOLUME; app->arrange.auto_sel_track = -1; }      /* (a view setting: not an undo step) */
     else if (app->pick_kind == PICK_TRACK_AUTO) { touch_finish_all(app, song_position(app)); edit_map(app, auto_mode_edit_fn, &(MonitorEdit){app->pick_track, row}); }
     else if (app->pick_kind == PICK_TRACK_IN && app->pick_track >= 0 && app->pick_track < app->song.ntracks && app->song.tracks[app->pick_track].audio)
@@ -2839,6 +2849,58 @@ static void split_parts(App *app) {
     end_edit(app, arr_split_parts(&app->song, refs, n, song_position(app)) > 0);
 }
 
+/* The Logical editor, step two: the numbers for the operation chosen (the filter, and what the operation needs). */
+static void ask_logical(App *app, int op) {
+    if (op < 0 || op >= LOP_COUNT) return;
+    app->logical_op = op;
+    const char *amount = logical_op_amount(op);
+    static char initial[7][12];
+    snprintf(initial[0], sizeof initial[0], "0"); snprintf(initial[1], sizeof initial[1], "127");
+    snprintf(initial[2], sizeof initial[2], "1"); snprintf(initial[3], sizeof initial[3], "127");
+    snprintf(initial[4], sizeof initial[4], "0"); snprintf(initial[5], sizeof initial[5], "99999");
+    snprintf(initial[6], sizeof initial[6], "%d", op == LOP_TRANSPOSE ? 12 : op == LOP_VELOCITY_ADD ? 10 : op == LOP_VELOCITY_SET ? 100 : op == LOP_LENGTH_SET ? app->song.ppqn / 4 : 100);
+    PromptField fields[7] = {{"Pitch from:", initial[0], 3}, {"Pitch to:", initial[1], 3}, {"Velocity from:", initial[2], 3}, {"Velocity to:", initial[3], 3},
+                             {"Length from:", initial[4], 5}, {"Length to:", initial[5], 5}, {"", initial[6], 5}};
+    int n = 6;
+    if (amount) { fields[6].label = amount; n = 7; }
+    char title[48];
+    snprintf(title, sizeof title, "Logical Edit: %s", logical_op_name(op));
+    app->editing_tempo = 0;
+    app->menubar.open = -1;
+    if (wm_add(&app->wm, prompt_fields_new(app->canvas_w, app->canvas_h, title, fields, n, logical_op_signed(op) ? 2 : 1)))
+        app->prompt_kind = PK_LOGICAL;
+}
+
+static int logical_num(const char *t, int dflt) { return t[0] ? atoi(t) : dflt; }
+
+/* ...and step three: every note of the parts that matches the filter gets the operation, in one undo step. The parts are the one in the editor in front, or else the selected ones. */
+static void apply_logical(App *app, char text[][PROMPT_TEXT]) {
+    LogicalFilter f;
+    f.pitch_lo = logical_num(text[0], 0); f.pitch_hi = logical_num(text[1], 127);
+    f.vel_lo = logical_num(text[2], 1); f.vel_hi = logical_num(text[3], 127);
+    f.len_lo = logical_num(text[4], 0); f.len_hi = logical_num(text[5], 99999);
+    if (f.pitch_lo > f.pitch_hi) { int t = f.pitch_lo; f.pitch_lo = f.pitch_hi; f.pitch_hi = t; }
+    if (f.vel_lo > f.vel_hi) { int t = f.vel_lo; f.vel_lo = f.vel_hi; f.vel_hi = t; }
+    int op = app->logical_op, amount = logical_op_amount(op) ? atoi(text[6]) : 0;
+    PartRef refs[ARR_MAX_SEL + 1];
+    int n = 0;
+    Panel *top = wm_top(&app->wm);
+    if (top && top->kind == PANEL_KEY && top->data) {
+        const KeyEdit *k = top->data;
+        refs[n++] = (PartRef){k->track, k->part};
+    } else n = selected_parts(app, refs, ARR_MAX_SEL + 1);
+    if (n == 0) { tell(app, "Select a part (or open it in Key Edit) first."); return; }
+    if (!begin_edit(app)) return;
+    int changed = 0;
+    for (int i = 0; i < n; i++) {
+        if (refs[i].track < 0 || refs[i].track >= app->song.ntracks || refs[i].part < 0 || refs[i].part >= app->song.tracks[refs[i].track].nparts || app->song.tracks[refs[i].track].audio) continue;
+        changed += logical_apply(&app->song.tracks[refs[i].track].parts[refs[i].part], &f, (LogicalOp)op, amount);
+    }
+    end_edit(app, changed > 0);
+    if (changed > 0) wm_song_replaced(&app->wm);                 /* (notes may have gone: the editors forget their selections) */
+    else tell(app, "No note matched.");
+}
+
 /* How long a region's file is, in seconds (0: not there), for the crossfade command. */
 static double crossfade_file_seconds(void *ud, const char *name) {
     App *app = ud;
@@ -3152,6 +3214,7 @@ static void apply_prompt(App *app, char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) { 
         edit_map(app, track_delay_fn, &(SwingEdit){track, v < 0 ? 0 : v > 500 ? 500 : v});   /* the same shape: a track and a number */
         break;
     }
+    case PK_LOGICAL: apply_logical(app, text); break;
     case PK_CROSSFADE: {
         PartRef refs[ARR_MAX_SEL + 1];
         int n = selected_parts(app, refs, ARR_MAX_SEL + 1);
@@ -5087,6 +5150,9 @@ void app_action(App *app, int action) {
     case A_REPEAT: repeat_parts(app); break;
     case A_SPLIT: split_parts(app); break;
     case A_GLUE: glue_parts(app); break;
+    case A_LOGICAL:                                             /* the operation first (a pop-up where the pointer is), then its numbers */
+        if (!app->recording) open_combo(app, PICK_LOGICAL_OP, 0, rect_make(app->mouse_x, app->mouse_y - 1, 0, 1));
+        break;
     case A_CROSSFADE:
         { PartRef sel[ARR_MAX_SEL + 1]; if (!app->recording && selected_parts(app, sel, ARR_MAX_SEL + 1) >= 2) ask_text(app, PK_CROSSFADE, "Crossfade", "Crossfade length, in milliseconds (1-1000):", "20", 4, 1); }
         break;
