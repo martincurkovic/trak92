@@ -6745,6 +6745,74 @@ static __attribute__((noinline)) void test_logical_edit(void) {
     fb_free(&fb);
 }
 
+/* MIDI > MIDI Mixer: a strip for each MIDI track; a fader sets the Volume play parameter and sends controller 7 at once, a pan slider Pan and controller 10, one undo step for a drag; Mute and Solo. */
+static uint8_t g_mix_sent[16][3];
+static int g_mix_n;
+static void mix_sink(void *ud, const uint8_t *msg, int len) { (void)ud; if (g_mix_n < 16 && len == 3) memcpy(g_mix_sent[g_mix_n++], msg, 3); }
+
+static __attribute__((noinline)) void test_midi_mixer(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app.player.sink = mix_sink;
+    app_action(&app, A_MIXER);
+    Panel *p = wm_find(&app.wm, PANEL_MIXER);
+    CHECK(p != NULL);
+    app_action(&app, A_MIXER);
+    CHECK(count_kind(&app, PANEL_MIXER) == 1);                                       /* once */
+    app_draw(&app, &fb);
+    Rect c = chrome_content(p->rect);
+    int tracks[256], n = mixeredit_strips(&app.song, tracks, 256);
+    CHECK(n == 4 && tracks[3] == 3);
+    int depth = app.history.npast;
+
+    /* the first strip's fader: a drag, from near the middle of the fader down to a quarter */
+    int fx = c.x + 58 / 2, top = c.y + 24 + 24 + 2 + 5 + 1, bottom = c.y + c.h - 32 - 16 - 5;
+    CHECK(app.song.tracks[0].play.volume == 0);
+    g_mix_n = 0;
+    app_mouse_down(&app, fx, (top + bottom) / 2);
+    int mid = playparam_get(&app.song.tracks[0].play, PP_VOLUME);
+    CHECK(mid > 50 && mid < 77 && app.history.npast == depth + 1);
+    app_mouse_move(&app, fx, bottom - (bottom - top) / 4);
+    app_mouse_up(&app, fx, bottom - (bottom - top) / 4);
+    int low = playparam_get(&app.song.tracks[0].play, PP_VOLUME);
+    CHECK(low > 20 && low < 44 && app.history.npast == depth + 1);                  /* the whole drag is one step */
+    CHECK(g_mix_n >= 2 && g_mix_sent[0][0] == (0xB0 | app.song.tracks[0].channel) && g_mix_sent[0][1] == 7 && g_mix_sent[g_mix_n - 1][2] == low);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[0].play.volume == 0);
+
+    /* the pan slider of the second strip: to the far right, then a double-click puts it back in the middle */
+    int px = c.x + 58 + 6 + 58 - 12 - 2, py = c.y + 24 + 2 + 8;
+    app_mouse_down(&app, px, py);
+    app_mouse_up(&app, px, py);
+    CHECK(playparam_get(&app.song.tracks[1].play, PP_PAN) >= 120);
+    app_draw(&app, &fb);
+    app_mouse_down(&app, px, py);                                                    /* (a second press within 0.4 s) */
+    app_mouse_up(&app, px, py);
+    CHECK(playparam_get(&app.song.tracks[1].play, PP_PAN) == 64);
+
+    /* Mute and Solo */
+    int mx = c.x + 58 * 2 + 6 + 10, my = c.y + c.h - 32 + 3 + 7;
+    app_mouse_down(&app, mx, my);
+    app_mouse_up(&app, mx, my);
+    CHECK(app.song.tracks[2].mute);
+    app_mouse_down(&app, mx + 24, my);
+    app_mouse_up(&app, mx + 24, my);
+    CHECK(app.song.tracks[2].solo);
+
+    /* the controller goes out at the start of a part, from the Volume it holds */
+    Event *msgs = NULL;
+    int count = 0;
+    CHECK(song_part_messages(&app.song, 1, 0, &msgs, &count));
+    int saw_pan = 0;
+    for (int i = 0; i < count; i++) if ((msgs[i].b[0] & 0xF0) == 0xB0 && msgs[i].b[1] == 10 && msgs[i].b[2] == 64) saw_pan = 1;
+    CHECK(saw_pan);
+    free(msgs);
+    wm_remove(&app.wm, p);
+    app_close(&app);
+    fb_free(&fb);
+}
+
 /* Tracks > Crossfade Touching Regions...: asks for a length, then runs the earlier of two touching regions on into its file and crossfades; one undo step; told when nothing touches. */
 static __attribute__((noinline)) void test_crossfade_command(void) {
     make_files_dir();
@@ -14449,6 +14517,7 @@ int main(int argc, char **argv) {
     if (WANT("fadehandles")) test_fade_handles();
     if (WANT("duckaudio")) test_duck_follows_audio();
     if (WANT("logicaledit")) test_logical_edit();
+    if (WANT("midimixer")) test_midi_mixer();
     if (WANT("transport")) test_transport(&app, &fb);
     if (WANT("tkeys")) test_transport_keys();
     if (WANT("playopts")) test_play_options();

@@ -647,9 +647,20 @@ A track's value and a part's value add (transpose, velocity, delay) or multiply 
 (Return applies, Esc gives up, Tab moves across, Delete turns it off). **Structure > Freeze Play Parameters** makes them
 permanent: the selected parts are rewritten as what they play.
 
-Below those, the Inspector has **Bank**, **Program** and **Volume**: what a part sends to the instrument as it starts, so a
-part (even an empty one) can change the patch and the level. A part's own value replaces the track's for that part.
-Entering a value sends it at once so you can hear it. In these three, 0 is a real value, and Delete turns one Off.
+Below those, the Inspector has **Bank**, **Program**, **Volume** and **Pan**: what a part sends to the instrument as it
+starts (Volume is controller 7, Pan controller 10), so a part (even an empty one) can change the patch and the level. A
+part's own value replaces the track's for that part. Entering a value sends it at once so you can hear it. In these
+four, 0 is a real value, and Delete turns one Off.
+
+### The MIDI Mixer
+
+**MIDI > MIDI Mixer** opens a strip for each MIDI track: a pan slider on top, a volume fader, and **M**ute and **S**olo
+buttons. The fader is the track's **Volume** and the slider its **Pan** (the same values as the Inspector's rows), so they
+are sent at once, on the track's output and channel, and again at the start of each part. A drag is one undo step.
+Double-click a fader to put it at 100, a pan slider to put it in the middle. A thumb drawn as an outline means nothing is
+set: no controller is sent, and the fader shows the usual 100. With more strips than fit, the wheel and the Left and Right
+arrows move along. Moving a fader during playback is heard at once but is not recorded as events (see the automation lanes
+for that).
 
 ### Part Info
 

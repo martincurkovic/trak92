@@ -659,6 +659,7 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(midi, "Input...", "", A_MIDI_INPUT);
     menu_add(midi, "Input Filter...", "", A_INPUT_FILTER);
     menu_add(midi, "Logical Edit...", "", A_LOGICAL);
+    menu_add(midi, "MIDI Mixer", "", A_MIXER);
     menu_add(midi, "Clock Out", "", A_CLOCK_OUT);
     menu_add(midi, "Sync Input...", "", A_SYNC_INPUT);
     menu_add(midi, "Sync to Clock", "", A_SYNC_CLOCK);
@@ -756,6 +757,8 @@ static void apply_part_position(App *app, char text[PROMPT_MAX_FIELDS][PROMPT_TE
 static void apply_part_filter(App *app, const PartFilter *filter);
 
 static void typing_release_all(App *app);
+static void toggle_mute(App *app, int track);
+static void toggle_solo(App *app, int track);
 static void ask_logical(App *app, int op);
 static void apply_logical(App *app, char text[][PROMPT_TEXT]);
 static int edit_loop_on(const App *app);
@@ -3333,6 +3336,14 @@ void app_open_master(App *app) {
     wm_add(&app->wm, masteredit_new(window_rect(app, 130, 90, 300, 240)));
 }
 
+void app_open_mixer(App *app) {
+    Panel *existing = wm_find(&app->wm, PANEL_MIXER);
+    if (existing) { wm_raise(&app->wm, existing); return; }
+    int strips[256], n = mixeredit_strips(&app->song, strips, 256);
+    int w = n * 58 + 2;
+    wm_add(&app->wm, mixeredit_new(window_rect(app, 110, 70, w < 200 ? 200 : w > 620 ? 620 : w, 300)));
+}
+
 void app_open_inspector(App *app) {
     Panel *existing = wm_find(&app->wm, PANEL_INSPECTOR);
     if (existing) { wm_raise(&app->wm, existing); return; }
@@ -3534,6 +3545,22 @@ static void audition_patch(App *app, int track, int part) {
     Event ev[64];
     int n = song_patch_events(&app->song, track, part, ev, 64);
     for (int i = 0; i < n; i++) send_on_track(app, track, ev[i].b, ev[i].len);
+}
+
+void app_mix_set(App *app, int track, int which, int value, int first) {
+    if (app->recording || track < 0 || track >= app->song.ntracks || (which != PP_VOLUME && which != PP_PAN) || value < 0) return;
+    if (first && !history_push(&app->history, &app->song)) return;
+    Track *t = &app->song.tracks[track];
+    if (!playparam_set(&t->play, which, value, app->song.ppqn) && !first) return;
+    value = value > 127 ? 127 : value;
+    uint8_t msg[3] = {(uint8_t)(0xB0 | (t->channel & 15)), (uint8_t)(which == PP_PAN ? 10 : 7), (uint8_t)value};          /* heard at once, on the track's own output */
+    send_on_track(app, track, msg, 3);
+    if (app->player.playing && !app->recording) { app->live_dirty = 1; app->live_last = 0; }
+}
+
+void app_mix_button(App *app, int track, int solo) {
+    if (app->recording) return;
+    if (solo) toggle_solo(app, track); else toggle_mute(app, track);
 }
 
 void app_set_play_param(App *app, int track, int part, int which, int value) {
@@ -4931,6 +4958,7 @@ void app_action(App *app, int action) {
     case A_LIST_EDIT: app_open_list_edit(app); break;
     case A_MASTER: app_open_master(app); break;
     case A_INSPECTOR: app_open_inspector(app); break;
+    case A_MIXER: app_open_mixer(app); break;
     case A_FREEZE_PLAY: freeze_play(app); break;
     case A_PART_INFO: part_info(app); break;
     case A_PART_POSITION: part_position(app); break;

@@ -10,7 +10,7 @@
 #include "core/model.h"
 #include "wm.h"
 
-enum { PANEL_KEY = 1, PANEL_DRUM, PANEL_LIST, PANEL_MASTER, PANEL_INSPECTOR };
+enum { PANEL_KEY = 1, PANEL_DRUM, PANEL_LIST, PANEL_MASTER, PANEL_INSPECTOR, PANEL_MIXER };
 
 struct App;
 
@@ -19,6 +19,7 @@ Panel *drumedit_new(Rect rect, int track, int part);
 Panel *listedit_new(Rect rect);
 Panel *masteredit_new(Rect rect);
 Panel *inspector_new(Rect rect);
+Panel *mixeredit_new(Rect rect);
 /* What the Master Track window has selected: an index into the song's tempos (kind MASTER_TEMPO) or its signatures
  * (MASTER_SIGNATURE), or -1 if `p` is not that window or nothing is there. `kind` may be NULL. */
 enum { MASTER_TEMPO = 0, MASTER_SIGNATURE };
@@ -166,6 +167,15 @@ typedef struct {
     char buf[8];
     int fresh;                   /* what was shown is replaced by the first thing typed */
 } Inspector;
+
+/* The MIDI Mixer window: which strip is first, and the drag in progress (1 a fader, 2 a pan). */
+typedef struct {
+    int first;
+    int drag, track, x0, first_change;
+    int last_pan_track, last_fader_track;      /* the strip last pressed on (track + 1; 0: none), for the double-click that resets it */
+    double last_time;
+} MixerEdit;
+int mixeredit_strips(const Song *s, int *tracks, int max);       /* the tracks that have a strip: MIDI tracks that are not folders */
 
 /* Where a value is, panel-local. */
 Rect inspector_cell(int row, int col);

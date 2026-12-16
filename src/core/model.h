@@ -41,6 +41,7 @@ typedef struct {
     /* What a part sends when it starts (the Inspector's Bank, Program and Volume): stored as the number sent plus one, so
      * that 0 is off like the others. A part's own value, if it has one, wins over its track's; see playparams.h. */
     int bank, program, volume;
+    int pan;                     /* the MIDI Mixer's pan (controller 10), kept like the others (the number sent plus one; 0: off); the Inspector's Pan row */
 } PlayParams;
 /* A track's set and a part's set together: transpose, velocity and delay add, the percentages multiply. Neutral values:
  * 0, 0, 100, 100, 0. */

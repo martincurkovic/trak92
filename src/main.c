@@ -4,7 +4,7 @@
  *   trak92 --midi NAME                   send to the destination matching NAME
  *   trak92 --midi-in NAME                record from the source matching NAME
  *   trak92 --list-midi                   list MIDI destinations and sources, then exit
- *   trak92 --shot out.bmp [WxH] [N] [key] [drum] [list] [open] [save] [ask] [metro] [prefs] [master] [punch] [inspector] [tempo] [sig] [position] [partinfo] [drumsound] [tall] [zoomin] [zoomout] [autosnap] [selpart] [quantize] [picker] [popup] [keyzoom] [lane] [folder] [folderclosed] [dmgbg] [hover=X,Y]
+ *   trak92 --shot out.bmp [WxH] [N] [key] [drum] [list] [open] [save] [ask] [metro] [prefs] [master] [punch] [inspector] [tempo] [sig] [position] [partinfo] [drumsound] [tall] [zoomin] [zoomout] [autosnap] [selpart] [quantize] [picker] [popup] [keyzoom] [lane] [folder] [folderclosed] [dmgbg] [faders] [hover=X,Y]
  *                                           render one frame to a BMP, no window: size, menu N open,
  *                                           windows opened first (editors, file dialogs, the unsaved-changes alert)
  *   trak92 --bench                       time drawing, presenting and live-resize steps */
@@ -280,6 +280,7 @@ static int shot(const char *file, const char *path, int w, int h, int menu, unsi
     if (editors & 268435456) { app_action(&app, A_KEYS_DIALOG); app_draw(&app, &fb); app_key(&app, SDLK_DOWN, 0); app_key(&app, SDLK_RETURN, 0); app_key(&app, SDLK_F5, 0); }    /* keys: the shortcuts dialog, with one key changed */
     if (editors & 2048) app_open_master(&app);
     if (editors & 8192) { app.arrange.selected_part = 0; app_open_inspector(&app); }
+    if (editors & 140737488355328ull) { app_draw(&app, &fb); app_open_mixer(&app); }                                  /* faders: the MIDI Mixer */
     if (editors & 16777216) { app_draw(&app, &fb); menubar_popup(&app.menubar, menubar_find(&app.menubar, "Quantize"), app.arrange.content.x + app.arrange.info_field[2].x, app.arrange.content.y + app.arrange.info_field[2].h); }   /* popup: the Quantize pop-up */
     if (editors & 4194304) app_action(&app, A_EDIT_QUANTIZE);
     if (editors & 8388608) { snprintf(app.song.tracks[1].port, NAME_MAX_LEN, "IAC Driver Bus 1"); app_action(&app, A_TRACK_OUTPUT); }   /* picker: a track with an output, and its dialog */
@@ -510,6 +511,7 @@ int main(int argc, char **argv) {
                 else if (strcmp(argv[j], "master") == 0) editors |= 2048;
                 else if (strcmp(argv[j], "punch") == 0) editors |= 4096;
                 else if (strcmp(argv[j], "inspector") == 0) editors |= 8192;
+                else if (strcmp(argv[j], "faders") == 0) editors |= 140737488355328ull;
                 else if (strcmp(argv[j], "zoomout") == 0) editors |= 524288;
                 else if (strcmp(argv[j], "dmgbg") == 0) editors |= 70368744177664ull;
                 else if (strcmp(argv[j], "autosnap") == 0) editors |= 2097152;

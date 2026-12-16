@@ -87,7 +87,7 @@ enum { A_ABOUT = 260, A_MIDI_OUTPUT, A_MIDI_INPUT, A_TRACK_OUTPUT, A_TRACK_SWING
 
 /* Commands that the keyboard shortcuts (keymap.c) can reach: the transport, and the dialog that sets them. */
 enum { A_PLAY_STOP = 360, A_PLAY, A_STOP, A_REWIND, A_MUTE_TRACK, A_KEYS_DIALOG, A_TRACK_DUCK, A_COMMIT_SWING, A_IMPORT_AUDIO, A_EXPORT_NORMALISE, A_AUTO_VIEW, A_SONG_START, A_SONG_END, A_SONG_CLEAR,
-       A_TOOL_MENU, A_TOOL_POINTER, A_TOOL_PENCIL, A_TOOL_ERASER, A_TOOL_SCISSORS, A_TOOL_TRIM, A_TOOL_FADE, A_TOOL_GLUE, A_TOOL_MUTE, A_TOOL_ZOOM, A_TOOL_BRUSH, A_CROSSFADE, A_LOGICAL, A_MANUAL, A_CLEAN_AUDIO, A_INPUT_FILTER, A_MULTIRECORD };
+       A_TOOL_MENU, A_TOOL_POINTER, A_TOOL_PENCIL, A_TOOL_ERASER, A_TOOL_SCISSORS, A_TOOL_TRIM, A_TOOL_FADE, A_TOOL_GLUE, A_TOOL_MUTE, A_TOOL_ZOOM, A_TOOL_BRUSH, A_CROSSFADE, A_LOGICAL, A_MIXER, A_MANUAL, A_CLEAN_AUDIO, A_INPUT_FILTER, A_MULTIRECORD };
 
 /* The drop-down lists of the Track Info pane: A_COMBO0 + the row chosen (see open_combo). */
 enum { A_COMBO0 = 400, A_COMBO_LAST = A_COMBO0 + 38 };
@@ -398,9 +398,13 @@ int  app_cursor(const App *app);
 void app_open_list_edit(App *app);
 void app_open_master(App *app);
 void app_open_inspector(App *app);
+void app_open_mixer(App *app);
 /* Set one play parameter (PP_*) of a track (part -1) or one of its parts, as one undo step. The value is brought into range;
  * setting what is already there changes nothing. While the song plays it carries on from where it is. */
 void app_set_play_param(App *app, int track, int part, int which, int value);
+/* The MIDI Mixer: a track's Volume (PP_VOLUME) or Pan (PP_PAN) set to a value 0-127 and sent at once as a controller on its output; `first` is the first change of a drag, which takes the undo step. */
+void app_mix_set(App *app, int track, int which, int value, int first);
+void app_mix_button(App *app, int track, int solo);    /* Mute (solo 0) or Solo of a track, as the buttons of the track list do */
 /* Ask for a tempo change: the numbers of change `index`, or (-1) a new one at the song position. The answer is applied by
  * the app as one undo step. app_delete_tempo removes change `index` (not the first, which is the song's starting tempo). */
 void app_tempo_prompt(App *app, int index);

@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char *const NAMES[PP_COUNT] = {"Transpose", "Velocity", "Compression", "Length", "Delay", "Bank", "Program", "Volume"};
+static const char *const NAMES[PP_COUNT] = {"Transpose", "Velocity", "Compression", "Length", "Delay", "Bank", "Program", "Volume", "Pan"};
 
 const char *playparam_name(int which) { return which >= 0 && which < PP_COUNT ? NAMES[which] : ""; }
 
@@ -17,6 +17,7 @@ static int *field_of(PlayParams *p, int which) {
     case PP_BANK: return &p->bank;
     case PP_PROGRAM: return &p->program;
     case PP_VOLUME: return &p->volume;
+    case PP_PAN: return &p->pan;
     default: return NULL;
     }
 }
@@ -51,7 +52,7 @@ int playparam_clamp(int which, int value, int ppqn) {
     case PP_DELAY: lo = -ppqn * 16; hi = ppqn * 16; break;
     case PP_BANK: if (value < 0) return -1; lo = 0; hi = 16383; break;
     case PP_PROGRAM: if (value < 0) return -1; lo = 1; hi = 128; break;
-    case PP_VOLUME: if (value < 0) return -1; lo = 0; hi = 127; break;
+    case PP_VOLUME: case PP_PAN: if (value < 0) return -1; lo = 0; hi = 127; break;
     default: return 0;
     }
     return value < lo ? lo : value > hi ? hi : value;
@@ -73,7 +74,7 @@ int playparam_stored_ok(int which, int stored, int ppqn) {
 }
 
 int playparams_neutral(const PlayParams *p) {
-    return !p->transpose && !p->velocity && !p->compression && !p->length && !p->delay && !p->bank && !p->program && !p->volume;
+    return !p->transpose && !p->velocity && !p->compression && !p->length && !p->delay && !p->bank && !p->program && !p->volume && !p->pan;
 }
 
 /* Which channels a part's notes and events are on, as a bit for each; the track's own when it has none. */
@@ -84,7 +85,7 @@ static unsigned channels_of_part(const Part *p) {
     return mask;
 }
 
-static int emit_patch(Event *out, int max, unsigned channels, int bank, int program, int volume) {
+static int emit_patch(Event *out, int max, unsigned channels, int bank, int program, int volume, int pan) {
     int k = 0;
     for (int c = 0; c < 16; c++) {
         if (!(channels & (1u << c))) continue;
@@ -94,6 +95,7 @@ static int emit_patch(Event *out, int max, unsigned channels, int bank, int prog
         }
         if (program >= 0 && k + 1 <= max) out[k++] = (Event){0, 2, {(uint8_t)(0xC0 | c), (uint8_t)program, 0}};
         if (volume >= 0 && k + 1 <= max) out[k++] = (Event){0, 3, {(uint8_t)(0xB0 | c), 7, (uint8_t)volume}};
+        if (pan >= 0 && k + 1 <= max) out[k++] = (Event){0, 3, {(uint8_t)(0xB0 | c), 10, (uint8_t)pan}};
     }
     return k;
 }
@@ -108,12 +110,13 @@ int song_patch_events(const Song *s, int track, int part, Event *out, int max) {
     int bank = sent_of(own && own->bank ? own->bank : t->play.bank);
     int program = sent_of(own && own->program ? own->program : t->play.program);
     int volume = sent_of(own && own->volume ? own->volume : t->play.volume);
-    if (bank < 0 && program < 0 && volume < 0) return 0;
+    int pan = sent_of(own && own->pan ? own->pan : t->play.pan);
+    if (bank < 0 && program < 0 && volume < 0 && pan < 0) return 0;
     unsigned channels = 0;
     if (own) channels = channels_of_part(&t->parts[part]);
     else for (int i = 0; i < t->nparts; i++) channels |= channels_of_part(&t->parts[i]);
     if (!channels) channels = 1u << (t->channel & 15);
-    return emit_patch(out, max, channels, bank, program, volume);
+    return emit_patch(out, max, channels, bank, program, volume, pan);
 }
 
 /* Put the bank, program and volume a part sends at its start into the part as events at its very beginning (ahead of what
@@ -123,11 +126,12 @@ static int bake_patch(Part *part, const Track *t, const PlayParams *own, const P
     int bank = sent_of(own->bank ? own->bank : track ? track->bank : 0);
     int program = sent_of(own->program ? own->program : track ? track->program : 0);
     int volume = sent_of(own->volume ? own->volume : track ? track->volume : 0);
-    if (bank < 0 && program < 0 && volume < 0) return 1;
+    int pan = sent_of(own->pan ? own->pan : track ? track->pan : 0);
+    if (bank < 0 && program < 0 && volume < 0 && pan < 0) return 1;
     unsigned channels = channels_of_part(part);
     if (!channels) channels = 1u << (t->channel & 15);
-    Event patch[64];
-    int np = emit_patch(patch, 64, channels, bank, program, volume);
+    Event patch[128];
+    int np = emit_patch(patch, 128, channels, bank, program, volume, pan);
     Event *events = malloc((size_t)(np + part->nevents) * sizeof *events);
     if (!events) return 0;
     memcpy(events, patch, (size_t)np * sizeof *events);
@@ -145,9 +149,10 @@ static int patch_would_be_hidden(const Track *t, const Part *p) {
     int bank = sent_of(p->play.bank ? p->play.bank : t->play.bank);
     int program = sent_of(p->play.program ? p->play.program : t->play.program);
     int volume = sent_of(p->play.volume ? p->play.volume : t->play.volume);
-    if (bank < 0 && program < 0 && volume < 0) return 0;
-    Event patch[64];
-    int np = emit_patch(patch, 64, 1u, bank, program, volume);          /* what is sent, whatever the channel */
+    int pan = sent_of(p->play.pan ? p->play.pan : t->play.pan);
+    if (bank < 0 && program < 0 && volume < 0 && pan < 0) return 0;
+    Event patch[128];
+    int np = emit_patch(patch, 128, 1u, bank, program, volume, pan);          /* what is sent, whatever the channel */
     for (int i = 0; i < np; i++) if (part_filter_blocks(&p->filter, &patch[i])) return 1;
     return 0;
 }
@@ -195,7 +200,7 @@ int playparams_freeze(Song *s, int track, const int *parts, int nparts) {
         PlayEffect fx;
         play_effect(all ? &t->play : NULL, &t->parts[i].play, &fx);
         int had_looping = part_is_looped(&t->parts[i]);
-        int gets_track_patch = all && (t->play.bank || t->play.program || t->play.volume);       /* its track's patch is written in */
+        int gets_track_patch = all && (t->play.bank || t->play.program || t->play.volume || t->play.pan);       /* its track's patch is written in */
         if (!effect_neutral(&fx) || !playparams_neutral(&t->parts[i].play) || had_looping || gets_track_patch) changed++;
         Part old = t->parts[i];
         baked[i].play = (PlayParams){0};

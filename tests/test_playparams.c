@@ -187,7 +187,7 @@ static void test_patch_values(void) {
     CHECK(playparam_off(PP_TRANSPOSE) == 0 && playparam_off(PP_DELAY) == 0 && playparam_off(PP_BANK) == -1 &&
           playparam_off(PP_PROGRAM) == -1 && playparam_off(PP_VOLUME) == -1);
     CHECK(strcmp(playparam_name(PP_BANK), "Bank") == 0 && strcmp(playparam_name(PP_PROGRAM), "Program") == 0 && strcmp(playparam_name(PP_VOLUME), "Volume") == 0);
-    CHECK(PP_COUNT == 8 && playparam_get(&p, PP_BANK) == -1 && playparam_get(&p, PP_PROGRAM) == -1 && playparam_get(&p, PP_VOLUME) == -1);   /* off */
+    CHECK(PP_COUNT == 9 && playparam_get(&p, PP_BANK) == -1 && playparam_get(&p, PP_PROGRAM) == -1 && playparam_get(&p, PP_VOLUME) == -1);   /* off */
     CHECK(playparam_set(&p, PP_VOLUME, 0, 480) && playparam_get(&p, PP_VOLUME) == 0 && p.volume == 1 && !playparams_neutral(&p));     /* 0 is a real volume */
     CHECK(!playparam_set(&p, PP_VOLUME, 0, 480));
     CHECK(playparam_set(&p, PP_VOLUME, 500, 480) && playparam_get(&p, PP_VOLUME) == 127);
@@ -677,7 +677,7 @@ static void test_part_filter(void) {
 static void test_file(void) {
     Song s = make_song();
     s.tracks[0].play = pp5(-7, 12, 150, 75, -48);
-    s.tracks[0].parts[1].play = (PlayParams){96, -127, 400, 1, 7680, 16384, 128, 128};
+    s.tracks[0].parts[1].play = (PlayParams){96, -127, 400, 1, 7680, 16384, 128, 128, 128};
     s.tracks[0].play.bank = 1; s.tracks[0].play.program = 25; s.tracks[0].play.volume = 101;
     size_t size;
     uint8_t *data = mtk_write(&s, NULL, &size);

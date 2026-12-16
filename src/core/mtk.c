@@ -84,6 +84,7 @@ static void write_play(Buf *b, const char *tag, const PlayParams *p) {
     put_i32(b, p->bank);
     put_i32(b, p->program);
     put_i32(b, p->volume);
+    put_i32(b, p->pan);
     end(b, at);
 }
 
@@ -335,7 +336,7 @@ static int read_play(Span body, int ppqn, PlayParams *out, const char **err) {
         if (!playparam_stored_ok(i, v[i], ppqn)) FAIL("a play parameter is out of range");
     }
     *out = (PlayParams){v[PP_TRANSPOSE], v[PP_VELOCITY], v[PP_COMPRESSION], v[PP_LENGTH], v[PP_DELAY],
-                        v[PP_BANK], v[PP_PROGRAM], v[PP_VOLUME]};
+                        v[PP_BANK], v[PP_PROGRAM], v[PP_VOLUME], v[PP_PAN]};
     return 1;
 }
 

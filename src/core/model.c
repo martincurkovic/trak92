@@ -431,8 +431,8 @@ int song_part_messages(const Song *s, int track, int part, Event **out, int *n) 
     PlayEffect fx;
     play_effect(&t->play, &t->parts[part].play, &fx);
     if (!part_messages_fx(&t->parts[part], &fx, out, n)) return 0;
-    Event patch[64];
-    int np = song_patch_events(s, track, part, patch, 64);
+    Event patch[128];
+    int np = song_patch_events(s, track, part, patch, 128);
     if (np == 0) return 1;
     /* Bank, program and volume go first, ahead of everything else at the part's start (not delayed: they set the instrument
      * up). Even a part with no notes sends them: that is how a blank part changes the patch. */

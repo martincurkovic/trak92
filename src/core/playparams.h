@@ -5,7 +5,7 @@
 
 #include "model.h"
 
-enum { PP_TRANSPOSE, PP_VELOCITY, PP_COMPRESSION, PP_LENGTH, PP_DELAY, PP_BANK, PP_PROGRAM, PP_VOLUME, PP_COUNT };
+enum { PP_TRANSPOSE, PP_VELOCITY, PP_COMPRESSION, PP_LENGTH, PP_DELAY, PP_BANK, PP_PROGRAM, PP_VOLUME, PP_PAN, PP_COUNT };
 
 const char *playparam_name(int which);                          /* "Transpose", "Velocity", ... */
 /* A parameter's value as the Inspector shows and types it. For the first five 0 is off; for Bank (0-16383), Program (1-128, as
