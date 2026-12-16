@@ -6646,6 +6646,46 @@ static __attribute__((noinline)) void test_fade_handles(void) {
     remove_files_dir();
 }
 
+/* Track Duck on an audio track can follow another audio track (the Note field becomes the threshold, in dB below full scale); a MIDI track cannot follow audio. */
+static __attribute__((noinline)) void test_duck_follows_audio(void) {
+    make_files_dir();
+    write_test_wav("tone.wav", 4 * 44100, 1);
+    App app;
+    Fb fb = {0};
+    fresh_in_files(&app, &fb, NULL);
+    int base = app.song.ntracks;
+    for (int i = 0; i < 2; i++) {
+        app_action(&app, A_IMPORT_AUDIO);
+        type(&app, "tone");
+        app_key(&app, SDLK_RETURN, 0);
+    }
+    CHECK(app.song.ntracks == base + 2 && app.song.tracks[base].audio && app.song.tracks[base + 1].audio);
+    app.arrange.selected = base + 1;
+    app_action(&app, A_TRACK_DUCK);
+    Panel *pd = wm_find(&app.wm, PANEL_DUCK);
+    CHECK(pd != NULL);
+    app_key(&app, SDLK_TAB, 0);                                                  /* Follow */
+    for (int i = 0; i < 9; i++) app_key(&app, SDLK_DOWN, 0);                     /* Off, 3 grids, 4 MIDI tracks, then the first audio track */
+    app_key(&app, SDLK_TAB, 0);                                                  /* the note field, now the threshold */
+    type(&app, "30");
+    app_key(&app, SDLK_RETURN, 0);
+    const Track *t = &app.song.tracks[base + 1];
+    CHECK(wm_find(&app.wm, PANEL_DUCK) == NULL && t->duck.source == DUCK_TRACK && t->duck.track == base && t->duck.pitch == 0 && t->duck_threshold == 30);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[base + 1].duck.source == DUCK_OFF && app.song.tracks[base + 1].duck_threshold == 0);
+    app_action(&app, A_REDO);
+
+    app.arrange.selected = 1;                                                    /* a MIDI track: the audio tracks are not in its list */
+    app_action(&app, A_TRACK_DUCK);
+    app_key(&app, SDLK_TAB, 0);
+    for (int i = 0; i < 20; i++) app_key(&app, SDLK_DOWN, 0);                    /* to the end of the list, whatever it holds */
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[1].duck.source != DUCK_TRACK || !app.song.tracks[app.song.tracks[1].duck.track].audio);
+    app_close(&app);
+    fb_free(&fb);
+    remove_files_dir();
+}
+
 /* Tracks > Crossfade Touching Regions...: asks for a length, then runs the earlier of two touching regions on into its file and crossfades; one undo step; told when nothing touches. */
 static __attribute__((noinline)) void test_crossfade_command(void) {
     make_files_dir();
@@ -14348,6 +14388,7 @@ int main(int argc, char **argv) {
     if (WANT("drumbrush")) test_drum_brush();
     if (WANT("crossfadecmd")) test_crossfade_command();
     if (WANT("fadehandles")) test_fade_handles();
+    if (WANT("duckaudio")) test_duck_follows_audio();
     if (WANT("transport")) test_transport(&app, &fb);
     if (WANT("tkeys")) test_transport_keys();
     if (WANT("playopts")) test_play_options();

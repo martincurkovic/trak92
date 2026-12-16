@@ -38,6 +38,56 @@ static Part *add_region(Track *t, int start, int length, const char *file) {
     return p;
 }
 
+/* A sidechain duck follows an audio track: it dips where that track gets loud (the threshold below full scale, the clip gain counted), not again within 50 ms. */
+static void test_audio_duck(void) {
+    AudioFiles *af = af_new();
+    char name[AUDIO_FILE_MAX], path[1400];
+    af_new_name(af, "pulses", name, AUDIO_FILE_MAX, path, sizeof path);
+    WavWriter *w = wavw_open(path, 1, RATE, NULL);
+    float *buf = calloc((size_t)RATE * 3, sizeof *buf);
+    for (int i = 0; i < 4410; i++) buf[RATE / 2 + i] = 0.8f;               /* a burst at 0.5 s */
+    for (int i = 0; i < 100; i++) buf[RATE / 2 + 4410 + 600 + i] = 0.8f;   /* a blip just after it: a new rise, more than 50 ms on */
+    for (int i = 0; i < 4410; i++) buf[RATE * 3 / 2 + i] = 0.05f;          /* a quiet one at 1.5 s (-26 dB) */
+    for (int i = 0; i < 4410; i++) buf[RATE * 2 + RATE / 4 + i] = 0.8f;    /* another at 2.25 s */
+    wavw_write(w, buf, RATE * 3);
+    wavw_close(w);
+    free(buf);
+    Song s;
+    song_init(&s, 480);                                                      /* 960 ticks a second */
+    Track *src = add_audio(&s, "Kick");
+    add_region(src, 0, 2880, name);
+    char pad[AUDIO_FILE_MAX];
+    make_file(af, "pad", RATE * 3, 0.3f, 1, RATE, pad);
+    Track *pt = add_audio(&s, "Pad");
+    add_region(pt, 0, 2880, pad);
+    pt->duck = (DuckSettings){.amount = 60, .source = DUCK_TRACK, .track = 0, .shape = DUCK_HARD, .release = DUCK_REL_8};
+    AudioPlan *p = audioplan_build(&s, af, RATE);
+    const MixAuto *au = audioplan_autos(p);
+    CHECK(au[1].duck.n == 3);                                                 /* the burst at 0.5 s, the blip, and 2.25 s; the quiet one (-26 dB) is under the usual 24 dB threshold */
+    CHECK(llabs(au[1].duck.start[0] - RATE / 2) < RATE / 50 && llabs(au[1].duck.start[2] - RATE * 9 / 4) < RATE / 50);
+    audioplan_free(p);
+
+    pt->duck_threshold = 30;                                                  /* -30 dB: the quiet one counts too */
+    p = audioplan_build(&s, af, RATE);
+    CHECK(audioplan_autos(p)[1].duck.n == 4);
+    audioplan_free(p);
+    pt->duck_threshold = 6;                                                   /* -6 dB: the loud ones (-2 dB) still count, the quiet one does not */
+    p = audioplan_build(&s, af, RATE);
+    CHECK(audioplan_autos(p)[1].duck.n == 3);
+    audioplan_free(p);
+    src->parts[0].gain = -120;                                                /* the source's clip turned down 12 dB: 0.8 is now -14 dB, under -6 */
+    p = audioplan_build(&s, af, RATE);
+    CHECK(audioplan_autos(p)[1].duck.n == 0);
+    audioplan_free(p);
+    src->parts[0].gain = 0;
+    src->parts[0].mute = 1;                                                   /* a muted source still triggers: that is a sidechain */
+    p = audioplan_build(&s, af, RATE);
+    CHECK(audioplan_autos(p)[1].duck.n == 3);
+    audioplan_free(p);
+    song_free(&s);
+    af_free(af);
+}
+
 static void test_plan(void) {
     AudioFiles *af = af_new();
     char loud[AUDIO_FILE_MAX], other[AUDIO_FILE_MAX];
@@ -668,6 +718,7 @@ static void test_outputs(void) {
 }
 
 int main(void) {
+    test_audio_duck();
     test_plan();
     test_engine_basics();
     test_engine_timing();

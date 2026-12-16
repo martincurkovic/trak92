@@ -1733,11 +1733,12 @@ static int commit_swing_fn(Song *s, const void *arg) {
     return swing_commit(s, e->track) >= 0;                          /* (the track stops swinging even if no note moved: that is a change too) */
 }
 
-typedef struct { int track; DuckSettings duck; } DuckEdit;
+typedef struct { int track; DuckSettings duck; int threshold; } DuckEdit;
 static int track_duck_fn(Song *s, const void *arg) {
     const DuckEdit *e = arg;
-    if (e->track < 0 || e->track >= s->ntracks || memcmp(&s->tracks[e->track].duck, &e->duck, sizeof e->duck) == 0) return 0;
+    if (e->track < 0 || e->track >= s->ntracks || (memcmp(&s->tracks[e->track].duck, &e->duck, sizeof e->duck) == 0 && s->tracks[e->track].duck_threshold == e->threshold)) return 0;
     s->tracks[e->track].duck = e->duck;
+    s->tracks[e->track].duck_threshold = e->threshold;
     return 1;
 }
 
@@ -4735,8 +4736,9 @@ static void pump(App *app) {
     int duck_answer = duck ? duckdialog_result(duck) : 0;
     if (duck_answer) {
         if (duck_answer > 0) {
-            DuckEdit e = {app->prompt_track, {0}};
+            DuckEdit e = {app->prompt_track, {0}, 0};
             duckdialog_values(duck, &e.duck);
+            e.threshold = duckdialog_threshold(duck);
             edit_map(app, track_duck_fn, &e);
         }
         wm_remove(&app->wm, duck);

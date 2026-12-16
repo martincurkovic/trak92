@@ -103,7 +103,7 @@ static int append_copy(Song *s, int src_index, int with_suffix) {
     copy->swing = src->swing;
     copy->swing_grid = src->swing_grid;
     copy->latency_ms = src->latency_ms;
-    copy->duck = src->duck;                                  /* (a copy is triggered by what the original is) */
+    copy->duck = src->duck; copy->duck_threshold = src->duck_threshold;                                  /* (a copy is triggered by what the original is) */
     copy->audio = src->audio; copy->audio_mono = src->audio_mono; copy->audio_invert = src->audio_invert; copy->volume = src->volume; copy->pan = src->pan;
     copy->auto_mode = src->auto_mode; copy->auto_smooth = src->auto_smooth; copy->audio_delay_ms = src->audio_delay_ms; copy->monitor = src->monitor; copy->audio_in = src->audio_in; copy->audio_out = src->audio_out;
     memcpy(copy->port, src->port, sizeof copy->port);
@@ -410,7 +410,7 @@ int arr_merge_song(Song *dst, const Song *src) {
         to->depth = from->depth;
         to->folder = from->folder;
         to->collapsed = from->collapsed;
-        to->duck = from->duck;
+        to->duck = from->duck; to->duck_threshold = from->duck_threshold;
         to->audio = from->audio; to->audio_mono = from->audio_mono; to->audio_invert = from->audio_invert; to->volume = from->volume; to->pan = from->pan;
         to->auto_smooth = from->auto_smooth; to->audio_delay_ms = from->audio_delay_ms; to->monitor = from->monitor; to->audio_in = from->audio_in; to->audio_out = from->audio_out;
         to->swing = from->swing;

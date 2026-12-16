@@ -139,6 +139,7 @@ typedef struct {
     int volume;                  /* (audio) in tenths of a dB, -600 (off) to +60; 0 is 0 dB */
     int pan;                     /* (audio) -100 (left) to +100 (right) */
     int auto_mode;               /* (audio) AUTO_READ ... AUTO_WRITE: saved with the song */
+    int duck_threshold;          /* (audio) its duck follows an audio track: how many dB below full scale that track must rise to trigger a dip (1-60); 0: 24. Saved with the song */
     int audio_delay_ms;          /* (audio) -500..500: its regions play this many milliseconds later (earlier if negative), to line a track up with the others: saved with the song */
     int auto_param;              /* (audio) which lane its envelope shows while the automation view is on: AUTO_VOLUME or AUTO_PAN. Runtime only (a view setting, not saved, and not an undo step; the App carries it across Undo) */
     int auto_smooth;             /* (audio) its automation runs along a smooth curve through the points instead of straight lines: saved with the song */

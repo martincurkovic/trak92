@@ -132,6 +132,7 @@ void   keysdialog_keymap(const Panel *p, Keymap *out, KeySets *out_sets);
 Panel *duckdialog_new(int canvas_w, int canvas_h, const Song *song, int track);
 int    duckdialog_result(const Panel *p);           /* 0 while open, 1 OK, -1 cancelled */
 void   duckdialog_values(const Panel *p, DuckSettings *out);
+int    duckdialog_threshold(const Panel *p);        /* following an audio track: the level (dB below full scale, 1-60) that makes it duck, 0: the usual */
 
 /* -- Time Signature ------------------------------------------------------------------------- */
 

@@ -19,7 +19,7 @@
  *             (0-100), u8 source (0 off, 1 grid, 2 track), u8 grid (0-2), u16 source track index, u8 pitch plus one (0 any), u8 shape (0-3), u8 release (0-4),
  *             u8 flags (1: controller 11), u8 level (0-127; 0 the default), then u8 swing grid (0 off, 1 1/8, 2 1/16, 3 1/32;
  *             a file without it that has a swing above 50 swings 1/16), then an audio track's
- *             settings: u8 flags (1 audio, 2 mono, 4 invert, bits 3-4 the automation mode: 0 Read, 1 Touch, 2 Latch, 3 Write, 32 the automation runs along a smooth curve), i16 volume (tenths of a dB, -600..60), u8 pan plus 100, u8 monitor (0-2), u8 input, u8 output, i16 delay (milliseconds, -500..500)
+ *             settings: u8 flags (1 audio, 2 mono, 4 invert, bits 3-4 the automation mode: 0 Read, 1 Touch, 2 Latch, 3 Write, 32 the automation runs along a smooth curve), i16 volume (tenths of a dB, -600..60), u8 pan plus 100, u8 monitor (0-2), u8 input, u8 output, i16 delay (milliseconds, -500..500), u8 duck threshold (dB below full scale, 0..60)
  *     TPLY    the track's play parameters: i32 transpose, velocity, compression, length, delay, bank, program, volume (left out when
  *             all off; the last three are the number sent plus one, 0 being off; an older, shorter list leaves the rest off)
  *     PART    one per part, in order:

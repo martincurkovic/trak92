@@ -25,6 +25,7 @@
 
 enum { F_AMOUNT, F_FOLLOW, F_NOTE, F_SHAPE, F_RELEASE, F_CC, F_LEVEL, F_COUNT };
 static const char *const LABEL[F_COUNT] = {"Amount (%)", "Follow", "Note (blank: any)", "Shape", "Release", "Controller", "Level (blank: usual)"};
+static const char *const LABEL_THRESHOLD = "Threshold (-dB, blank: 24)";
 static int is_number(int f) { return f == F_AMOUNT || f == F_NOTE || f == F_LEVEL; }
 
 #define GRID_ENTRIES (1 + DUCK_GRIDS)                     /* Off, then the grids; the tracks come after */
@@ -37,6 +38,7 @@ typedef struct {
     int first;                                            /* the first row of that list that shows */
     int ntracks;
     int *track_of;                                        /* follow entry GRID_ENTRIES + i is song track track_of[i] */
+    unsigned char *track_audio;                           /* ...and whether that one is an audio track (an audio track can be followed by an audio track: when it gets loud) */
     char (*track_label)[40];
     int pressed, inside, result;
     char title[NAME_MAX_LEN + 16];
@@ -47,6 +49,7 @@ typedef struct {
 enum { BTN_NONE = 0, BTN_CANCEL, BTN_OK };
 
 static int follow_count(const DuckDialog *d) { return GRID_ENTRIES + d->ntracks; }
+static int follows_audio(const DuckDialog *d) { int f = d->choice[F_FOLLOW]; return f >= GRID_ENTRIES && d->track_audio[f - GRID_ENTRIES]; }
 
 static int list_count(const DuckDialog *d, int f) {
     switch (f) {
@@ -112,8 +115,9 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
     for (int f = 0; f < F_COUNT; f++) {
         Rect r = ctrl_rect(f);
         int off = field_off(d, f);
-        if (off) fb_text_dim(pen->fb, pen->ox + 12, pen->oy + r.y + 7, LABEL[f], BLACK);
-        else pen_text(pen, 12, r.y + 7, LABEL[f], BLACK, 1);
+        const char *label = f == F_NOTE && follows_audio(d) ? LABEL_THRESHOLD : LABEL[f];             /* (following an audio track, the note field is the level that makes it duck) */
+        if (off) fb_text_dim(pen->fb, pen->ox + 12, pen->oy + r.y + 7, label, BLACK);
+        else pen_text(pen, 12, r.y + 7, label, BLACK, 1);
         pen_fillr(pen, r, WHITE);
         pen_frame(pen, r, BLACK);
         if (d->focus == f && !off) pen_frame(pen, rect_inflate(r, -2, -2), BLACK);
@@ -282,6 +286,7 @@ static void destroy(Panel *p) {
     if (!d) return;
     free(d->track_of);
     free(d->track_label);
+    free(d->track_audio);
     free(d);
     p->data = NULL;
 }
@@ -292,16 +297,22 @@ Panel *duckdialog_new(int canvas_w, int canvas_h, const Song *song, int track) {
     if (!d) return NULL;
     d->track_of = calloc((size_t)(song->ntracks > 0 ? song->ntracks : 1), sizeof *d->track_of);
     d->track_label = calloc((size_t)(song->ntracks > 0 ? song->ntracks : 1), sizeof *d->track_label);
-    if (!d->track_of || !d->track_label) { free(d->track_of); free(d->track_label); free(d); return NULL; }
+    d->track_audio = calloc((size_t)(song->ntracks > 0 ? song->ntracks : 1), sizeof *d->track_audio);
+    if (!d->track_of || !d->track_label || !d->track_audio) { free(d->track_of); free(d->track_label); free(d->track_audio); free(d); return NULL; }
+    d->audio = song->tracks[track].audio != 0;
     for (int t = 0; t < song->ntracks; t++) {
-        if (t == track || song->tracks[t].folder || song->tracks[t].audio) continue;      /* not itself, a folder plays nothing, and an audio track has no notes to trigger from */
-        snprintf(d->track_label[d->ntracks], sizeof d->track_label[0], "Track %d: %.26s", t + 1, song->tracks[t].name);
+        if (t == track || song->tracks[t].folder) continue;                           /* not itself, and a folder plays nothing */
+        if (song->tracks[t].audio && !d->audio) continue;                             /* a MIDI track cannot listen to audio: only an audio track can follow one */
+        snprintf(d->track_label[d->ntracks], sizeof d->track_label[0], song->tracks[t].audio ? "Audio %d: %.26s" : "Track %d: %.26s", t + 1, song->tracks[t].name);
+        d->track_audio[d->ntracks] = song->tracks[t].audio != 0;
         d->track_of[d->ntracks++] = t;
     }
-    d->audio = song->tracks[track].audio != 0;
     const DuckSettings *s = &song->tracks[track].duck;
     snprintf(d->number[F_AMOUNT], sizeof d->number[0], "%d", s->amount < 0 ? 0 : s->amount > 100 ? 100 : s->amount);
-    if (s->pitch > 0 && s->pitch <= 128) snprintf(d->number[F_NOTE], sizeof d->number[0], "%d", s->pitch - 1);
+    if (s->source == DUCK_TRACK && s->track >= 0 && s->track < song->ntracks && song->tracks[s->track].audio) {
+        int thr = song->tracks[track].duck_threshold;
+        if (thr > 0 && thr <= 60) snprintf(d->number[F_NOTE], sizeof d->number[0], "%d", thr);                                 /* following audio: the threshold */
+    } else if (s->pitch > 0 && s->pitch <= 128) snprintf(d->number[F_NOTE], sizeof d->number[0], "%d", s->pitch - 1);
     if (s->base > 0 && s->base <= 127) snprintf(d->number[F_LEVEL], sizeof d->number[0], "%d", s->base);
     d->choice[F_FOLLOW] = 0;
     if (s->source == DUCK_GRID) d->choice[F_FOLLOW] = 1 + (s->grid >= 0 && s->grid < DUCK_GRIDS ? s->grid : 0);
@@ -331,6 +342,14 @@ Panel *duckdialog_new(int canvas_w, int canvas_h, const Song *song, int track) {
 
 int duckdialog_result(const Panel *p) { return p ? ((const DuckDialog *)p->data)->result : 0; }
 
+int duckdialog_threshold(const Panel *p) {
+    if (!p) return 0;
+    const DuckDialog *d = p->data;
+    if (!follows_audio(d) || !d->number[F_NOTE][0]) return 0;
+    int n = atoi(d->number[F_NOTE]);
+    return n < 1 ? 0 : n > 60 ? 60 : n;
+}
+
 void duckdialog_values(const Panel *p, DuckSettings *out) {
     if (!p || !out) return;
     const DuckDialog *d = p->data;
@@ -340,8 +359,8 @@ void duckdialog_values(const Panel *p, DuckSettings *out) {
     out->source = f == 0 ? DUCK_OFF : f < GRID_ENTRIES ? DUCK_GRID : DUCK_TRACK;
     out->grid = f >= 1 && f < GRID_ENTRIES ? f - 1 : 0;
     out->track = f >= GRID_ENTRIES ? d->track_of[f - GRID_ENTRIES] : 0;
-    if (d->number[F_NOTE][0]) { int n = atoi(d->number[F_NOTE]); out->pitch = (n > 127 ? 127 : n) + 1; }
-    else out->pitch = 0;
+    out->pitch = 0;
+    if (d->number[F_NOTE][0] && !follows_audio(d)) { int n = atoi(d->number[F_NOTE]); out->pitch = (n > 127 ? 127 : n) + 1; }      /* the note, for a MIDI source (an audio one has a threshold instead: see duckdialog_threshold) */
     out->shape = d->choice[F_SHAPE];
     out->release = d->choice[F_RELEASE];
     out->cc11 = d->choice[F_CC] == 1;

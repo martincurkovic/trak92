@@ -659,7 +659,9 @@ Choose:
 
 - **Amount**: how far the level falls (100 is to silence).
 - **Follows**: a grid (every quarter, eighth or sixteenth note) or another track's notes, with an optional **Note** so
-  that only the kick of a drum track triggers it.
+  that only the kick of a drum track triggers it. An **audio** track can also follow another **audio** track: it dips
+  each time that track gets loud (rises past the **Threshold**, in dB below full scale: 24 if you leave it blank; the
+  other track's clip gain counts, not its fader), and not again within 50 ms. A muted source still triggers.
 - **Shape** of the recovery (Pump, Hard, Smooth, Slow) and its **Release** length (a note value, so it follows the tempo).
 - **Controller** (volume CC 7, or expression CC 11) and **Level** (what it returns to).
 
@@ -1150,7 +1152,6 @@ audio editing beyond region and fade operations, or MIDI Machine Control. In the
 
 - A mark on the ruler for the punch range, preroll, and Punch Cycle.
 - Automation of MIDI controllers.
-- Triggering a duck from an audio track's own level (a true sidechain).
 
 ---
 

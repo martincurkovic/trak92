@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "duck.h"
+#include "peaks.h"
 
 struct AudioPlan {
     MixTrack *tracks;
@@ -64,6 +65,54 @@ int audio_part_file_ticks(const Song *song, AudioFiles *files, const Part *part)
     return len < 1 ? 1 : len > INT_MAX / 2 ? INT_MAX : (int)len;
 }
 
+/* When an audio track starts to sound loud: the ticks at which its regions rise past `thr_db` below full scale (their clip gain counted), looked at every 5 ms of the file from its peaks, and not again within 50 ms: what a
+ * sidechain duck listens for. The regions' repeats (loops) are not looked at, only the first pass. 1 on success (*out is malloc'd, maybe NULL when nothing triggers). */
+static int audio_triggers(const Song *song, AudioFiles *files, const Track *src, int thr_db, int **out, int *n) {
+    *out = NULL;
+    *n = 0;
+    double thr = pow(10.0, -(double)(thr_db > 0 && thr_db <= 60 ? thr_db : 24) / 20.0);
+    int cap = 64, k = 0;
+    int *v = malloc((size_t)cap * sizeof *v);
+    if (!v) return 0;
+    for (int j = 0; j < src->nparts; j++) {
+        const Part *part = &src->parts[j];
+        if (!part->file[0] || part->length <= 0) continue;                  /* (a muted region still triggers: that is a sidechain, as with MIDI)  */
+        const Wav *w = af_get(files, part->file);
+        const Peaks *pk = w ? af_peaks(files, part->file) : NULL;
+        if (!pk) continue;
+        double secs = song_seconds_at(song, part_end(part)) - song_seconds_at(song, part->start), at = song_seconds_at(song, part->start);
+        int cols = (int)(secs / 0.005) + 1;
+        if (cols < 1 || cols > 4000000) continue;
+        float *mn = malloc((size_t)cols * sizeof *mn), *mx = malloc((size_t)cols * sizeof *mx);
+        if (!mn || !mx) { free(mn); free(mx); free(v); return 0; }
+        double rate = (double)wav_rate(w), gain = audio_clip_gain_of(part->gain);
+        peaks_columns(pk, w, (int64_t)llround((double)part->file_offset_us / 1e6 * rate), rate * 0.005, cols, mn, mx);
+        int was_loud = 0, quiet_until = -1;
+        for (int c = 0; c < cols; c++) {
+            double level = (double)(fabsf(mn[c]) > fabsf(mx[c]) ? fabsf(mn[c]) : fabsf(mx[c])) * gain;
+            int loud = level >= thr;
+            if (loud && !was_loud && c > quiet_until) {
+                int tick = (int)llround(song_tick_at(song, at + c * 0.005));
+                if (k == cap) { cap *= 2; int *g = realloc(v, (size_t)cap * sizeof *v); if (!g) { free(mn); free(mx); free(v); return 0; } v = g; }
+                v[k++] = tick;
+                quiet_until = c + 10;                                    /* no new trigger for 50 ms */
+            }
+            was_loud = loud;
+        }
+        free(mn);
+        free(mx);
+    }
+    for (int a = 1; a < k; a++) {                                        /* in time order (regions may overlap or be out of order) */
+        int t = v[a], b = a - 1;
+        while (b >= 0 && v[b] > t) { v[b + 1] = v[b]; b--; }
+        v[b + 1] = t;
+    }
+    if (k == 0) { free(v); v = NULL; }
+    *out = v;
+    *n = k;
+    return 1;
+}
+
 AudioPlan *audioplan_build(const Song *song, AudioFiles *files, int rate) {
     AudioPlan *p = calloc(1, sizeof *p);
     if (!p) return NULL;
@@ -107,10 +156,11 @@ AudioPlan *audioplan_build(const Song *song, AudioFiles *files, int rate) {
             lane->n = tr->nautom[k];
             lane->smooth = tr->auto_smooth;
         }
-        if (duck_active(song, t) && (tr->duck.source == DUCK_GRID || !song->tracks[tr->duck.track].audio)) {                    /* the duck: its triggers and the length of each dip, in frames (a track source only; an audio one has no notes) */
+        if (duck_active(song, t)) {                                                    /* the duck: its triggers and the length of each dip, in frames (from a grid, a MIDI track's notes, or when an audio track gets loud) */
             int *trig = NULL, n = 0;
             int64_t *block = NULL;
-            if (duck_triggers(song, t, &trig, &n) && n > 0) block = malloc((size_t)n * 2 * sizeof *block);
+            int got = tr->duck.source == DUCK_TRACK && song->tracks[tr->duck.track].audio ? audio_triggers(song, files, &song->tracks[tr->duck.track], tr->duck_threshold, &trig, &n) : duck_triggers(song, t, &trig, &n);
+            if (got && n > 0) block = malloc((size_t)n * 2 * sizeof *block);
             if (block) {
                 int release = duck_release_ticks(song, &tr->duck);
                 int64_t longest = 1;
