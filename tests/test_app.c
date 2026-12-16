@@ -1332,7 +1332,7 @@ static __attribute__((noinline)) void test_input_filter(void) {
     Fb fb = {0};
     fresh_app(&app, &fb);
     app.arrange.selected = 0;
-    app.song.tracks[0].nparts = 0;                             /* an empty track to record on */
+    int n0 = notes_of(&app, 0);
     take_with_controls(&app);
     CHECK(events_of_kind(&app, 0, 0xE0, -1) == 1 && events_of_kind(&app, 0, 0xB0, 74) == 1 && events_of_kind(&app, 0, 0xB0, 1) == 1 && events_of_kind(&app, 0, 0xD0, -1) == 1);
     app_action(&app, A_UNDO);
@@ -1356,7 +1356,7 @@ static __attribute__((noinline)) void test_input_filter(void) {
 
     take_with_controls(&app);                                  /* what it names is not recorded; the rest is */
     CHECK(events_of_kind(&app, 0, 0xE0, -1) == 0 && events_of_kind(&app, 0, 0xB0, 74) == 0);
-    CHECK(events_of_kind(&app, 0, 0xB0, 1) == 1 && events_of_kind(&app, 0, 0xD0, -1) == 1 && notes_of(&app, 0) == 1);
+    CHECK(events_of_kind(&app, 0, 0xB0, 1) == 1 && events_of_kind(&app, 0, 0xD0, -1) == 1 && notes_of(&app, 0) == n0 + 1);
 
     /* cancelling changes nothing, and the choice is saved in the preferences file */
     app_action(&app, A_INPUT_FILTER);
@@ -3137,6 +3137,69 @@ static __attribute__((noinline)) void test_arrange_drag(void) {
     app_open_list_edit(&app);
     fb_free(&fb);
     app_close(&app);
+}
+
+/* Multirecord: with it on, a MIDI track's A box arms it too, and one take on several tracks gives each the notes played on its own channel, as one undo step. */
+static void take_on_channels(App *app) {
+    app->rec_mode = REC_NEW;
+    app->armed = 1;
+    app->player.playhead = 0;
+    app_update(app);
+    app_key(app, SDLK_SPACE, 0);
+    CHECK(app->recording);
+    double origin = app->player.origin;
+    send_at(app, origin + 0.10, 0x90, 60, 100);              /* channel 1: the first track's */
+    send_at(app, origin + 0.12, 0x91, 64, 100);              /* channel 2: the second's */
+    send_at(app, origin + 0.14, 0x95, 67, 100);              /* channel 6: nobody's */
+    send_at(app, origin + 0.40, 0x80, 60, 0);
+    send_at(app, origin + 0.42, 0x81, 64, 0);
+    send_at(app, origin + 0.44, 0x85, 67, 0);
+    sleep_ms(500);
+    app_update(app);
+    app_key(app, SDLK_SPACE, 0);
+    CHECK(!app->recording);
+    app->armed = 0;
+}
+
+static __attribute__((noinline)) void test_multirecord(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    CHECK(app.song.ntracks >= 4 && app.song.tracks[0].channel == 0 && app.song.tracks[1].channel == 1);
+    CHECK(!menu_item(&app, A_MULTIRECORD)->checked);
+    int ax = app.arrange.content.x + 7;
+    app_mouse_down(&app, ax, row_py(&app, 0)); app_mouse_up(&app, ax, row_py(&app, 0));
+    CHECK(app.song.tracks[0].rec_arm == 0 && app.arrange.selected == 0);                    /* off: the A box only chooses the track */
+
+    app_action(&app, A_MULTIRECORD);
+    app_draw(&app, &fb);
+    CHECK(app.prefs.multirecord && menu_item(&app, A_MULTIRECORD)->checked);
+    app_mouse_down(&app, ax, row_py(&app, 0)); app_mouse_up(&app, ax, row_py(&app, 0));
+    app_mouse_down(&app, ax, row_py(&app, 1)); app_mouse_up(&app, ax, row_py(&app, 1));
+    CHECK(app.song.tracks[0].rec_arm == 1 && app.song.tracks[1].rec_arm == 1 && app.song.tracks[2].rec_arm == 0 && app.arrange.selected == 1);
+    int n0 = notes_of(&app, 0), n1 = notes_of(&app, 1), n2 = notes_of(&app, 2), depth = app.history.npast;
+    take_on_channels(&app);
+    CHECK(notes_of(&app, 0) == n0 + 1);
+    CHECK(notes_of(&app, 1) == n1 + 1 && notes_of(&app, 2) == n2);                         /* each its own; the sixth channel's note is nobody's */
+    CHECK(app.history.npast == depth + 1);                                                 /* one undo step for all of it */
+    app_action(&app, A_UNDO);
+    CHECK(notes_of(&app, 0) == n0 && notes_of(&app, 1) == n1 && app.song.tracks[0].rec_arm == 1 && app.song.tracks[1].rec_arm == 1);   /* (what is armed is not undone) */
+
+    /* with only one armed, everything played goes to it, whatever its channel */
+    app.song.tracks[0].rec_arm = 0;
+    take_on_channels(&app);
+    CHECK(notes_of(&app, 1) == n1 + 3 && notes_of(&app, 0) == n0);
+    app_action(&app, A_UNDO);
+
+    /* off again: the arms are cleared, and the selected track takes it all */
+    app.song.tracks[0].rec_arm = 1;
+    app_action(&app, A_MULTIRECORD);
+    CHECK(!app.prefs.multirecord && app.song.tracks[0].rec_arm == 0 && app.song.tracks[1].rec_arm == 0);
+    app.arrange.selected = 2;
+    take_on_channels(&app);
+    CHECK(notes_of(&app, 2) == n2 + 3 && notes_of(&app, 0) == n0 && notes_of(&app, 1) == n1);
+    app_close(&app);
+    fb_free(&fb);
 }
 
 static __attribute__((noinline)) void test_arrange_scrolling(void) {
@@ -13871,6 +13934,7 @@ int main(int argc, char **argv) {
 
     if (WANT("zoomcontrols")) test_zoom_controls();
     if (WANT("inputfilter")) test_input_filter();
+    if (WANT("multirecord")) test_multirecord();
     if (WANT("transport")) test_transport(&app, &fb);
     if (WANT("tkeys")) test_transport_keys();
     if (WANT("playopts")) test_play_options();

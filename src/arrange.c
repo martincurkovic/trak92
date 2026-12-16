@@ -1430,6 +1430,7 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
     a->loc_left = v->left;
     a->loc_right = v->right;
     a->playhead_tick = v->playhead;
+    a->multirecord = v->multirecord;
     a->audio = v->audio;
     a->view_ticks = imax(1, (int)((view_w - NAME_W) / PX_PER_TICK));
     a->snap_ticks = v->snap_ticks;
@@ -1679,8 +1680,9 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         Rect arm = arm_box(a, &l, row), mute = mute_box(a, &l, row);
         if (!t->folder) {                                                  /* (a folder is not recorded into) */
             p_frame(p, arm, ink);
-            if (v->armed && (sel || (t->audio && t->rec_arm))) p_fillr(p, rect_inflate(arm, -2, -2), ink);
-            else if (t->audio && t->rec_arm) p_fillr(p, rect_inflate(arm, -3, -3), ink);                   /* armed, and the Record button not yet: a smaller dot */
+            int armable = t->audio || v->multirecord;
+            if (v->armed && (sel || (armable && t->rec_arm))) p_fillr(p, rect_inflate(arm, -2, -2), ink);
+            else if (armable && t->rec_arm) p_fillr(p, rect_inflate(arm, -3, -3), ink);                   /* armed, and the Record button not yet: a smaller dot */
         }
         p_frame(p, mute, ink);
         if (t->mute) p_fillr(p, rect_inflate(mute, -1, -1), ink);
@@ -2419,7 +2421,7 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
         if (!song->tracks[i].folder && rect_contains(arm_box(a, &l, row), lx, ly)) {      /* the A box picks the record track; on an audio track it also arms it (several can be) */
             if (a->selected != i) arrange_select_none(a);
             a->selected = i;
-            if (song->tracks[i].audio) return (ArrangeEvent){AR_TOGGLE_ARM, i, 0, 0, 0};
+            if (song->tracks[i].audio || a->multirecord) return (ArrangeEvent){AR_TOGGLE_ARM, i, 0, 0, 0};
             return none;
         }
         if (a->auto_view && song->tracks[i].audio && lx > NAME_W && ly >= l.rows.y + row * row_h(a) && ly < l.rows.y + (row + 1) * row_h(a)) return auto_press(a, song, i, row, &l, lx, ly);

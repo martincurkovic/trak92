@@ -263,6 +263,17 @@ static int track_source(const App *app, int track) {
     return i >= 0 ? i + 1 : SRC_NOTHING;
 }
 
+/* The MIDI tracks a take records on: with Multirecord on, the ones armed (the A box); else, or if none is, the selected track (the number may be out of range in an empty song: the take makes its own track). */
+static int midi_record_tracks(const App *app, int *out, int max) {
+    int n = 0;
+    if (app->prefs.multirecord)
+        for (int t = 0; t < app->song.ntracks && n < max; t++)
+            if (!app->song.tracks[t].audio && !app->song.tracks[t].folder && app->song.tracks[t].rec_arm) out[n++] = t;
+    int sel = app->arrange.selected;
+    if (n == 0 && max > 0 && (sel < 0 || sel >= app->song.ntracks || (!app->song.tracks[sel].audio && !app->song.tracks[sel].folder))) out[n++] = sel;
+    return n;
+}
+
 /* Note the inputs the tracks ask for, and open the ones that are not open (a missing device is looked for again every couple of seconds, so
  * plugging a keyboard in after the song was loaded works). */
 static void inports_sync(App *app, int force) {
@@ -523,6 +534,7 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(opt, "Record: Replace", "", A_MODE_REPLACE);
     menu_add_separator(opt);
     menu_add(opt, "Record Arm", "R", A_ARM);
+    menu_add(opt, "Multirecord", "", A_MULTIRECORD);
     menu_add(opt, "Metronome", "M", A_METRO);
     menu_add(opt, "Metronome...", "", A_METRONOME_DIALOG);
     menu_add(opt, "Click: Beep", "", A_CLICK_BEEP);
@@ -895,9 +907,16 @@ static void live_sync(App *app) {
 
 static void drain_input(App *app) {
     InMsg m;
-    int want = track_source(app, app->arrange.selected);                  /* a track takes what comes from its own input, and the computer's keys */
+    int wants[16], nwants = 0;                                            /* a track takes what comes from its own input, and the computer's keys: with several tracks recording, what any of them takes */
+    if (app->recording && app->prefs.multirecord) {
+        int tracks[16], n = midi_record_tracks(app, tracks, 16);
+        for (int i = 0; i < n; i++) wants[nwants++] = track_source(app, tracks[i]);
+    }
+    if (nwants == 0) wants[nwants++] = track_source(app, app->arrange.selected);
     while (inbox_pop(&app->inbox, &m)) {
-        if (want == SRC_NONE || (m.src != SRC_KEYBOARD && m.src != want)) continue;           /* (a track with no input takes nothing) */
+        int taken = 0;
+        for (int i = 0; i < nwants; i++) if (wants[i] != SRC_NONE && (m.src == SRC_KEYBOARD || m.src == wants[i])) taken = 1;
+        if (!taken) continue;                                                                 /* (a track with no input takes nothing) */
         if (m.src != SRC_KEYBOARD && (app->in_filter.kinds || app->in_filter.ctl[0] || app->in_filter.ctl[1] || app->in_filter.ctl[2] || app->in_filter.ctl[3])) {
             Event e = {0, m.len, {m.b[0], m.b[1], m.b[2]}};
             if (part_filter_blocks(&app->in_filter, &e)) continue;                              /* the input filter: dropped, for the take and for step input */
@@ -1032,6 +1051,8 @@ static void sync_menus(App *app) {
     menubar_set_checked(mb, A_MODE_REPLACE, app->rec_mode == REC_REPLACE);
     menubar_set_checked(mb, A_ARM, app->armed);
     menubar_set_checked(mb, A_METRO, app->metronome);
+    menubar_set_checked(mb, A_MULTIRECORD, app->prefs.multirecord);
+    menubar_set_disabled(mb, A_MULTIRECORD, app->recording);
     menubar_set_checked(mb, A_CLICK_BEEP, app->click_beep && !app->beep_failed);
     menubar_set_checked(mb, A_CLICK_MIDI, app->click_midi);
     menubar_set_checked(mb, A_TIPS, app->tips.enabled);
@@ -1192,7 +1213,7 @@ void app_draw(App *app, Fb *fb) {
     ArrangeView view = {
         .snap = snap_label, .quant = quant_label,
         .song = &app->song, .title = app->title, .playhead = app->player.playhead,
-        .playing = app->player.playing, .armed = app->armed, .recording = app->recording,
+        .playing = app->player.playing, .armed = app->armed, .recording = app->recording, .multirecord = app->prefs.multirecord,
         .metronome = app->metronome, .rec_mode = app->rec_mode,
         .counting_in = player_counting_in(&app->player), .cycle = app->cycle,
         .punch_in = app->punch_in, .punch_out = app->punch_out,
@@ -1283,19 +1304,32 @@ static void finish_recording(App *app, double end_position) {
     app->record_exact = 0;
     int ranged = exact || app->record_end > 0;
     app->record_end = 0;
-    int target = app->arrange.selected;                                           /* the MIDI goes to the selected track, if it is a MIDI one: an audio track is recorded from its file */
-    int midi_target = target < 0 || target >= app->song.ntracks || (!app->song.tracks[target].audio && !app->song.tracks[target].folder);
-    int have_midi = 0;
-    Take take;
-    if (midi_target && !(exact && end_position < app->record_start)) {            /* (stopped before the punch in: no take at all) */
+    /* The MIDI goes to the selected track if it is a MIDI one (an audio track is recorded from its file), or with Multirecord to every armed MIDI track, each taking what was played on its channel. */
+    Take takes[16];
+    int take_track[16], ntakes = 0, targets[16], ntargets = midi_record_tracks(app, targets, 16);
+    for (int k = 0; k < ntargets && !(exact && end_position < app->record_start); k++) {          /* (stopped before the punch in: no take at all) */
+        const Event *messages = app->capture;
+        int count = app->ncapture;
+        Event *mine = NULL;
+        if (ntargets > 1) {                                                       /* what the other tracks' channels carry is theirs */
+            mine = malloc((size_t)(app->ncapture > 0 ? app->ncapture : 1) * sizeof *mine);
+            if (!mine) continue;
+            count = 0;
+            for (int i = 0; i < app->ncapture; i++)
+                if ((app->capture[i].b[0] & 0xF0) == 0xF0 || (app->capture[i].b[0] & 0x0F) == app->song.tracks[targets[k]].channel) mine[count++] = app->capture[i];
+            messages = mine;
+        }
+        Take take;
         int built = ranged && !app->record_loop_end
-                        ? recording_build_range(app->capture, app->ncapture, app->record_start, end, &take)
-                        : recording_build_loop(app->capture, app->ncapture, app->record_start, app->record_loop_end, &take);
+                        ? recording_build_range(messages, count, app->record_start, end, &take)
+                        : recording_build_loop(messages, count, app->record_start, app->record_loop_end, &take);
+        free(mine);
         if (built) {
             if (take.nnotes == 0 && take.nevents == 0 && app->rec_mode != REC_REPLACE) take_free(&take);        /* (an empty take still means something in replace mode: it erases) */
-            else have_midi = 1;
+            else { takes[ntakes] = take; take_track[ntakes++] = targets[k]; }
         }
     }
+    int have_midi = ntakes > 0;
     app->ncapture = 0;
     if (!have_midi && naudio == 0) {
         if (dropped_ms > 0) { char m[200]; snprintf(m, sizeof m, "The disk could not keep up while recording: about %d ms of the take is missing from the file.", dropped_ms); tell(app, m); }
@@ -1303,17 +1337,17 @@ static void finish_recording(App *app, double end_position) {
     }
 
     /* One undo step for the whole take, whatever it holds: the MIDI part and the audio regions. */
-    if (have_midi && app->song.ntracks == 0 && !song_add_track(&app->song, "Track 1", 0)) { take_free(&take); have_midi = 0; if (naudio == 0) return; }
+    if (have_midi && app->song.ntracks == 0 && !song_add_track(&app->song, "Track 1", 0)) { for (int k = 0; k < ntakes; k++) take_free(&takes[k]); have_midi = 0; ntakes = 0; if (naudio == 0) return; }
     int changed = 0;
     if (history_push(&app->history, &app->song)) {
-        if (have_midi) {
-            int index = app->arrange.selected;
+        for (int k = 0; k < ntakes; k++) {
+            int index = take_track[k];
             if (index >= app->song.ntracks) index = app->song.ntracks - 1;
             if (index < 0) index = 0;
             int end_tick = app->record_loop_end ? app->record_loop_end : end;
             if (end_tick < app->record_start + 1) end_tick = app->record_start + 1;
             int oom;
-            Part *part = overdub_apply(&app->song.tracks[index], app->record_start, &take, app->rec_mode, end_tick, "Rec", &oom);
+            Part *part = overdub_apply(&app->song.tracks[index], app->record_start, &takes[k], app->rec_mode, end_tick, "Rec", &oom);
             if (part) {
                 changed = 1;
                 if (app->record_loop_end) {                                          /* a take recorded round a loop is as long as the loop */
@@ -1332,7 +1366,7 @@ static void finish_recording(App *app, double end_position) {
         if (!changed) history_drop_last(&app->history);                              /* nothing changed: nothing to undo */
         else if (naudio > 0) structure_changed(app);
     }
-    if (have_midi) take_free(&take);
+    for (int k = 0; k < ntakes; k++) take_free(&takes[k]);
     if (dropped_ms > 0) {
         char message[200];
         snprintf(message, sizeof message, "The disk could not keep up while recording: about %d ms of the take is missing from the file.", dropped_ms);
@@ -3058,7 +3092,7 @@ static void undo_redo(App *app, int redo) {
     int narms = app->song.ntracks < MTK_MAX_TRACKS ? app->song.ntracks : MTK_MAX_TRACKS;
     for (int i = 0; i < narms; i++) arms[i] = (unsigned char)(app->song.tracks[i].rec_arm != 0);
     int ok = redo ? history_redo(&app->history, &app->song) : history_undo(&app->history, &app->song);
-    if (ok) for (int i = 0; i < narms && i < app->song.ntracks; i++) app->song.tracks[i].rec_arm = app->song.tracks[i].audio && arms[i];
+    if (ok) for (int i = 0; i < narms && i < app->song.ntracks; i++) app->song.tracks[i].rec_arm = (app->song.tracks[i].audio || app->prefs.multirecord) && arms[i];
     if (ok) for (int i = 0; i < app->song.ntracks; i++) app->song.tracks[i].auto_live = 0;
     if (ok && carry_on) app->live_dirty = 1;
     if (ok) {                        /* the song object was replaced: panels' selections mean nothing now */
@@ -4734,6 +4768,12 @@ void app_action(App *app, int action) {
     case A_ARM: app->armed = !app->armed; break;
     case A_PUNCH_IN: toggle_punch(app, BTN_PUNCH_IN); break;
     case A_PUNCH_OUT: toggle_punch(app, BTN_PUNCH_OUT); break;
+    case A_MULTIRECORD:                                         /* several MIDI tracks at once: their A boxes arm them; off, only the selected one records */
+        if (app->recording) break;
+        app->prefs.multirecord = !app->prefs.multirecord;
+        if (!app->prefs.multirecord) for (int t = 0; t < app->song.ntracks; t++) if (!app->song.tracks[t].audio) app->song.tracks[t].rec_arm = 0;
+        app_save_prefs(app);
+        break;
     case A_METRO: app->metronome = !app->metronome; app->player.metronome = app->metronome; carry_on(app); break;
     case A_CYCLE: toggle_cycle(app); break;
     case A_SONG_START: {                                                       /* where Stop and Go to Start return to */
@@ -5030,7 +5070,7 @@ static void handle_mouse_down(App *app, int x, int y) {
     switch (e.kind) {
     case AR_TOGGLE_MUTE: toggle_mute(app, e.index); break;
     case AR_TOGGLE_ARM:                                        /* the A box of an audio track: armed to record or not (not an edit: no undo step, the song is not changed) */
-        if (e.index >= 0 && e.index < app->song.ntracks && app->song.tracks[e.index].audio && !app->recording) app->song.tracks[e.index].rec_arm = !app->song.tracks[e.index].rec_arm;
+        if (e.index >= 0 && e.index < app->song.ntracks && (app->song.tracks[e.index].audio || app->prefs.multirecord) && !app->song.tracks[e.index].folder && !app->recording) app->song.tracks[e.index].rec_arm = !app->song.tracks[e.index].rec_arm;
         break;
     case AR_LANE_TOGGLE:                                       /* a global lane folded away or back: remembered */
         app->prefs.tempo_collapsed = app->arrange.tempo_collapsed;

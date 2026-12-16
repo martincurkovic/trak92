@@ -175,6 +175,7 @@ the Logical Editor and the MIDI Mixer (sections below), and the non-code decisio
 - [x] **Controller display** ["The Controller Display"]: the lane shows velocity, pitch bend, channel pressure or any controller, with a pop-up
   to choose, click / drag / pencil / slope / delete. Program change, moving an event in time and selecting several are in too.
 - [ ] **Toolbox**: pencil, eraser, scissors, glue, paintbrush (draw a run of notes). **M**
+- [ ] **Tool icons as the cursors, and a key for each tool** (after Logic's toolbox): each tool's icon is drawn in the palette and is the pointer's shape while it is in hand (`cursorart.c`); with the palette open a letter picks a tool (T Pointer, P Pencil, E Eraser, I Scissors, A Fade...) and **T, T** in quick succession goes back to the Pointer. Then the tools still missing from the palette: Glue (merge parts), Mute, Zoom. **M**
 - [x] **Step input** from the keyboard: play a note, it is entered and the position advances (MIDI > Step Input). Drum Edit takes it too. Still to do: entering a note length other than the Quantize value.
 - [ ] **Edit loop** and **realtime correction** (hear the loop while you edit). **M**
 - [x] **Auditioning**: hear a sound when you press a piano key or a drum name. **S**
@@ -228,7 +229,7 @@ the Logical Editor and the MIDI Mixer (sections below), and the non-code decisio
 ## Input processing ["Special Functions", chapter 13]
 
 - [x] **Input filter** (MIDI > Input Filter...: drop kinds of data and up to four controllers on the way in, remembered). Still to do: dropping a channel, and **input split / layer** ["Useful: the Preferences"]. **M**
-- [ ] **Multirecord** (several tracks recorded at once by channel). **M**
+- [x] **Multirecord** (Options > Multirecord: MIDI tracks arm with their A box, and one take gives each the notes of its own channel; one undo step). **M**
 - [ ] **Logical editor / transformer** [chapter 13]: select events by criteria and
   transform them (transpose, scale velocity, invert, random...) with presets. **L**
 - [ ] **MIDI Mixer** [chapter 12]: faders / pan / mutes that send controllers, can be

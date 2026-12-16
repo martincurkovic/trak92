@@ -32,6 +32,7 @@ typedef struct {
     const char *title;      /* shown in the title bar after "Arrange - " */
     double playhead;        /* ticks */
     int playing, armed, recording, metronome, rec_mode;
+    int multirecord;        /* Multirecord is on: a MIDI track's A box arms it, as an audio track's does */
     int counting_in;        /* playing, but still in the count-in */
     int cycle;              /* looping between the locators */
     int punch_in, punch_out;    /* recording starts at the left locator / ends at the right one */
@@ -69,7 +70,7 @@ typedef enum {
 } ArrangeEventKind;
 /* AR_ZOOMED: a zoom slider was let go of: the zoom is to be remembered (see the preference).
  * AR_GAIN_RELEASE: the fader (part 0) or knob (part 1) of audio track `index` was let go of: with an automation mode other than Read, the app ends what it was writing.
- * AR_TOGGLE_ARM: the A box of an audio track: it is armed or disarmed for recording (track `index`); a MIDI track's A box only chooses it, as before.
+ * AR_TOGGLE_ARM: the A box of an audio track: it is armed or disarmed for recording (track `index`); a MIDI track's A box only chooses it, as before, unless Multirecord is on and it arms it too.
  * index: the track, or the button; part: for AR_OPEN_PART, a double-click on a part.
  * AR_TRACK_GAIN: an audio track's volume (part 0, tenths of a dB) or pan (part 1, -100..100) is being set from the pane's fader or knob: track `index`, new value `tick`; `tick2` is 1
  * on the first of a drag, where the app takes its undo step.
@@ -167,6 +168,7 @@ typedef struct {
     Rect content;                     /* the window's content area, likewise */
     int visible_rows, view_ticks;     /* how much fits, from the last draw */
     int row_h;                        /* the height of a track in pixels: one of a few steps, see arrange_set_row_height */
+    int multirecord;                  /* from the view: the A box of a MIDI track arms it (see AR_TOGGLE_ARM) */
     double px_per_tick;               /* the horizontal zoom, one of a few steps, see arrange_zoom_time */
     int snap_ticks;
 

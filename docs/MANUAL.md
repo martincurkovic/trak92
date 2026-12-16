@@ -356,6 +356,15 @@ Choose it in the info strip's **Rec** field, or in the Options menu:
 - **Replace**: notes that start inside the recorded range are removed first, then the take is added. Recording nothing
   over a range erases it, so silence is a valid take.
 
+### Recording several MIDI tracks at once (Multirecord)
+
+Tick **Options > Multirecord** and the **A** box of a MIDI track arms it, as an audio track's does (click again to
+disarm). One take then records on every armed MIDI track, and each takes **the notes and controllers played on its own
+MIDI channel** (the channel number in the track list), so a keyboard that sends the bass on channel 2 and the pad on
+channel 3 fills two tracks in one pass. With one track armed it takes everything, whatever the channel; with none armed, the
+selected track records as always. The whole take is **one undo step**, and the record mode (Overdub, Replace...) applies to
+each track. Switching Multirecord off clears the arms. It is remembered.
+
 ### Count-in and the click
 
 ![Options > Metronome...: what the MIDI click sends.](images/metronome.png)
