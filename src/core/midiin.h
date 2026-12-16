@@ -1,4 +1,4 @@
-/* MIDI input. macOS CoreMIDI only, for now.
+/* MIDI input. One backend a system: CoreMIDI (midiin_macos.c), ALSA sequencer (midiin_linux.c), WinMM (midiin_win.c).
  *
  * The driver calls us on its own thread. That thread does two things and no
  * more: it timestamps each channel-voice message and pushes it into an Inbox

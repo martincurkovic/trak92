@@ -1,4 +1,4 @@
-/* MIDI output. macOS CoreMIDI only, for now; the rest of the engine reaches it
+/* MIDI output. One backend a system: CoreMIDI (midiout_macos.c), ALSA sequencer (midiout_linux.c), WinMM (midiout_win.c); the rest of the engine reaches it
  * through a SinkFn and never includes this. */
 #ifndef CORE_MIDIOUT_H
 #define CORE_MIDIOUT_H

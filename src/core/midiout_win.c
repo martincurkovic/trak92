@@ -52,7 +52,12 @@ static MidiOut *open_id(UINT id) {
 
 MidiOut *midiout_open_virtual(const char *name) {
     (void)name;
-    if (midiOutGetNumDevs() == 0) { g_last_error = -1; return NULL; }
+    UINT n = midiOutGetNumDevs();
+    if (n == 0) { g_last_error = -1; return NULL; }
+    for (UINT i = 0; i < n; i++) {                                /* the built-in synth when there is one (device 0 may be a MIDI interface with nothing plugged into it) */
+        MIDIOUTCAPSA caps;
+        if (midiOutGetDevCapsA(i, &caps, sizeof caps) == MMSYSERR_NOERROR && portable_contains_nocase(caps.szPname, "GS Wavetable")) return open_id(i);
+    }
     return open_id(0);
 }
 

@@ -82,7 +82,8 @@ static MidiIn *open_id(UINT id, Inbox *inbox, int sync) {
     MMRESULT r = midiInOpen(&m->h, id, (DWORD_PTR)on_midi, (DWORD_PTR)m, CALLBACK_FUNCTION);
     if (r != MMSYSERR_NOERROR) { g_last_error = (int)r; free(m); return NULL; }
     m->base = clock_now();
-    midiInStart(m->h);
+    r = midiInStart(m->h);
+    if (r != MMSYSERR_NOERROR) { g_last_error = (int)r; midiInClose(m->h); free(m); return NULL; }
     return m;
 }
 

@@ -41,7 +41,7 @@ struct AudioDev {
     UINT32 buf_frames;                                   /* the device's buffer, in frames */
     float *in_buf, *ring;
     long ring_cap;
-    atomic_long ring_w, ring_r;
+    atomic_llong ring_w, ring_r;                 /* frames ever written and read: 64 bits, as a long (32 bits here) would wrap after about 12 hours at 48 kHz */
     pthread_t render_thread, cap_thread;
     int render_started, cap_started;
     atomic_int running;
@@ -170,14 +170,14 @@ static void *capture_loop(void *arg) {
             UINT32 got = 0;
             DWORD flags = 0;
             if (FAILED(IAudioCaptureClient_GetBuffer(d->capture, &data, &got, &flags, NULL, NULL)) || got == 0) break;
-            long w = atomic_load(&d->ring_w);
+            long long w = atomic_load(&d->ring_w);
             const float *src = (const float *)data;
             for (UINT32 f = 0; f < got; f++) {
                 float *dst = &d->ring[((w + (long)f) % d->ring_cap) * ch];
                 if (flags & AUDCLNT_BUFFERFLAGS_SILENT) memset(dst, 0, (size_t)ch * sizeof *dst);
                 else memcpy(dst, &src[(size_t)f * (size_t)d->cap_hw_channels], (size_t)ch * sizeof *dst);
             }
-            atomic_store(&d->ring_w, w + (long)got);
+            atomic_store(&d->ring_w, w + (long long)got);
             IAudioCaptureClient_ReleaseBuffer(d->capture, got);
         }
     }
@@ -201,7 +201,7 @@ static void *render_loop(void *arg) {
             if (FAILED(IAudioRenderClient_GetBuffer(d->render, (UINT32)n, &data))) break;
             const float *in = NULL;
             if (d->in_channels > 0) {                                              /* a period of what was recorded, if the capture thread has it */
-                long w = atomic_load(&d->ring_w), r = atomic_load(&d->ring_r), have = w - r;
+                long long w = atomic_load(&d->ring_w), r = atomic_load(&d->ring_r), have = w - r;
                 if (have > 3L * n) { r += have - n; have = n; }                     /* the two clocks have drifted apart: skip the surplus */
                 if (have >= n) {
                     for (long f = 0; f < n; f++) memcpy(&d->in_buf[f * d->in_channels], &d->ring[((r + f) % d->ring_cap) * d->in_channels], (size_t)d->in_channels * sizeof *d->in_buf);
