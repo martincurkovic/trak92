@@ -1,7 +1,7 @@
 /* The duck: a track's level dips each time something triggers it and recovers along a curve, the way a pad pumps under a kick through a
  * sidechain compressor. Trak92 has no audio, so the duck is a controller (volume, CC 7, or expression, CC 11) sent on the track's channels
  * while it plays. It is generated from the song when the schedule is built and never stored, so it follows tempo changes, seeks, loops and live
- * edits. The design and the reasons are in DUCK_PLAN.md. No SDL, no UI.
+ * edits. The design and the reasons are in NOTES.md (the duck). No SDL, no UI.
  *
  * The level is a pure function of the song position and the triggers (duck_level). The controller sent is the track's own value of that
  * controller (what its parts set, else `base`) multiplied by the level; the track's own events of that controller are replaced by that stream, never

@@ -1,7 +1,7 @@
 /* The audio files of a song: which folder they live in, and the open WAV for each name a region refers to. A song stores a file as a name relative to its project folder
  * ("Audio/take-001.wav"); this resolves the names, opens (memory-maps) each file once, makes new names for recordings and imports, copies a file in, and moves the
  * files when the song is saved as a new project. A song that has no project folder yet (untitled) keeps its audio in a temporary session folder, which is removed when
- * this is freed (a Save As moves the audio out of it first). No SDL, no UI. See AUDIO_PLAN.md. */
+ * this is freed (a Save As moves the audio out of it first). No SDL, no UI. See NOTES.md (the audio entries). */
 #ifndef CORE_AUDIOFILES_H
 #define CORE_AUDIOFILES_H
 

@@ -2,7 +2,7 @@
 
 A linear MIDI and audio sequencer in the spirit of Cubase 1.x/2.x and Cubase Audio (Atari ST and 68k
 Mac, 1989-1994), with a Mac System 7 look. No plugins, no notation.
-Plain C11 + SDL2, for macOS, Linux and Windows: a binary under a megabyte, plus the system SDL library (the app bundle with SDL, the manual and its pictures is about 9 MB).
+Plain C11 + SDL2, for macOS, Linux and Windows: a binary under a megabyte, plus the system SDL library (the app bundle with SDL, the manual and its pictures is about 8 MB).
 
 Trak92 (the working title was Miditrak; the 92 is the year Cubase Audio arrived). See `NOTES.md` for the goals and decisions, and `TODO.md` for what is next.
 
@@ -108,7 +108,7 @@ Cmd+Z / Shift+Cmd+Z undo/redo (on Linux, Cmd is Ctrl), Cmd+N/O/S/Shift+S new/ope
 Cmd+1/2/3 zoom, Cmd+Q quit. Esc also closes a menu.
 
 **Track Duck** (*Tracks > Track Duck...*) makes a track's level pump the way a pad does under a kick through a sidechain compressor. Trak92
-has no audio, so the duck is a controller (volume, CC 7, or expression, CC 11) sent on the track's channels while it plays. Choose **Amount** (how far
+on a MIDI track is a controller (volume, CC 7, or expression, CC 11) sent on the track's channels while it plays; on an audio track it dips the track's own level. Choose **Amount** (how far
 the level falls, 100 is to silence), what it **Follows**: a grid (every quarter, eighth or sixteenth note) or another track's notes, with an optional
 **Note** so that only the kick of a drum track triggers it (the pitch as it is played, after the drum map); the **Shape** of the recovery (Pump, Hard,
 Smooth, Slow; each is drawn as a little picture of how it recovers, in the field and in its list) and its **Release** length (a note value, so it follows the tempo); and the **Controller**. The duck *multiplies* the track's own level:

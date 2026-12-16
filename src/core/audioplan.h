@@ -1,6 +1,6 @@
 /* The audio plan: the song's audio tracks turned into what the mixer plays, at the engine's sample rate. Built on the UI thread whenever the song or the transport changes
  * and handed to the engine as one immutable object, so the audio callback never looks at the Song. Engine frames count from song time zero (frame 0 is tick 0), so a seek, a
- * cycle or a start in the middle of the song is only a different cursor into the same plan. No SDL, no device. See AUDIO_PLAN.md. */
+ * cycle or a start in the middle of the song is only a different cursor into the same plan. No SDL, no device. See NOTES.md (the audio entries). */
 #ifndef CORE_AUDIOPLAN_H
 #define CORE_AUDIOPLAN_H
 

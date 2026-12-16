@@ -136,7 +136,7 @@ int main(void) {
     song_free(&s);
 
     /* the ducks' controllers share the wire with the notes: four ducked pads and a sixteenth-note melody, with and without the ducks, over the same
-     * port. The notes must not come later for the controllers sent beside them (a DIN cable is slower than this; see DUCK_PLAN.md, section 6). */
+     * port. The notes must not come later for the controllers sent beside them (a DIN cable is slower than this; see NOTES.md, the duck). */
     double worst_by[2] = {0, 0};
     int ccs_by[2] = {0, 0};
     for (int ducked = 0; ducked < 2; ducked++) {

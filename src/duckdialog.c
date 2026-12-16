@@ -1,4 +1,4 @@
-/* Track Duck: the settings of a track's duck (see core/duck.h and DUCK_PLAN.md). It records an answer and the app reads it. */
+/* Track Duck: the settings of a track's duck (see core/duck.h and NOTES.md). It records an answer and the app reads it. */
 #include <SDL_keycode.h>
 #include <math.h>
 #include <stdio.h>

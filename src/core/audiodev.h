@@ -1,7 +1,7 @@
 /* The audio device: the one platform-specific part of audio playback (CoreAudio on macOS, in audiodev_macos.c), kept thin. It opens an output device, runs the
  * AudioEngine's render on the device's real-time thread, and tells it when each buffer will be heard, as a clock_now() time, so the engine can start a song at an
  * instant shared with the MIDI dispatcher. The engine runs at the device's own sample rate, whatever it is. The input side (recording and monitoring) joins it in the same unit,
- * from the output device or, joined to it, another. See AUDIO_PLAN.md. */
+ * from the output device or, joined to it, another. See NOTES.md (the audio entries). */
 #ifndef CORE_AUDIODEV_H
 #define CORE_AUDIODEV_H
 

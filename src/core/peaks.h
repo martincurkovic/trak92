@@ -1,5 +1,5 @@
 /* Waveform peaks, for drawing audio regions: the smallest and largest sample of each block of a file (the channels merged), built once when a file is
- * recorded or imported, and read back for however many pixels a region is drawn across. No SDL. See AUDIO_PLAN.md. */
+ * recorded or imported, and read back for however many pixels a region is drawn across. No SDL. See NOTES.md (the audio entries). */
 #ifndef CORE_PEAKS_H
 #define CORE_PEAKS_H
 

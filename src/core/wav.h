@@ -1,5 +1,5 @@
 /* WAV files, for audio tracks: reading (memory-mapped, decoded as it is mixed) and writing (24-bit PCM, the format a recording is made in). No SDL, no
- * CoreAudio. See AUDIO_PLAN.md.
+ * CoreAudio. See NOTES.md (the audio entries).
  *
  * Reading accepts mono and stereo files of 16, 24 and 32-bit integer PCM and 32-bit float, including WAVE_FORMAT_EXTENSIBLE, with any other chunks
  * skipped. The reader is written for hostile input (a file is data from outside): every size is checked against the file, a data chunk whose length is wrong

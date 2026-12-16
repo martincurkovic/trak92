@@ -44,6 +44,12 @@ launches. Add tests with the change, and update README / TODO / NOTES where they
   proportional, so lay out with `text_width` / `text_fit`, never characters times a constant; the original 5x7 (`font_small.c`,
   `fb_text_small`) is for small text (part names, ruler and cue numbers, piano keys, Drum Edit bar numbers).
 
+## Releases and other systems
+
+- A release is a git tag `v1.2.3`; `tools/version.sh` turns the nearest one into the version the program shows (`v1.2.3`), and `.github/workflows/ci.yml` builds, tests and packages on all three systems and makes a draft release. Do not put a version number in the code by hand (`TRAK92_VERSION` in `app.h` is only the fallback).
+- The Windows and Linux builds can be checked from the Mac: Windows with `zig cc -target x86_64-windows-gnu` (and Wine to run it; see "The Windows port" in NOTES.md), Linux with `tools/linux/run.sh` (Docker). Run both before saying a change is portable.
+- The smallest window is `MIN_CANVAS_W` x `MIN_CANVAS_H` (geometry.h): the Track Info pane's audio layout is what sets the height, so a new row there may need that raised (and `test_geometry`).
+
 ## Habits that have bitten before
 
 - zsh does not word-split variables: use `bash -c` for loops over file lists.

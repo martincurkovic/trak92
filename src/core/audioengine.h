@@ -1,7 +1,7 @@
 /* The audio engine, without a device: what an audio callback does. It holds the current AudioPlan, a cursor in engine frames, and a transport (play, stop, cycle, a start at a
  * given instant), and `audio_engine_render` fills a buffer. The platform layer (audio_macos.c) calls render from the device's thread; everything else is called from the UI
  * thread. No locks and no allocation in render; the plan is swapped with an atomic pointer. Times are seconds on the program's clock (clock_now), so a start can be lined up
- * with the MIDI dispatcher's. See AUDIO_PLAN.md. */
+ * with the MIDI dispatcher's. See NOTES.md (the audio entries). */
 #ifndef CORE_AUDIOENGINE_H
 #define CORE_AUDIOENGINE_H
 

@@ -1,5 +1,5 @@
 /* Rendering the audio tracks to a WAV file, offline: the same mixer as playback, run as fast as it will go over a stretch of the song (nothing is played, no device is needed). The MIDI tracks are not in it: they
- * are played by instruments outside the program. No SDL. See AUDIO_PLAN.md. */
+ * are played by instruments outside the program. No SDL. See NOTES.md (the audio entries). */
 #ifndef CORE_AUDIOEXPORT_H
 #define CORE_AUDIOEXPORT_H
 

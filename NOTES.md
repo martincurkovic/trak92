@@ -4,14 +4,16 @@ Working title: Trak92. The name may still change.
 
 ## Goal
 
-A MIDI-only linear sequencer in the spirit of Cubase 1.x/2.x (Atari ST / 68k Mac,
-1989-1993). No audio, no plugins, no score editor. Intended to be used, not just
+A linear MIDI and audio sequencer in the spirit of Cubase 1.x/2.x and Cubase Audio (Atari ST / 68k Mac,
+1989-1994), with a Mac System 7 look. No plugins, no score editor. Intended to be used, not just
 demoed, and released as open source. See `README.md` for how to build and use it
 and `TODO.md` for what is next.
 
 ## Decisions
 
-- **Plain C11 + SDL2, macOS only.** The project started as a Python/pygame
+*The build plans for the audio tracks and for the duck (`AUDIO_PLAN.md`, `DUCK_PLAN.md`) were deleted once built: what they decided is in the entries below, and the plans themselves are in git (`git show f7b48ef:AUDIO_PLAN.md`).*
+
+- **Plain C11 + SDL2, on macOS, Linux and Windows** (it began macOS only). The project started as a Python/pygame
   prototype and was rewritten in C (the Python is gone; it is in git history).
   The reason was footprint and startup (the original Cubase was 1.44 MB on a 68k
   Mac), not speed: a Python repaint was 1.2 ms. "Simple is best."
@@ -25,14 +27,13 @@ and `TODO.md` for what is next.
   hand-drawn into a software framebuffer.
 - **Engine/UI split:** `src/core/` must not include SDL or UI headers. MIDI
   reaches the engine only through a `SinkFn`.
-- **Out of scope (probably forever):** audio recording and processing, VST, notation, MTC. The one sound the program
-  makes itself is the metronome's beep, through SDL audio (portable, so it adds nothing platform-specific); a General
-  MIDI synth for monitoring is not built: on macOS it would be Apple's own, elsewhere it would need a soundfont engine,
-  so it is left for a decision about cross-platform support.
-- **Linux / ThinkPad support is parked, not dropped.** Nothing in the engine
-  prevents it, but the only MIDI backend is CoreMIDI. The original target was old
-  ThinkPads (X200/T400 era: 2-4 GB RAM, GMA graphics, 1024x768 panels), which is why
-  memory use and drawing cost still matter. Not verified on that hardware.
+- **Out of scope (probably forever):** plugins (VST and the like), notation, MTC. Audio is a plain multitrack: recording, regions, fades,
+  volume, pan and automation, a duck, WAV in and out, but no effects and no sample editor. The program makes its own sound only for the
+  metronome's beep (through SDL audio) and the audio tracks (the platform's own device); there is no General MIDI synth for monitoring
+  (on macOS it would be Apple's own, elsewhere it would need a soundfont engine).
+- **Linux and Windows are supported, but only the Mac is tried on real hardware.** The platform lives in a few files (see "The Linux port"
+  and "The Windows port" below). The original target was old ThinkPads (X200/T400 era: 2-4 GB RAM, GMA graphics, 1024x768 panels), which is
+  why memory use and drawing cost still matter. Not verified on that hardware.
 - **`reference/` is local only** (gitignored): a PDF of The Complete Cubase Handbook, with the screenshots and
   diagrams the epub text lacks. It is copyrighted, so it is never committed or redistributed.
 - **Do not decompile or derive code from a Cubase disk image** (copyright, and
@@ -425,12 +426,12 @@ appended to the track's TINF (after the output name; 0 is "the Quantize menu's",
   tempo until the next) and reports a click or a finished drag as one event (AR_TEMPO_POINT: change, tick, hundredths of a bpm) that the app
   turns into the same TE_ADD / TE_EDIT the Master Track window uses, so there is one place tempo changes are made and undone. While a drag is
   held the lane draws a copy of the list with the dragged change moved; the song is touched once, on release.
-- **Project folders and the audio registry (`core/audiofiles.c`, `AUDIO_PLAN.md` section 3).** `AudioFiles` knows the folder names are relative to, opens each WAV once, makes unused
+- **Project folders and the audio registry (`core/audiofiles.c`).** `AudioFiles` knows the folder names are relative to, opens each WAV once, makes unused
   names for recordings and imports ("Audio/<stem>-001.wav") and copies files. Save As turns the name typed into `<dir>/<name>/<name>.mtk` (unless it is already in a folder of
   that name), `save_to` makes the folder and relocates the audio first (`af_relocate`: copy the files the regions name, then switch), so a failure leaves the song as it was; a song with no
   project yet has a temporary base (`trak92-session-<pid>-<n>` in the temp folder) that is removed when the base changes or the app closes. `in_project` is simply "the folder has
   the file's stem as its name". Open and New set the base (the folder of the file, or none). Merge File copies the audio it brings (`merge_audio`: `af_import` per file, the regions renamed, a failed copy clears the name so a same-named file here is never played by mistake), and `arr_merge_song` re-measures an audio region by seconds under the new tempo map.
-- **An audio region is a `Part` with a file name, not a new kind of object (AUDIO_PLAN.md, phase 2).** `Part.file` (relative to the project folder; empty for MIDI) and `file_offset_us`
+- **An audio region is a `Part` with a file name, not a new kind of object (phase 2 of the audio work).** `Part.file` (relative to the project folder; empty for MIDI) and `file_offset_us`
   (where in the file it begins, in microseconds so it does not depend on the file's rate) are all it adds, and an audio track (`Track.audio`) holds only such parts. So selection,
   drag, copy, repeat, resize, loop, mute, delete, undo and the saved file's part list all work on regions as they are; the few operations that touch content know the
   difference: a move may not cross between audio and other tracks, trimming a region's start and splitting it move through the file by the tempo map's seconds (never before the
@@ -467,7 +468,7 @@ appended to the track's TINF (after the output name; 0 is "the Quantize menu's",
   into a custom set ("Custom 1"...), so a later release can improve a preset without overwriting anyone's choices. A custom set is saved whole
   (`keyset <name>` and a `bind <id> <key> <mods>` line for every command, by id, so adding a command later leaves old sets valid, with none for it);
   the one in use is `keys_preset`. The dialog works on a copy of the keys and the custom sets, and only OK hands them back.
-- **The duck is generated, never stored (`core/duck.c`, `DUCK_PLAN.md`).** `song_events_tagged` asks `duck_events` for each ducked track and swaps
+- **The duck is generated, never stored (`core/duck.c`).** `song_events_tagged` asks `duck_events` for each ducked track and swaps
   the track's own events of the duck's controller for one combined stream (`round(own value * level)`, sampled along each dip, plus a point wherever the
   own value changes). Because that is the one function that builds what plays, mute/solo, per-track ports and latency, chase on a mid-song start,
   `player_resync` and cycles all work with no special case, and saving and SMF export (which use `part_messages`) never see it. A duck refers to its
@@ -483,7 +484,7 @@ appended to the track's TINF (after the output name; 0 is "the Quantize menu's",
   at the bar line; an odd last step is left alone. It replaced quantize-time swing (`quantize_swing`, `app->swing`, the Quantize menu entries), so there
   is one place swing lives and no way to swing twice. Commit Swing (`swing_commit`) flattens the track's parts and applies the same warp to the notes
   (start and end separately) and events once. Old files: a `.mtk` with a swing above 50 and no grid byte swings sixteenths.
-- **Audio tracks, phase 1: the pure core (`wav.c`, `peaks.c`, `mixer.c`; plan in `AUDIO_PLAN.md`).** A WAV is memory-mapped and decoded as it is mixed, so a file costs no RAM and the
+- **Audio tracks, phase 1: the pure core (`wav.c`, `peaks.c`, `mixer.c`).** A WAV is memory-mapped and decoded as it is mixed, so a file costs no RAM and the
   reader is the only code that sees file bytes (hostile-input safe: every size checked, a data length that is zero or too long runs to the end of the file, so a take cut short by a
   crash still plays). The mixer is a function of (tracks, engine frame, frame count) to a stereo buffer, with the block size not mattering (tested by rendering a mix in awkward
   pieces and comparing). Mono sources use a constant-power pan law (-3 dB each side at the centre); stereo sources use a balance (centre is unity). Regions are in *engine frames*

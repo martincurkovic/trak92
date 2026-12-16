@@ -1,5 +1,5 @@
 /* The audio mixer: pure arithmetic, no device and no threads, so every behaviour is tested by rendering to a buffer. The audio callback (audio_macos.c) calls it with
- * a snapshot of the tracks and regions; nothing here allocates, locks or touches the Song. See AUDIO_PLAN.md.
+ * a snapshot of the tracks and regions; nothing here allocates, locks or touches the Song. See NOTES.md (the audio entries).
  *
  * The output is stereo, interleaved, at the engine's rate. A region plays a stretch of a WAV file: where it starts in the engine's frames, how many frames it
  * plays, which frame of the file it begins at, and (looping) how much of the file repeats. Files at another rate are resampled (linear). */

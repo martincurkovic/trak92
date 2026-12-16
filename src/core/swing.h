@@ -4,7 +4,7 @@
  *
  * Time within each pair of steps is stretched, not just nudged: the first step grows so the second begins `amount` percent of the way through the pair,
  * and the second shrinks to end where it did, so a note on any line, or between lines, moves smoothly and notes that end on the pair line still do. The
- * pairs start at the bar line, so a bar of an odd number of steps leaves its last step alone. See DUCK_PLAN.md's sibling notes in NOTES.md. No SDL. */
+ * pairs start at the bar line, so a bar of an odd number of steps leaves its last step alone. See NOTES.md. No SDL. */
 #ifndef CORE_SWING_H
 #define CORE_SWING_H
 

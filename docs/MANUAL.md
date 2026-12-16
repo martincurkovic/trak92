@@ -487,6 +487,14 @@ to grab it, **Shift**-click to select several, drag any selected bar to move the
 freehand and **Alt+Shift** lays a straight ramp. These are ordinary events in the part: they play, are saved with the
 song and appear in an exported MIDI file.
 
+#### The Tools palette in Key Edit
+
+The tool chosen in the Tools palette (View > Tool Palette, or **T** then a letter, in the Arrange window) also works on the notes in
+Key Edit: the **Pencil** makes a note where you click (to the grid), the **Eraser** deletes the note you click, the
+**Scissors** cut it at the pointer (to the grid), the **Glue** joins it to the next note of its pitch, the **Zoom** zooms in on
+the point you click (Alt-click zooms out), and the **Brush** paints notes along a drag, as the Brush button does. The Pointer, Trim,
+Fade and Mute tools leave Key Edit working as usual.
+
 ### Drum tracks and Drum Edit
 
 ![Drum Edit: one row per sound, one column per step.](images/drum-edit.png)

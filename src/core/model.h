@@ -90,7 +90,7 @@ typedef struct {
 } Part;
 #define HEAD_SPLIT 0x80          /* in a head note's channel: it was cut across, and the part holds the rest of it */
 
-/* A track's duck (see duck.h and DUCK_PLAN.md): its level dips at each trigger and recovers, sent as a controller while playing. Every field is
+/* A track's duck (see duck.h and NOTES.md): its level dips at each trigger and recovers, sent as a controller while playing. Every field is
  * zero for "off" or the default, so a zeroed set does nothing. */
 enum { DUCK_OFF, DUCK_GRID, DUCK_TRACK };                              /* source */
 enum { DUCK_PUMP, DUCK_HARD, DUCK_SMOOTH, DUCK_SLOW, DUCK_SHAPES };    /* shape (the pump first: the default) */
@@ -134,7 +134,7 @@ typedef struct {
     char port[NAME_MAX_LEN];     /* the MIDI output it plays to, by the name the system gives it; "" is the default output, PORT_NONE is no output (it plays nowhere). An audio track uses the same two: "" or PORT_NONE */
     PlayParams play;             /* play parameters for every part of the track */
     DuckSettings duck;
-    int audio;                   /* an audio track: its parts are regions that play files (Part.file), with no notes; see AUDIO_PLAN.md */
+    int audio;                   /* an audio track: its parts are regions that play files (Part.file), with no notes; see NOTES.md (the audio entries) */
     int audio_mono;              /* (audio) one channel instead of two */
     int audio_invert;            /* (audio) the polarity is inverted: every sample is turned upside down (before the fader), for a microphone that is out of phase with another */
     int volume;                  /* (audio) in tenths of a dB, -600 (off) to +60; 0 is 0 dB */

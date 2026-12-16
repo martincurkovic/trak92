@@ -1,5 +1,5 @@
 /* Recording audio to disk without the audio thread ever touching the disk: the audio callback copies each buffer of input into a lock-free ring (audiorec_push), and a writer thread of its own drains
- * the ring into a 24-bit WAV file (core/wav.c). If the disk cannot keep up and the ring fills, the frames that did not fit are counted, not waited for. No SDL, no device. See AUDIO_PLAN.md. */
+ * the ring into a 24-bit WAV file (core/wav.c). If the disk cannot keep up and the ring fills, the frames that did not fit are counted, not waited for. No SDL, no device. See NOTES.md (the audio entries). */
 #ifndef CORE_AUDIOREC_H
 #define CORE_AUDIOREC_H
 

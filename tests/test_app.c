@@ -6917,6 +6917,81 @@ static __attribute__((noinline)) void test_midi_mixer(void) {
     fb_free(&fb);
 }
 
+/* Key Edit and the Tools palette: the tool in hand acts on the notes (Pencil, Eraser, Scissors, Glue); the Brush button and the Loop button are in the small face; the region's start flag can be
+ * dragged back out past the view's left edge (the view follows) after it was dragged in. */
+static __attribute__((noinline)) void test_keyedit_tools(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    NoteSpec two[] = {{0, 480, 60}, {960, 480, 60}};
+    set_notes(&app, two, 2);
+    app_open_key_edit(&app, 2, 0);
+    Panel *p = wm_find(&app.wm, PANEL_KEY);
+    KeyEdit *k = p->data;
+    app_draw(&app, &fb);
+    Rect c = chrome_content(p->rect);
+    CHECK(k->brush_box.h <= KEY_INFO_H - 4 && k->loop_box.h <= KEY_INFO_H - 4 && k->loop_box.w < 40);          /* (the small face) */
+    int depth = app.history.npast;
+    Part *part = &app.song.tracks[2].parts[0];
+    Rect r = keyedit_note_rect(k, &part->notes[0]);
+
+    app.arrange.tool = TOOL_ERASER;
+    kdown(&app, p, r.x + r.w / 2, r.y + r.h / 2); kup(&app, p, r.x + r.w / 2, r.y + r.h / 2);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->nnotes == 1 && part->notes[0].tick == 960 && app.history.npast == depth + 1);
+    app_action(&app, A_UNDO);
+    app_draw(&app, &fb);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->nnotes == 2);
+
+    app.arrange.tool = TOOL_SCISSORS;
+    r = keyedit_note_rect(k, &part->notes[0]);
+    kdown(&app, p, r.x + r.w / 2, r.y + r.h / 2); kup(&app, p, r.x + r.w / 2, r.y + r.h / 2);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->nnotes == 3);
+    int total = 0, firsts = 0;
+    for (int i = 0; i < part->nnotes; i++) if (part->notes[i].tick < 960) { total += part->notes[i].length; firsts++; }
+    CHECK(firsts == 2 && total == 480);                                                  /* the two halves are the whole note */
+    app_draw(&app, &fb);
+    app.arrange.tool = TOOL_GLUE;
+    r = keyedit_note_rect(k, &part->notes[0]);
+    int glued_at = r.x + 2;
+    for (int i = 0; i < part->nnotes; i++) if (part->notes[i].tick == 0) { r = keyedit_note_rect(k, &part->notes[i]); glued_at = r.x + r.w / 2; }
+    kdown(&app, p, glued_at, r.y + r.h / 2); kup(&app, p, glued_at, r.y + r.h / 2);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->nnotes == 2);                                                            /* joined to the next of its pitch: the halves are one again */
+    app_action(&app, A_UNDO);
+    app_action(&app, A_UNDO);
+    app_draw(&app, &fb);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->nnotes == 2 && part->notes[0].length == 480);
+
+    app.arrange.tool = TOOL_PENCIL;
+    int row_y = KEY_TOP + (k->top_pitch - 70) * KEY_ROW_H + 3;                           /* pitch 70, no note there */
+    kdown(&app, p, KEY_W + 4 * 40, row_y); kup(&app, p, KEY_W + 4 * 40, row_y);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->nnotes == 3);
+    app.arrange.tool = TOOL_POINTER;
+
+    /* the region's start flag: in, and then back out past the left edge of the view, which follows */
+    int old_start = app.song.tracks[2].parts[0].start;
+    kdown(&app, p, KEY_W + 3, KEY_INFO_H + 5);
+    kmove(&app, p, KEY_W + 120, KEY_INFO_H + 5);
+    kup(&app, p, KEY_W + 120, KEY_INFO_H + 5);
+    int in_start = app.song.tracks[2].parts[0].start;
+    CHECK(in_start > old_start);
+    app_draw(&app, &fb);
+    kdown(&app, p, KEY_W + 3, KEY_INFO_H + 5);
+    kmove(&app, p, KEY_W + 1, KEY_INFO_H + 5);
+    for (int i = 0; i < 6; i++) wm_autoscroll(&app.wm, &app, c.x + KEY_W + 1, c.y + KEY_INFO_H + 5);
+    CHECK(k->first_tick < 0 && k->region_target < 0);                                    /* the view went back before the start, and the flag with it */
+    app_draw(&app, &fb);                                                                 /* (and it draws, with the view before the start) */
+    kup(&app, p, KEY_W + 1, KEY_INFO_H + 5);
+    CHECK(app.song.tracks[2].parts[0].start < in_start);
+    app_close(&app);
+    fb_free(&fb);
+}
+
 /* A WAV being dragged in from the Finder: once the system says which file it is, Arrange outlines the region it would make (as long as the file, from the time under the pointer). */
 static unsigned drop_hash(const Fb *fb, int x0, int y0, int w, int h) {
     unsigned hsh = 0;
@@ -14768,6 +14843,7 @@ int main(int argc, char **argv) {
     if (WANT("fadehandles")) test_fade_handles();
     if (WANT("duckaudio")) test_duck_follows_audio();
     if (WANT("logicaledit")) test_logical_edit();
+    if (WANT("keytools")) test_keyedit_tools();
     if (WANT("droppreview")) test_drop_preview();
     if (WANT("midimixer")) { test_midi_mixer(); test_midi_pane_faders(); }
     if (WANT("midiauto")) test_midi_automation_view();

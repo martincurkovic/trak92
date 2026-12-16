@@ -96,8 +96,10 @@ static int extent_ticks(const Part *part, int ppqn) {
 static void clamp_view(KeyEdit *k, const Part *part, int ppqn, int w, int h) {
     int rows = rows_in(k, h);
     k->top_pitch = imax(imin(k->top_pitch, 127), imin(rows - 1, 127));
-    int max_first = imax(0, extent_ticks(part, ppqn) - ticks_in(k, w));
-    k->first_tick = imax(0, imin(k->first_tick, max_first));
+    int max_first = imax(0, extent_ticks(part, ppqn) - ticks_in(k, w)), min_first = 0;
+    if (k->drag == KD_REGION_START) min_first = -part->start;                                          /* dragging the start flag back out: the view may go back before the start, as far as the song does */
+    if (k->drag == KD_REGION_END) max_first = imax(max_first, k->region_target - ticks_in(k, w) / 2);   /* and the end flag on, past the end */
+    k->first_tick = imax(min_first, imin(k->first_tick, max_first));
 }
 
 Rect keyedit_note_rect(const KeyEdit *k, const Note *n) {
@@ -792,19 +794,20 @@ static void draw_info(App *app, KeyEdit *k, const Part *part, Pen *pen, int w) {
     }
 #undef FIELD
     {                                                          /* the Brush button beside it */
-        int bw = text_width("Brush", 1) + 10;
-        k->brush_box = rect_make(w - KEY_SCROLL - (text_width("Loop", 1) + 10) - 4 - bw - 6, 1, bw, KEY_INFO_H - 3);
-        pen_fillr(pen, k->brush_box, k->brush ? BLACK : WHITE);
+        int on = k->brush || app->arrange.tool == TOOL_BRUSH;                 /* (the small face: the strip is too short for the big one, which looked squashed) */
+        int bw = text_width_small("Brush") + 10;
+        k->brush_box = rect_make(w - KEY_SCROLL - (text_width_small("Loop") + 10) - 4 - bw - 6, 2, bw, KEY_INFO_H - 5);
+        pen_fillr(pen, k->brush_box, on ? BLACK : WHITE);
         pen_frame(pen, k->brush_box, BLACK);
-        pen_text(pen, k->brush_box.x + 5, 4, "Brush", k->brush ? WHITE : BLACK, 1);
+        pen_text_small(pen, k->brush_box.x + 5, k->brush_box.y + (k->brush_box.h - 7) / 2, "Brush", on ? WHITE : BLACK);
         pen_tip(pen, k->brush_box, tip_text(TIP_KEY_BRUSH));
     }
     {                                                          /* the Loop button at the right end: Play loops this part, to hear it while editing */
-        int bw = text_width("Loop", 1) + 10;
-        k->loop_box = rect_make(w - KEY_SCROLL - bw - 4, 1, bw, KEY_INFO_H - 3);
+        int bw = text_width_small("Loop") + 10;
+        k->loop_box = rect_make(w - KEY_SCROLL - bw - 4, 2, bw, KEY_INFO_H - 5);
         pen_fillr(pen, k->loop_box, k->loop ? BLACK : WHITE);
         pen_frame(pen, k->loop_box, BLACK);
-        pen_text(pen, k->loop_box.x + 5, 4, "Loop", k->loop ? WHITE : BLACK, 1);
+        pen_text_small(pen, k->loop_box.x + 5, k->loop_box.y + (k->loop_box.h - 7) / 2, "Loop", k->loop ? WHITE : BLACK);
         pen_tip(pen, k->loop_box, tip_text(TIP_KEY_LOOP));
     }
 }
@@ -1132,7 +1135,15 @@ int keyedit_cursor(const Panel *p, const App *app, int x, int y) {
     if (on_lane_grip(k, c.w, c.h, lx, ly)) return ARR_CURSOR_VSIZE;
     if (region_flag_at(k, part, lx, ly) != KD_NONE) return ARR_CURSOR_TRIM;
     if (lx < KEY_W || ly < KEY_TOP || lx >= c.w - KEY_SCROLL || ly >= c.h - KEY_SCROLL - lane_h(k)) return ARR_CURSOR_ARROW;
-    if (k->brush) return ARR_CURSOR_BRUSH;
+    if (k->brush || app->arrange.tool == TOOL_BRUSH) return ARR_CURSOR_BRUSH;
+    switch (app->arrange.tool) {
+    case TOOL_PENCIL: return ARR_CURSOR_PENCIL;
+    case TOOL_ERASER: return ARR_CURSOR_ERASER;
+    case TOOL_SCISSORS: return ARR_CURSOR_SCISSORS;
+    case TOOL_GLUE: return ARR_CURSOR_GLUE;
+    case TOOL_ZOOM: return ARR_CURSOR_ZOOM;
+    default: break;
+    }
     int hit = note_under(k, part, lx, ly);
     return hit >= 0 && edge_at(k, part, hit, lx) ? ARR_CURSOR_TRIM : ARR_CURSOR_ARROW;
 }
@@ -1160,6 +1171,75 @@ static void brush_paint(App *app, KeyEdit *k, int x, int y) {
         if (s == step) break;
     }
     k->brush_step = step;
+}
+
+/* Where the region flag being dragged would land for a pointer at x (to the Snap setting; the start no earlier than the song's, the end no earlier than a step). */
+static void region_target_at(App *app, KeyEdit *k, const Part *part, int x) {
+    int snap = app_snap_for_zoom(app, ppt(k));
+    int t = k->first_tick + (int)floor((x - KEY_W) / ppt(k)), steps = (int)floor((double)t / snap + 0.5);
+    t = steps * snap;
+    if (k->drag == KD_REGION_START) k->region_target = imax(-part->start, imin(t, part->length - imin(snap, part->length)));
+    else k->region_target = imax(imin(snap, part->length), t);
+}
+
+/* The Tools palette's tool in hand, used on the notes: Pencil makes one where it is clicked, the Eraser deletes the one clicked, the Scissors split it at the pointer and the Glue joins it to the next
+ * of its pitch; the Zoom tool zooms in on the point (Alt: out). The Brush is the Brush button's (see below); the others act as the Pointer. Each is one undo step. Returns 1 if it took the press. */
+static int tool_press(Panel *p, App *app, KeyEdit *k, int x, int y) {
+    Part *part = part_of(app, k);
+    int tool = app->arrange.tool;
+    if (!part || tool == TOOL_POINTER || tool == TOOL_BRUSH) return 0;
+    int hit = note_under(k, part, x, y), snap = app_grid_for_zoom(app, ppt(k));
+    if (snap < 1) snap = 1;
+    if (tool == TOOL_ZOOM) {
+        keyedit_zoom_at(app, p, (app->mods & MOD_ALT) ? -1 : 1, 0, x, y);
+        return 1;
+    }
+    if (tool == TOOL_PENCIL) {
+        if (hit >= 0) return 0;                                 /* on a note: the Pointer's (move, trim) */
+        int tick = editing_snap(tick_at(k, x), snap), pitch = pitch_at(k, y);
+        if (tick >= part_pattern_len(part) || !app_push_undo(app)) return 1;
+        part = part_of(app, k);
+        int i = editing_insert_note(part, tick, pitch, snap, app->new_velocity, 0);
+        if (i < 0) app_drop_undo(app);
+        else { clear_selection(k); k->selected = i; }
+        return 1;
+    }
+    if (hit < 0) return tool == TOOL_ERASER || tool == TOOL_SCISSORS || tool == TOOL_GLUE;       /* (nothing there to act on) */
+    if (tool == TOOL_ERASER) {
+        if (!app_push_undo(app)) return 1;
+        part = part_of(app, k);
+        editing_remove_note(part, hit);
+        clear_selection(k);
+        k->selected = -1;
+        return 1;
+    }
+    if (tool == TOOL_SCISSORS) {
+        Note n = part->notes[hit];
+        int at = editing_snap(tick_at(k, x), snap);
+        if (at <= n.tick || at >= n.tick + n.length || !app_push_undo(app)) return 1;           /* the cut has to be inside it */
+        part = part_of(app, k);
+        part->notes[hit].length = at - n.tick;
+        if (editing_insert_note(part, at, n.pitch, n.tick + n.length - at, n.velocity, n.channel) < 0) app_drop_undo(app);
+        clear_selection(k);
+        k->selected = -1;
+        return 1;
+    }
+    if (tool == TOOL_GLUE) {
+        Note n = part->notes[hit];
+        int next = -1;
+        for (int i = 0; i < part->nnotes; i++)                                                  /* the next note of the same pitch and channel */
+            if (i != hit && part->notes[i].pitch == n.pitch && part->notes[i].channel == n.channel && part->notes[i].tick >= n.tick && (next < 0 || part->notes[i].tick < part->notes[next].tick)) next = i;
+        if (next < 0 || !app_push_undo(app)) return 1;
+        part = part_of(app, k);
+        int end = part->notes[next].tick + part->notes[next].length;
+        if (end < n.tick + n.length) end = n.tick + n.length;
+        part->notes[hit].length = end - n.tick;
+        editing_remove_note(part, next);
+        clear_selection(k);
+        k->selected = -1;
+        return 1;
+    }
+    return 0;
 }
 
 static int mouse_down(Panel *p, void *vapp, int x, int y) {
@@ -1260,7 +1340,8 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
         return 1;
     }
     if (x < KEY_W || x >= w - KEY_SCROLL || y >= h - KEY_SCROLL - lane_h(k)) return 0;
-    if (k->brush) {                                            /* the brush: a stroke paints a note at each grid step it crosses, as one undo step */
+    if (tool_press(p, app, k, x, y)) return 1;                 /* the Tools palette's Pencil, Eraser, Scissors, Glue or Zoom */
+    if (k->brush || app->arrange.tool == TOOL_BRUSH) {         /* the brush (its button, or the Tools palette's): a stroke paints a note at each grid step it crosses, as one undo step */
         if (!app_push_undo(app)) return 1;
         k->drag = KD_BRUSH;
         k->brush_step = INT_MIN;
@@ -1324,14 +1405,7 @@ static void mouse_move(Panel *p, void *vapp, int x, int y) {
     case KD_TRIMSTART: drag_trim_start(app, k, x); break;
     case KD_PENCIL: { int w, h; content_size(p, &w, &h); drag_pencil(app, k, h, x, y); break; }
     case KD_SLOPE: { int w, h; content_size(p, &w, &h); drag_slope(app, k, h, x, y); break; }
-    case KD_REGION_START: case KD_REGION_END: {
-        int snap = app_snap_for_zoom(app, ppt(k));
-        int t = k->first_tick + (int)floor((x - KEY_W) / ppt(k)), steps = (int)floor((double)t / snap + 0.5);
-        t = steps * snap;
-        if (k->drag == KD_REGION_START) k->region_target = imax(-part->start, imin(t, part->length - imin(snap, part->length)));
-        else k->region_target = imax(imin(snap, part->length), t);
-        break;
-    }
+    case KD_REGION_START: case KD_REGION_END: region_target_at(app, k, part, x); break;
     case KD_LANE_SIZE: {
         int w, h;
         content_size(p, &w, &h);
@@ -1417,7 +1491,7 @@ static int autoscroll(Panel *p, void *vapp, int x, int y) {
     KeyEdit *k = p->data;
     Part *part = part_of(app, k);
     if (!part) return 0;
-    if (k->drag != KD_MOVE && k->drag != KD_RESIZE && k->drag != KD_TRIMSTART && k->drag != KD_BAND && k->drag != KD_PLAYHEAD) return 0;
+    if (k->drag != KD_MOVE && k->drag != KD_RESIZE && k->drag != KD_TRIMSTART && k->drag != KD_BAND && k->drag != KD_PLAYHEAD && k->drag != KD_REGION_START && k->drag != KD_REGION_END) return 0;
     int w, h;
     content_size(p, &w, &h);
     int left = KEY_W, right = w - KEY_SCROLL, top = KEY_TOP, bottom = h - KEY_SCROLL - lane_h(k);
@@ -1429,7 +1503,7 @@ static int autoscroll(Panel *p, void *vapp, int x, int y) {
         k->first_tick += imax(1, (int)((EDGE_STEP + (x - (right - EDGE_PX)) / 2) / ppt(k)));
         moved = 1;
     }
-    if (k->drag != KD_RESIZE && k->drag != KD_TRIMSTART && k->drag != KD_PLAYHEAD) {    /* trimming and scrubbing only have a horizontal meaning */
+    if (k->drag != KD_RESIZE && k->drag != KD_TRIMSTART && k->drag != KD_PLAYHEAD && k->drag != KD_REGION_START && k->drag != KD_REGION_END) {    /* trimming, scrubbing and the region flags only have a horizontal meaning */
         if (y < top + EDGE_PX) { k->top_pitch += 1; moved = 1; }
         else if (y > bottom - EDGE_PX) { k->top_pitch -= 1; moved = 1; }
     }
@@ -1440,6 +1514,7 @@ static int autoscroll(Panel *p, void *vapp, int x, int y) {
     case KD_RESIZE: drag_resize(app, k, k->last_x); break;
     case KD_TRIMSTART: drag_trim_start(app, k, k->last_x); break;
     case KD_PLAYHEAD: scrub_to(app, k, part, k->last_x); break;
+    case KD_REGION_START: case KD_REGION_END: region_target_at(app, k, part, k->last_x); break;
     case KD_BAND: update_band(k, part, k->last_x, k->last_y); break;
     default: break;
     }

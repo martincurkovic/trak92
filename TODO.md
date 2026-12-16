@@ -16,13 +16,7 @@ In progress, in this order:
 2. ~~Track folders~~ (done).
 3. ~~Remappable keyboard shortcuts~~ (done).
 
-In progress: **audio tracks** (phase 1, the pure core, is done: WAV, peaks, mixer; phase 2 (model, saved file, region operations, project folder, file registry, import) is done; phases 3a-3c done: plan, engine, CoreAudio output, and playing in step with Play / Stop / Cycle / mute and solo. Still to do in phase 3: fold the beep into the engine and list the CoreAudio devices in Preferences, a per-track audio delay, and a listening session on real hardware to check the alignment with the MIDI) (any number, mono/stereo, volume, pan, input/output, waveform regions with the MIDI parts' editing, recording and live monitoring); the plan,
-the decisions and the phases are in `AUDIO_PLAN.md`.
-
-Done: the **per-track LFO duck** (Tracks > Track Duck...; the plan and what was decided are in `DUCK_PLAN.md`). The Track Info pane has a Duck row. Still to do for it: a hardware listening session on DIN gear (the loopback test only covers a virtual port), "Bake Duck to Part", an editable curve.
-
-After those, the largest open items are Merge parts and the Toolbox, Mix / Punch cycle, Analytic / Match / Groove Quantize, input filters,
-the Logical Editor and the MIDI Mixer (sections below), and the non-code decisions in `bugs.md` (licence, name, icon, Linux, Windows).
+Where it stands (Dec 2026): the MIDI sequencer is complete to the handbook's chapters except what is listed below; audio tracks are built (recording, monitoring, regions, fades, crossfades, automation, export, a duck that can follow another audio track); the program runs on macOS, Linux and Windows (the last two untried on real hardware); the MIDI Mixer, the Logical Editor, MIDI controller lanes in Arrange and the Finder drag preview are in. The open items are below, and the Linux and Windows ones mostly need real machines. A release is a tag (`git tag v1.2.3 && git push --tags`; README, "Releases").
 
 ## Suggested order (history)
 
@@ -186,11 +180,9 @@ the Logical Editor and the MIDI Mixer (sections below), and the non-code decisio
 - [x] **Over Quantize**, **Note-On Quantize**, **Iterative Quantize** (strength; the "Don't Quantize"
   window is in the engine but not yet in a dialog) and **Delete Doubles**.
 - [x] **Edit Quantize dialog**: strength (0-100) and Don't Quantize (ticks) typed in a two-field dialog.
-- [ ] **Analytic Quantize** (finds the grid for you: eighths and triplets in one part) and **Match
-  Quantize** (use another part's timing as the grid), **Auto Quantize** while recording. **M** each
+- [ ] **Match Quantize** (use another part's timing as the grid) and **Auto Quantize** while recording. **M** each
 - [x] **Undo Quantize** that survives other edits (Quantize > Undo Quantize; Cmd+Z still undoes the step itself).
 - [x] Quantize *lengths* (note ends) and a "fixed length" option.
-- [ ] **Groove Quantize**, "your own grooves" ["Creative Groove Quantizing"]. **L**
 
 ## List Edit and Drum Edit ["The List Editor", chapter 11 "The Drum Editor"]
 
@@ -217,8 +209,6 @@ the Logical Editor and the MIDI Mixer (sections below), and the non-code decisio
 - [x] **Preferences** ["Useful: the Preferences"]: a dialog for hover help, remembering the Arrange zoom and auto
   save, kept in `~/Library/Application Support/Trak92/preferences`. Still to do: default record mode, thru on / off,
   mouse speeder. **S**
-- [ ] **Value entry the Mac way** [20.10]: double-click a value to type; click the
-  top / bottom edge to raise / lower it (there is no right mouse button on a Mac). **S**
 - [ ] **About box with free events / parts** as the book describes [20.5], a nod to the
   memory-constrained original. **S**
 - [x] Chicago-style font: ChiKareGo2 (CC BY) drawn into the program as a bitmap table, the original 5x7 kept for small
@@ -245,7 +235,9 @@ the Logical Editor and the MIDI Mixer (sections below), and the non-code decisio
 
 ## Out of scope
 
-Chosen not to build, because they do not fit a MIDI-only, no-notation, simple tool:
+Chosen not to build, because they do not fit a no-notation, simple tool (or were declined):
+
+- **Analytic Quantize**, **Groove Quantize** ("your own grooves") and the Mac-style **value entry** (click the top or bottom of a value to step it): declined, Dec 2026
 
 - Score editor, notation, page layout and printing [chapter 16]
 - SMPTE / MIDI Time Code / VITC / MIDEX synchronisation and the dongle / copy-protection
@@ -265,5 +257,5 @@ Chosen not to build, because they do not fit a MIDI-only, no-notation, simple to
 - [ ] **Audio, still to do:** check the monitoring and recording latency compensation against real hardware; a way to tell when macOS has refused the audio input.
 - [ ] **Automation, still to do:** MIDI controller lanes in Arrange are in (the events stay in the parts); not yet drawing ramps by dragging a line, or writing them from the MIDI Mixer while playing.
 - [x] **Audio ducking from audio:** a real sidechain: an audio track's duck can follow another audio track, dipping where that track gets loud (a threshold in the dialog). It was to be triggered by another audio track's level (an envelope follower) instead of a MIDI track's notes or a grid.
-- [ ] **Fades, still to do:** fade handles drawn on a selected region, crossfading regions that only touch, and fades on MIDI-free "automation" of a track's volume at a region edge. More pointer shapes (the tools use the ones drawn in `cursorart.c`).
+- [x] **Fades**: fade handles on a selected region, crossfading regions that only touch (Tracks > Crossfade Touching Regions...), and the fade tool; all built. (More pointer shapes: the tools use the ones drawn in `cursorart.c`.)
 
