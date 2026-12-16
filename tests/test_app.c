@@ -6518,6 +6518,86 @@ static __attribute__((noinline)) void test_merge_drag(void) {
     fb_free(&fb);
 }
 
+/* The Brush in Key Edit (B, or its button): a drag paints a note at every grid step, at the pitch under the pointer, as one undo step. */
+static __attribute__((noinline)) void test_key_brush(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_open_key_edit(&app, 1, 0);
+    Panel *p = wm_find(&app.wm, PANEL_KEY);
+    KeyEdit *k = p->data;
+    app_draw(&app, &fb);
+    Rect c = chrome_content(p->rect);
+    int notes = app.song.tracks[1].parts[0].nnotes, depth = app.history.npast, snap = app_grid_for_zoom(&app, 0.08);
+    CHECK(!k->brush);
+    app_key(&app, SDLK_b, 0);
+    CHECK(k->brush);
+    int y = c.y + KEY_TOP + 20 * KEY_ROW_H + 3, x0 = c.x + KEY_W + 20, x1 = x0 + 250;      /* a row where the part has no notes, hopefully; the check below is on what was added */
+    app_mouse_down(&app, x0, y);
+    CHECK(k->drag == KD_BRUSH);
+    app_mouse_move(&app, x0 + 60, y);
+    app_mouse_move(&app, x1, y);                                                           /* a jump of many steps leaves no gaps */
+    app_mouse_up(&app, x1, y);
+    const Part *part = &app.song.tracks[1].parts[0];
+    int added = part->nnotes - notes, pitch = part->notes[notes].pitch, same = 1, long_enough = 1;
+    for (int i = notes; i < part->nnotes; i++) { if (part->notes[i].pitch != pitch) same = 0; if (part->notes[i].length != snap) long_enough = 0; }
+    CHECK(added >= 20 && same && long_enough && app.history.npast == depth + 1);
+    CHECK(keyedit_cursor(p, &app, x0, y) == ARR_CURSOR_BRUSH);
+
+    app_mouse_down(&app, x0, y);                                                           /* the same stroke again: nothing is added, so no undo step either */
+    app_mouse_move(&app, x1, y);
+    app_mouse_up(&app, x1, y);
+    CHECK(app.song.tracks[1].parts[0].nnotes == notes + added && app.history.npast == depth + 1);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[1].parts[0].nnotes == notes);
+
+    kdown(&app, p, k->brush_box.x + 3, 3);                                                 /* the button turns it off */
+    app_mouse_up(&app, 0, 0);
+    CHECK(!k->brush);
+    app_close(&app);
+    fb_free(&fb);
+}
+
+/* The Brush in Drum Edit (B, or its button): a drag puts a hit in each cell it crosses on the row under it, one undo step; a stroke over hits already there changes nothing. */
+static __attribute__((noinline)) void test_drum_brush(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app.arrange.selected = 3;
+    app_action(&app, A_DRUM_EDIT);
+    Panel *p = wm_find(&app.wm, PANEL_DRUM);
+    DrumEdit *d = p->data;
+    app_draw(&app, &fb);
+    Rect c = chrome_content(p->rect);
+    int notes = app.song.tracks[3].parts[0].nnotes, depth = app.history.npast;
+    CHECK(!d->brush && d->brush_box.w > 0);
+    app_key(&app, SDLK_b, 0);
+    CHECK(d->brush);
+    int rows[128], nrows = drumedit_rows(&app.song, 3, &app.song.tracks[3].parts[0], rows);
+    CHECK(nrows >= 2);
+    Rect cell0 = drumedit_cell(d, &app.song.tracks[3].parts[0], c.w, 1, 2), cell1 = drumedit_cell(d, &app.song.tracks[3].parts[0], c.w, 1, 9);
+    int y = c.y + cell0.y + cell0.h / 2, x0 = c.x + cell0.x + cell0.w / 2, x1 = c.x + cell1.x + cell1.w / 2;
+    app_mouse_down(&app, x0, y);
+    app_mouse_move(&app, x1, y);                                                         /* a jump of seven steps: no gaps */
+    app_mouse_up(&app, x1, y);
+    const Part *part = &app.song.tracks[3].parts[0];
+    int row_hits = 0;
+    for (int i = 0; i < part->nnotes; i++) if (part->notes[i].pitch == rows[1] && part->notes[i].tick >= 2 * d->step_ticks && part->notes[i].tick <= 9 * d->step_ticks) row_hits++;
+    CHECK(row_hits == 8 && app.history.npast == depth + 1);                              /* a hit in each of the eight steps 2..9 (some may have been there: the demo's pattern is sparse) */
+    int after = part->nnotes;
+    app_mouse_down(&app, x0, y);
+    app_mouse_move(&app, x1, y);
+    app_mouse_up(&app, x1, y);
+    CHECK(app.song.tracks[3].parts[0].nnotes == after && app.history.npast == depth + 1);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[3].parts[0].nnotes == notes);
+    app_mouse_down(&app, c.x + d->brush_box.x + 3, c.y + 3);                             /* its button turns it off */
+    app_mouse_up(&app, 0, 0);
+    CHECK(!d->brush);
+    app_close(&app);
+    fb_free(&fb);
+}
+
 /* Key Edit's Loop button: Play goes round that part's own range, the song's cycle and locators left alone; off, or the window closed, and it stops. */
 static __attribute__((noinline)) void test_edit_loop(void) {
     App app;
@@ -6617,6 +6697,35 @@ static __attribute__((noinline)) void test_more_tools(void) {
     app_mouse_up(&app, x1, py + 5);
     CHECK(app.arrange.px_per_tick > before * 2 && app.arrange.scroll_tick > 0 && app.arrange.scroll_tick <= 480 + 1);
     CHECK(app.arrange.drag == DRAG_NONE);
+
+    /* Brush: a drag along empty row makes one part, from the nearest bar to the nearest bar (a click makes a bar); never onto another part */
+    app_action(&app, A_TOOL_BRUSH);
+    arrange_restore_zoom(&app.arrange, 0.04);                                 /* (the zoom test left it somewhere else) */
+    app.arrange.scroll_tick = 0;
+    app_draw(&app, &fb);
+    CHECK(app_cursor(&app) == ARR_CURSOR_BRUSH || (app.mouse_y = row_py(&app, 2), app.mouse_x = part_px(&app, 9000), app_cursor(&app) == ARR_CURSOR_BRUSH));
+    int bx0 = part_px(&app, 9000), bx1 = part_px(&app, 9000 + 5760), by = row_py(&app, 2), parts_before = app.song.tracks[2].nparts;
+    depth = app.history.npast;
+    app_mouse_down(&app, bx0, by);
+    CHECK(app.arrange.drag == DRAG_BRUSH);
+    app_mouse_move(&app, bx0 + (bx1 - bx0) / 2, by);
+    app_mouse_move(&app, bx1, by);
+    app_mouse_up(&app, bx1, by);
+    CHECK(app.song.tracks[2].nparts == parts_before + 1 && app.history.npast == depth + 1);
+    const Part *brushed = &app.song.tracks[2].parts[parts_before];
+    CHECK(brushed->start == 9600 && brushed->length == 5760);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[2].nparts == parts_before);
+    app_mouse_down(&app, bx0, by);                                            /* a click: one bar */
+    app_mouse_up(&app, bx0, by);
+    CHECK(app.song.tracks[2].nparts == parts_before + 1 && app.song.tracks[2].parts[parts_before].length == 1920);
+    app_action(&app, A_UNDO);
+    app_mouse_down(&app, part_px(&app, 100), by);                             /* a stroke that begins on a part makes nothing */
+    app_mouse_move(&app, part_px(&app, 20000), by);
+    app_mouse_up(&app, part_px(&app, 20000), by);
+    CHECK(app.song.tracks[2].nparts == parts_before);
+    app_mouse_down(&app, part_px(&app, 5000 + 7680), by);                     /* one that runs into a part stops at it: onto the part at 9600 made first */
+    app_mouse_up(&app, part_px(&app, 5000 + 7680), by);
     app_action(&app, A_TOOL_POINTER);
     app_close(&app);
     fb_free(&fb);
@@ -6636,7 +6745,7 @@ static __attribute__((noinline)) void test_tools(void) {
     app.mouse_x = 400; app.mouse_y = 200;
     app_key(&app, SDLK_t, 0);
     int tool_menu = menubar_find(&app.menubar, "Tool");
-    CHECK(tool_menu >= 0 && app.menubar.open == tool_menu && app.menubar.menus[tool_menu].n == 9);
+    CHECK(tool_menu >= 0 && app.menubar.open == tool_menu && app.menubar.menus[tool_menu].n == 10);
     /* with it open a letter picks the tool (and closes it); T again is the pointer, so T T goes back */
     app_key(&app, SDLK_p, 0);
     CHECK(app.menubar.open < 0 && app.arrange.tool == TOOL_PENCIL);
@@ -14141,6 +14250,8 @@ int main(int argc, char **argv) {
     if (WANT("moretools")) test_more_tools();
     if (WANT("mergedrag")) test_merge_drag();
     if (WANT("editloop")) test_edit_loop();
+    if (WANT("keybrush")) test_key_brush();
+    if (WANT("drumbrush")) test_drum_brush();
     if (WANT("transport")) test_transport(&app, &fb);
     if (WANT("tkeys")) test_transport_keys();
     if (WANT("playopts")) test_play_options();

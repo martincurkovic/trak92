@@ -425,6 +425,10 @@ Double-click a part (or choose View > Key Edit) to open its piano roll. From the
 - **The info strip** shows the selected note's position, length, pitch and velocity. Click **Len**, **Pitch** or **Vel**
   and type a number (Return applies, Esc gives up). It applies to every selected note (Pitch only when exactly one is
   selected). With nothing selected, "New Vel" sets the velocity of notes you draw.
+- **Brush** (the button beside Loop, or the **B** key) paints notes: with it on, drag across the grid and a note a grid
+  step long is put in at every step you cross, at the pitch under the pointer (a quick drag leaves no gaps; notes that
+  are there already are left). One stroke is one undo step. In **Drum Edit** the Brush button (at the right of the info
+  line, or **B**) does the same, a hit in each cell of the sound row under the pointer.
 - **Loop** (the button at the right end of the info strip) makes **Play go round this part** while it is on, so you hear
   what you edit as you edit it: Play starts at the part (if the song position is elsewhere) and repeats from its end to
   its start. The song's own Cycle and locators are not touched, and it stops looping when you turn the button off or
@@ -802,6 +806,7 @@ Pointer. (The letters mean something else with the palette closed, so they work 
 | Glue | G | click a part to join it with the next part on its track (MIDI parts) |
 | Mute | M | click a part to mute it, or unmute it |
 | Zoom | Y | click to zoom in about the pointer (Alt-click: out); drag across the tracks to zoom to fit what you drag over |
+| Brush | B | drag along an empty stretch of a MIDI track to make one part as long as the drag, from the nearest bar to the nearest bar (a click makes one bar; it stops at the next part) |
 
 When several regions are under the pointer, a tool takes the one on top (the later one). Each action is one undo step.
 

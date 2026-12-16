@@ -38,7 +38,7 @@ int editor_edits(const Panel *p, int track, int part);
 #define KEY_LANE_H 44            /* the velocity lane under the grid */
 #define KEY_PX_PER_TICK 0.08     /* the default horizontal zoom; see keyedit_zoom */
 
-typedef enum { KD_NONE, KD_PENDING, KD_BAND, KD_MOVE, KD_RESIZE, KD_TRIMSTART, KD_PREVIEW, KD_LANE_SIZE, KD_REGION_START, KD_REGION_END, KD_PENCIL, KD_SLOPE, KD_VELOCITY, KD_VTHUMB, KD_HTHUMB, KD_HZOOM, KD_VZOOM, KD_CTRL, KD_CTRL_PENCIL, KD_CTRL_SLOPE, KD_CTRL_BAND, KD_PLAYHEAD } KeyDrag;
+typedef enum { KD_NONE, KD_PENDING, KD_BAND, KD_MOVE, KD_RESIZE, KD_TRIMSTART, KD_PREVIEW, KD_LANE_SIZE, KD_REGION_START, KD_REGION_END, KD_PENCIL, KD_SLOPE, KD_VELOCITY, KD_VTHUMB, KD_HTHUMB, KD_HZOOM, KD_VZOOM, KD_BRUSH, KD_CTRL, KD_CTRL_PENCIL, KD_CTRL_SLOPE, KD_CTRL_BAND, KD_PLAYHEAD } KeyDrag;
 
 /* The fields of the info strip that can be typed into. */
 enum { KF_LENGTH, KF_PITCH, KF_VELOCITY, KF_COUNT };
@@ -81,6 +81,8 @@ typedef struct {
     double click_time;           /* the last plain click on the grid, for a double-click: when (0: none), where, and on which note (-1: empty grid) */
     int click_x, click_y, click_note;
     int double_click;            /* the press now held is the second of a double-click */
+    int brush, brush_step, brush_count;   /* the Brush is on (B, or its button): a drag over the grid paints a note a grid step long at each step; the last step painted, and how many notes this stroke made */
+    Rect brush_box;
     int loop;                    /* the Loop button is on: Play goes round this part (see loop_bounds in app.c); the song's own cycle is left alone */
     Rect loop_box;               /* where it was drawn (panel-local) */
 } KeyEdit;
@@ -130,6 +132,8 @@ typedef struct {
     int scrub;                      /* a press in the column heads is moving the song position, and a drag goes on doing so */
     int band;                       /* 0 none, 1 pressed on the grid (a click, unless it moves), 2 a rubber band being dragged */
     int press_x, press_y, cur_x, cur_y;   /* panel-local: where it began and where the pointer is */
+    int brush, brush_row, brush_step, brush_count;   /* the Brush is on (B, or its button): a drag paints a hit in each cell it crosses; the row and step last painted (brush_row -1: none yet), and how many hits this stroke made */
+    Rect brush_box;              /* its button in the info line (panel-local) */
 } DrumEdit;
 
 /* Select every hit of the part (Cmd+A). */

@@ -66,9 +66,10 @@ typedef struct {
 
 typedef enum {
     AR_NONE, AR_TOGGLE_MUTE, AR_BUTTON, AR_EDIT_TEMPO, AR_EDIT_SIGNATURE, AR_OPEN_PART,
-    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_NEW_PART_AT, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS, AR_TRIM_PARTS, AR_MOVE_TRACK, AR_OPEN_MENU, AR_BEND, AR_PANE, AR_TEMPO_POINT, AR_TEMPO_EDIT, AR_SIG_EDIT, AR_TOGGLE_FOLDER, AR_TEMPO_GLIDE, AR_LANE_SIZE, AR_SIG_ADD, AR_SIG_MOVE, AR_TRACK_TYPE, AR_MARKER_MOVE, AR_TRACK_GAIN, AR_LOOP_SEAM, AR_LANE_TOGGLE, AR_AUTO_EDIT, AR_TOOL_ERASE, AR_TOOL_SPLIT, AR_FADE, AR_TOGGLE_ARM, AR_GAIN_RELEASE, AR_ZOOMED, AR_AUTO_PARAM, AR_TOOL_GLUE, AR_TOOL_MUTE,
+    AR_SEEK, AR_LOCATORS, AR_MOVE_PARTS, AR_NEW_PART_AT, AR_RENAME_TRACK, AR_EDIT_CHANNEL, AR_RESIZE_PARTS, AR_LOOP_PARTS, AR_TRIM_PARTS, AR_MOVE_TRACK, AR_OPEN_MENU, AR_BEND, AR_PANE, AR_TEMPO_POINT, AR_TEMPO_EDIT, AR_SIG_EDIT, AR_TOGGLE_FOLDER, AR_TEMPO_GLIDE, AR_LANE_SIZE, AR_SIG_ADD, AR_SIG_MOVE, AR_TRACK_TYPE, AR_MARKER_MOVE, AR_TRACK_GAIN, AR_LOOP_SEAM, AR_LANE_TOGGLE, AR_AUTO_EDIT, AR_TOOL_ERASE, AR_TOOL_SPLIT, AR_FADE, AR_TOGGLE_ARM, AR_GAIN_RELEASE, AR_ZOOMED, AR_AUTO_PARAM, AR_TOOL_GLUE, AR_TOOL_MUTE, AR_BRUSH_PART,
 } ArrangeEventKind;
-/* AR_TOOL_GLUE: the Glue tool was clicked on part `part` of track `index`: it is joined with the next part of the track. AR_TOOL_MUTE: the Mute tool was clicked on it: its mute is flipped.
+/* AR_BRUSH_PART: the Brush tool was dragged along an empty stretch of MIDI track `index`: a part from tick `tick` of `tick2` ticks, from the nearest bar to the nearest bar.
+ * AR_TOOL_GLUE: the Glue tool was clicked on part `part` of track `index`: it is joined with the next part of the track. AR_TOOL_MUTE: the Mute tool was clicked on it: its mute is flipped.
  * AR_AUTO_PARAM: the box under an audio track's name (shown while the automation view is on) was clicked: track `index`; `tick` and `tick2` are the screen point its list drops from.
  * AR_ZOOMED: a zoom slider was let go of: the zoom is to be remembered (see the preference).
  * AR_GAIN_RELEASE: the fader (part 0) or knob (part 1) of audio track `index` was let go of: with an automation mode other than Read, the app ends what it was writing.
@@ -116,10 +117,10 @@ enum { PANE_NAME, PANE_INPUT, PANE_OUTPUT, PANE_TYPE, PANE_CHANNEL, PANE_SWING_G
 #define SIG_LANE_H 18                 /* the Signature lane under the tempo lane (shown with it) */
 #define TEMPO_SEL_MAX 128
 
-typedef enum { DRAG_NONE, DRAG_RULER, DRAG_PARTS, DRAG_BAND, DRAG_VTHUMB, DRAG_HTHUMB, DRAG_RESIZE, DRAG_LOOP, DRAG_TRIMSTART, DRAG_LOC_LEFT, DRAG_LOC_RIGHT, DRAG_TRACK, DRAG_TEMPO, DRAG_TBAND, DRAG_TLANE, DRAG_SIG, DRAG_PLAYHEAD, DRAG_MARKER, DRAG_PAN, DRAG_VOLUME, DRAG_SEAM, DRAG_AUTO, DRAG_FADE, DRAG_HZOOM, DRAG_VZOOM, DRAG_ZBAND } ArrangeDrag;
+typedef enum { DRAG_NONE, DRAG_RULER, DRAG_PARTS, DRAG_BAND, DRAG_VTHUMB, DRAG_HTHUMB, DRAG_RESIZE, DRAG_LOOP, DRAG_TRIMSTART, DRAG_LOC_LEFT, DRAG_LOC_RIGHT, DRAG_TRACK, DRAG_TEMPO, DRAG_TBAND, DRAG_TLANE, DRAG_SIG, DRAG_PLAYHEAD, DRAG_MARKER, DRAG_PAN, DRAG_VOLUME, DRAG_SEAM, DRAG_AUTO, DRAG_FADE, DRAG_HZOOM, DRAG_VZOOM, DRAG_ZBAND, DRAG_BRUSH } ArrangeDrag;
 
 /* The tools of the mouse in Arrange (T opens the palette; Logic has the same). The Pointer is the ordinary behaviour; the others change what a click on a part, or on empty row, does. */
-enum { TOOL_POINTER, TOOL_PENCIL, TOOL_ERASER, TOOL_SCISSORS, TOOL_TRIM, TOOL_FADE, TOOL_GLUE, TOOL_MUTE, TOOL_ZOOM, TOOLS };
+enum { TOOL_POINTER, TOOL_PENCIL, TOOL_ERASER, TOOL_SCISSORS, TOOL_TRIM, TOOL_FADE, TOOL_GLUE, TOOL_MUTE, TOOL_ZOOM, TOOL_BRUSH, TOOLS };
 
 typedef struct {
     int tool;               /* the tool in hand (TOOL_*) */
@@ -180,6 +181,7 @@ typedef struct {
     Rect marker_rect[MARKER_MAX];     /* the marker tags as last drawn (content-relative), so a press on one can find it */
     int marker_tick[MARKER_MAX];      /* and where each is */
     int nmarker_rects;
+    int brush_track, brush_from, brush_to, brush_start, brush_len;   /* the Brush tool: the track, the bars (ticks) its stroke runs from and to, and the part that would make (length 0: none) */
     int zoom_end_tick;                /* the Zoom tool: the tick under the pointer while a span is dragged (the start is band_tick) */
     int auto_view;                    /* the automation view is on (audio tracks show a parameter's envelope over their regions and clicks edit it); which one is each track's own, Track.auto_param (the box under its name) */
     int auto_saved_row_h;             /* the track height before the view made the rows taller (0: it did not) */
@@ -233,7 +235,7 @@ ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y);
 /* The pointer's shape over Arrange at (x, y): the arrow, or, over the right end of a part, the trim cursor (the lower
  * half: drag to change the part's length) or the loop cursor (the upper half: drag to repeat it). While such a drag is
  * under way it keeps its cursor wherever the pointer goes. There are no handles drawn on a part: this is how they show. */
-enum { ARR_CURSOR_ARROW = 0, ARR_CURSOR_TRIM, ARR_CURSOR_LOOP, ARR_CURSOR_VSIZE, ARR_CURSOR_PENCIL, ARR_CURSOR_ERASER, ARR_CURSOR_SCISSORS, ARR_CURSOR_FADE, ARR_CURSOR_GLUE, ARR_CURSOR_MUTE, ARR_CURSOR_ZOOM, ARR_CURSORS };
+enum { ARR_CURSOR_ARROW = 0, ARR_CURSOR_TRIM, ARR_CURSOR_LOOP, ARR_CURSOR_VSIZE, ARR_CURSOR_PENCIL, ARR_CURSOR_ERASER, ARR_CURSOR_SCISSORS, ARR_CURSOR_FADE, ARR_CURSOR_GLUE, ARR_CURSOR_MUTE, ARR_CURSOR_ZOOM, ARR_CURSOR_BRUSH, ARR_CURSORS };
 int arrange_cursor(const Arrange *a, const Song *song, int x, int y);
 /* Where a file dropped at (x, y) would go: the track whose row is under the point (-1: none) and the song position under it, to the Snap setting (-1: the point is
  * not over the time area). 0 if the point is outside Arrange altogether. */

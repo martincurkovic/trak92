@@ -691,6 +691,7 @@ int app_init(App *app, const AppOptions *options) {
         menu_add_icon(tool, "Glue", "G", A_TOOL_GLUE, CURSOR_ART_GLUE);
         menu_add_icon(tool, "Mute", "M", A_TOOL_MUTE, CURSOR_ART_MUTE);
         menu_add_icon(tool, "Zoom", "Y", A_TOOL_ZOOM, CURSOR_ART_ZOOM);
+        menu_add_icon(tool, "Brush", "B", A_TOOL_BRUSH, CURSOR_ART_BRUSH);
     }
 
     Menu *lane = menubar_add(mb, "Lane");                    /* not in the bar: the pop-up from the label of Key Edit's lane */
@@ -761,6 +762,7 @@ static void auto_edit(App *app, int track);
 static void tool_erase(App *app, int track, int part);
 static void tool_glue(App *app, int track, int part);
 static void tool_mute(App *app, int track, int part);
+static void brush_part(App *app, int track, int start, int length);
 static void tool_split(App *app, int track, int part, int tick);
 static void fade_edit(App *app, int track, int part, int us, int flags);
 static int song_has_audio_regions(const Song *s);
@@ -2769,6 +2771,21 @@ static void new_part_at(App *app, int track, int tick) {
     }
     if (end <= start || !begin_edit(app)) return;
     int made = arr_new_part(&app->song.tracks[track], start, end - start, "Part");
+    if (made >= 0) arrange_select(&app->arrange, &(PartRef){track, made}, 1);
+    end_edit(app, made >= 0);
+}
+
+/* The brush: a part from `start` for `length` ticks (bar to bar, as the stroke made it) on a MIDI track, held clear of the parts there. One undo step. */
+static void brush_part(App *app, int track, int start, int length) {
+    if (app->recording || track < 0 || track >= app->song.ntracks || app->song.tracks[track].audio || app->song.tracks[track].folder || length <= 0) return;
+    const Track *t = &app->song.tracks[track];
+    for (int i = 0; i < t->nparts; i++) {
+        const Part *q = &t->parts[i];
+        if (q->start <= start && part_end(q) > start) return;                          /* it began on a part */
+        if (q->start > start && q->start < start + length) length = q->start - start;
+    }
+    if (length <= 0 || !begin_edit(app)) return;
+    int made = arr_new_part(&app->song.tracks[track], start, length, "Part");
     if (made >= 0) arrange_select(&app->arrange, &(PartRef){track, made}, 1);
     end_edit(app, made >= 0);
 }
@@ -4930,7 +4947,7 @@ void app_action(App *app, int action) {
         if (menu >= 0 && !wm_modal(&app->wm)) { app->editing_tempo = 0; app->menubar.open = -1; sync_menus(app); menubar_popup(&app->menubar, menu, app->mouse_x, app->mouse_y); }
         break;
     }
-    case A_TOOL_POINTER: case A_TOOL_PENCIL: case A_TOOL_ERASER: case A_TOOL_SCISSORS: case A_TOOL_TRIM: case A_TOOL_FADE: case A_TOOL_GLUE: case A_TOOL_MUTE: case A_TOOL_ZOOM:
+    case A_TOOL_POINTER: case A_TOOL_PENCIL: case A_TOOL_ERASER: case A_TOOL_SCISSORS: case A_TOOL_TRIM: case A_TOOL_FADE: case A_TOOL_GLUE: case A_TOOL_MUTE: case A_TOOL_ZOOM: case A_TOOL_BRUSH:
         app->arrange.tool = action - A_TOOL_POINTER;
         break;
     case A_AUTO_VIEW:                                           /* the envelopes: taller tracks, and each audio track's box under its name says volume or pan */
@@ -5281,6 +5298,7 @@ void app_mouse_up(App *app, int x, int y) {
     if (dragged_loop && app->cycle) carry_on(app);                /* the new loop, once, not on every pixel */
     if (e.kind == AR_BEND) app_bend(app, e.index);
     if (e.kind == AR_ZOOMED && app->prefs.remember_zoom) app_save_prefs(app);
+    if (e.kind == AR_BRUSH_PART) brush_part(app, e.index, e.tick, e.tick2);
     if (e.kind == AR_GAIN_RELEASE) gain_release(app, e.index, e.part);
     if (e.kind == AR_SEEK && !app->recording) seek(app, e.tick);                  /* a click on a marker's tag, let go without moving it */
     if (e.kind == AR_TEMPO_POINT) app_set_tempo_point(app, e.index, e.tick, e.tick2 / 100.0);
@@ -5405,7 +5423,7 @@ static int handle_key(App *app, int key, int mods) {
         return 1;
     }
     {                                                      /* the tool palette is open (T): a letter picks its tool, whatever else the letter means, and T again is the pointer */
-        static const struct { int key, action; } TOOL_KEYS[] = {{SDLK_t, A_TOOL_POINTER}, {SDLK_p, A_TOOL_PENCIL}, {SDLK_e, A_TOOL_ERASER}, {SDLK_i, A_TOOL_SCISSORS}, {SDLK_r, A_TOOL_TRIM}, {SDLK_a, A_TOOL_FADE}, {SDLK_g, A_TOOL_GLUE}, {SDLK_m, A_TOOL_MUTE}, {SDLK_y, A_TOOL_ZOOM}};
+        static const struct { int key, action; } TOOL_KEYS[] = {{SDLK_t, A_TOOL_POINTER}, {SDLK_p, A_TOOL_PENCIL}, {SDLK_e, A_TOOL_ERASER}, {SDLK_i, A_TOOL_SCISSORS}, {SDLK_r, A_TOOL_TRIM}, {SDLK_a, A_TOOL_FADE}, {SDLK_g, A_TOOL_GLUE}, {SDLK_m, A_TOOL_MUTE}, {SDLK_y, A_TOOL_ZOOM}, {SDLK_b, A_TOOL_BRUSH}};
         int palette = menubar_find(&app->menubar, "Tool");
         if (palette >= 0 && app->menubar.open == palette && !(mods & MOD_CMD))
             for (size_t i = 0; i < sizeof TOOL_KEYS / sizeof *TOOL_KEYS; i++)

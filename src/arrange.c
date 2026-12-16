@@ -1925,7 +1925,7 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
     }
 
     /* The rubber band. */
-    if ((a->drag == DRAG_BAND || a->drag == DRAG_ZBAND) && a->band.w > 0) {
+    if ((a->drag == DRAG_BAND || a->drag == DRAG_ZBAND || a->drag == DRAG_BRUSH) && a->band.w > 0) {
         Rect b = rect_make(a->band.x - c.x, a->band.y - c.y, a->band.w, a->band.h);
         fb_set_clip(fb, parts_area);
         p_frame(p, b, BLACK);
@@ -2013,6 +2013,32 @@ static int fade_len_us(const Arrange *a, const Song *song, const Part *part, int
 
 /* A press on part `j` of track `i` with a tool in hand: the eraser removes it, the scissors cut it where the pointer is, the fade tool takes hold of the nearer end of an audio region
  * (the pencil does nothing on a part; the trim tool is the pointer's own end handles, in the press code). */
+/* The bar line nearest to a tick. */
+static int nearest_bar(const Song *song, int tick) {
+    BarPos bar;
+    song_bar_at(song, tick < 0 ? 0 : tick, &bar);
+    return tick - bar.bar_start < bar.bar_ticks - (tick - bar.bar_start) ? bar.bar_start : bar.bar_start + bar.bar_ticks;
+}
+
+/* The brush's stroke as the part it would make: from the nearer bar of where it began to the nearer bar of where it is, at least one bar, and not into another part of the track. */
+static void brush_span(const Arrange *a, const Song *song, int *start, int *length) {
+    int from = a->brush_from, to = a->brush_to, s = from < to ? from : to, e = from < to ? to : from;
+    if (e <= s) {
+        BarPos bar;
+        song_bar_at(song, s, &bar);
+        e = bar.bar_start + bar.bar_ticks > s ? bar.bar_start + bar.bar_ticks : s + song->ppqn * 4;
+        if (e <= s) e = s + song->ppqn * 4;
+    }
+    const Track *t = &song->tracks[a->brush_track];
+    for (int i = 0; i < t->nparts; i++) {
+        const Part *q = &t->parts[i];
+        if (q->start <= s && part_end(q) > s) { *start = s; *length = 0; return; }       /* it begins on a part: nothing */
+        if (q->start > s && q->start < e) e = q->start;
+    }
+    *start = s;
+    *length = e - s;
+}
+
 static ArrangeEvent tool_press(Arrange *a, const Song *song, int i, int j, const Layout *l, int lx) {
     const Part *part = &song->tracks[i].parts[j];
     switch (a->tool) {
@@ -2549,6 +2575,19 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
             if (song->tracks[track].folder || song->tracks[track].audio) return none;
             return (ArrangeEvent){AR_NEW_PART_AT, track, 0, snap_to(tick_of(a, lx), snap_of(a, song)), 0};
         }
+        if (a->tool == TOOL_BRUSH && row >= 0 && row < a->visible_rows && a->first_track + row < a->nvis) {              /* the brush: a drag along an empty stretch of a MIDI track makes one part, bar to bar */
+            a->last_empty_track = 0;
+            if (song->tracks[track].folder || song->tracks[track].audio) return none;
+            a->drag = DRAG_BRUSH;
+            a->drag_moved = 0;
+            a->brush_track = track;
+            a->brush_from = a->brush_to = nearest_bar(song, tick_of(a, lx));
+            brush_span(a, song, &a->brush_start, &a->brush_len);
+            a->press_x = x;
+            a->press_y = y;
+            a->band = rect_make(x_of(a, a->brush_start) + c.x, c.y + l.rows.y + row * row_h(a), imax(1, (int)(a->brush_len * PX_PER_TICK)), row_h(a));
+            return none;
+        }
         if (row >= 0 && row < a->visible_rows && a->first_track + row < a->nvis) {
             int again = a->last_empty_track == track + 1 && abs(lx - a->last_empty_x) <= DRAG_SLOP &&
                         clock_now() - a->last_empty_time < 0.4;
@@ -2581,6 +2620,7 @@ int arrange_cursor(const Arrange *a, const Song *song, int x, int y) {
     if (a->drag == DRAG_TLANE) return ARR_CURSOR_VSIZE;
     if (a->drag == DRAG_FADE) return ARR_CURSOR_FADE;
     if (a->drag == DRAG_ZBAND) return ARR_CURSOR_ZOOM;
+    if (a->drag == DRAG_BRUSH) return ARR_CURSOR_BRUSH;
     if (a->drag != DRAG_NONE) return ARR_CURSOR_ARROW;
     Rect c = a->content;
     Layout l = layout(a, c.w, c.h);
@@ -2589,7 +2629,7 @@ int arrange_cursor(const Arrange *a, const Song *song, int x, int y) {
     if (lx < NAME_W || !rect_contains(l.rows, lx, ly)) return ARR_CURSOR_ARROW;
     if (a->tool != TOOL_POINTER)                                                 /* a tool in hand: its own pointer over the tracks */
         return a->tool == TOOL_PENCIL ? ARR_CURSOR_PENCIL : a->tool == TOOL_ERASER ? ARR_CURSOR_ERASER : a->tool == TOOL_SCISSORS ? ARR_CURSOR_SCISSORS : a->tool == TOOL_FADE ? ARR_CURSOR_FADE :
-               a->tool == TOOL_GLUE ? ARR_CURSOR_GLUE : a->tool == TOOL_MUTE ? ARR_CURSOR_MUTE : a->tool == TOOL_ZOOM ? ARR_CURSOR_ZOOM : ARR_CURSOR_TRIM;
+               a->tool == TOOL_GLUE ? ARR_CURSOR_GLUE : a->tool == TOOL_MUTE ? ARR_CURSOR_MUTE : a->tool == TOOL_ZOOM ? ARR_CURSOR_ZOOM : a->tool == TOOL_BRUSH ? ARR_CURSOR_BRUSH : ARR_CURSOR_TRIM;
     for (int row = 0; row < a->visible_rows; row++) {
         int i = a->first_track + row;
         if (i >= song->ntracks) break;
@@ -2719,6 +2759,14 @@ ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y) {
         update_band(a, song, &l, x, y);
         return none_event();
     }
+    case DRAG_BRUSH: {
+        a->brush_to = nearest_bar(song, tick_of(a, lx));
+        if (abs(x - a->press_x) >= DRAG_SLOP || a->brush_to != a->brush_from) a->drag_moved = 1;
+        brush_span(a, song, &a->brush_start, &a->brush_len);
+        int row = arrange_row_of_track(a, a->brush_track) - a->first_track;
+        a->band = rect_make(c.x + x_of(a, a->brush_start), c.y + l.rows.y + row * row_h(a), imax(1, (int)(a->brush_len * PX_PER_TICK)), row_h(a));
+        return none_event();
+    }
     case DRAG_ZBAND: {
         if (abs(x - a->press_x) < DRAG_SLOP && abs(y - a->press_y) < DRAG_SLOP && !a->drag_moved) return none_event();
         a->drag_moved = 1;
@@ -2786,6 +2834,7 @@ ArrangeEvent arrange_mouse_up(Arrange *a, int mods) {
     a->shift_unselect_track = 0;
     if (a->drag == DRAG_MARKER && !a->marker_moved) e = (ArrangeEvent){AR_SEEK, 0, 0, a->marker_cur, 0};       /* a click on a tag goes to it */
     if (a->drag == DRAG_HZOOM || a->drag == DRAG_VZOOM) e = (ArrangeEvent){AR_ZOOMED, 0, 0, 0, 0};
+    if (a->drag == DRAG_BRUSH && a->brush_len > 0) e = (ArrangeEvent){AR_BRUSH_PART, a->brush_track, 0, a->brush_start, a->brush_len};
     if (a->drag == DRAG_ZBAND) {                                                   /* a drag: the span fills the view; a click: one step in (Alt: out) about it */
         int view_w = a->content.w - SCROLL_W - NAME_W;
         if (a->drag_moved && view_w > 0) {

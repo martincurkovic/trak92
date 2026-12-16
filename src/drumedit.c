@@ -152,11 +152,14 @@ static void scrub_to(App *app, const DrumEdit *d, const Part *part, int x, const
     app_seek(app, (double)(part->start + step * d->step_ticks));
 }
 
+static void brush_paint(const Panel *p, App *app, DrumEdit *d, int x, int y);
+
 static void mouse_move(Panel *p, void *vapp, int x, int y) {
     App *app = vapp;
     DrumEdit *d = p->data;
     Part *part = part_of(app, d);
     if (part && d->scrub) { scrub_to(app, d, part, x, p); return; }
+    if (part && d->band == 3) { brush_paint(p, app, d, x, y); return; }
     if (!part || !d->band) return;
     d->cur_x = x;
     d->cur_y = y;
@@ -190,6 +193,14 @@ static void draw_info(App *app, DrumEdit *d, const Part *part, Pen *pen, int w, 
     pen_fill(pen, 0, 0, w, DRUM_INFO_H, FACE);
     pen_hline(pen, 0, DRUM_INFO_H - 1, w, BLACK);
     d->vel_field = rect_make(0, 0, 0, 0);
+    {                                                                   /* the Brush button, at the right end */
+        int bw = text_width("Brush", 1) + 10;
+        d->brush_box = rect_make(w - bw - 6, 1, bw, DRUM_INFO_H - 3);
+        pen_fillr(pen, d->brush_box, d->brush ? BLACK : WHITE);
+        pen_frame(pen, d->brush_box, BLACK);
+        pen_text(pen, d->brush_box.x + 5, 4, "Brush", d->brush ? WHITE : BLACK, 1);
+        pen_tip(pen, d->brush_box, tip_text(TIP_DRUM_BRUSH));
+    }
     if (d->sel_row < 0 || d->sel_row >= nrows) return;
     int pitch = rows[d->sel_row], tick = d->sel_step * d->step_ticks;
     int hit = find_hit(part, pitch, tick), at = part->start + tick;
@@ -314,6 +325,29 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
     }
 }
 
+/* The brush at panel-local (x, y): a hit in the cell under it, and in every step between it and the last one painted (a quick drag leaves no gaps), in the sound row under the pointer, unless the hit is there already. */
+static void brush_paint(const Panel *p, App *app, DrumEdit *d, int x, int y) {
+    Part *part = part_of(app, d);
+    if (!part) return;
+    Rect content = chrome_content(p->rect);
+    int steps = steps_of(d, part), sw = step_width(d, part, content.w);
+    int rows[128], nrows = drumedit_rows(&app->song, d->track, part, rows);
+    if (nrows <= 0 || steps <= 0 || sw <= 0) return;
+    int step = x < DRUM_LABEL_W ? 0 : (x - DRUM_LABEL_W) / sw, row = y < DRUM_HEADER_H ? d->first_row : d->first_row + (y - DRUM_HEADER_H) / DRUM_ROW_H;
+    step = imax(0, imin(step, steps - 1));
+    row = imax(0, imin(row, nrows - 1));
+    int from = d->brush_row < 0 ? step : d->brush_step, dir = step >= from ? 1 : -1;
+    for (int s = from;; s += dir) {
+        int tick = s * d->step_ticks;
+        if (find_hit(part, rows[row], tick) < 0 && editing_insert_note(part, tick, rows[row], d->step_ticks, app->new_velocity, channel_of(part)) >= 0) d->brush_count++;
+        if (s == step) break;
+    }
+    d->brush_row = row;
+    d->brush_step = step;
+    d->sel_row = row;
+    d->sel_step = step;
+}
+
 static void toggle(App *app, DrumEdit *d) {
     Part *part = part_of(app, d);
     if (!part) return;
@@ -332,6 +366,7 @@ static void toggle(App *app, DrumEdit *d) {
 static void mouse_up(Panel *p, void *vapp, int x, int y) {
     (void)x; (void)y;
     DrumEdit *dd = p->data;
+    if (dd->band == 3 && dd->brush_count == 0) app_drop_undo(vapp);                       /* a brush stroke that painted nothing is no edit */
     dd->band = 0;
     dd->scrub = 0;
     free(dd->base);
@@ -347,6 +382,7 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
     follow_snap(app, d);
     Part *part = part_of(app, d);
     if (!part) return 0;
+    if (y < DRUM_INFO_H && d->brush_box.w > 0 && rect_contains(d->brush_box, x, y)) { d->brush = !d->brush; return 1; }
     if (y < DRUM_INFO_H) {                                  /* the velocity in the info line is typed into a box */
         if (rect_contains(d->vel_field, x, y) && d->vel_field.w > 0) {
             int rows[128], n = drumedit_rows(&app->song, d->track, part, rows);
@@ -383,6 +419,15 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
     }
     int step = (x - DRUM_LABEL_W) / sw, row = d->first_row + (y - DRUM_HEADER_H) / DRUM_ROW_H;
     if (step >= steps || row >= nrows) return 0;
+    if (d->brush) {                                         /* the brush: a stroke paints a hit in each cell it crosses, as one undo step */
+        if (!app_push_undo(app)) return 1;
+        clear_sel(d);
+        d->band = 3;
+        d->brush_row = -1;
+        d->brush_count = 0;
+        brush_paint(p, app, d, x, y);
+        return 1;
+    }
     d->sel_row = row;
     d->sel_step = step;
     int under = find_hit(part, rows[row], step * d->step_ticks);            /* a click on a hit selects it (Shift: adds or takes it out) */
@@ -421,6 +466,7 @@ static int key_down(Panel *p, void *vapp, int key, int mods) {
         }
         return 1;
     }
+    if (key == SDLK_b) { d->brush = !d->brush; return 1; }                          /* B: the brush on or off */
     if (key == SDLK_ESCAPE && count_sel(d, part) > 0) { clear_sel(d); return 1; }
     switch (key) {
     case SDLK_UP: d->sel_row = imax(0, d->sel_row - 1); return 1;

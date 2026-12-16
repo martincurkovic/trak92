@@ -6,6 +6,7 @@
  * note to move it (all the selected ones move together); drag either end to change its length.
  * Arrows transpose and nudge the selection, Delete removes it. The view scrolls both ways. */
 #include <SDL_keycode.h>
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -790,6 +791,14 @@ static void draw_info(App *app, KeyEdit *k, const Part *part, Pen *pen, int w) {
         FIELD(KF_VELOCITY, "New Vel", value);                      /* with nothing selected it sets what new notes get */
     }
 #undef FIELD
+    {                                                          /* the Brush button beside it */
+        int bw = text_width("Brush", 1) + 10;
+        k->brush_box = rect_make(w - KEY_SCROLL - (text_width("Loop", 1) + 10) - 4 - bw - 6, 1, bw, KEY_INFO_H - 3);
+        pen_fillr(pen, k->brush_box, k->brush ? BLACK : WHITE);
+        pen_frame(pen, k->brush_box, BLACK);
+        pen_text(pen, k->brush_box.x + 5, 4, "Brush", k->brush ? WHITE : BLACK, 1);
+        pen_tip(pen, k->brush_box, tip_text(TIP_KEY_BRUSH));
+    }
     {                                                          /* the Loop button at the right end: Play loops this part, to hear it while editing */
         int bw = text_width("Loop", 1) + 10;
         k->loop_box = rect_make(w - KEY_SCROLL - bw - 4, 1, bw, KEY_INFO_H - 3);
@@ -1112,6 +1121,7 @@ static int edge_at(const KeyEdit *k, const Part *part, int hit, int x) {
 int keyedit_cursor(const Panel *p, const App *app, int x, int y) {
     const KeyEdit *k = p->data;
     if (k->drag == KD_LANE_SIZE) return ARR_CURSOR_VSIZE;
+    if (k->drag == KD_BRUSH) return ARR_CURSOR_BRUSH;
     if (k->drag == KD_REGION_START || k->drag == KD_REGION_END) return ARR_CURSOR_TRIM;
     if (k->drag == KD_RESIZE || k->drag == KD_TRIMSTART) return ARR_CURSOR_TRIM;
     if (k->drag != KD_NONE) return ARR_CURSOR_ARROW;
@@ -1122,6 +1132,7 @@ int keyedit_cursor(const Panel *p, const App *app, int x, int y) {
     if (on_lane_grip(k, c.w, c.h, lx, ly)) return ARR_CURSOR_VSIZE;
     if (region_flag_at(k, part, lx, ly) != KD_NONE) return ARR_CURSOR_TRIM;
     if (lx < KEY_W || ly < KEY_TOP || lx >= c.w - KEY_SCROLL || ly >= c.h - KEY_SCROLL - lane_h(k)) return ARR_CURSOR_ARROW;
+    if (k->brush) return ARR_CURSOR_BRUSH;
     int hit = note_under(k, part, lx, ly);
     return hit >= 0 && edge_at(k, part, hit, lx) ? ARR_CURSOR_TRIM : ARR_CURSOR_ARROW;
 }
@@ -1131,6 +1142,24 @@ static void scrub_to(App *app, const KeyEdit *k, const Part *part, int x) {
     int q = imax(1, app->song.ppqn / 4);
     int tick = (int)floor((double)tick_at(k, x) / q) * q;
     app_seek(app, (double)imax(0, part->start + tick));
+}
+
+/* The brush at (x, y): a note a grid step long, at the pitch under the pointer, in every step from the last one painted to this one (so a quick drag leaves no gaps), unless that note is there already. */
+static void brush_paint(App *app, KeyEdit *k, int x, int y) {
+    Part *part = part_of(app, k);
+    if (!part) return;
+    int snap = app_grid_for_zoom(app, ppt(k));
+    if (snap < 1) snap = 1;
+    int tick = tick_at(k, x), step = tick < 0 ? -1 : tick / snap, pitch = pitch_at(k, y);
+    if (pitch < 0) pitch = 0;
+    if (pitch > 127) pitch = 127;
+    int from = k->brush_step == INT_MIN ? step : k->brush_step, dir = step >= from ? 1 : -1;
+    for (int s = from;; s += dir) {
+        int at = s * snap;
+        if (at >= 0 && at < part_pattern_len(part) && editing_note_at(part, at, pitch) < 0 && editing_insert_note(part, at, pitch, snap, app->new_velocity, 0) >= 0) k->brush_count++;
+        if (s == step) break;
+    }
+    k->brush_step = step;
 }
 
 static int mouse_down(Panel *p, void *vapp, int x, int y) {
@@ -1149,6 +1178,7 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
         app_preview_note(app, k->track, k->part, k->preview_pitch);
         return 1;
     }
+    if (y < KEY_INFO_H && k->brush_box.w > 0 && rect_contains(k->brush_box, x, y)) { k->brush = !k->brush; k->edit_field = -1; return 1; }
     if (y < KEY_INFO_H && k->loop_box.w > 0 && rect_contains(k->loop_box, x, y)) {          /* the Loop button */
         k->loop = !k->loop;
         k->edit_field = -1;
@@ -1230,6 +1260,14 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
         return 1;
     }
     if (x < KEY_W || x >= w - KEY_SCROLL || y >= h - KEY_SCROLL - lane_h(k)) return 0;
+    if (k->brush) {                                            /* the brush: a stroke paints a note at each grid step it crosses, as one undo step */
+        if (!app_push_undo(app)) return 1;
+        k->drag = KD_BRUSH;
+        k->brush_step = INT_MIN;
+        k->brush_count = 0;
+        brush_paint(app, k, x, y);
+        return 1;
+    }
 
     /* Was this press the second of a double-click: close to the last plain click, soon after it, and on the same note (or both on
      * empty grid)? The first click chose or cleared the selection; the second draws a note, or deletes the one it is on. */
@@ -1318,6 +1356,7 @@ static void mouse_move(Panel *p, void *vapp, int x, int y) {
     case KD_BAND: update_band(k, part, x, y); break;
     case KD_VTHUMB: case KD_HTHUMB: thumb_drag(p, app, k, part, x, y); break;
     case KD_HZOOM: case KD_VZOOM: zoom_slider(p, app, k, x, y); break;
+    case KD_BRUSH: brush_paint(app, k, x, y); break;
     default: break;
     }
 }
@@ -1326,6 +1365,7 @@ static void mouse_up(Panel *p, void *vapp, int x, int y) {
     App *app = vapp;
     KeyEdit *k = p->data;
     Part *part = part_of(app, k);
+    if (k->drag == KD_BRUSH && k->brush_count == 0) app_drop_undo(app);                   /* a stroke that painted nothing (all there already) is no edit */
     if (k->drag == KD_PENDING && part) {                      /* an ordinary click on empty grid */
         if (k->double_click) {                                /* the second of two: draw a note */
             int snap = app_grid_for_zoom(app, ppt(k));
@@ -1465,6 +1505,7 @@ static int key_down(Panel *p, void *vapp, int key, int mods) {
         free(selected);
         return handled;
     }
+    if (key == SDLK_b) { k->brush = !k->brush; return 1; }                            /* B: the brush on or off */
     if (key == SDLK_ESCAPE && ev_count(k, part) > 0) { ev_clear(k); return 1; }
     if ((key == SDLK_DELETE || key == SDLK_BACKSPACE) && ev_count(k, part) > 0) {     /* the selected controller events */
         if (app_push_undo(app)) {

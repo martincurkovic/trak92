@@ -172,7 +172,7 @@ the Logical Editor and the MIDI Mixer (sections below), and the non-code decisio
   velocity for new notes.
 - [x] **Controller display** ["The Controller Display"]: the lane shows velocity, pitch bend, channel pressure or any controller, with a pop-up
   to choose, click / drag / pencil / slope / delete. Program change, moving an event in time and selecting several are in too.
-- [ ] **Paintbrush** in the toolbox: draw a run of notes. **M**
+- [x] **Paintbrush**: in Key Edit and Drum Edit a stroke paints a note at every grid step; in the Arrange palette it drags out a part from bar to bar. **M**
 - [x] **Tool icons as the cursors, and a key for each tool** (after Logic's toolbox): each tool's icon is drawn in the palette and is the pointer's shape while it is in hand (`cursorart.c`); with the palette open a letter picks a tool (T Pointer, P Pencil, E Eraser, I Scissors, A Fade...) and **T, T** in quick succession goes back to the Pointer. Glue, Mute and Zoom are in the palette too. **M**
 - [x] **Step input** from the keyboard: play a note, it is entered and the position advances (MIDI > Step Input). Drum Edit takes it too. Still to do: entering a note length other than the Quantize value.
 - [x] **Edit loop**: a Loop button in Key Edit makes Play go round that part. (Edits are already heard live while the song plays.) **M**
