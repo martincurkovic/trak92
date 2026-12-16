@@ -710,6 +710,7 @@ as long as you like).
 | Meter | the loudest sample each side after the fader and pan; the peak is held for a moment and a lamp lights at full scale |
 | In | the audio input: Default, None, and the device's inputs (one at a time on a mono track, pairs on a stereo one) |
 | Mon | input monitoring: Auto, On or Off |
+| Delay | plays the track later (positive) or earlier (negative) by up to 500 ms, to line it up with the others: click and type the milliseconds (also Structure > Track Delay...) |
 | Out | the output: Default, None, or a specific output or pair (see below) |
 | Duck | the same dialog as a MIDI track (chapter 10), done as gain in the mixer |
 | Clip | the selected clips' own gain, typed in dB |

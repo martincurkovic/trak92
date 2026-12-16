@@ -5357,7 +5357,7 @@ static __attribute__((noinline)) void test_audio_pane(void) {
     app_draw(&app, &fb);
     CHECK(app.song.ntracks == base + 1 && app.arrange.selected == base);
     Rect knob = app.arrange.pane_field[PANE_PAN], fader = app.arrange.pane_field[PANE_VOLUME], mono = app.arrange.pane_field[PANE_MONO];
-    CHECK(knob.w > 0 && fader.w > 0 && mono.w > 0 && app.arrange.pane_field[PANE_INPUT].w > 0 && app.arrange.pane_field[PANE_OUTPUT].w > 0 && app.arrange.pane_field[PANE_SWING].w == 0 && app.arrange.pane_field[PANE_DELAY].w == 0);      /* in and out, but no swing or delay */
+    CHECK(knob.w > 0 && fader.w > 0 && mono.w > 0 && app.arrange.pane_field[PANE_INPUT].w > 0 && app.arrange.pane_field[PANE_OUTPUT].w > 0 && app.arrange.pane_field[PANE_SWING].w == 0 && app.arrange.pane_field[PANE_DELAY].w > 0);      /* in and out, but no swing or delay */
     CHECK(app.song.tracks[base].volume == 0 && app.song.tracks[base].pan == 0 && app.song.tracks[base].audio_mono);
 
     /* the knob: dragging up turns it right, two steps a pixel; the whole drag is one undo step; a double-click puts it in the centre */
@@ -6879,6 +6879,28 @@ static __attribute__((noinline)) void test_audio_phase_duck(void) {
     CHECK(app.song.tracks[base].auto_smooth == 1);
     app_draw(&app, &fb);
     CHECK(rect_right(app.arrange.pane_field[PANE_SMOOTH]) <= rect_right(app.arrange.pane) && app.arrange.pane_field[PANE_AUTO].w > 20);
+
+    /* Delay: the pane's box asks for milliseconds, later if positive and earlier if not; one undo step, heard through the plan */
+    CHECK(app.arrange.pane_field[PANE_DELAY].w > 0 && app.song.tracks[base].audio_delay_ms == 0);
+    depth = app.history.npast;
+    click_abs(&app, app.arrange.pane_field[PANE_DELAY]);
+    CHECK(modal_kind(&app) == PANEL_PROMPT);
+    for (int i = 0; i < 4; i++) app_key(&app, SDLK_BACKSPACE, 0);
+    type(&app, "-50");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[base].audio_delay_ms == -50 && app.history.npast == depth + 1);
+    app_draw(&app, &fb);
+    CHECK(app.arrange.pane_field[PANE_DELAY].w > 0);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[base].audio_delay_ms == 0);
+    app_action(&app, A_REDO);
+    click_abs(&app, app.arrange.pane_field[PANE_DELAY]);                                  /* out of range is held to it */
+    for (int i = 0; i < 4; i++) app_key(&app, SDLK_BACKSPACE, 0);
+    type(&app, "9999");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[base].audio_delay_ms == 500);
+    app_action(&app, A_UNDO);
+    app_action(&app, A_UNDO);
 
     /* Duck: the dialog opens for an audio track */
     app_draw(&app, &fb);

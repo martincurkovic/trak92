@@ -142,6 +142,9 @@ AudioPlan *audioplan_build(const Song *song, AudioFiles *files, int rate) {
             if (!w) continue;                                          /* a missing file plays nothing, and the song still plays */
             MixRegion *r = &p->regions[p->nregions];
             int64_t first = audio_frame_at_tick(song, rate, part->start), last = audio_frame_at_tick(song, rate, part_end(part));
+            int64_t shift = (int64_t)tr->audio_delay_ms * rate / 1000;                   /* the track's own delay: later if positive, earlier if not (a region that now begins before the song is cut at it by the mixer) */
+            first += shift;
+            last += shift;
             r->wav = w;
             r->start = first;
             r->length = last - first;

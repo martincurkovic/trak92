@@ -39,6 +39,7 @@ TIP(TIP_PANE_MONO,      "Mono or stereo: what this track records, and how\na ste
 TIP(TIP_PANE_MONITOR,   "Hear this track's input through it: Auto while it is armed\nor selected and the song is not playing; On; Off")
 TIP(TIP_PANE_INVERT,    "Invert the phase (polarity) of this track: every sample is\nturned upside down, for a microphone that fights another")
 TIP(TIP_PANE_SMOOTH,    "Automation along a smooth curve through the points,\ninstead of straight lines between them (black: smooth)")
+TIP(TIP_PANE_AUDIO_DELAY, "Delay this track by up to 500 ms (negative: play it earlier)\nto line it up with the others. Click to type")
 TIP(TIP_PANE_AUTO,       "How the fader and knob write automation while the song\nplays: Read, Touch, Latch or Write. Click to choose")
 TIP(TIP_PANE_FADES,     "The selected audio clips' fade in and fade out in\nmilliseconds. Click to set their lengths and curves")
 TIP(TIP_PANE_CLIP,      "The selected audio clips' own gain, -inf to +24 dB, on\ntop of the track's fader. Click to type a number")

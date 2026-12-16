@@ -1239,6 +1239,14 @@ static void draw_audio_pane(Arrange *a, const ArrangeView *v, Pen *p, Rect r, co
     pane_box(p, rect_make(bx, y, fw - lw, PANE_H), t->monitor == 1 ? "On" : t->monitor == 2 ? "Off" : "Auto", PANE_MONITOR, a, 1);
     pen_tip(p, rect_make(x, y, fw, PANE_H), tip_text(TIP_PANE_MONITOR));
     y += PANE_H + ROW_GAP;
+    {                                                                              /* its own delay: later (+) or earlier (-), to line it up with the others */
+        char dtext[24];
+        if (t->audio_delay_ms) snprintf(dtext, sizeof dtext, "%+d ms", t->audio_delay_ms); else snprintf(dtext, sizeof dtext, "0 ms");
+        pane_label(p, x, y, "Delay");
+        pane_box(p, rect_make(bx, y, 64, PANE_H), dtext, PANE_DELAY, a, 0);
+        pen_tip(p, rect_make(x, y, lw + 64, PANE_H), tip_text(TIP_PANE_AUDIO_DELAY));
+        y += PANE_H + ROW_GAP;
+    }
     {                                                                            /* the duck: what it follows (a MIDI track's notes, or the grid) and how far it dips */
         char dtext[48];
         duck_text(t, v->song, dtext, sizeof dtext);

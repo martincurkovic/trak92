@@ -178,6 +178,17 @@ static void test_plan(void) {
     CHECK(au[0].volume.smooth == 0);
     CHECK(au[0].pan.n == 1 && au[0].pan.points[0].frame == RATE / 2 && au[0].pan.points[0].value == 50.0f && au[1].volume.n == 0 && au[1].pan.n == 0);
     audioplan_free(p);
+    int64_t plain = audioplan_tracks(p = audioplan_build(&s, af, RATE), &n)[0].regions[0].start;                 /* the track's own delay moves its regions: later if positive, earlier (even before the song starts) if negative */
+    audioplan_free(p);
+    s.tracks[0].audio_delay_ms = 250;
+    p = audioplan_build(&s, af, RATE);
+    CHECK(audioplan_tracks(p, &n)[0].regions[0].start == plain + RATE / 4);
+    audioplan_free(p);
+    s.tracks[0].audio_delay_ms = -250;
+    p = audioplan_build(&s, af, RATE);
+    CHECK(audioplan_tracks(p, &n)[0].regions[0].start == plain - RATE / 4 && audioplan_tracks(p, &n)[0].regions[0].length > 0);
+    audioplan_free(p);
+    s.tracks[0].audio_delay_ms = 0;
     s.tracks[0].auto_smooth = 1;                                          /* a smooth track: its lanes say so */
     p = audioplan_build(&s, af, RATE);
     CHECK(audioplan_autos(p)[0].volume.smooth == 1 && audioplan_autos(p)[0].pan.smooth == 1);

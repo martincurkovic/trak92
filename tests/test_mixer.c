@@ -543,6 +543,24 @@ static void test_region_fades(void) {
 }
 
 /* Routing: a stereo track goes to the pair it is routed to, a mono track to one channel alone (no pan, the signal as it is), anything that does not fit the buffer to the first two. */
+/* A region that begins before the song (a track delayed earlier) plays from where the song starts, from the middle of its file. */
+static void test_region_before_zero(void) {
+    float ramp[400];
+    for (int i = 0; i < 400; i++) ramp[i] = (float)i / 1000.0f;
+    size_t sm;
+    uint8_t *bm = make(&sm, 1, 44100, 400, ramp);
+    Wav *w = wav_open_memory(bm, sm, NULL);
+    MixRegion r = region(w, -100, 300);                          /* 100 frames before 0, 300 long: plays frames 0..199 of the song, frames 100..299 of the file */
+    r.fade = 0;
+    MixTrack t = {&r, 1, 1.0f, -1.0f, 0, 1, 0};                  /* hard left: the left channel carries the signal at full gain */
+    float out[2 * 300] = {0};
+    mix_tracks(&t, 1, 44100, 0, 300, out);
+    CHECK(near_f(out[0], 0.100f, 1e-3f) && near_f(out[2 * 150], 0.250f, 1e-3f) && near_f(out[2 * 199], 0.299f, 1e-3f));
+    CHECK(out[2 * 200] == 0.0f && out[2 * 250] == 0.0f);            /* and it is over after its length */
+    wav_close(w);
+    free(bm);
+}
+
 static void test_routes(void) {
     float mono[1000];
     for (int i = 0; i < 1000; i++) mono[i] = 0.5f;
@@ -593,6 +611,7 @@ static void test_routes(void) {
 
 int main(void) {
     test_automation();
+    test_region_before_zero();
     test_invert_and_duck();
     test_region_fades();
     test_fade_curves();

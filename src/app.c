@@ -36,7 +36,7 @@ _Static_assert((int)REC_NEW == (int)OD_NEW && (int)REC_MERGE == (int)OD_MERGE &&
                "the UI's record modes and the engine's must agree");
 
 enum { PK_NONE, PK_TRACK_NAME, PK_PART_NAME, PK_CHANNEL, PK_REPEAT, PK_QUANTIZE, PK_BEEP, PK_METRONOME,
-       PK_DRUM_SOUND, PK_DRUM_NAME, PK_DRUM_VELOCITY, PK_TEMPO_CHANGE, PK_PART_POSITION, PK_MARKER, PK_TRACK_SWING, PK_TRACK_DELAY, PK_LANE_CC, PK_CLIP_GAIN };      /* what a prompt is asking */
+       PK_DRUM_SOUND, PK_DRUM_NAME, PK_DRUM_VELOCITY, PK_TEMPO_CHANGE, PK_PART_POSITION, PK_MARKER, PK_TRACK_SWING, PK_TRACK_DELAY, PK_AUDIO_DELAY, PK_LANE_CC, PK_CLIP_GAIN };      /* what a prompt is asking */
 
 #define PROMPT_TEXT 80                   /* what one prompt field can hold: room to spare */
 
@@ -1453,7 +1453,7 @@ static void audio_sync(App *app) {
     for (int t = 0; t < app->song.ntracks; t++) {
         const Track *tr = &app->song.tracks[t];
         if (!tr->audio) continue;
-        MIX(t); MIX(tr->volume); MIX(tr->pan); MIX(tr->audio_mono); MIX(tr->audio_invert); MIX(tr->auto_smooth); MIX(tr->audio_in); MIX(tr->audio_out); MIX(tr->mute); MIX(tr->solo);
+        MIX(t); MIX(tr->volume); MIX(tr->pan); MIX(tr->audio_mono); MIX(tr->audio_invert); MIX(tr->auto_smooth); MIX(tr->audio_delay_ms); MIX(tr->audio_in); MIX(tr->audio_out); MIX(tr->mute); MIX(tr->solo);
         MIX(strcmp(tr->input, PORT_NONE) == 0); MIX(strcmp(tr->port, PORT_NONE) == 0);
     }
 #undef MIX
@@ -1703,6 +1703,13 @@ static int track_duck_fn(Song *s, const void *arg) {
     const DuckEdit *e = arg;
     if (e->track < 0 || e->track >= s->ntracks || memcmp(&s->tracks[e->track].duck, &e->duck, sizeof e->duck) == 0) return 0;
     s->tracks[e->track].duck = e->duck;
+    return 1;
+}
+
+static int audio_delay_fn(Song *s, const void *arg) {
+    const SwingEdit *e = arg;
+    if (e->track < 0 || e->track >= s->ntracks || !s->tracks[e->track].audio || s->tracks[e->track].audio_delay_ms == e->swing) return 0;
+    s->tracks[e->track].audio_delay_ms = e->swing;           /* (SwingEdit's second number: milliseconds here too) */
     return 1;
 }
 
@@ -3070,6 +3077,12 @@ static void apply_prompt(App *app, char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) { 
     case PK_TRACK_DELAY: {
         int v = atoi(text[0]);
         edit_map(app, track_delay_fn, &(SwingEdit){track, v < 0 ? 0 : v > 500 ? 500 : v});   /* the same shape: a track and a number */
+        break;
+    }
+    case PK_AUDIO_DELAY: {
+        int v = atoi(text[0]);
+        edit_map(app, audio_delay_fn, &(SwingEdit){track, v < -500 ? -500 : v > 500 ? 500 : v});
+        audio_refresh(app);
         break;
     }
     case PK_TRACK_SWING: {
@@ -4966,9 +4979,11 @@ void app_action(App *app, int action) {
     case A_TRACK_DELAY:
         if (app->arrange.selected >= 0 && app->arrange.selected < app->song.ntracks && !app->recording) {
             char initial[8];
-            snprintf(initial, sizeof initial, "%d", app->song.tracks[app->arrange.selected].latency_ms);
+            const Track *dt = &app->song.tracks[app->arrange.selected];
+            snprintf(initial, sizeof initial, "%d", dt->audio ? dt->audio_delay_ms : dt->latency_ms);
             app->prompt_track = app->arrange.selected;
-            ask_text(app, PK_TRACK_DELAY, "Track Delay", "Send early by (ms, 0-500; for slow gear):", initial, 3, 1);
+            if (dt->audio) ask_text(app, PK_AUDIO_DELAY, "Track Delay", "Play later by (ms, -500 to 500; minus is earlier):", initial, 4, 0);
+            else ask_text(app, PK_TRACK_DELAY, "Track Delay", "Send early by (ms, 0-500; for slow gear):", initial, 3, 1);
         }
         break;
     case A_TRACK_DUCK:

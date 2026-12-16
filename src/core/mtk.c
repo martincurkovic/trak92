@@ -246,6 +246,7 @@ uint8_t *mtk_write(const Song *song, const MtkMarks *marks, size_t *size) {
         put8(&b, (uint32_t)(track->monitor < 0 || track->monitor > 2 ? 0 : track->monitor));
         put8(&b, (uint32_t)(track->audio_in < 0 || track->audio_in > 255 ? 0 : track->audio_in));
         put8(&b, (uint32_t)(track->audio_out < 0 || track->audio_out > 255 ? 0 : track->audio_out));
+        put16(&b, (uint32_t)(int16_t)(track->audio_delay_ms < -500 ? -500 : track->audio_delay_ms > 500 ? 500 : track->audio_delay_ms));      /* appended: an audio track's delay, in milliseconds */
         end(&b, at);
         write_play(&b, "TPLY", &track->play);
         for (int k = 0; k < AUTO_PARAMS; k++) {                                    /* appended: the automation of an audio track's volume and pan (points of tick and value) */
@@ -506,6 +507,11 @@ static int read_track(Span in, Song *song, int *parts_left, const char **err) {
                 track->audio_out = body.p[pos + 6];
                 if (track->volume < -600 || track->volume > 60 || track->pan < -100 || track->pan > 100 || track->monitor > 2) FAIL("an audio track's settings are out of range");
                 pos += 7;
+                if (pos + 2 <= body.n) {
+                    track->audio_delay_ms = (int16_t)(body.p[pos] << 8 | body.p[pos + 1]);
+                    if (track->audio_delay_ms < -500 || track->audio_delay_ms > 500) FAIL("an audio track's delay is out of range");
+                    pos += 2;
+                }
             }
         } else if (is(tag, "TAUV") || is(tag, "TAUP")) {
             int k = is(tag, "TAUV") ? AUTO_VOLUME : AUTO_PAN;
