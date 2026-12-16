@@ -6,6 +6,8 @@ Plain C11 + SDL2, for macOS and Linux: a binary under a megabyte, plus the syste
 
 Trak92 (the working title was Miditrak; the 92 is the year Cubase Audio arrived). See `NOTES.md` for the goals and decisions, and `TODO.md` for what is next.
 
+**Licence:** GNU General Public License, version 3 or later (`LICENSE`). It uses SDL2 (zlib licence) and, as a pixel table in `src/font.c`, the ChiKareGo2 typeface by Giles Booth (CC BY 4.0; the credit is in `tools/ChiKareGo2.txt` and the About box).
+
 ## Build and run
 
 Needs SDL2 (`brew install sdl2`) and the Xcode command-line tools.

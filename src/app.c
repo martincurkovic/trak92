@@ -4846,7 +4846,7 @@ void app_action(App *app, int action) {
     case A_ABOUT:
         tell(app, "Trak92 " TRAK92_VERSION ": a linear MIDI and audio sequencer in the spirit of Cubase Audio, with the look of Mac System 7, with the look of Mac System 7. "
                   "Plain C and SDL2. The type is ChiKareGo2 by Giles Booth (CC BY 4.0), a recreation of Chicago. "
-                  "Not affiliated with Apple or Steinberg.");
+                  "Free software under the GNU General Public License, version 3 or later (see LICENSE). Not affiliated with Apple or Steinberg.");
         break;
     case A_MANUAL: {
         char path[1024], url[1600];
