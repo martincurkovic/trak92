@@ -8,7 +8,7 @@
 #define GEOMETRY_H
 
 #define MIN_CANVAS_W 640
-#define MIN_CANVAS_H 400
+#define MIN_CANVAS_H 448
 #define MAX_ZOOM 4
 
 int  geo_clamp_zoom(int zoom);

@@ -29,6 +29,7 @@
 #include "core/scheduler.h"
 #include "core/lanes.h"
 #include "dialogs.h"
+#include "dragpreview.h"
 #include "editors.h"
 #include "pinch.h"
 #include "screen.h"
@@ -168,7 +169,7 @@ static int dmg_background(const char *path, int w, int h) {
         }
     }
     char footer[64];
-    snprintf(footer, sizeof footer, "Trak92 %s", TRAK92_VERSION);
+    snprintf(footer, sizeof footer, "Trak92 v%s", TRAK92_VERSION);
     fb_text(&fb, (w - text_width(footer, 1) * s) / 2, 366 * s, footer, BLACK, s);
     int ok = save_bmp(&fb, path);
     fb_free(&fb);
@@ -250,6 +251,19 @@ static int shot(const char *file, const char *path, int w, int h, int menu, unsi
         app_action(&app, A_TOOL_MENU);
     }
     if (editors & 34359738368ull) { app_draw(&app, &fb); app_drop_hover(&app, 1, app.arrange.content.x + 189 + 200, app.arrange.content.y + 15 + 16 + 4 * app.arrange.row_h + 6); app_draw(&app, &fb); }    /* dropline: a file being dragged over the window, above the fifth track (with audio, which is one) */
+    if ((editors & 34359738368ull) && (editors & 17179869184ull) == 0) {                      /* dropline: and the outline of the file, as if the system had said which it was (a made one, two seconds) */
+        char wav[1024];
+        snprintf(wav, sizeof wav, "%s/trak92-shot-drag-%d.wav", portable_tmp(), (int)getpid());
+        WavWriter *w = wavw_open(wav, 1, 44100, NULL);
+        if (w) {
+            float buf[4410] = {0};
+            for (int blk = 0; blk < 20; blk++) wavw_write(w, buf, 4410);
+            wavw_close(w);
+            app_drop_preview(&app, wav);
+            app_draw(&app, &fb);
+            remove(wav);
+        }
+    }
     if (editors & 68719476736ull) app.arrange.tempo_collapsed = 1;                                 /* tempofold: the Tempo lane folded to its strip */
     if (editors & 137438953472ull) app.arrange.sig_collapsed = 1;                                  /* sigfold: the Signature lane folded */
     if (editors & 274877906944ull) {                                                              /* meter: the audio pane's level meter with something on it (a stereo track at -12 and -3 dB, the right clipping) */
@@ -595,6 +609,8 @@ int main(int argc, char **argv) {
     screen.redraw_ud = &app;
     app.open_url = open_url;
     pinch_init(wake_loop);
+    dragpreview_install(screen.win);                              /* (a Mac: learn of a file being dragged in before it is dropped) */
+    if (getenv("TRAK92_DRAG_SELFTEST")) { int ok = dragpreview_selftest(); screen_close(&screen); return ok ? 0 : 1; }
     static PumpContext pump_context;
     pump_context.app = &app;
     pump_context.screen = &screen;
@@ -661,7 +677,11 @@ int main(int argc, char **argv) {
 
         {                                                            /* a file dragged in from outside: SDL says nothing until it is dropped, so the pointer is watched instead */
             int over = 0, hx = 0, hy = 0;
-            if (!SDL_GetKeyboardFocus()) {
+            DragInfo di;
+            if (dragpreview_get(&di)) {                              /* the system says so (a Mac): where, and which file */
+                over = 1;
+                screen_to_logical(&screen, (int)di.x, (int)di.y, &hx, &hy);
+            } else if (!SDL_GetKeyboardFocus()) {
                 int gx, gy, wx, wy, ww, wh;
                 Uint32 buttons = SDL_GetGlobalMouseState(&gx, &gy);
                 SDL_GetWindowPosition(screen.win, &wx, &wy);
@@ -669,6 +689,7 @@ int main(int argc, char **argv) {
                 if ((buttons & SDL_BUTTON_LMASK) && gx >= wx && gx < wx + ww && gy >= wy && gy < wy + wh) { over = 1; screen_to_logical(&screen, gx - wx, gy - wy, &hx, &hy); }
             }
             if (app_drop_hover(&app, over, hx, hy)) dirty = 1;
+            if (app_drop_preview(&app, over && dragpreview_get(&di) ? di.first : NULL)) dirty = 1;
         }
         {                                                            /* a pinch on the trackpad (AppKit's; SDL does not report one) */
             double pinched = pinch_take();

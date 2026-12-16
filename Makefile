@@ -6,6 +6,9 @@
 # the app gets UBSan alone.
 CC      ?= cc
 CFLAGS  += -std=c11 -Wall -Wextra -Wpedantic -O2 -g
+# The version: the nearest tag v1.2.3 (without the v), else the default in src/app.h (tools/version.sh). (No comment after the assignment: its spaces would be part of the value.)
+TRAK92_VERSION := $(shell tools/version.sh)
+CFLAGS  += -DTRAK92_VERSION='"$(TRAK92_VERSION)"'
 SDL_CFLAGS := $(shell sdl2-config --cflags)
 SDL_LIBS   := $(shell sdl2-config --libs)
 BUILD := build
@@ -20,6 +23,7 @@ PLAT_PROBE   := tests/coremidi_probe.c
 PLAT_TRASH   := src/core/trash_macos.m
 PLAT_TRASH_LIBS := -framework Foundation
 PLAT_PINCH   := src/pinch_macos.m
+PLAT_DRAG    := src/dragpreview_macos.m
 PLAT_PINCH_LIBS := -framework Cocoa
 PLAT_MIDI_TESTS := $(BUILD)/test_midiin $(BUILD)/test_midiout
 PLAT_LIBS       := -framework CoreMIDI -framework CoreAudio -framework AudioToolbox -framework CoreFoundation
@@ -36,7 +40,10 @@ PLAT_AUDIO   := src/core/audiodev_win.c
 PLAT_PROBE   := tests/winmm_probe.c
 PLAT_TRASH   := src/core/trash_win.c
 PLAT_TRASH_LIBS := -lshell32
+# the program's icon, linked into the .exe (windres, from MinGW)
+PLAT_RES     := $(BUILD)/trak92_res.o
 PLAT_PINCH   := src/pinch_other.c
+PLAT_DRAG    := src/dragpreview_other.c
 PLAT_PINCH_LIBS :=
 PLAT_MIDI_TESTS :=
 PLAT_LIBS       := -lwinmm -lole32 -luuid -lshell32 -lm -lpthread
@@ -53,6 +60,7 @@ PLAT_PROBE   := tests/alsa_probe.c
 PLAT_TRASH   := src/core/trash_linux.c
 PLAT_TRASH_LIBS :=
 PLAT_PINCH   := src/pinch_other.c
+PLAT_DRAG    := src/dragpreview_other.c
 PLAT_PINCH_LIBS :=
 PLAT_MIDI_TESTS := $(BUILD)/test_midiin
 PLAT_LIBS       := -lasound -lm -lpthread
@@ -82,13 +90,16 @@ CORE_ALL := src/core/portable.c src/core/model.c src/core/fileio.c src/core/smf.
 APP_SRC := src/main.c src/app.c src/demo.c src/arrange.c src/menu.c src/screen.c src/gfx.c src/font.c src/font_small.c \
            src/chrome.c src/wm.c src/keyedit.c src/drumedit.c src/listedit.c src/masteredit.c src/mixeredit.c src/inspector.c \
            src/alert.c src/filedialog.c src/prompt.c src/prefs.c src/prefsdialog.c src/keysdialog.c src/duckdialog.c src/fadedialog.c src/progressdialog.c src/sigdialog.c src/keymap.c src/partinfo.c src/picker.c src/tips.c src/tip_text.c src/cursorart.c \
-           src/beep.c src/beepvoice.c src/geometry.c src/manual.c $(PLAT_PINCH) $(CORE_ALL)
+           src/beep.c src/beepvoice.c src/geometry.c src/manual.c $(PLAT_PINCH) $(PLAT_DRAG) $(CORE_ALL)
 APP_OBJ := $(patsubst src/%.m,$(BUILD)/%.o,$(patsubst src/%.c,$(BUILD)/%.o,$(APP_SRC)))
 
 all: $(BUILD)/trak92
 
-$(BUILD)/trak92: $(APP_OBJ)
+$(BUILD)/trak92: $(APP_OBJ) $(PLAT_RES)
 	$(CC) $(LDFLAGS) -o $@ $^ $(SDL_LIBS) $(PLAT_LIBS) $(PLAT_TRASH_LIBS) $(PLAT_PINCH_LIBS)
+
+$(BUILD)/trak92_res.o: assets/windows/trak92.rc assets/windows/trak92.ico | $(BUILD)
+	windres -O coff -o $@ assets/windows/trak92.rc
 
 $(BUILD)/%.o: src/%.c $(wildcard src/*.h src/*.def src/core/*.h) | $(BUILD)
 	@mkdir -p $(dir $@)
@@ -100,6 +111,12 @@ $(BUILD)/%.o: src/%.m $(wildcard src/*.h src/core/*.h) | $(BUILD)
 
 $(BUILD):
 	mkdir -p $(BUILD)
+
+# The two files that show the version are rebuilt when it changes (a new tag), and not otherwise.
+$(BUILD)/version.txt: FORCE | $(BUILD)
+	@echo '$(TRAK92_VERSION)' | cmp -s - $@ || echo '$(TRAK92_VERSION)' > $@
+$(BUILD)/app.o $(BUILD)/main.o: $(BUILD)/version.txt
+FORCE:
 
 # Tests need no SDL: they cover the pure parts and the engine.
 CORE_SRC := src/core/portable.c src/core/model.c src/core/fileio.c src/core/smf.c src/core/mtk.c src/core/scheduler.c src/core/history.c src/core/player.c \
@@ -167,7 +184,7 @@ test: $(TESTS)
 
 # The user manual: docs/MANUAL.md as one self-contained page, build/Trak92-Manual.html (what the program opens, and what `make app` puts in the bundle),
 # and, if a Chromium-based browser is installed, a PDF of it (make manual-pdf).
-MANUAL_VERSION := $(shell sed -n 's/^\#define TRAK92_VERSION "\(.*\)".*/\1/p' src/app.h)
+MANUAL_VERSION := $(TRAK92_VERSION)
 manual: build/Trak92-Manual.html
 build/Trak92-Manual.html: docs/MANUAL.md $(wildcard docs/images/*.png) tools/md2html.py src/app.h
 	@mkdir -p build

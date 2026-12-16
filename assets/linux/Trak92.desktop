@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Trak92
+Comment=A linear MIDI and audio sequencer with the look of Mac System 7
+Exec=trak92
+Icon=trak92
+Categories=AudioVideo;Audio;Midi;Sequencer;
+Terminal=false

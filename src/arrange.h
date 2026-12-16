@@ -57,6 +57,8 @@ typedef struct {
     int ncapture;
     int active;             /* the front window: drawn with the ruled title bar */
     int drop_tick, drop_track;  /* a file is being dragged over the window: where a WAV would start (-1: nothing is) and the audio track it would go on (-1: a new one) */
+    int drop_len;               /* ... and, if the file is known, how many ticks the region would last (0: not known) and its file name */
+    const char *drop_name;
     float meter_l, meter_r;     /* the selected audio track's peak on each side since the last draw (1.0 is full scale), from the engine; meter_track is which track (-1: none) */
     int meter_track;
     int rec_audio_start;        /* audio takes are being recorded from this tick (-1: none): each drawn growing from there to the playhead, on the tracks listed (a take that is waiting for its punch in is not yet there) */
@@ -109,7 +111,7 @@ typedef struct { ArrangeEventKind kind; int index; int part; int tick, tick2; } 
 /* The Track Info pane: the settings of the selected track, in a column at the left of the Arrange window (Cubase's Trackinfo). */
 #define PANE_W 140
 #define PANE_TAB_W 15
-enum { PANE_NAME, PANE_INPUT, PANE_OUTPUT, PANE_TYPE, PANE_CHANNEL, PANE_SWING_GRID, PANE_SWING, PANE_DELAY, PANE_DUCK, PANE_TOGGLE, PANE_MONO, PANE_PAN, PANE_VOLUME, PANE_MONITOR, PANE_CLIP, PANE_INVERT, PANE_FADES, PANE_AUTO, PANE_SMOOTH, PANE_FIELDS };
+enum { PANE_NAME, PANE_INPUT, PANE_OUTPUT, PANE_TYPE, PANE_CHANNEL, PANE_SWING_GRID, PANE_SWING, PANE_DELAY, PANE_DUCK, PANE_TOGGLE, PANE_MONO, PANE_PAN, PANE_VOLUME, PANE_MONITOR, PANE_CLIP, PANE_INVERT, PANE_FADES, PANE_AUTO, PANE_SMOOTH, PANE_MUTE, PANE_SOLO, PANE_REGION, PANE_FIELDS };
 
 #define TEMPO_LANE_H 58
 #define TEMPO_LANE_MIN_H 28

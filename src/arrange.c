@@ -1481,6 +1481,33 @@ static void audio_io_text(const Track *t, int none, int pick, const char *what, 
     else snprintf(text, size, "%ss %d-%d", what, 2 * pick - 1, 2 * pick);
 }
 
+/* Mute and Solo for every kind of track: two small buttons under the fader and its reading, black while on. They are the track's own flags (the M box in the list, Solo Track in the menu). */
+#define MS_ROW 20
+static void draw_mute_solo(Arrange *a, Pen *p, Rect r, const Track *t) {
+    int fw = r.w - 11, w = (fw - 4) / 2, y = r.h - MS_ROW + 2;
+    for (int i = 0; i < 2; i++) {
+        int on = i == 0 ? t->mute : t->solo;
+        Rect b = rect_make(5 + i * (w + 4), y, w, PANE_H);
+        p_fillr(p, b, on ? BLACK : WHITE);
+        p_frame(p, b, BLACK);
+        const char *label = i == 0 ? "Mute" : "Solo";
+        pen_text_small(p, b.x + (b.w - text_width_small(label)) / 2, b.y + (b.h - 7) / 2, label, on ? WHITE : BLACK);
+        a->pane_field[i == 0 ? PANE_MUTE : PANE_SOLO] = rect_make(p->ox + b.x, p->oy + b.y, b.w, b.h);
+        pen_tip(p, b, tip_text(i == 0 ? TIP_PANE_MUTE : TIP_PANE_SOLO));
+    }
+}
+
+/* The selected region's name, as the Track Info pane's "Region" row: click it to rename it ("--" with none selected). It is the first selected part, of any track. */
+static void draw_region_row(Arrange *a, const ArrangeView *v, Pen *p, int x, int y, int bx, int fw, int lw) {
+    PartRef refs[ARR_MAX_SEL + 1];
+    int n = arrange_selection(a, v->song, refs, ARR_MAX_SEL + 1);
+    const char *name = n > 0 ? v->song->tracks[refs[0].track].parts[refs[0].part].name : "--";
+    pane_label(p, x, y, "Region");
+    pane_box(p, rect_make(bx, y, fw - lw, PANE_H), name, PANE_REGION, a, 0);
+    if (n == 0) a->pane_field[PANE_REGION] = rect_make(0, 0, 0, 0);               /* (nothing to rename: not a button) */
+    pen_tip(p, rect_make(x, y, fw, PANE_H), tip_text(TIP_PANE_REGION));
+}
+
 #define ROW_GAP 3                                                         /* between the audio pane's rows: it has more of them than a MIDI track's, and the knob and fader need their room at the shortest window */
 static void draw_audio_pane(Arrange *a, const ArrangeView *v, Pen *p, Rect r, const Track *t, int x, int y, int fw) {
     int lw = text_width_small("Delay") + 8, bx = x + lw;
@@ -1537,6 +1564,8 @@ static void draw_audio_pane(Arrange *a, const ArrangeView *v, Pen *p, Rect r, co
         pen_tip(p, rect_make(x, y, fw, PANE_H), tip_text(TIP_PANE_DUCK));
     }
     y += PANE_H + ROW_GAP;
+    draw_region_row(a, v, p, x, y, bx, fw, lw);
+    y += PANE_H + ROW_GAP;
     {                                                                            /* the selected clips' own gain, as Logic's region inspector has: "--" with none selected, "Mixed" when they differ */
         PartRef refs[ARR_MAX_SEL + 1];
         int n = arrange_selection(a, v->song, refs, ARR_MAX_SEL + 1), audio = 0, same = 1, gain = 0;
@@ -1578,7 +1607,7 @@ static void draw_audio_pane(Arrange *a, const ArrangeView *v, Pen *p, Rect r, co
     /* The knob and the fader hang from the bottom of the pane, the volume's reading at the very bottom; the fader takes what room there is between them and the rows above (36-120 px). */
     char text[32];
     int cx = r.w / 2;
-    int read_y = r.h - 17;                                                       /* the volume's reading */
+    int read_y = r.h - 17 - MS_ROW;                                                       /* the volume's reading */
     int knob_block = 2 * KNOB_R + 5 + 5 + 14;                                    /* the knob, its reading, and a gap */
     int track_h = read_y - 3 - (y + knob_block + 4);
     track_h = track_h < 36 ? 36 : track_h > 120 ? 120 : track_h;
@@ -1640,6 +1669,7 @@ static void draw_audio_pane(Arrange *a, const ArrangeView *v, Pen *p, Rect r, co
     volume_text(vol_val, text, sizeof text);
     if (vol_auto) strcat(text, " A");
     p_text(p, cx - text_width(text, 1) / 2, y, text, BLACK, 1);
+    draw_mute_solo(a, p, r, t);
 }
 
 /* -- a MIDI track's fader and knob: its Volume (controller 7) and Pan (controller 10), 0-127, the same play parameters as the Inspector's and the MIDI Mixer's. Nothing set shows as an outline at 100 and the middle. -- */
@@ -1667,7 +1697,7 @@ static void draw_midi_faders(Arrange *a, Pen *p, Rect r, const Track *t, int y) 
     midi_levels(t, &vol, &pan, &vol_set, &pan_set);
     char text[32];
     int cx = r.w / 2;
-    int read_y = r.h - 17;
+    int read_y = r.h - 17 - MS_ROW;
     int knob_block = 2 * KNOB_R + 5 + 5 + 14;
     int track_h = read_y - 3 - (y + knob_block + 4);
     track_h = track_h < 36 ? 36 : track_h > 120 ? 120 : track_h;
@@ -1707,6 +1737,7 @@ static void draw_midi_faders(Arrange *a, Pen *p, Rect r, const Track *t, int y) 
     pen_tip(p, lane, tip_text(TIP_PANE_MIDI_VOLUME));
     snprintf(text, sizeof text, "%d", vol);
     pen_text_small(p, cx - text_width_small(text) / 2, read_y + 4, text, BLACK);
+    draw_mute_solo(a, p, r, t);
 }
 
 /* The Track Info pane for the selected track: its name, where it records from and plays to, its channel, swing and delay. */
@@ -1775,6 +1806,8 @@ static void draw_pane(Arrange *a, const ArrangeView *v, Fb *fb, Rect r, int coll
     pane_label(p, x, y, "Duck");
     pane_box(p, rect_make(bx, y, fw - lw, PANE_H), text, PANE_DUCK, a, 0);
     pen_tip(p, rect_make(x, y, fw, PANE_H), tip_text(TIP_PANE_DUCK));
+    y += PANE_H + ROW_GAP;
+    draw_region_row(a, v, p, x, y, bx, fw, lw);
     draw_midi_faders(a, p, r, t, y + PANE_H + ROW_GAP);
 }
 
@@ -2146,7 +2179,7 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
             p_hline(p, block.x + 1, rect_bottom(block), block.w, BLACK);                          /* the part stands out from the grid */
             fb_set_clip(fb, rect_clip(parts_area, rect_make(p->ox + block.x + 2, p->oy + block.y + 2, block.w - 4, block.h - 4)));   /* a long name stops at the part's frame */
             int tabbed = (selected && silent) || (waved && block.h < NOTES_MIN_BLOCK_H);                /* (a name over a waveform, on a short block, is on a white tab) */
-            if (tabbed) p_fill(p, block.x + 3, block.y + 2, imin(text_width_small(part->name) + 3, 60), 8, WHITE);
+            if (tabbed) p_fill(p, block.x + 3, block.y + 2, imin(text_width_small(part->name) + 3, imax(0, block.w - 6)), 8, WHITE);      /* (the whole name, as far as the block goes: it was cut at 60 pixels, and the rest was black on the waveform) */
             pen_text_small(p, block.x + 4, block.y + 2, part->name, waved && !(selected && silent) && block.h < NOTES_MIN_BLOCK_H ? BLACK : ink);    /* the small face: a part is only 14 px tall */
             fb_set_clip(fb, parts_area);
             if (part_is_looped(part) && part->loop_len * PX_PER_TICK >= 4) {      /* where the pattern starts over */
@@ -2308,6 +2341,21 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
             if (row >= 0 && row < a->visible_rows) {
                 Rect lane = rect_make(NAME_W + 1, l.rows.y + row * row_h(a), l.rows.w - NAME_W - 1, row_h(a));
                 p_frame(p, lane, BLACK);
+            }
+        }
+        if (v->drop_len > 0 && dx < view_w) {                                    /* the region itself, as a dotted outline from there to where the file ends, on its track's row (or the empty row below the last track, where a new one would go) */
+            int row = v->drop_track >= 0 ? arrange_row_of_track(a, v->drop_track) - a->first_track : a->nvis - a->first_track;
+            int x0 = imax(dx, NAME_W + 1), x1 = imin(x_of(a, v->drop_tick + v->drop_len), view_w - 1);
+            if (row >= 0 && row < a->visible_rows && x1 > x0) {
+                Rect box = rect_make(x0, l.rows.y + row * row_h(a) + 2, x1 - x0, row_h(a) - 4);
+                p_fillr(p, box, WHITE);
+                for (int x = box.x; x < rect_right(box); x += 2) { p_fill(p, x, box.y, 1, 1, BLACK); p_fill(p, x, rect_bottom(box) - 1, 1, 1, BLACK); }
+                for (int y = box.y; y < rect_bottom(box); y += 2) { p_fill(p, box.x, y, 1, 1, BLACK); p_fill(p, rect_right(box) - 1, y, 1, 1, BLACK); }
+                if (v->drop_name && box.w > 12) {
+                    fb_set_clip(fb, rect_clip(rect_make(p->ox + box.x + 2, p->oy + box.y + 1, box.w - 4, box.h - 2), c));
+                    pen_text_small(p, box.x + 3, box.y + (box.h - 7) / 2, v->drop_name, BLACK);
+                    fb_set_clip(fb, c);
+                }
             }
         }
     }

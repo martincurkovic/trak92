@@ -8,6 +8,24 @@ Trak92 (the working title was Miditrak; the 92 is the year Cubase Audio arrived)
 
 **Licence:** GNU General Public License, version 3 or later (`LICENSE`). It uses SDL2 (zlib licence) and, as a pixel table in `src/font.c`, the ChiKareGo2 typeface by Giles Booth (CC BY 4.0; the credit is in `tools/ChiKareGo2.txt` and the About box).
 
+## System requirements
+
+These are best guesses, from what the program is and what was measured on one machine (an M-series Mac), not from testing on old or slow hardware; the notes say which is which. Trak92 is software-rendered and small, so it asks for little.
+
+| | Minimum | Comfortable |
+|---|---|---|
+| **macOS** | Intel: 10.13 High Sierra. Apple Silicon: 11 Big Sur. (The release is one universal build; checked by reading its load commands, run on macOS 26 only.) | any macOS from the last five years |
+| **Windows** | Windows 10, 64-bit (x64; Arm PCs run it through Windows' own x64 emulation). A 32-bit Windows is refused by the installer. Not yet run on a real PC. | Windows 10 or 11 |
+| **Linux** | A 64-bit distribution with ALSA (a sound card or the sound server's ALSA plug-in; the ALSA sequencer, `snd-seq`, for MIDI) and SDL 2.0.10 or newer. Built and tested in a Debian-based container only; the AppImage needs FUSE 2 (`libfuse2`) unless extracted. | PipeWire or PulseAudio with their ALSA layer |
+| **Processor** | Any 64-bit x86 or Apple silicon processor of about 2010 or later, two cores, 1.5 GHz. | any recent one |
+| **Memory** | 256 MB free. The program itself is 10 MB resident (about 60 MB counting the system's audio and graphics) and a heavy song (40 MIDI tracks of 2,500 notes, 8 audio tracks) added little; Undo keeps up to 64 copies of the song, capped at 256 MB in all. | 1 GB free |
+| **Disk** | Under 30 MB for the program (the Mac app is 8 MB, the disk image 3 MB). Songs are small (a MIDI song is kilobytes); **audio is what takes room**: recordings are 24-bit WAV, about 16 MB a minute for a stereo track and 8 MB for a mono one at 44.1 kHz (more at 96 kHz), kept in the song's `Audio` folder. | a few GB free for audio projects |
+| **Screen** | 640 x 448 pixels is the smallest window (the program will not shrink below it). A screen of 1024 x 768 or more is comfortable. At 2x zoom the window is at least 1280 x 896, at 3x 1920 x 1344: the program lowers the zoom on its own if the screen cannot hold it. Below about 980 pixels across, the transport bar is in two rows. Any colour depth; no particular graphics card (SDL's own renderer). | a 1280 x 800 or larger display, 1x or 2x |
+| **Sound** | Any audio output the system offers (CoreAudio, ALSA, WASAPI). For recording, an input device. A MIDI interface or keyboard is optional (Windows has no virtual MIDI ports: see the Windows section). | an audio interface for low latency |
+| **Input** | A mouse or trackpad (a scroll wheel or two-finger scroll helps; pinch to zoom on a Mac trackpad) and a keyboard. A numeric keypad is optional. | |
+
+The processor figures are the least certain: on the M-series Mac the audio callback of the heavy song took under 1% of one core and an idle window about 2-4% of one, and the program draws at 30 frames a second instead of 60 when a frame costs it too much, so a slow machine shows a coarser playhead rather than stalling the sound. Nothing here has been measured on a machine below that.
+
 ## Build and run
 
 Needs SDL2 (`brew install sdl2`) and the Xcode command-line tools.
@@ -746,9 +764,13 @@ licensed [CC BY](https://creativecommons.org/licenses/by/4.0/): the font file is
 Chicago. SDL2 is zlib-licensed and linked dynamically, so it leaves you free to licence this
 code however you like. CoreMIDI is part of macOS.
 
+## Releases
+
+A release is a tag: `git tag v1.2.3 && git push --tags`. `.github/workflows/ci.yml` then builds and tests on Linux, macOS and Windows, packages them (`Trak92-macos.dmg`, a universal image for Intel from macOS 10.13 and Apple Silicon from 11; `Trak92-linux.AppImage`; `Trak92-Setup.exe`, an Inno Setup installer made from `assets/windows/Trak92.iss`) and makes a **draft** GitHub release with the three attached, to look over and publish by hand. The program's version is the tag: `tools/version.sh` gives the nearest `v1.2.3` tag without its v (else the default in `src/app.h`), the Makefile passes it as `TRAK92_VERSION`, and the program, the manual and the packages show it as `v1.2.3`.
+
 ## Windows (work in progress)
 
-Trak92 builds for Windows with MSYS2's MinGW-w64 (`pacman -S make python mingw-w64-x86_64-gcc mingw-w64-x86_64-SDL2`, then `make` in the MINGW64 shell, which puts `trak92.exe` in `build/windows/`; it needs `SDL2.dll` beside it). The platform is four files: `src/core/midiout_win.c` and `midiin_win.c` (WinMM), `audiodev_win.c` (WASAPI in shared mode, event driven: the audio tracks, recording, and a separate input device kept in step by a ring that is trimmed when the two clocks drift) and `trash_win.c` (the Recycle Bin through `SHFileOperationW`); `src/core/portable.h` holds the few POSIX calls that differ (`mkdir`, a `rename` that replaces, the home and temporary folders) and `tests/winmm_probe.c` stands in for the CoreMIDI probe. Preferences and the auto-save backup live in `%APPDATA%\Trak92`. The dispatcher thread asks for the highest priority and a 1 ms system timer.
+Trak92 builds for Windows with MSYS2's MinGW-w64 (`pacman -S make python mingw-w64-x86_64-gcc mingw-w64-x86_64-SDL2`, then `make` in the MINGW64 shell, which puts `trak92.exe` in `build/windows/`; it needs `SDL2.dll` beside it). The platform is four files: `src/core/midiout_win.c` and `midiin_win.c` (WinMM), `audiodev_win.c` (WASAPI in shared mode, event driven: the audio tracks, recording, and a separate input device kept in step by a ring that is trimmed when the two clocks drift) and `trash_win.c` (the Recycle Bin through `SHFileOperationW`); `src/core/portable.h` holds the few POSIX calls that differ (`mkdir`, a `rename` that replaces, the home and temporary folders) and `tests/winmm_probe.c` stands in for the CoreMIDI probe. Preferences and the auto-save backup live in `%APPDATA%\Trak92`. The icon is `assets/windows/trak92.ico` (made by `tools/make_ico.py`), linked in by `windres` (`assets/windows/trak92.rc`); the installer is `assets/windows/Trak92.iss`. The dispatcher thread asks for the highest priority and a 1 ms system timer.
 
 **Windows has no virtual MIDI ports**, so where the other systems make a port called "Trak92" the program opens the first MIDI output device instead (the built-in "Microsoft GS Wavetable Synth", so that it makes sound out of the box) and records from the first MIDI input; every track can still be pointed at any device by name, and a loopback driver such as loopMIDI gives you ports to other programs. A MIDI clock input needs a real port too.
 

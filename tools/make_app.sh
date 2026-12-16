@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 BIN=build/universal/trak92
 FW=build/sdl2/SDL2.framework
 APP=build/Trak92.app
-VERSION=${VERSION:-$(sed -n 's/^#define TRAK92_VERSION "\(.*\)".*/\1/p' src/app.h)}
+VERSION=${VERSION:-$(tools/version.sh)}
 BUILD=$(git describe --always --dirty 2>/dev/null || echo dev)
 [ -x "$BIN" ] && [ -d "$FW" ] || { echo "run make app, which builds $BIN and fetches $FW first" >&2; exit 1; }
 otool -L "$BIN" | grep -q '@rpath/SDL2.framework/Versions/A/SDL2' || { echo "$BIN was not linked against the SDL2 framework" >&2; exit 1; }

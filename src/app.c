@@ -1262,6 +1262,11 @@ void app_draw(App *app, Fb *fb) {
         if (arrange_drop_at(&app->arrange, &app->song, app->drop_x, app->drop_y, &track, &tick) && tick >= 0) {
             view.drop_tick = tick;
             view.drop_track = track >= 0 && track < app->song.ntracks && app->song.tracks[track].audio ? track : -1;
+            if (app->drop_seconds > 0.0) {                                                  /* the file is known: the region it would make, outlined */
+                view.drop_len = (int)ceil(song_tick_at(&app->song, song_seconds_at(&app->song, tick) + app->drop_seconds) - 1e-9) - tick;
+                if (view.drop_len < 1) view.drop_len = 1;
+                view.drop_name = base_name(app->drop_path);
+            }
         }
     }
     Rect screen = rect_make(0, MENU_BAR_H, fb->w, fb->h - MENU_BAR_H);
@@ -2769,8 +2774,29 @@ int app_drop_hover(App *app, int active, int x, int y) {
     return changed;
 }
 
+int app_drop_preview(App *app, const char *path) {
+    if (!path || !path[0] || !filedialog_is_wav_name(path) || !app->drop_hover) {
+        int changed = app->drop_path[0] != 0;
+        app->drop_path[0] = 0;
+        app->drop_seconds = 0.0;
+        return changed;
+    }
+    if (strcmp(app->drop_path, path) == 0) return 0;
+    snprintf(app->drop_path, sizeof app->drop_path, "%s", path);
+    app->drop_seconds = 0.0;
+    const char *err = NULL;
+    Wav *w = wav_open(path, &err);                                          /* (just its header is read: the file is mapped, not loaded) */
+    if (w) {
+        if (wav_rate(w) > 0) app->drop_seconds = (double)wav_frames(w) / (double)wav_rate(w);
+        wav_close(w);
+    }
+    return 1;
+}
+
 void app_drop_file(App *app, const char *path, int x, int y) {
     app->drop_hover = 0;
+    app->drop_path[0] = 0;
+    app->drop_seconds = 0.0;
     if (wm_modal(&app->wm) || !path || !path[0]) return;
     if (!filedialog_is_wav_name(path)) { app_open_file(app, path); return; }
     int track = -1, tick = -1;
@@ -5050,7 +5076,7 @@ void app_action(App *app, int action) {
     }
     case A_GOTO_LEFT: if (!app->recording) seek(app, app->left_loc); break;
     case A_ABOUT:
-        tell_user(app, "Trak92 " TRAK92_VERSION ": a linear MIDI and audio sequencer in the spirit of Cubase Audio, with the look of Mac System 7, with the look of Mac System 7. "
+        tell_user(app, "Trak92 v" TRAK92_VERSION ": a linear MIDI and audio sequencer in the spirit of Cubase Audio, with the look of Mac System 7. "
                   "Plain C and SDL2. The type is ChiKareGo2 by Giles Booth (CC BY 4.0), a recreation of Chicago. "
                   "Free software under the GNU General Public License, version 3 or later (see LICENSE). Not affiliated with Apple or Steinberg.");
         break;
@@ -5405,6 +5431,9 @@ static void handle_mouse_down(App *app, int x, int y) {
         case PANE_MONO:
             if (app->song.tracks[t].audio && begin_edit(app)) { app->song.tracks[t].audio_mono = !app->song.tracks[t].audio_mono; end_edit(app, 1); audio_refresh(app); }
             break;
+        case PANE_REGION: app_action(app, A_RENAME_PART); break;
+        case PANE_MUTE: toggle_mute(app, t); break;
+        case PANE_SOLO: toggle_solo(app, t); break;
         case PANE_CHANNEL: open_combo(app, PICK_CHANNEL, t, app->arrange.pane_field[PANE_CHANNEL]); break;
         case PANE_SWING_GRID: open_combo(app, PICK_SWING_GRID, t, app->arrange.pane_field[PANE_SWING_GRID]); break;
         case PANE_SWING: app_action(app, A_TRACK_SWING); break;

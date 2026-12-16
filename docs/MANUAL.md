@@ -47,8 +47,8 @@ that it opens like any other.
 **Linux.** Trak92 is built from source against SDL2 and ALSA; see the README for the two or three commands. The Linux
 version is newer and has been tested far less than the Mac one (see chapter 17).
 
-**Windows.** Trak92 is built from source with MSYS2 (see the README); a build from the project's automatic builds is a
-folder with `trak92.exe` and `SDL2.dll`. It is the newest of the three and has not yet been tried on a real PC. Windows has
+**Windows.** Trak92 comes as an installer, `Trak92-Setup.exe` (from the project's releases; it can also be built from source with
+MSYS2, see the README). It is the newest of the three and has not yet been tried on a real PC. Windows has
 no virtual MIDI ports, so MIDI goes to the first output device (the built-in GS Wavetable Synth, which makes sound at
 once) and comes from the first input; choose another device by name in a track's Output and Input boxes, and install a
 loopback driver such as loopMIDI if you want to send MIDI to another program. Where this manual says Cmd, use Ctrl.
@@ -69,7 +69,7 @@ Settings > Privacy & Security > Microphone.
 ### Window size
 
 Everything draws at a fixed size and is scaled up to your window. **Options > Zoom 1x / 2x / 3x** (Cmd+1, 2, 3) picks
-the scale, and the window can be dragged to any larger shape (there is a minimum so that the controls always fit). The
+the scale, and the window can be dragged to any larger shape (there is a minimum, 640 x 448 pixels before scaling, so that the controls always fit). The
 Key, Drum and List Edit windows have a **grow box** in their lower right corner, and each kind of window comes back at the
 size you last left it.
 
@@ -271,6 +271,10 @@ Select a track and the pane at the left shows:
 - **Swing** and **Delay** (chapter 8) and **Duck** (chapter 10).
 - A **pan knob** and a **volume fader** (a MIDI track's Pan and Volume, controllers 10 and 7, 0-127): drag them; double-click
   for the middle and for 100. An outline means nothing is set. They are the same values as the MIDI Mixer's.
+- **Mute** and **Solo** buttons under the fader, on every kind of track: the same as the M box in the list and Solo Track in
+  the Tracks menu.
+- **Region**: the name of the selected region (a part), which you can click to rename (the same as Structure > Rename Part);
+  "--" when none is selected.
 
 Click a field to change it. Names, swing and delay ask for a value; the others are drop-down lists. A track with an input
 of its own records what arrives on that input, and you hear that input through the track's output while the track is
@@ -736,7 +740,8 @@ default is used meanwhile.
 - **File > Import Audio...** lists WAV files (16, 24 and 32-bit and float, mono or stereo, any sample rate). The file is
   copied into the project's Audio folder and put on a new audio track, at the song position.
 - **Drag a WAV from Finder onto the window.** Dropped on an audio track's row, it goes on that track at the time under the
-  pointer; anywhere else it makes a new track. A dotted line shows where it will start while you drag.
+  pointer; anywhere else it makes a new track. A dotted line shows where it will start while you drag; on a Mac, where the system
+  says which file it is, the region it would make is outlined too, as long as the file, with its name in it.
 - Or change a track's type to Audio (the track must have no parts) and record onto it.
 
 ### Regions

@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 APP=build/Trak92.app
-VERSION=${VERSION:-$(sed -n 's/^#define TRAK92_VERSION "\(.*\)".*/\1/p' src/app.h)}
+VERSION=${VERSION:-$(tools/version.sh)}
 [ -d "$APP" ] || { echo "run make app first: $APP is not there" >&2; exit 1; }
 OUT="build/Trak92-$VERSION.dmg"
 

@@ -96,7 +96,9 @@ enum { A_MARKER_ADD = 250, A_MARKER_RENAME, A_MARKER_DELETE, A_MARKER_NEXT, A_MA
 
 enum { MOD_CMD = 1, MOD_SHIFT = 2, MOD_ALT = 4 };
 
-#define TRAK92_VERSION "0.1.0"     /* shown in About; tools/make_app.sh reads it for the bundle */
+#ifndef TRAK92_VERSION                  /* (the Makefile sets it from the nearest v1.2.3 tag: tools/version.sh; this is for a build without one) */
+#define TRAK92_VERSION "0.1.0"
+#endif
 #define CUE_POINTS 9
 enum { EXPORT_NONE = 0, EXPORT_FORMAT1, EXPORT_FORMAT0, EXPORT_WAV, EXPORT_WAV_LOCATORS };
 
@@ -270,6 +272,8 @@ typedef struct App {
     int precount;               /* bars of count-in before a recording starts: 0, 1, 2 or 4 */
     int record_loop_end;        /* the loop end if the take being recorded is going round a loop, else 0 */
     int drop_hover, drop_x, drop_y;   /* a file is being dragged over the window from outside (see app_drop_hover): where the pointer is */
+    char drop_path[1024];       /* ... and, when the system says which file it is (app_drop_preview), its path, and how long the WAV plays (0: not a WAV, or not known) */
+    double drop_seconds;
     int marker_ctx;              /* a right-click on the ruler chose this song position for the marker commands to act at (-1: none; they use the song position) */
     int mouse_x, mouse_y;
     int mouse_down;              /* the button is held: the loop wakes to let a drag at an edge scroll, and to follow it */
@@ -332,6 +336,9 @@ void app_drop_file(App *app, const char *path, int x, int y);
 /* A file seems to be being dragged over the window (the main loop sees the button held, over the window, while the window is not the one in front: SDL tells of a drop only when it
  * happens): while it is, Arrange shows where a WAV would start, a line at the time under the pointer and the audio track it would go on. Returns 1 if that changed what is drawn. */
 int  app_drop_hover(App *app, int active, int x, int y);
+/* The file being dragged in, if the system says which it is (the Mac does): a WAV's length is read, so that Arrange can outline the region it would make. NULL or "" for none.
+ * Returns 1 if that changed what is drawn. */
+int  app_drop_preview(App *app, const char *path);
 
 /* The two grids, in ticks of this song. */
 /* The platform layer (main.c) owns the audio device and hands the app a way to beep, like set_zoom: `sink`

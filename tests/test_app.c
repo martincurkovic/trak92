@@ -4626,7 +4626,7 @@ static __attribute__((noinline)) void test_track_info(void) {
     app_draw(&app, &fb);
     CHECK(app.arrange.pane.w == PANE_W && app.arrange.content.x == app.arrange.pane.x + PANE_W);
     for (int i = 0; i < PANE_FIELDS; i++) {
-        if (i == PANE_MONO || i == PANE_MONITOR || i == PANE_CLIP || i == PANE_INVERT || i == PANE_FADES || i == PANE_AUTO || i == PANE_SMOOTH) { CHECK(app.arrange.pane_field[i].w == 0); continue; }      /* (an audio track's) */
+        if (i == PANE_MONO || i == PANE_MONITOR || i == PANE_CLIP || i == PANE_INVERT || i == PANE_FADES || i == PANE_AUTO || i == PANE_SMOOTH || i == PANE_REGION) { CHECK(app.arrange.pane_field[i].w == 0); continue; }      /* (an audio track's; and the region's name, with no region selected) */
         CHECK(app.arrange.pane_field[i].w > 0 && rect_right(app.arrange.pane_field[i]) <= rect_right(app.arrange.pane));
     }
 
@@ -6917,6 +6917,48 @@ static __attribute__((noinline)) void test_midi_mixer(void) {
     fb_free(&fb);
 }
 
+/* A WAV being dragged in from the Finder: once the system says which file it is, Arrange outlines the region it would make (as long as the file, from the time under the pointer). */
+static unsigned drop_hash(const Fb *fb, int x0, int y0, int w, int h) {
+    unsigned hsh = 0;
+    for (int y = y0; y < y0 + h; y++) for (int x = x0; x < x0 + w; x++) hsh = hsh * 31u + (unsigned)fb->px[y * fb->w + x];
+    return hsh;
+}
+
+static __attribute__((noinline)) void test_drop_preview(void) {
+    make_files_dir();
+    write_test_wav("tone.wav", 2 * 44100, 1);                                      /* two seconds: 1920 ticks at 120 bpm */
+    char tone[400];
+    in_dir(tone, sizeof tone, "tone.wav");
+    App app;
+    Fb fb = {0};
+    fresh_in_files(&app, &fb, NULL);
+    app.arrange.pane_collapsed = 0;
+    app_draw(&app, &fb);
+    int x = app.arrange.content.x + 189 + 200, y = app.arrange.content.y + 15 + 16 + 4 * app.arrange.row_h + 6;      /* the empty row under the last track: a new track */
+    CHECK(!app_drop_preview(&app, tone));                                    /* (no drag over the window: nothing to show) */
+    CHECK(app_drop_hover(&app, 1, x, y));
+    app_draw(&app, &fb);
+    int row_y = app.arrange.content.y + 31 + (int)app.song.ntracks * app.arrange.row_h;
+    unsigned line_only = drop_hash(&fb, x - 4, row_y, 120, app.arrange.row_h);
+    CHECK(app_drop_preview(&app, tone) && app.drop_seconds > 1.99 && app.drop_seconds < 2.01);
+    CHECK(!app_drop_preview(&app, tone));                                    /* the same file: nothing new */
+    app_draw(&app, &fb);
+    CHECK(drop_hash(&fb, x - 4, row_y, 120, app.arrange.row_h) != line_only);       /* the outline is drawn */
+    int snapped = x;                                                              /* its far edge is about 1920 ticks on: 76 pixels at this zoom */
+    int black = 0;
+    for (int dx = 60; dx < 110; dx++) for (int dy = 0; dy < app.arrange.row_h; dy++) black += fb.px[(row_y + dy) * fb.w + snapped + dx] == BLACK;
+    CHECK(black > 3);
+
+    CHECK(app_drop_preview(&app, "notes.mid") && app.drop_seconds == 0.0 && app.drop_path[0] == 0);       /* not a WAV: just the line, as before */
+    CHECK(app_drop_preview(&app, tone));
+    CHECK(app_drop_hover(&app, 0, 0, 0));                                          /* the drag leaves: the outline goes with it */
+    CHECK(app_drop_preview(&app, tone) == 1 && app.drop_path[0] == 0);
+    app_draw(&app, &fb);
+    CHECK(app.drop_seconds == 0.0);
+    app_close(&app);
+    fb_free(&fb);
+}
+
 /* A MIDI track's Track Info pane has a fader and a knob, its Volume and Pan: a drag is one undo step and sends the controller; a double-click puts it back. */
 static __attribute__((noinline)) void test_midi_pane_faders(void) {
     App app;
@@ -6962,6 +7004,35 @@ static __attribute__((noinline)) void test_midi_pane_faders(void) {
     app_mouse_down(&app, kx, ky);
     app_mouse_up(&app, kx, ky);
     CHECK(playparam_get(&app.song.tracks[1].play, PP_PAN) == 64);
+
+    /* the Region row: the selected part's name, to rename from here (none selected: not a button) */
+    app_draw(&app, &fb);
+    CHECK(app.arrange.pane_field[PANE_REGION].w == 0);
+    arrange_select(&app.arrange, &(PartRef){1, 0}, 1);
+    app_draw(&app, &fb);
+    CHECK(app.arrange.pane_field[PANE_REGION].w > 0);
+    depth = app.history.npast;
+    click_abs(&app, app.arrange.pane_field[PANE_REGION]);
+    CHECK(wm_modal(&app.wm));
+    type(&app, "Verse A");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(strcmp(app.song.tracks[1].parts[0].name, "Verse A") == 0 && app.history.npast == depth + 1);
+    app_action(&app, A_UNDO);
+    CHECK(strcmp(app.song.tracks[1].parts[0].name, "Verse A") != 0);
+    arrange_select_none(&app.arrange);
+
+    /* Mute and Solo under the fader: the track's own flags, one undo step each */
+    app_draw(&app, &fb);
+    CHECK(app.arrange.pane_field[PANE_MUTE].w > 0 && app.arrange.pane_field[PANE_SOLO].w > 0);
+    depth = app.history.npast;
+    click_abs(&app, app.arrange.pane_field[PANE_MUTE]);
+    CHECK(app.song.tracks[1].mute && !app.song.tracks[1].solo && app.history.npast == depth + 1);
+    app_draw(&app, &fb);
+    click_abs(&app, app.arrange.pane_field[PANE_SOLO]);
+    CHECK(app.song.tracks[1].solo && app.history.npast == depth + 2);
+    app_action(&app, A_UNDO);
+    app_action(&app, A_UNDO);
+    CHECK(!app.song.tracks[1].mute && !app.song.tracks[1].solo);
     app_close(&app);
     fb_free(&fb);
 }
@@ -14697,6 +14768,7 @@ int main(int argc, char **argv) {
     if (WANT("fadehandles")) test_fade_handles();
     if (WANT("duckaudio")) test_duck_follows_audio();
     if (WANT("logicaledit")) test_logical_edit();
+    if (WANT("droppreview")) test_drop_preview();
     if (WANT("midimixer")) { test_midi_mixer(); test_midi_pane_faders(); }
     if (WANT("midiauto")) test_midi_automation_view();
     if (WANT("transport")) test_transport(&app, &fb);

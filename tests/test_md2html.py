@@ -57,7 +57,7 @@ check('<a href="http://x.y/z">a link</a>' in out, "a link")
 check('<li><a href="#1-first-thing">First thing</a></li>' in out and '<li><a href="#2-second-thing">Second thing</a></li>' in out, "contents links")
 check("<li>one continued</li>" in out, "a continuation line joins its item")
 check("<th>A</th>" in out and "<td>x | y</td>" in out, "a table, with an escaped bar")
-check("<hr>" in out and "Trak92 9.9" in out, "a rule and the version")
+check("<hr>" in out and "Trak92 v9.9" in out, "a rule and the version")
 check("<title>Title</title>" in out, "the title")
 check('<h4 id="a-small-heading">A small heading</h4>' in out and "####" not in out, "a fourth-level heading is a heading, not text")
 

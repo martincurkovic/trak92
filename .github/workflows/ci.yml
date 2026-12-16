@@ -1,10 +1,14 @@
-# Builds and tests Trak92 on the three systems it runs on. Each job uses that system's own toolchain and the platform backends
-# (CoreMIDI/CoreAudio, ALSA, WinMM/WASAPI); nothing is cross-compiled. A runner has no MIDI hardware and, on Linux and Windows, no sound card:
-# the tests that need one say so and skip (see "SKIPPED" in their output), which is the machine and not the code.
+# Builds and tests Trak92 on the three systems it runs on, and on a version tag (git tag v1.2.3 && git push --tags) also packages it and
+# makes a draft GitHub release with the packages attached: a macOS disk image, a Linux AppImage and a Windows installer. Each job uses its own system's toolchain and the
+# platform backends (CoreMIDI/CoreAudio, ALSA, WinMM/WASAPI); nothing is cross-compiled. A runner has no MIDI hardware and, on Linux and Windows, no sound card: the tests that
+# need one say so and skip (see "SKIPPED" in their output), which is the machine and not the code. The program's version is the tag (tools/version.sh), shown as v1.2.3.
 name: CI
 
 on:
+  workflow_dispatch:
   push:
+    branches: ["**"]
+    tags: ["v*.*.*"]
   pull_request:
 
 jobs:
@@ -12,51 +16,116 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0                     # (the tags: the version comes from the nearest one)
       - name: Install build dependencies
-        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libasound2-dev python3
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libasound2-dev python3 libfuse2t64
       - name: Build
         run: make
       - name: Test
         run: make test
+      - name: Build the AppImage
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          make manual
+          mkdir -p AppDir/usr/bin AppDir/usr/lib AppDir/usr/share/doc/trak92
+          cp build/linux/trak92 AppDir/usr/bin/
+          cp build/Trak92-Manual.html AppDir/usr/share/doc/trak92/
+          cp "$(ldconfig -p | awk '/libSDL2-2.0.so.0 / {print $NF; exit}')" AppDir/usr/lib/
+          cp assets/linux/Trak92.desktop AppDir/Trak92.desktop
+          cp assets/linux/trak92.png AppDir/trak92.png
+          ln -s trak92.png AppDir/.DirIcon
+          printf '#!/bin/sh\nHERE="$(dirname "$(readlink -f "$0")")"\nexport LD_LIBRARY_PATH="$HERE/usr/lib:$LD_LIBRARY_PATH"\nexec "$HERE/usr/bin/trak92" "$@"\n' > AppDir/AppRun
+          chmod +x AppDir/AppRun
+          wget -q -O appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          ARCH=x86_64 ./appimagetool --appimage-extract-and-run AppDir Trak92-linux.AppImage
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: Trak92-linux
+          path: Trak92-linux.AppImage
 
   macos:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Install build dependencies
         run: brew install sdl2
       - name: Build
         run: make
       - name: Test
         run: make test
+      - name: Build the disk image
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          make app          # the universal binary (Intel from macOS 10.13, Apple Silicon from 11) against the official SDL2 framework
+          make dmg
+          mv build/Trak92-*.dmg Trak92-macos.dmg
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: Trak92-macos
+          path: Trak92-macos.dmg
 
   windows:
     runs-on: windows-latest
-    defaults:
-      run:
-        shell: msys2 {0}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64
           update: true
           install: >-
+            git
             make
             python
             mingw-w64-x86_64-gcc
             mingw-w64-x86_64-SDL2
       - name: Build
+        shell: msys2 {0}
         run: make
       - name: Test
+        shell: msys2 {0}
         run: make test
       - name: Collect the program
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: msys2 {0}
         run: |
+          make manual
           mkdir -p dist
-          cp build/windows/trak92.exe dist/
-          cp /mingw64/bin/SDL2.dll dist/
-          cp LICENSE README.md dist/
+          cp build/windows/trak92.exe build/Trak92-Manual.html LICENSE dist/
+          ldd build/windows/trak92.exe | awk '/\/mingw64\// {print $3}' | xargs -I{} cp {} dist/        # SDL2.dll and whatever else of MinGW's it needs
+          echo "VERSION=$(tools/version.sh)" >> "$GITHUB_ENV"
+      - name: Build the installer
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          choco install innosetup -y
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DMyAppVersion=$env:VERSION" "/DDistDir=..\..\dist" assets\windows\Trak92.iss
       - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v')
         with:
           name: Trak92-windows
-          path: dist
+          path: Trak92-Setup.exe
+
+  release:
+    needs: [linux, macos, windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the packages
+        uses: actions/download-artifact@v4
+        with:
+          path: release-files
+      - name: Create the release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-files/**/*
+          draft: true                        # a draft: look it over and publish it by hand
