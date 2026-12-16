@@ -6,6 +6,11 @@
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
+static const Lane AUTO_LANES[] = {{LANE_CONTROLLER, 7}, {LANE_CONTROLLER, 10}, {LANE_CONTROLLER, 1}, {LANE_CONTROLLER, 11}, {LANE_CONTROLLER, 64},
+                                  {LANE_BEND, 0}, {LANE_PRESSURE, 0}, {LANE_CONTROLLER, 91}, {LANE_CONTROLLER, 93}};
+int  lane_auto_count(void) { return (int)(sizeof AUTO_LANES / sizeof *AUTO_LANES); }
+Lane lane_auto(int index) { return AUTO_LANES[index >= 0 && index < lane_auto_count() ? index : 0]; }
+
 int lane_max(Lane l) { return l.kind == LANE_BEND ? 16383 : 127; }
 
 int lane_matches(Lane l, const Event *e) {

@@ -143,6 +143,7 @@ typedef struct {
     int duck_threshold;          /* (audio) its duck follows an audio track: how many dB below full scale that track must rise to trigger a dip (1-60); 0: 24. Saved with the song */
     int audio_delay_ms;          /* (audio) -500..500: its regions play this many milliseconds later (earlier if negative), to line a track up with the others: saved with the song */
     int auto_param;              /* (audio) which lane its envelope shows while the automation view is on: AUTO_VOLUME or AUTO_PAN. Runtime only (a view setting, not saved, and not an undo step; the App carries it across Undo) */
+    int midi_lane;               /* (MIDI) which controller its automation view shows: an index into lane_auto() (0: Volume). Runtime only, like auto_param (the App carries it across Undo) */
     int auto_smooth;             /* (audio) its automation runs along a smooth curve through the points instead of straight lines: saved with the song */
     int auto_live;               /* (audio) runtime only: the lanes whose bits (1 << AUTO_VOLUME, 1 << AUTO_PAN) are set are being written, so the plan uses the control's own value and ignores the lane until the pass is merged */
     int rec_arm;                 /* (audio) armed to record: runtime only, never saved and not an undo step (the App carries it across Undo); a copy of the track is not armed */

@@ -863,6 +863,17 @@ the two get the same length, held to the overlap, and an equal-power curve that 
 up and the other goes away. Drag it back to nothing and they are plain again. A split region keeps the fade in on its first
 half and the fade out on its second.
 
+### Automation of a MIDI track's controllers
+
+With the automation view on (**A**), a MIDI track's row also grows taller and gets a **box under its name**: Volume,
+Pan, Mod Wheel, Expression, Sustain, Pitch Bend, Pressure, Reverb or Chorus. The row then draws that controller's events
+over the track's parts as **steps** (a controller holds its value until the next one), each event a small square. They
+are ordinary events stored in the part, so Key Edit's lane shows the same ones, and they play, save and export like any
+other. Click inside a part to make an event (its time snapped, its height the value; a value is 0 to 127, pitch bend a
+centre in the middle); where there is no part nothing is made. Drag an event to move it (it stays inside its part and does
+not pass its neighbours), double-click it or press Delete to remove it. A new event goes on the track's channel; a moved
+one keeps its own. The choice of controller is a view setting, not an undo step.
+
 ### Automation of volume and pan
 
 ![The automation view: a volume envelope and a pan envelope over an audio track's row.](images/automation.png)

@@ -6745,6 +6745,93 @@ static __attribute__((noinline)) void test_logical_edit(void) {
     fb_free(&fb);
 }
 
+/* The automation view on a MIDI track: the events of one controller inside its parts, as steps; a press makes one (inside a part only), a drag moves it between its neighbours, twice or Delete removes it; the box under the name picks the controller. */
+static __attribute__((noinline)) void test_midi_automation_view(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_action(&app, A_AUTO_VIEW);
+    app_draw(&app, &fb);
+    int rh = app.arrange.row_h, ry = app.arrange.content.y + 31;
+    int depth = app.history.npast, mid = ry + 3 + 10;
+    const Part *part = &app.song.tracks[0].parts[0];
+    int before = part->nevents;
+    Lane vol = lane_auto(0);
+
+    /* a press inside the part makes a Volume event there (to the Snap setting); the gesture is one undo step */
+    int x = part_px(&app, 480);
+    app_mouse_down(&app, x, mid);
+    part = &app.song.tracks[0].parts[0];
+    CHECK(part->nevents == before + 1 && app.history.npast == depth + 1);
+    int at = lane_find(part, vol, 480, 200);
+    CHECK(at >= 0 && part->events[at].tick % app_snap_ticks(&app) == 0 && (part->events[at].b[0] & 0xF0) == 0xB0 && part->events[at].b[1] == 7);
+    int value0 = lane_value(&part->events[at]);
+    app_mouse_move(&app, x + 40, mid + 12);
+    app_mouse_move(&app, x + 80, mid + 12);
+    app_mouse_up(&app, x + 80, mid + 12);
+    part = &app.song.tracks[0].parts[0];
+    CHECK(part->nevents == before + 1 && app.history.npast == depth + 1);
+    int moved = lane_find(part, vol, 960, 2000);
+    CHECK(moved >= 0 && part->events[moved].tick > 480 && lane_value(&part->events[moved]) < value0);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[0].parts[0].nevents == before);
+    app_action(&app, A_REDO);
+    CHECK(app.song.tracks[0].parts[0].nevents == before + 1);
+
+    /* where no part is, nothing is made */
+    app_draw(&app, &fb);
+    int far = part_px(&app, 40 * 1920);
+    int n = app.history.npast;
+    if (far < app.arrange.content.x + app.arrange.content.w - 20) { app_mouse_down(&app, far, mid); app_mouse_up(&app, far, mid); }
+    CHECK(app.history.npast == n);
+
+    /* a double-click on the event deletes it; Delete removes the chosen one; both undo */
+    app_draw(&app, &fb);
+    part = &app.song.tracks[0].parts[0];
+    moved = lane_find(part, vol, 0, 100000);
+    int ex = part_px(&app, part->start + part->events[moved].tick), ey = ry + 3 + (int)lround((127.0 - lane_value(&part->events[moved])) / 127.0 * (rh - 7));
+    app.arrange.last_auto_time = 0;
+    app_mouse_down(&app, ex, ey);
+    app_mouse_up(&app, ex, ey);
+    app_mouse_down(&app, ex, ey);
+    app_mouse_up(&app, ex, ey);
+    CHECK(app.song.tracks[0].parts[0].nevents == before);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[0].parts[0].nevents == before + 1);
+    app_draw(&app, &fb);
+    app.arrange.last_auto_time = 0;
+    app_mouse_down(&app, ex, ey);
+    app_mouse_up(&app, ex, ey);
+    app_key(&app, SDLK_DELETE, 0);
+    CHECK(app.song.tracks[0].parts[0].nevents == before);
+    app_action(&app, A_UNDO);
+
+    /* the box under the name picks the controller, as a view setting (no undo step, and it survives an undo) */
+    app_draw(&app, &fb);
+    int bx = app.arrange.content.x + 48 + 2 + 6, by = ry + rh - 19 + 7;
+    depth = app.history.npast;
+    app_mouse_down(&app, bx, by);
+    app_mouse_up(&app, bx, by);
+    CHECK(app.menubar.open == menubar_find(&app.menubar, "Combo") && app.menubar.menus[app.menubar.open].n == lane_auto_count());
+    app_action(&app, A_COMBO0 + 1);                                                          /* Pan */
+    app.menubar.open = -1;
+    CHECK(app.song.tracks[0].midi_lane == 1 && app.history.npast == depth && app.song.tracks[1].midi_lane == 0);
+    app_draw(&app, &fb);
+    app_mouse_down(&app, x, mid);
+    app_mouse_up(&app, x, mid);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[0].midi_lane == 1);
+    app_action(&app, A_REDO);
+    Event *msgs = NULL;
+    int count = 0, saw_pan = 0;
+    CHECK(song_part_messages(&app.song, 0, 0, &msgs, &count));
+    for (int i = 0; i < count; i++) if ((msgs[i].b[0] & 0xF0) == 0xB0 && msgs[i].b[1] == 10) saw_pan = 1;
+    CHECK(saw_pan);                                                                          /* what is drawn is what plays */
+    free(msgs);
+    app_close(&app);
+    fb_free(&fb);
+}
+
 /* MIDI > MIDI Mixer: a strip for each MIDI track; a fader sets the Volume play parameter and sends controller 7 at once, a pan slider Pan and controller 10, one undo step for a drag; Mute and Solo. */
 static uint8_t g_mix_sent[16][3];
 static int g_mix_n;
@@ -7504,10 +7591,18 @@ static __attribute__((noinline)) void test_automation_view(void) {
     app_action(&app, A_AUTO_VIEW);
     CHECK(app.arrange.auto_view && app.arrange.row_h == 48);
 
-    /* MIDI tracks keep clicking as they did, with the view on */
+    /* MIDI tracks edit their controller events with the view on (see test_midi_automation_view), and keep clicking as they did with it off */
+    app_mouse_down(&app, part_px(&app, 100), row_py(&app, 0));
+    CHECK(app.arrange.drag == DRAG_AUTO);
+    app_mouse_up(&app, part_px(&app, 100), row_py(&app, 0));
+    app_action(&app, A_UNDO);
+    app_action(&app, A_AUTO_VIEW);
+    app_draw(&app, &fb);
     app_mouse_down(&app, part_px(&app, 100), row_py(&app, 0));
     CHECK(app.arrange.drag == DRAG_PARTS);
     app_mouse_up(&app, part_px(&app, 100), row_py(&app, 0));
+    app_action(&app, A_AUTO_VIEW);
+    app_draw(&app, &fb);
 
     /* automation stays with a track that is duplicated, and is saved with the song */
     app.arrange.selected = base;
@@ -14518,6 +14613,7 @@ int main(int argc, char **argv) {
     if (WANT("duckaudio")) test_duck_follows_audio();
     if (WANT("logicaledit")) test_logical_edit();
     if (WANT("midimixer")) test_midi_mixer();
+    if (WANT("midiauto")) test_midi_automation_view();
     if (WANT("transport")) test_transport(&app, &fb);
     if (WANT("tkeys")) test_transport_keys();
     if (WANT("playopts")) test_play_options();

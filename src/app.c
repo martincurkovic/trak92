@@ -10,6 +10,7 @@
 
 #include "core/overdub.h"
 #include "core/logical.h"
+#include "core/lanes.h"
 #include "core/recording.h"
 #include <sys/stat.h>
 
@@ -1924,6 +1925,11 @@ static void open_combo(App *app, int kind, int track, Rect field) {
         n = LOP_COUNT;
         for (int i = 0; i < n; i++) { snprintf(label[i], sizeof label[i], "%s", logical_op_name(i)); labels[i] = label[i]; }
         selected = app->logical_op >= 0 && app->logical_op < LOP_COUNT ? app->logical_op : 0;
+    } else if (kind == PICK_AUTO_PARAM && !app->song.tracks[track].audio) {                 /* a MIDI track: which controller its automation view shows */
+        n = lane_auto_count();
+        if (n > (int)(sizeof label / sizeof label[0])) n = (int)(sizeof label / sizeof label[0]);
+        for (int i = 0; i < n; i++) { lane_long_name(lane_auto(i), label[i], sizeof label[i]); labels[i] = label[i]; }
+        selected = app->song.tracks[track].midi_lane;
     } else if (kind == PICK_AUTO_PARAM) {
         n = 2;
         snprintf(label[0], sizeof label[0], "Volume"); snprintf(label[1], sizeof label[1], "Pan");
@@ -2053,6 +2059,7 @@ static void apply_combo(App *app, int row) {
     else if (app->pick_kind == PICK_SWING_GRID) edit_map(app, track_swing_grid_fn, &(SwingEdit){app->pick_track, row});
     else if (app->pick_kind == PICK_TRACK_MONITOR) edit_map(app, monitor_edit_fn, &(MonitorEdit){app->pick_track, row});
     else if (app->pick_kind == PICK_LOGICAL_OP) ask_logical(app, row);
+    else if (app->pick_kind == PICK_AUTO_PARAM && !app->song.tracks[app->pick_track].audio) { app->song.tracks[app->pick_track].midi_lane = row; app->arrange.auto_sel_track = -1; }
     else if (app->pick_kind == PICK_AUTO_PARAM) { app->song.tracks[app->pick_track].auto_param = row == 1 ? AUTO_PAN : AUTO_VOLUME; app->arrange.auto_sel_track = -1; }      /* (a view setting: not an undo step) */
     else if (app->pick_kind == PICK_TRACK_AUTO) { touch_finish_all(app, song_position(app)); edit_map(app, auto_mode_edit_fn, &(MonitorEdit){app->pick_track, row}); }
     else if (app->pick_kind == PICK_TRACK_IN && app->pick_track >= 0 && app->pick_track < app->song.ntracks && app->song.tracks[app->pick_track].audio)
@@ -3258,12 +3265,12 @@ static void undo_redo(App *app, int redo) {
     touch_finish_all(app, song_position(app));                  /* (automation being written is made part of the song first: it is what Undo would take back) */
     int carry_on = app->player.playing && !app->recording;      /* a song that plays carries on with the old or new one, as an edit would */
     if (!carry_on) stop(app, 0);
-    unsigned char arms[MTK_MAX_TRACKS], params[MTK_MAX_TRACKS];                         /* which audio tracks are armed is not part of the song's history: it is carried across */
+    unsigned char arms[MTK_MAX_TRACKS], params[MTK_MAX_TRACKS], lanes[MTK_MAX_TRACKS];                         /* which audio tracks are armed is not part of the song's history: it is carried across */
     int narms = app->song.ntracks < MTK_MAX_TRACKS ? app->song.ntracks : MTK_MAX_TRACKS;
-    for (int i = 0; i < narms; i++) { arms[i] = (unsigned char)(app->song.tracks[i].rec_arm != 0); params[i] = (unsigned char)app->song.tracks[i].auto_param; }
+    for (int i = 0; i < narms; i++) { arms[i] = (unsigned char)(app->song.tracks[i].rec_arm != 0); params[i] = (unsigned char)app->song.tracks[i].auto_param; lanes[i] = (unsigned char)app->song.tracks[i].midi_lane; }
     int ok = redo ? history_redo(&app->history, &app->song) : history_undo(&app->history, &app->song);
     if (ok) for (int i = 0; i < narms && i < app->song.ntracks; i++) app->song.tracks[i].rec_arm = (app->song.tracks[i].audio || app->prefs.multirecord) && arms[i];
-    if (ok) for (int i = 0; i < narms && i < app->song.ntracks; i++) app->song.tracks[i].auto_param = params[i];
+    if (ok) for (int i = 0; i < narms && i < app->song.ntracks; i++) { app->song.tracks[i].auto_param = params[i]; app->song.tracks[i].midi_lane = lanes[i]; }
     if (ok) for (int i = 0; i < app->song.ntracks; i++) app->song.tracks[i].auto_live = 0;
     if (ok && carry_on) app->live_dirty = 1;
     if (ok) {                        /* the song object was replaced: panels' selections mean nothing now */
@@ -4022,8 +4029,27 @@ static void fade_edit(App *app, int track, int part, int us, int flags) {
 }
 
 /* An automation point added, moved or deleted by the mouse (what exactly is in arrange.auto_edit): the first change of a gesture is the undo step; what is heard follows at once. */
+static void midi_auto_edit(App *app, int track) {
+    Track *t = &app->song.tracks[track];
+    int op = app->arrange.auto_edit.op, first = app->arrange.auto_edit.first, pi = app->arrange.auto_edit.part;
+    int from = app->arrange.auto_edit.from, to = app->arrange.auto_edit.to, value = app->arrange.auto_edit.value;
+    if (pi < 0 || pi >= t->nparts) return;
+    Lane lane = lane_auto(app->arrange.auto_edit.param);
+    int at = lane_find(&t->parts[pi], lane, from, 0);
+    if (op == 0) { if (lane_find(&t->parts[pi], lane, to, 0) >= 0) return; }
+    else if (at < 0) return;                                                    /* (the event is gone: an undo while it was held) */
+    if (first && !history_push(&app->history, &app->song)) return;
+    t = &app->song.tracks[track];
+    Part *part = &t->parts[pi];
+    int channel = t->channel;
+    if (op != 0) { channel = part->events[at].b[0] & 15; lane_remove(part, at); }
+    if (op != 2) lane_set(part, lane, channel, to, value);
+    if (app->player.playing && !app->recording) app->live_dirty = 1;           /* what plays follows the edit */
+}
+
 static void auto_edit(App *app, int track) {
-    if (track < 0 || track >= app->song.ntracks || !app->song.tracks[track].audio || app->recording) return;
+    if (track < 0 || track >= app->song.ntracks || app->recording) return;
+    if (!app->song.tracks[track].audio) { if (!app->song.tracks[track].folder) midi_auto_edit(app, track); return; }
     Track *t = &app->song.tracks[track];
     int op = app->arrange.auto_edit.op, param = app->arrange.auto_edit.param, first = app->arrange.auto_edit.first;
     int from = app->arrange.auto_edit.from, to = app->arrange.auto_edit.to, value = app->arrange.auto_edit.value;
@@ -5315,7 +5341,7 @@ static void handle_mouse_down(App *app, int x, int y) {
     case AR_BUTTON: button(app, e.index); break;
     case AR_BEND: app_bend(app, e.index); break;
     case AR_AUTO_PARAM:                                        /* the box under an audio track's name, with the automation view on: volume or pan */
-        if (e.index >= 0 && e.index < app->song.ntracks && app->song.tracks[e.index].audio)
+        if (e.index >= 0 && e.index < app->song.ntracks && !app->song.tracks[e.index].folder)
             open_combo(app, PICK_AUTO_PARAM, e.index, rect_make(e.tick, e.tick2 - 1, 0, 1));
         break;
     case AR_TRACK_TYPE:                                        /* the type column: a menu of track types, for that row's track */
@@ -5562,7 +5588,8 @@ static int handle_key(App *app, int key, int mods) {
     if ((key == SDLK_DELETE || key == SDLK_BACKSPACE) && !(mods & MOD_CMD) && app->arrange.auto_view && app->arrange.auto_sel_track >= 0 && !app->recording) {         /* the automation point chosen */
         int track = app->arrange.auto_sel_track;
         app->arrange.auto_edit.op = 2;
-        app->arrange.auto_edit.param = track < app->song.ntracks ? app->song.tracks[track].auto_param : 0;
+        app->arrange.auto_edit.param = track < app->song.ntracks ? (app->song.tracks[track].audio ? app->song.tracks[track].auto_param : app->song.tracks[track].midi_lane) : 0;
+        app->arrange.auto_edit.part = app->arrange.auto_sel_part;
         app->arrange.auto_edit.first = 1;
         app->arrange.auto_edit.from = app->arrange.auto_sel_tick;
         app->arrange.auto_sel_track = -1;

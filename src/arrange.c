@@ -7,6 +7,7 @@
 #include "chrome.h"
 #include "core/bars.h"
 #include "core/duck.h"
+#include "core/lanes.h"
 #include "core/swing.h"
 #include "core/scheduler.h"      /* clock_now, for double-click timing */
 #include "tip_text.h"
@@ -789,6 +790,136 @@ static int auto_value_of_y(const Arrange *a, int param, int row_y, int y) {
     return auto_clamp(param, hi - (int)lround(f * (hi - lo)));
 }
 
+/* -- the same for a MIDI track: the events of one controller (or bend, or pressure) in its parts, drawn as the steps they are (a controller holds its value until the next one) ----------- */
+
+static int midi_y(const Arrange *a, Lane lane, int row_y, int value) {
+    int hi = lane_max(lane);
+    if (value < 0) value = 0;
+    if (value > hi) value = hi;
+    return auto_top(a, row_y) + (int)lround((double)(hi - value) / hi * auto_span(a));
+}
+static int midi_value_of_y(const Arrange *a, Lane lane, int row_y, int y) {
+    int hi = lane_max(lane);
+    double f = (double)(y - auto_top(a, row_y)) / (double)auto_span(a);
+    int v = hi - (int)lround(f * hi);
+    return v < 0 ? 0 : v > hi ? hi : v;
+}
+
+static void draw_midi_envelope(Arrange *a, Pen *p, const Track *t, int track, int ry, int view_w) {
+    Lane lane = lane_auto(t->midi_lane);
+    for (int j = 0; j < t->nparts; j++) {
+        const Part *part = &t->parts[j];
+        int right = x_of(a, part_end(part));
+        if (right < NAME_W || x_of(a, part->start) > view_w) continue;
+        int px = -1, py = 0;
+        for (int k = 0; k < part->nevents; k++) {
+            const Event *e = &part->events[k];
+            if (!lane_matches(lane, e) || e->tick < 0 || e->tick > part->length) continue;
+            int x = x_of(a, part->start + e->tick), y = midi_y(a, lane, ry, lane_value(e));
+            if (px >= 0) {                                                     /* the level held to here, then the jump */
+                p_hline(p, px, py - 1, x - px + 1, WHITE);
+                p_hline(p, px, py, x - px + 1, BLACK);
+                p_vline(p, x, imin(py, y) - 1, abs(y - py) + 3, WHITE);
+                p_vline(p, x, imin(py, y), abs(y - py) + 1, BLACK);
+            }
+            px = x; py = y;
+        }
+        if (px >= 0 && right > px) { p_hline(p, px, py - 1, right - px, WHITE); p_hline(p, px, py, right - px, BLACK); }        /* the last one holds to the end of the part */
+        for (int k = 0; k < part->nevents; k++) {
+            const Event *e = &part->events[k];
+            if (!lane_matches(lane, e) || e->tick < 0 || e->tick > part->length) continue;
+            int x = x_of(a, part->start + e->tick), y = midi_y(a, lane, ry, lane_value(e));
+            if (x < NAME_W - 3 || x > view_w + 3) continue;
+            int chosen = (a->drag == DRAG_AUTO && a->auto_track == track && a->auto_part == j && a->auto_tick == e->tick) ||
+                         (a->drag != DRAG_AUTO && a->auto_sel_track == track && a->auto_sel_part == j && a->auto_sel_tick == e->tick);
+            Rect box = rect_make(x - 2, y - 2, 5, 5);
+            p_fillr(p, box, chosen ? BLACK : WHITE);
+            p_frame(p, box, BLACK);
+        }
+    }
+}
+
+/* A press on a MIDI track's row in the automation view: on an event of the shown controller (take hold of it; twice, delete it), or inside a part (make one there and carry on dragging it). */
+static ArrangeEvent midi_press(Arrange *a, const Song *song, int track, int row, const Layout *l, int lx, int ly) {
+    const Track *t = &song->tracks[track];
+    Lane lane = lane_auto(t->midi_lane);
+    int ry = l->rows.y + row * row_h(a);
+    for (int j = 0; j < t->nparts; j++) {
+        const Part *part = &t->parts[j];
+        for (int k = 0; k < part->nevents; k++) {
+            const Event *e = &part->events[k];
+            if (!lane_matches(lane, e) || e->tick < 0 || e->tick > part->length) continue;
+            int x = x_of(a, part->start + e->tick), y = midi_y(a, lane, ry, lane_value(e));
+            if (abs(x - lx) > AUTO_HIT || abs(y - ly) > AUTO_HIT) continue;
+            double now = clock_now();
+            int again = a->last_auto_track == track && a->last_auto_tick == part->start + e->tick && now - a->last_auto_time < 0.4;
+            a->last_auto_track = again ? -1 : track;
+            a->last_auto_tick = part->start + e->tick;
+            a->last_auto_time = now;
+            a->auto_sel_track = track; a->auto_sel_part = j; a->auto_sel_tick = e->tick;
+            if (again) {
+                a->auto_edit.op = 2; a->auto_edit.param = t->midi_lane; a->auto_edit.part = j; a->auto_edit.first = 1; a->auto_edit.from = e->tick;
+                a->auto_sel_track = -1;
+                return (ArrangeEvent){AR_AUTO_EDIT, track, 0, 0, 0};
+            }
+            a->drag = DRAG_AUTO;
+            a->drag_moved = 0;
+            a->auto_track = track; a->auto_part = j; a->auto_tick = e->tick; a->auto_value = lane_value(e);
+            a->auto_pushed = 0;
+            a->press_x = lx + a->content.x;
+            a->press_y = ly + a->content.y;
+            return none_event();
+        }
+    }
+    int at = imax(0, snap_to(tick_of(a, lx), snap_of(a, song)));
+    for (int j = 0; j < t->nparts; j++) {
+        const Part *part = &t->parts[j];
+        if (at < part->start || at > part_end(part)) continue;
+        int tick = at - part->start, value = midi_value_of_y(a, lane, ry, ly);
+        if (lane_find(part, lane, tick, 0) >= 0) return none_event();          /* (one there already: grab it, do not stack) */
+        a->auto_edit.op = 0; a->auto_edit.param = t->midi_lane; a->auto_edit.part = j; a->auto_edit.first = 1; a->auto_edit.to = tick; a->auto_edit.value = value;
+        a->drag = DRAG_AUTO;
+        a->drag_moved = 1;
+        a->auto_track = track; a->auto_part = j; a->auto_tick = tick; a->auto_value = value;
+        a->auto_pushed = 1;
+        a->auto_sel_track = track; a->auto_sel_part = j; a->auto_sel_tick = tick;
+        a->last_auto_track = -1;
+        return (ArrangeEvent){AR_AUTO_EDIT, track, 0, 0, 0};
+    }
+    return none_event();
+}
+
+/* The pointer moves while a MIDI event is held: between its neighbours' ticks and inside its part. */
+static ArrangeEvent midi_drag(Arrange *a, const Song *song, int lx, int ly) {
+    const Track *t = &song->tracks[a->auto_track];
+    if (a->auto_part < 0 || a->auto_part >= t->nparts) return none_event();
+    const Part *part = &t->parts[a->auto_part];
+    Lane lane = lane_auto(t->midi_lane);
+    if (lane_find(part, lane, a->auto_tick, 0) < 0) return none_event();
+    int lo = 0, hi = part->length;
+    for (int k = 0; k < part->nevents; k++) {                                     /* the neighbours: the nearest events of the lane either side */
+        if (!lane_matches(lane, &part->events[k])) continue;
+        int tk = part->events[k].tick;
+        if (tk < a->auto_tick && tk + 1 > lo) lo = tk + 1;
+        if (tk > a->auto_tick && tk - 1 < hi) hi = tk - 1;
+    }
+    Layout l = layout(a, a->content.w, a->content.h);
+    int row = arrange_row_of_track(a, a->auto_track) - a->first_track, ry = l.rows.y + row * row_h(a);
+    int tick = snap_to(tick_of(a, lx), snap_of(a, song)) - part->start;
+    if (tick < lo) tick = lo;
+    if (tick > hi) tick = hi;
+    int value = midi_value_of_y(a, lane, ry, ly);
+    if (tick == a->auto_tick && value == a->auto_value) return none_event();
+    a->auto_edit.op = 1; a->auto_edit.param = t->midi_lane; a->auto_edit.part = a->auto_part; a->auto_edit.first = !a->auto_pushed;
+    a->auto_edit.from = a->auto_tick; a->auto_edit.to = tick; a->auto_edit.value = value;
+    a->auto_pushed = 1;
+    a->drag_moved = 1;
+    a->auto_tick = tick;
+    a->auto_value = value;
+    a->auto_sel_track = a->auto_track; a->auto_sel_part = a->auto_part; a->auto_sel_tick = tick;
+    return (ArrangeEvent){AR_AUTO_EDIT, a->auto_track, 0, 0, 0};
+}
+
 static void draw_auto_envelopes(Arrange *a, const ArrangeView *v, Pen *p, const Layout *l, int view_w) {
     if (!a->auto_view) return;
     const Song *song = v->song;
@@ -798,7 +929,10 @@ static void draw_auto_envelopes(Arrange *a, const ArrangeView *v, Pen *p, const 
         if (a->first_track + row >= a->nvis) break;
         int i = arrange_track_of_row(a, a->first_track + row);
         const Track *t = &song->tracks[i];
-        if (!t->audio) continue;
+        if (!t->audio) {
+            if (!t->folder && row_h(a) >= 32) draw_midi_envelope(a, p, t, i, l->rows.y + row * row_h(a), view_w);
+            continue;
+        }
         int ry = l->rows.y + row * row_h(a), param = t->auto_param, n = t->nautom[param];
         const AutoPoint *pts = t->autom[param];
         double stat = param == AUTO_VOLUME ? t->volume : t->pan;
@@ -872,6 +1006,7 @@ static ArrangeEvent auto_press(Arrange *a, const Song *song, int track, int row,
 static ArrangeEvent auto_drag(Arrange *a, const Song *song, int lx, int ly) {
     if (a->auto_track < 0 || a->auto_track >= song->ntracks) return none_event();
     const Track *t = &song->tracks[a->auto_track];
+    if (!t->audio) return midi_drag(a, song, lx, ly);
     int param = t->auto_param, n = t->nautom[param], at = -1;
     for (int k = 0; k < n; k++) if (t->autom[param][k].tick == a->auto_tick) at = k;
     if (at < 0) return none_event();
@@ -1742,7 +1877,7 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
         int indent = t->depth * INDENT_PX, nx = COL_NAME + indent + (t->folder ? 12 : 0);
         fb_set_clip(fb, rect_clip(c, rect_make(c.x + COL_NAME, c.y, COL_CHN - COL_NAME - 3, c.h)));
         if (t->folder) disclosure(p, COL_NAME + indent, y + (rh - 9) / 2, !t->collapsed, ink);
-        int boxed = a->auto_view && t->audio && rh >= 32;                      /* with the automation view on, an audio track has a box for the parameter under its name */
+        int boxed = a->auto_view && !t->folder && rh >= 32;                      /* with the automation view on, an audio track has a box for the parameter under its name */
         int taller = (t->port[0] && rh >= 24) || boxed;                      /* a track with an output of its own names it under its name, when there is room */
         p_text(p, nx, taller ? y + 3 : y + (rh - 8) / 2, label, ink, 1);
         if (boxed) {
@@ -1750,7 +1885,12 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
             p_fillr(p, box, WHITE);
             p_frame(p, box, BLACK);
             for (int k = 0; k < 3; k++) p_hline(p, box.x + box.w - 12 + k, box.y + box.h / 2 - 1 + k, 7 - 2 * k, BLACK);
-            p_text(p, box.x + 4, box.y + (box.h - FONT_CAP) / 2, t->auto_param == AUTO_PAN ? "Pan" : "Volume", BLACK, 1);
+            char lname[24] = "Volume";
+            if (!t->audio) lane_long_name(lane_auto(t->midi_lane), lname, sizeof lname);
+            else if (t->auto_param == AUTO_PAN) snprintf(lname, sizeof lname, "Pan");
+            char *paren = strchr(lname, '(');                                  /* "Mod Wheel (1)": the name alone fits the box */
+            if (paren && paren > lname) paren[-1] = 0;
+            p_text(p, box.x + 4, box.y + (box.h - FONT_CAP) / 2, lname, BLACK, 1);
             pen_tip(p, box, tip_text(TIP_ARR_AUTO_PARAM));
         } else if (taller) pen_text_small(p, nx + 2, y + rh - 11, strcmp(t->port, PORT_NONE) == 0 ? "No output" : t->port, ink);
         fb_set_clip(fb, c);
@@ -2523,9 +2663,10 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
             if (song->tracks[i].audio || a->multirecord) return (ArrangeEvent){AR_TOGGLE_ARM, i, 0, 0, 0};
             return none;
         }
-        if (a->auto_view && song->tracks[i].audio && row_h(a) >= 32 && rect_contains(auto_box(l.rows.y + row * row_h(a), row_h(a)), lx, ly))
+        if (a->auto_view && !song->tracks[i].folder && row_h(a) >= 32 && rect_contains(auto_box(l.rows.y + row * row_h(a), row_h(a)), lx, ly))
             return (ArrangeEvent){AR_AUTO_PARAM, i, 0, c.x + COL_NAME + 2, c.y + l.rows.y + row * row_h(a) + row_h(a) - 4};
         if (a->auto_view && song->tracks[i].audio && lx > NAME_W && ly >= l.rows.y + row * row_h(a) && ly < l.rows.y + (row + 1) * row_h(a)) return auto_press(a, song, i, row, &l, lx, ly);
+        if (a->auto_view && !song->tracks[i].audio && !song->tracks[i].folder && row_h(a) >= 32 && lx > NAME_W && ly >= l.rows.y + row * row_h(a) && ly < l.rows.y + (row + 1) * row_h(a)) return midi_press(a, song, i, row, &l, lx, ly);
         if (song->tracks[i].audio && a->tool == TOOL_POINTER && !a->auto_view)                  /* the fade handles of a selected audio region */
             for (int j = song->tracks[i].nparts - 1; j >= 0; j--) {
                 const Part *q = &song->tracks[i].parts[j];

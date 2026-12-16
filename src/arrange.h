@@ -70,7 +70,7 @@ typedef enum {
 } ArrangeEventKind;
 /* AR_BRUSH_PART: the Brush tool was dragged along an empty stretch of MIDI track `index`: a part from tick `tick` of `tick2` ticks, from the nearest bar to the nearest bar.
  * AR_TOOL_GLUE: the Glue tool was clicked on part `part` of track `index`: it is joined with the next part of the track. AR_TOOL_MUTE: the Mute tool was clicked on it: its mute is flipped.
- * AR_AUTO_PARAM: the box under an audio track's name (shown while the automation view is on) was clicked: track `index`; `tick` and `tick2` are the screen point its list drops from.
+ * AR_AUTO_PARAM: the box under an audio or MIDI track's name (shown while the automation view is on) was clicked: track `index`; `tick` and `tick2` are the screen point its list drops from.
  * AR_ZOOMED: a zoom slider was let go of: the zoom is to be remembered (see the preference).
  * AR_GAIN_RELEASE: the fader (part 0) or knob (part 1) of audio track `index` was let go of: with an automation mode other than Read, the app ends what it was writing.
  * AR_TOGGLE_ARM: the A box of an audio track: it is armed or disarmed for recording (track `index`); a MIDI track's A box only chooses it, as before, unless Multirecord is on and it arms it too.
@@ -80,7 +80,7 @@ typedef enum {
  * AR_LANE_TOGGLE: the arrow of a global lane was clicked (index 0 the Tempo lane, 1 the Signature lane) and the lane has folded away or come back: the app remembers it.
  * AR_TOOL_ERASE: the Eraser was clicked on part `part` of track `index`. AR_TOOL_SPLIT: the Scissors were clicked on it, at song position `tick` (to the Snap setting, inside the part).
  * AR_FADE: the Fade tool is dragging a fade of audio part `part` of track `index`: its new length is `tick` microseconds; `tick2` is 0 for the fade in, 1 for the fade out, plus 2 on the first change of the drag (the undo step).
- * AR_AUTO_EDIT: an automation point of audio track `index` was added, moved or deleted by the mouse: what exactly is in Arrange.auto_edit (read it when this comes).
+ * AR_AUTO_EDIT: an automation point of audio (or, in its `part`, MIDI) track `index` was added, moved or deleted by the mouse: what exactly is in Arrange.auto_edit (read it when this comes).
  * AR_LOOP_SEAM: the seam of the selected looped parts (where the pattern ends and the first repeat begins) was dragged by `tick` ticks.
  * AR_MARKER_MOVE: a marker tag is being dragged: the marker at `tick` is now at `tick2` (sent as it moves, not when it is let go).
  * AR_SEEK: a click on the ruler, to song position `tick`. AR_LOCATORS: dragging along the
@@ -188,7 +188,8 @@ typedef struct {
     int auto_sel_track, auto_sel_tick;   /* the point last clicked, to delete (track -1: none); a point is named by its tick, which is unique in its lane */
     int auto_track, auto_tick, auto_value, auto_pushed;   /* DRAG_AUTO: the track, where the point held is now (and its value), and whether the first change has been sent (the undo step) */
     double last_auto_time; int last_auto_track, last_auto_tick;   /* the last press on a point, for the double-click that deletes it */
-    struct { int op, param, first, from, to, value; } auto_edit;   /* what AR_AUTO_EDIT means: op 0 add (to, value), 1 move (from -> to, value), 2 delete (from); `first` starts an undo step */
+    int auto_part, auto_sel_part;     /* (a MIDI track's point) the part it is in: its events are named by tick within the part, as the audio points are by tick in the lane */
+    struct { int op, param, first, from, to, value, part; } auto_edit;   /* what AR_AUTO_EDIT means: op 0 add (to, value), 1 move (from -> to, value), 2 delete (from); `first` starts an undo step */
     float meter_db[2], meter_hold[2];  /* the pane's level meter as drawn: the level and the peak hold, in dB (-120: nothing) */
     double meter_hold_at[2], meter_clip_at[2], meter_last;   /* when the hold was set, when it last clipped (0: not lately), and the last draw */
     int meter_for, meter_seen;        /* the track the meter state is for (-1: none yet); meter_seen: this draw showed it (if none does, it is forgotten) */

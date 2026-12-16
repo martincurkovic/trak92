@@ -27,6 +27,11 @@ void lane_name(Lane l, char *out, size_t size);
 /* A longer name for menus: "Mod Wheel (1)". */
 void lane_long_name(Lane l, char *out, size_t size);
 
+/* The lanes the Arrange page can show under a MIDI track's name (its automation view): Volume, Pan, Mod Wheel, Expression, Sustain, Pitch Bend, Channel Pressure, Reverb, Chorus.
+ * lane_auto(0) is Volume, so a zeroed track shows it. */
+int  lane_auto_count(void);
+Lane lane_auto(int index);
+
 /* The index of the lane's event nearest `tick` and within `slop` ticks of it, or -1. */
 int  lane_find(const Part *p, Lane l, int tick, int slop);
 /* Set the lane's value at `tick`: change the lane's event there if there is one (keeping its channel), else add one on `channel`.
