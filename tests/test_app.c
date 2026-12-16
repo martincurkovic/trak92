@@ -13927,6 +13927,12 @@ static __attribute__((noinline)) void test_track_delay(void) {
     type(&app, "9999");
     app_key(&app, SDLK_RETURN, 0);
     CHECK(app.song.tracks[3].latency_ms == -500);                          /* (held to the most) */
+    app_action(&app, A_TRACK_DELAY);                                       /* the keypad's minus and digits work as the main keys do */
+    app_key(&app, SDLK_KP_MINUS, 0);
+    app_key(&app, SDLK_KP_5, 0);
+    app_key(&app, SDLK_KP_0, 0);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[3].latency_ms == 50);
     app.song.tracks[3].latency_ms = 500;
     app_action(&app, A_TRACK_DELAY);
     type(&app, "30");

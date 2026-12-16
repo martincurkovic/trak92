@@ -424,6 +424,8 @@ int dialog_typed_char(int key, int mods) {
     if (key == SDLK_SPACE) return ' ';
     if (key == SDLK_PERIOD || key == SDLK_KP_PERIOD) return '.';
     if (key == SDLK_MINUS) return shift ? '_' : '-';
+    if (key == SDLK_KP_MINUS) return '-';                    /* (the keypad's own: SDL reports it as a different key) */
+    if (key == SDLK_KP_PLUS) return '+';
     if (key == SDLK_EQUALS) return shift ? '+' : 0;
     if (key == SDLK_QUOTE && !shift) return '\'';
     return 0;
