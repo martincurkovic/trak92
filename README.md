@@ -677,7 +677,14 @@ keyboard, per-sound quantize, the book's four fixed levels per sound, reordering
     src/prompt.c     the modal text prompt: one to six fields, typed values (rename, channel, repeat, Metronome)
     src/prefs.c      the preferences file: tips, zoom, auto save, recent files (pure, tested)
     src/prefsdialog.c the Preferences dialog: the switches, the auto-save interval and the beep's audio output and buffer size
-    src/app.c        song + history + transport + menus; draws into an Fb
+    src/app.c        song + history + transport + menus + the dialog answers and the event handlers; draws into an Fb
+    src/app_audio.c  the audio tracks in the App: the engine's plan, recording takes, writing automation with the fader (Touch, Latch, Write)
+    src/app_parts.c  tracks, parts and the clipboard: make, delete, move, copy, glue, split, the Tools palette's actions, the Brush
+    src/app_ports.c  choosing MIDI outputs and inputs and audio channels from the pop-up lists
+    src/app_song.c   tempo changes, play parameters, Part Info and time signature changes
+    src/app_drums.c  the drum map's sounds, names and velocities
+    src/app_jobs.c   long jobs with a progress window (exports) and clearing out unused audio
+    src/app_internal.h what those files share (the types, the prompt and pick kinds, the functions that cross from one to another); private to the App
     src/demo.c       the built-in four-bar song
     src/main.c       event loop, CLI, --shot, --bench
     tests/           one small C program per area (tests/check.h is the whole harness)

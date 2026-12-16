@@ -87,7 +87,7 @@ CORE_ALL := src/core/portable.c src/core/model.c src/core/fileio.c src/core/smf.
             src/core/recording.c src/core/overdub.c src/core/inbox.c \
             src/core/editing.c src/core/logical.c src/core/drums.c src/core/drummap.c src/core/bars.c src/core/playparams.c src/core/eventlist.c src/core/quantize.c src/core/lanes.c src/core/clocksync.c src/core/arrangement.c src/core/duck.c src/core/swing.c src/core/wav.c src/core/peaks.c src/core/mixer.c src/core/audiofiles.c src/core/audioplan.c src/core/audioengine.c src/core/audiorec.c src/core/audioexport.c \
             $(PLAT_MIDIOUT) $(PLAT_MIDIIN) $(PLAT_AUDIO) $(PLAT_TRASH)
-APP_SRC := src/main.c src/app.c src/demo.c src/arrange.c src/menu.c src/screen.c src/gfx.c src/font.c src/font_small.c \
+APP_SRC := src/main.c src/app.c src/app_audio.c src/app_drums.c src/app_jobs.c src/app_song.c src/app_ports.c src/app_parts.c src/demo.c src/arrange.c src/menu.c src/screen.c src/gfx.c src/font.c src/font_small.c \
            src/chrome.c src/wm.c src/keyedit.c src/drumedit.c src/listedit.c src/masteredit.c src/mixeredit.c src/inspector.c \
            src/alert.c src/filedialog.c src/prompt.c src/prefs.c src/prefsdialog.c src/keysdialog.c src/duckdialog.c src/fadedialog.c src/progressdialog.c src/sigdialog.c src/keymap.c src/partinfo.c src/picker.c src/tips.c src/tip_text.c src/cursorart.c \
            src/beep.c src/beepvoice.c src/geometry.c src/manual.c $(PLAT_PINCH) $(PLAT_DRAG) $(CORE_ALL)
@@ -147,7 +147,7 @@ $(BUILD)/test_dialogs: tests/test_dialogs.c src/alert.c src/filedialog.c src/pro
 	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc $(SDL_CFLAGS) -o $@ tests/test_dialogs.c src/alert.c src/filedialog.c src/prompt.c src/picker.c src/wm.c src/chrome.c src/tips.c src/tip_text.c src/gfx.c src/font.c src/font_small.c src/core/portable.c src/core/scheduler.c src/core/model.c src/core/drummap.c src/core/drums.c src/core/bars.c src/core/playparams.c src/core/duck.c src/core/swing.c src/core/wav.c src/core/peaks.c src/core/mixer.c src/core/audiofiles.c src/core/audioplan.c src/core/audioengine.c src/core/audiorec.c src/core/audioexport.c $(LIBM)
 
 # The app layer, headless: UI + engine, no window and no screen.c.
-APP_LIB := src/app.c src/demo.c src/arrange.c src/menu.c src/cursorart.c src/gfx.c src/font.c src/font_small.c \
+APP_LIB := src/app.c src/app_audio.c src/app_drums.c src/app_jobs.c src/app_song.c src/app_ports.c src/app_parts.c src/demo.c src/arrange.c src/menu.c src/cursorart.c src/gfx.c src/font.c src/font_small.c \
           src/chrome.c src/wm.c src/keyedit.c src/drumedit.c src/listedit.c src/masteredit.c src/mixeredit.c src/inspector.c src/alert.c src/filedialog.c src/prompt.c \
           src/prefs.c src/prefsdialog.c src/keysdialog.c src/duckdialog.c src/fadedialog.c src/progressdialog.c src/sigdialog.c src/keymap.c src/partinfo.c src/picker.c src/tips.c src/tip_text.c src/manual.c $(CORE_SRC) \
           $(PLAT_MIDIOUT) $(PLAT_MIDIIN) $(PLAT_TRASH)

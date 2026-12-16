@@ -44,6 +44,10 @@ launches. Add tests with the change, and update README / TODO / NOTES where they
   proportional, so lay out with `text_width` / `text_fit`, never characters times a constant; the original 5x7 (`font_small.c`,
   `fb_text_small`) is for small text (part names, ruler and cue numbers, piano keys, Drum Edit bar numbers).
 
+## Where the App's code is
+
+`src/app.c` is the App's core (init, the menus, the transport, the dialog answers in `pump`, `app_action`, the mouse and key handlers); the rest of what it does is in `app_audio.c`, `app_parts.c`, `app_ports.c`, `app_song.c`, `app_drums.c` and `app_jobs.c`, which share `app_internal.h` (private to the App: a function one of them needs from another is declared there, not in `app.h`, which is the App's public face). New App code goes in the file whose subject it is.
+
 ## Releases and other systems
 
 - A release is a git tag `v1.2.3`; `tools/version.sh` turns the nearest one into the version the program shows (`v1.2.3`), and `.github/workflows/ci.yml` builds, tests and packages on all three systems and makes a draft release. Do not put a version number in the code by hand (`TRAK92_VERSION` in `app.h` is only the fallback).
