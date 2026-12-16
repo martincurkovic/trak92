@@ -331,6 +331,23 @@ static void test_merge_song(void) {
     song_free(&coarse);
     song_free(&dst);
 
+    /* an audio region keeps its length in seconds under the destination's tempo, and starts at the same tick */
+    Song fast, slow = make();
+    slow.tempos[0].bpm = 100.0;
+    song_init(&fast, 480);
+    fast.tempos[0].bpm = 150.0;
+    Track *au = song_add_track(&fast, "Audio", 0);
+    au->audio = 1;
+    Part *ap = track_add_part(au, 960, 1920, "r");                 /* four beats at 150 bpm: 1.6 s */
+    snprintf(ap->file, sizeof ap->file, "Audio/r.wav");
+    ap->loop_len = 480;                                            /* a beat: 0.4 s */
+    CHECK(arr_merge_song(&slow, &fast) == 1);
+    const Part *ar = &slow.tracks[3].parts[0];
+    CHECK(slow.tracks[3].audio && ar->start == 960 && ar->length >= 1279 && ar->length <= 1281 && ar->loop_len >= 319 && ar->loop_len <= 321);
+    CHECK(strcmp(ar->file, "Audio/r.wav") == 0);
+    song_free(&fast);
+    song_free(&slow);
+
     /* merging into an empty song, and a song merged into itself, both work */
     Song empty;
     song_init(&empty, 480);

@@ -346,6 +346,12 @@ static int scaled(int value, double factor, int least) {
     return v < least ? least : v > 1000000000L ? 1000000000 : (int)v;
 }
 
+/* The ticks that `secs` seconds from tick `start` of `song` span (at least 1). */
+static int ticks_for_seconds(const Song *song, int start, double secs) {
+    int len = (int)llround(song_tick_at(song, song_seconds_at(song, start) + secs)) - start;
+    return len < 1 ? 1 : len;
+}
+
 int arr_merge_song(Song *dst, const Song *src) {
     if (dst == src) {                                            /* the arrays being read would be grown under us */
         Song copy;
@@ -382,7 +388,13 @@ int arr_merge_song(Song *dst, const Song *src) {
             for (int i = 0; i < clone.nevents; i++) clone.events[i].tick = scaled(clone.events[i].tick, factor, 0);
             clone.length = scaled(clone.length, factor, 1);
             if (clone.loop_len) clone.loop_len = scaled(clone.loop_len, factor, 1);
-            if (adopt(to, &clone, scaled(clone.start, factor, 0)) < 0) goto fail;
+            int start = scaled(clone.start, factor, 0);
+            if (from->audio) {                                       /* a region plays its file at the file's speed: it begins at the same place in the bar but lasts as long in seconds, under this song's tempo */
+                const Part *was = &from->parts[p];
+                clone.length = ticks_for_seconds(dst, start, song_seconds_at(src, was->start + was->length) - song_seconds_at(src, was->start));
+                if (was->loop_len) clone.loop_len = ticks_for_seconds(dst, start, song_seconds_at(src, was->start + was->loop_len) - song_seconds_at(src, was->start));
+            }
+            if (adopt(to, &clone, start) < 0) goto fail;
         }
     }
     arr_fix_depths(dst);                                         /* (what was inside a folder in src is inside it still; the first track starts a level) */

@@ -427,8 +427,7 @@ appended to the track's TINF (after the output name; 0 is "the Quantize menu's",
   names for recordings and imports ("Audio/<stem>-001.wav") and copies files. Save As turns the name typed into `<dir>/<name>/<name>.mtk` (unless it is already in a folder of
   that name), `save_to` makes the folder and relocates the audio first (`af_relocate`: copy the files the regions name, then switch), so a failure leaves the song as it was; a song with no
   project yet has a temporary base (`miditrak-session-<pid>-<n>` in the temp folder) that is removed when the base changes or the app closes. `in_project` is simply "the folder has
-  the file's stem as its name". Open and New set the base (the folder of the file, or none). Known gap: Merge File brings an audio track's regions over with names that mean
-  nothing in this project; merging audio should copy its files.
+  the file's stem as its name". Open and New set the base (the folder of the file, or none). Merge File copies the audio it brings (`merge_audio`: `af_import` per file, the regions renamed, a failed copy clears the name so a same-named file here is never played by mistake), and `arr_merge_song` re-measures an audio region by seconds under the new tempo map.
 - **An audio region is a `Part` with a file name, not a new kind of object (AUDIO_PLAN.md, phase 2).** `Part.file` (relative to the project folder; empty for MIDI) and `file_offset_us`
   (where in the file it begins, in microseconds so it does not depend on the file's rate) are all it adds, and an audio track (`Track.audio`) holds only such parts. So selection,
   drag, copy, repeat, resize, loop, mute, delete, undo and the saved file's part list all work on regions as they are; the few operations that touch content know the

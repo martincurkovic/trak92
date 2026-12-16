@@ -5882,6 +5882,70 @@ static int trash_stub(const char *path, const char **err) {
     return unlink(path) == 0;                                                       /* (a stand-in: what the real one does is test_trash's) */
 }
 
+/* Merge File of a song with audio: the files are copied in, so the other project can go away; a file that is missing leaves its region silent, and says so. */
+static __attribute__((noinline)) void test_merge_audio(void) {
+    make_files_dir();
+    write_test_wav("loop.wav", 44100, 1);
+    App app;
+    Fb fb = {0};
+    fresh_in_files(&app, &fb, NULL);
+    app_action(&app, A_IMPORT_AUDIO);
+    type(&app, "loop");
+    app_key(&app, SDLK_RETURN, 0);
+    save_as_named(&app, "mproj");
+    CHECK(file_exists("mproj/Audio/loop-001.wav") && file_exists("mproj/mproj.mtk"));
+    app_close(&app);
+
+    fresh_in_files(&app, &fb, NULL);                                                   /* another song, with a file of its own by the same name */
+    app_action(&app, A_IMPORT_AUDIO);
+    type(&app, "loop");
+    app_key(&app, SDLK_RETURN, 0);
+    int tracks = app.song.ntracks;
+    app_action(&app, A_MERGE);
+    type(&app, "mproj");                                                               /* (the dialog goes into the folder, then picks the song) */
+    app_key(&app, SDLK_RETURN, 0);
+    type(&app, "mproj");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(modal_kind(&app) == 0 && app.song.ntracks == tracks + 5);                 /* (its four tracks, and the audio one) */
+    const Track *merged = &app.song.tracks[app.song.ntracks - 1];
+    CHECK(merged->audio && merged->nparts == 1 && merged->parts[0].file[0]);
+    CHECK(strcmp(merged->parts[0].file, app.song.tracks[tracks - 1].parts[0].file) != 0);      /* a copy of its own, not the file already there */
+    CHECK(af_exists(app.audio, merged->parts[0].file) && af_get(app.audio, merged->parts[0].file) != NULL);
+    char cmd[400];
+    snprintf(cmd, sizeof cmd, "rm -rf '%s/mproj'", g_dir);                             /* the other project goes away: the copy still plays */
+    CHECK(system(cmd) == 0);
+    af_forget(app.audio);
+    CHECK(af_get(app.audio, app.song.tracks[app.song.ntracks - 1].parts[0].file) != NULL);
+
+    /* a song whose audio is not there: the region has no file, and the user is told */
+    app_key(&app, SDLK_z, MOD_CMD);
+    CHECK(app.song.ntracks == tracks);
+    snprintf(cmd, sizeof cmd, "mkdir -p '%s/mproj' && cp '%s/loop.wav' '%s/mproj/x.wav'", g_dir, g_dir, g_dir);
+    CHECK(system(cmd) == 0);
+    Song bare;
+    song_init(&bare, 480);
+    Track *t = song_add_track(&bare, "Ghost", 0);
+    t->audio = 1;
+    snprintf(track_add_part(t, 0, 480, "r")->file, AUDIO_FILE_MAX, "Audio/gone.wav");
+    char path[400];
+    in_dir(path, sizeof path, "mproj/ghost.mtk");
+    const char *err;
+    CHECK(mtk_save(&bare, NULL, path, &err));
+    song_free(&bare);
+    app_action(&app, A_MERGE);
+    type(&app, "mproj");
+    app_key(&app, SDLK_RETURN, 0);
+    type(&app, "ghost");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.ntracks == tracks + 1 && app.song.tracks[tracks].parts[0].file[0] == 0);
+    CHECK(modal_kind(&app) == PANEL_ALERT);
+    answer_alert(&app, 0);
+    snprintf(cmd, sizeof cmd, "rm -rf '%s/mproj'", g_dir);
+    CHECK(system(cmd) == 0);
+    app_close(&app);
+    fb_free(&fb);
+}
+
 static __attribute__((noinline)) void test_clean_audio(void) {
     make_files_dir();
     write_test_wav("loop.wav", 44100, 1);
@@ -13719,6 +13783,7 @@ int main(int argc, char **argv) {
     if (WANT("manual")) test_manual();
     if (WANT("progress")) test_export_progress();
     if (WANT("cleanaudio")) test_clean_audio();
+    if (WANT("mergeaudio")) test_merge_audio();
     if (WANT("typing")) test_musical_typing();
     if (WANT("lanes")) test_controller_lanes();
     if (WANT("viewnew")) test_view_survives_new();

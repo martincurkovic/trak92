@@ -918,7 +918,7 @@ folder); an untitled song's temporary folder goes by itself.
 | Export MIDI File (One Track)... | format 0, with every track merged: many hardware players want this |
 | Export Audio Mix... | see chapter 11 |
 | Export Audio Mix Between Locators... | |
-| Import MIDI File... | adds a file's tracks below the current ones, as one undo step |
+| Import MIDI File... | adds a file's tracks below the current ones, as one undo step; the audio files of any audio tracks are copied into this project |
 | Import Audio... | see chapter 11 |
 | Clean Up Audio Folder... | moves the audio files that nothing uses to the Trash (see below) |
 | Revert | goes back to the last saved version (after asking) |
@@ -1112,7 +1112,6 @@ audio editing beyond region and fade operations, or MIDI Machine Control. In the
 - A mark on the ruler for the punch range, preroll, and Punch Cycle.
 - Automation of MIDI controllers.
 - Triggering a duck from an audio track's own level (a true sidechain).
-- Merge File does not bring audio over.
 
 ---
 

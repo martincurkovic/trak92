@@ -4253,6 +4253,41 @@ static void show_export(App *app, int kind) {
     app->exporting = kind;                                    /* after show_file_dialog: it does not reset it */
 }
 
+/* The audio of a song being merged in: each file its regions play is copied into this project's Audio folder under a new name (one copy however many regions use it), and the
+ * regions are pointed at the copies, so nothing depends on the other project staying where it is. The names are relative to the folder the file is in. A file that cannot be
+ * copied (it is not there, or not a WAV this program plays) leaves its regions with no file: silent, rather than playing whatever shares the name here. Returns how many files that was. */
+static int merge_audio(App *app, Song *src, const char *path) {
+    char folder[1100];
+    dir_of(path, folder, sizeof folder);
+    enum { MAX_FILES = 256 };
+    static char from[MAX_FILES][AUDIO_FILE_MAX], to[MAX_FILES][AUDIO_FILE_MAX];            /* (a name, and its copy: empty if it could not be made) */
+    int n = 0, failed = 0;
+    for (int t = 0; t < src->ntracks; t++) {
+        if (!src->tracks[t].audio) continue;
+        for (int i = 0; i < src->tracks[t].nparts; i++) {
+            Part *part = &src->tracks[t].parts[i];
+            if (!part->file[0]) continue;
+            int k = 0;
+            while (k < n && strcmp(from[k], part->file) != 0) k++;
+            if (k == n && n < MAX_FILES) {
+                snprintf(from[n], sizeof from[n], "%s", part->file);
+                to[n][0] = 0;
+                char full[1300];
+                const char *err = NULL;
+                if (af_name_ok(part->file)) {
+                    snprintf(full, sizeof full, "%s/%s", folder, part->file);
+                    if (!af_import(app->audio, full, to[n], sizeof to[n], &err)) to[n][0] = 0;
+                }
+                if (!to[n][0]) failed++;
+                n++;
+            }
+            if (k < n) snprintf(part->file, sizeof part->file, "%s", to[k]);
+            else { part->file[0] = 0; failed++; }                                          /* (more files than it keeps track of) */
+        }
+    }
+    return failed;
+}
+
 /* Add another file's tracks to this song, as one undo step. The song's tempo map stays. */
 static void merge_file(App *app, const char *path) {
     app->merging = 0;
@@ -4262,6 +4297,7 @@ static void merge_file(App *app, const char *path) {
     if (!mtk_open_any(path, &src, NULL, NULL, &err)) { notice(app, "import", path, err); return; }
     if (src.ntracks == 0) { song_free(&src); notice(app, "import", path, "the file has no tracks"); return; }
     if (!app_push_undo(app)) { song_free(&src); return; }
+    int failed = merge_audio(app, &src, path);
     int first = app->song.ntracks, added = arr_merge_song(&app->song, &src);
     song_free(&src);
     if (added <= 0) { app_drop_undo(app); return; }
@@ -4273,6 +4309,11 @@ static void merge_file(App *app, const char *path) {
         if (p->kind == PANEL_KEY || p->kind == PANEL_DRUM) wm_remove(&app->wm, p);
     }
     wm_song_replaced(&app->wm);
+    if (failed > 0) {
+        char message[256];
+        snprintf(message, sizeof message, "%d audio file%s of \"%.60s\" could not be copied in (missing, or not a WAV this program plays): %s regions are silent.", failed, failed == 1 ? "" : "s", base_name(path), failed == 1 ? "its" : "their");
+        tell(app, message);
+    }
 }
 
 static void revert(App *app) {
