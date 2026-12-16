@@ -8,6 +8,15 @@
  * filedialog_result and does the actual loading or saving. */
 #include <ctype.h>
 #include <dirent.h>
+#ifdef _WIN32
+#define DT_UNKNOWN 0                                  /* (Windows' dirent has no type: every entry is asked of stat) */
+#define DT_DIR 4
+#define DT_LNK 10
+#define DT_REG 8
+#define ENTRY_TYPE(de) DT_UNKNOWN
+#else
+#define ENTRY_TYPE(de) ((de)->d_type)
+#endif
 #include <SDL_keycode.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -90,6 +99,9 @@ static void parent_of(char *dir) {
     char *slash = strrchr(dir, '/');
     if (!slash || slash == dir) strcpy(dir, "/");
     else *slash = 0;
+#ifdef _WIN32
+    if (dir[0] && dir[1] == ':' && dir[2] == 0) { dir[2] = '/'; dir[3] = 0; }          /* "C:" alone means the folder current on that drive: the drive's root is "C:/" */
+#endif
 }
 
 /* -- the listing ----------------------------------------------------------- */
@@ -127,15 +139,15 @@ static int list_dir(FileDialog *f, const char *dir) {
     struct dirent *de;
     while ((de = readdir(d))) {
         if (de->d_name[0] == '.') continue;                /* hidden files, ".", ".." */
-        int is_dir = de->d_type == DT_DIR;
-        if (de->d_type == DT_LNK || de->d_type == DT_UNKNOWN) {   /* a link may point at a folder */
+        int is_dir = ENTRY_TYPE(de) == DT_DIR;
+        if (ENTRY_TYPE(de) == DT_LNK || ENTRY_TYPE(de) == DT_UNKNOWN) {   /* a link may point at a folder */
             char full[1400];
             struct stat st;
             filedialog_join(full, sizeof full, dir, de->d_name);
             if (stat(full, &st) != 0) continue;
             is_dir = S_ISDIR(st.st_mode);
             if (!is_dir && !S_ISREG(st.st_mode)) continue;
-        } else if (!is_dir && de->d_type != DT_REG) continue;
+        } else if (!is_dir && ENTRY_TYPE(de) != DT_REG) continue;
         if (!is_dir && !listed(f, de->d_name)) continue;
         if (!add_entry(f, de->d_name, is_dir)) break;
     }
@@ -143,7 +155,7 @@ static int list_dir(FileDialog *f, const char *dir) {
     qsort(f->entries, (size_t)f->n, sizeof *f->entries, compare);
     snprintf(f->dir, sizeof f->dir, "%s", dir);
     size_t len = strlen(f->dir);
-    while (len > 1 && f->dir[len - 1] == '/') f->dir[--len] = 0;      /* "/a/b/" is "/a/b" */
+    while (len > 1 && f->dir[len - 1] == '/' && !(len == 3 && f->dir[1] == ':')) f->dir[--len] = 0;      /* "/a/b/" is "/a/b" */
     f->selected = -1;
     f->first = 0;
     return 1;

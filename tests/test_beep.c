@@ -1,5 +1,6 @@
 /* The audio device wrapper, against SDL's dummy audio driver (no sound card needed). Built without
  * AddressSanitizer: libSDL2 cannot be linked into one. */
+#define SDL_MAIN_HANDLED                         /* (no SDL_main on Windows: the test has its own main) */
 #include <SDL.h>
 #include <stdio.h>
 #include <stdlib.h>

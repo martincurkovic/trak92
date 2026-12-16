@@ -1,6 +1,7 @@
 #include "fileio.h"
 
 #include <stdio.h>
+#include "portable.h"
 #include <stdlib.h>
 
 #define FAIL(msg) do { *err = (msg); return NULL; } while (0)
@@ -34,6 +35,6 @@ int fileio_save(uint8_t *data, size_t size, const char *path, const char **err) 
     int ok = fwrite(data, 1, size, f) == size;
     ok = (fclose(f) == 0) && ok;
     free(data);
-    if (!ok || rename(tmp, path) != 0) { remove(tmp); *err = "cannot write the file"; return 0; }
+    if (!ok || portable_rename(tmp, path) != 0) { remove(tmp); *err = "cannot write the file"; return 0; }
     return 1;
 }

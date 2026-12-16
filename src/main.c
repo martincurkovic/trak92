@@ -10,6 +10,7 @@
  *   trak92 --bench                       time drawing, presenting and live-resize steps */
 #include <stdio.h>
 #include <unistd.h>
+#include "core/portable.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -206,7 +207,7 @@ static int shot(const char *file, const char *path, int w, int h, int menu, unsi
     if (editors & 2147483648u) { app_action(&app, A_SIG_ADD); app_draw(&app, &fb); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_SPACE, 0); }    /* sig: the Time Signature dialog with the Note Value list open */
     if (editors & 17179869184ull) {                                                        /* audio: a track with a synthesised four-second WAV (a drum-like decaying burst each half second), to see the waveform */
         char wav[1024];
-        snprintf(wav, sizeof wav, "%s/trak92-shot-%d.wav", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp", (int)getpid());
+        snprintf(wav, sizeof wav, "%s/trak92-shot-%d.wav", portable_tmp(), (int)getpid());
         WavWriter *w = wavw_open(wav, 1, 44100, NULL);
         if (w) {
             float buf[4410];
@@ -550,15 +551,20 @@ int main(int argc, char **argv) {
     /* Preferences and the auto-save backup live with the other per-user files; without a home
      * directory both are simply off. */
     char prefs_path[1024] = "", backup_path[1024] = "";
-    const char *home = getenv("HOME");
+    const char *home = portable_home();
     if (home && home[0]) {
         char dir[1024];
+#ifdef _WIN32
+        const char *appdata = getenv("APPDATA");                              /* Windows keeps per-user files in %APPDATA% */
+        snprintf(dir, sizeof dir, "%s/Trak92", appdata && appdata[0] ? appdata : home);
+#else
         snprintf(dir, sizeof dir, "%s/Library/Application Support/Trak92", home);
+#endif
         {                                                                    /* the program was called Miditrak: its preferences and backup move to the new folder, once */
             char old[1024];
             snprintf(old, sizeof old, "%s/Library/Application Support/Miditrak", home);
             struct stat st;
-            if (stat(dir, &st) != 0 && stat(old, &st) == 0) rename(old, dir);
+            if (stat(dir, &st) != 0 && stat(old, &st) == 0) portable_rename(old, dir);
         }
         ensure_dir(dir);
         snprintf(prefs_path, sizeof prefs_path, "%s/preferences", dir);

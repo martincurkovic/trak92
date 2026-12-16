@@ -2,7 +2,7 @@
 
 A linear MIDI and audio sequencer in the spirit of Cubase 1.x/2.x and Cubase Audio (Atari ST and 68k
 Mac, 1989-1994), with a Mac System 7 look. No plugins, no notation.
-Plain C11 + SDL2, for macOS and Linux: a binary under a megabyte, plus the system SDL library (the app bundle with SDL, the manual and its pictures is about 9 MB).
+Plain C11 + SDL2, for macOS, Linux and Windows: a binary under a megabyte, plus the system SDL library (the app bundle with SDL, the manual and its pictures is about 9 MB).
 
 Trak92 (the working title was Miditrak; the 92 is the year Cubase Audio arrived). See `NOTES.md` for the goals and decisions, and `TODO.md` for what is next.
 
@@ -745,6 +745,14 @@ licensed [CC BY](https://creativecommons.org/licenses/by/4.0/): the font file is
 `tools/gen_font.py` draws it into the table in `src/font.c`, which is the only way it is used. It is not Apple's
 Chicago. SDL2 is zlib-licensed and linked dynamically, so it leaves you free to licence this
 code however you like. CoreMIDI is part of macOS.
+
+## Windows (work in progress)
+
+Trak92 builds for Windows with MSYS2's MinGW-w64 (`pacman -S make python mingw-w64-x86_64-gcc mingw-w64-x86_64-SDL2`, then `make` in the MINGW64 shell, which puts `trak92.exe` in `build/windows/`; it needs `SDL2.dll` beside it). The platform is four files: `src/core/midiout_win.c` and `midiin_win.c` (WinMM), `audiodev_win.c` (WASAPI in shared mode, event driven: the audio tracks, recording, and a separate input device kept in step by a ring that is trimmed when the two clocks drift) and `trash_win.c` (the Recycle Bin through `SHFileOperationW`); `src/core/portable.h` holds the few POSIX calls that differ (`mkdir`, a `rename` that replaces, the home and temporary folders) and `tests/winmm_probe.c` stands in for the CoreMIDI probe. Preferences and the auto-save backup live in `%APPDATA%\Trak92`. The dispatcher thread asks for the highest priority and a 1 ms system timer.
+
+**Windows has no virtual MIDI ports**, so where the other systems make a port called "Trak92" the program opens the first MIDI output device instead (the built-in "Microsoft GS Wavetable Synth", so that it makes sound out of the box) and records from the first MIDI input; every track can still be pointed at any device by name, and a loopback driver such as loopMIDI gives you ports to other programs. A MIDI clock input needs a real port too.
+
+What is checked: the program and the whole test suite are cross-compiled from the Mac with `zig cc -target x86_64-windows-gnu` and run under Wine (the portable suites, the application suite, the real audio device test and a `--shot` of the window, which draws pixel for pixel as on the Mac), and `.github/workflows/ci.yml` builds and tests it natively on a Windows runner. What is **not** checked is anything on real Windows hardware: the MIDI devices, the WASAPI timing and latency, and the Recycle Bin. The loopback tests skip themselves (there is nothing to loop through). Timing-sensitive suites may need a wider margin on a busy runner.
 
 ## Linux (work in progress)
 

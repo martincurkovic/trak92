@@ -26,6 +26,23 @@ PLAT_LIBS       := -framework CoreMIDI -framework CoreAudio -framework AudioTool
 PLAT_MIDI_LIBS  := -framework CoreMIDI -framework CoreFoundation
 PLAT_AUDIO_LIBS := -framework AudioToolbox -framework CoreAudio -framework CoreFoundation
 LIBM :=
+else ifneq (,$(or $(findstring MINGW,$(UNAME_S)),$(findstring MSYS,$(UNAME_S)),$(findstring Windows,$(OS))))
+# Windows, built with MSYS2's MinGW-w64 (gcc, make, SDL2 from its repositories): WinMM for MIDI, WASAPI for audio, the Recycle Bin for the trash. See .github/workflows/ci.yml.
+BUILD := build/windows
+CFLAGS  += -D_USE_MATH_DEFINES -D__USE_MINGW_ANSI_STDIO=1 -D_DEFAULT_SOURCE -Wno-format-truncation
+PLAT_MIDIOUT := src/core/midiout_win.c
+PLAT_MIDIIN  := src/core/midiin_win.c
+PLAT_AUDIO   := src/core/audiodev_win.c
+PLAT_PROBE   := tests/winmm_probe.c
+PLAT_TRASH   := src/core/trash_win.c
+PLAT_TRASH_LIBS := -lshell32
+PLAT_PINCH   := src/pinch_other.c
+PLAT_PINCH_LIBS :=
+PLAT_MIDI_TESTS :=
+PLAT_LIBS       := -lwinmm -lole32 -luuid -lshell32 -lm -lpthread
+PLAT_MIDI_LIBS  := -lwinmm -lm -lpthread
+PLAT_AUDIO_LIBS := -lwinmm -lole32 -luuid -lm -lpthread
+LIBM := -lm -lpthread
 else
 BUILD := build/linux
 CFLAGS  += -D_DEFAULT_SOURCE -Wno-format-truncation      # (gcc warns of every snprintf into a name field that could in theory be cut; they are all meant to cut)
@@ -58,7 +75,7 @@ LDFLAGS += -fsanitize=undefined
 TEST_SAN := -fsanitize=address
 endif
 
-CORE_ALL := src/core/model.c src/core/fileio.c src/core/smf.c src/core/mtk.c src/core/scheduler.c src/core/history.c src/core/player.c \
+CORE_ALL := src/core/portable.c src/core/model.c src/core/fileio.c src/core/smf.c src/core/mtk.c src/core/scheduler.c src/core/history.c src/core/player.c \
             src/core/recording.c src/core/overdub.c src/core/inbox.c \
             src/core/editing.c src/core/logical.c src/core/drums.c src/core/drummap.c src/core/bars.c src/core/playparams.c src/core/eventlist.c src/core/quantize.c src/core/lanes.c src/core/clocksync.c src/core/arrangement.c src/core/duck.c src/core/swing.c src/core/wav.c src/core/peaks.c src/core/mixer.c src/core/audiofiles.c src/core/audioplan.c src/core/audioengine.c src/core/audiorec.c src/core/audioexport.c \
             $(PLAT_MIDIOUT) $(PLAT_MIDIIN) $(PLAT_AUDIO) $(PLAT_TRASH)
@@ -85,7 +102,7 @@ $(BUILD):
 	mkdir -p $(BUILD)
 
 # Tests need no SDL: they cover the pure parts and the engine.
-CORE_SRC := src/core/model.c src/core/fileio.c src/core/smf.c src/core/mtk.c src/core/scheduler.c src/core/history.c src/core/player.c \
+CORE_SRC := src/core/portable.c src/core/model.c src/core/fileio.c src/core/smf.c src/core/mtk.c src/core/scheduler.c src/core/history.c src/core/player.c \
             src/core/recording.c src/core/overdub.c src/core/inbox.c \
             src/core/editing.c src/core/logical.c src/core/drums.c src/core/drummap.c src/core/bars.c src/core/playparams.c src/core/eventlist.c src/core/quantize.c src/core/lanes.c src/core/clocksync.c src/core/arrangement.c src/core/duck.c src/core/swing.c src/core/wav.c src/core/peaks.c src/core/mixer.c src/core/audiofiles.c src/core/audioplan.c src/core/audioengine.c src/core/audiorec.c src/core/audioexport.c
 TESTS := $(BUILD)/test_geometry $(BUILD)/test_gfx $(BUILD)/test_model $(BUILD)/test_playparams $(BUILD)/test_bars $(BUILD)/test_drummap $(BUILD)/test_smf $(BUILD)/test_mtk \
@@ -109,8 +126,8 @@ $(BUILD)/test_tips: tests/test_tips.c src/tips.c src/tip_text.c src/gfx.c src/fo
 $(BUILD)/test_wm: tests/test_wm.c src/wm.c src/chrome.c src/tips.c src/tip_text.c src/gfx.c src/font.c src/font_small.c $(wildcard src/*.h tests/check.h) | $(BUILD)
 	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc -o $@ tests/test_wm.c src/wm.c src/chrome.c src/tips.c src/tip_text.c src/gfx.c src/font.c src/font_small.c $(LIBM)
 
-$(BUILD)/test_dialogs: tests/test_dialogs.c src/alert.c src/filedialog.c src/prompt.c src/picker.c src/wm.c src/chrome.c src/tips.c src/tip_text.c src/gfx.c src/font.c src/font_small.c src/core/scheduler.c src/core/model.c src/core/drummap.c src/core/drums.c src/core/bars.c src/core/playparams.c src/core/duck.c src/core/swing.c src/core/wav.c src/core/peaks.c src/core/mixer.c src/core/audiofiles.c src/core/audioplan.c src/core/audioengine.c src/core/audiorec.c src/core/audioexport.c $(wildcard src/*.h src/core/*.h tests/check.h) | $(BUILD)
-	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc $(SDL_CFLAGS) -o $@ tests/test_dialogs.c src/alert.c src/filedialog.c src/prompt.c src/picker.c src/wm.c src/chrome.c src/tips.c src/tip_text.c src/gfx.c src/font.c src/font_small.c src/core/scheduler.c src/core/model.c src/core/drummap.c src/core/drums.c src/core/bars.c src/core/playparams.c src/core/duck.c src/core/swing.c src/core/wav.c src/core/peaks.c src/core/mixer.c src/core/audiofiles.c src/core/audioplan.c src/core/audioengine.c src/core/audiorec.c src/core/audioexport.c $(LIBM)
+$(BUILD)/test_dialogs: tests/test_dialogs.c src/alert.c src/filedialog.c src/prompt.c src/picker.c src/wm.c src/chrome.c src/tips.c src/tip_text.c src/gfx.c src/font.c src/font_small.c src/core/portable.c src/core/scheduler.c src/core/model.c src/core/drummap.c src/core/drums.c src/core/bars.c src/core/playparams.c src/core/duck.c src/core/swing.c src/core/wav.c src/core/peaks.c src/core/mixer.c src/core/audiofiles.c src/core/audioplan.c src/core/audioengine.c src/core/audiorec.c src/core/audioexport.c $(wildcard src/*.h src/core/*.h tests/check.h) | $(BUILD)
+	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc $(SDL_CFLAGS) -o $@ tests/test_dialogs.c src/alert.c src/filedialog.c src/prompt.c src/picker.c src/wm.c src/chrome.c src/tips.c src/tip_text.c src/gfx.c src/font.c src/font_small.c src/core/portable.c src/core/scheduler.c src/core/model.c src/core/drummap.c src/core/drums.c src/core/bars.c src/core/playparams.c src/core/duck.c src/core/swing.c src/core/wav.c src/core/peaks.c src/core/mixer.c src/core/audiofiles.c src/core/audioplan.c src/core/audioengine.c src/core/audiorec.c src/core/audioexport.c $(LIBM)
 
 # The app layer, headless: UI + engine, no window and no screen.c.
 APP_LIB := src/app.c src/demo.c src/arrange.c src/menu.c src/cursorart.c src/gfx.c src/font.c src/font_small.c \

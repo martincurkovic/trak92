@@ -5620,6 +5620,11 @@ static __attribute__((noinline)) void test_input_monitoring(void) {
  * it on the track as a region that begins where the song did, entered by the device's round trip and the Preferences offset; one undo step. */
 static int take_file_path(App *app, const Part *part, char *out, size_t size) { snprintf(out, size, "%s/%s", af_base(app->audio), part->file); return part->file[0] != 0; }
 
+#ifdef _WIN32
+#define START_SLOP 20            /* (Windows timers and thread wake-ups are coarser than the others'; the start is where the first buffer was asked for, a few milliseconds after the key) */
+#else
+#define START_SLOP 2
+#endif
 static __attribute__((noinline)) void test_audio_recording(void) {
     make_files_dir();
     App app;
@@ -5646,7 +5651,7 @@ static __attribute__((noinline)) void test_audio_recording(void) {
     app_key(&app, SDLK_SPACE, 0);
     CHECK(!app.player.playing && !app.recording && app.natake == 0);
     const Part *r = &app.song.tracks[base].parts[0];
-    CHECK(app.song.tracks[base].nparts == 1 && r->file[0] && r->start <= 2 && r->file_offset_us < 3000 && r->length > 2000 && r->length < 2240);       /* (it begins where the engine's first buffer did: the test's clock is not the play request's, so it may be a frame or two in) */       /* 400 * 256 frames: 2.32 s, 2230 ticks (less the first buffer's lead) */
+    CHECK(app.song.tracks[base].nparts == 1 && r->file[0] && r->start <= START_SLOP && r->file_offset_us < 3000 && r->length > 2000 && r->length < 2240);       /* (it begins where the engine's first buffer did: the test's clock is not the play request's, so it may be a frame or two in) */       /* 400 * 256 frames: 2.32 s, 2230 ticks (less the first buffer's lead) */
     char path[1500];
     take_file_path(&app, r, path, sizeof path);
     Wav *w = wav_open(path, NULL);

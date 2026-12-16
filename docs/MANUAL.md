@@ -10,7 +10,7 @@ This manual is for someone sitting at the program. It goes from "what is on the 
 reference: every keyboard shortcut, and what to try when something does not sound. If you want to know *why*
 something works the way it does, `NOTES.md` in the source has the reasons.
 
-Throughout, **Cmd** is the Command key on a Mac and the Ctrl key on Linux.
+Throughout, **Cmd** is the Command key on a Mac and the Ctrl key on Linux and Windows.
 
 ## Contents
 
@@ -46,6 +46,12 @@ that it opens like any other.
 
 **Linux.** Trak92 is built from source against SDL2 and ALSA; see the README for the two or three commands. The Linux
 version is newer and has been tested far less than the Mac one (see chapter 17).
+
+**Windows.** Trak92 is built from source with MSYS2 (see the README); a build from the project's automatic builds is a
+folder with `trak92.exe` and `SDL2.dll`. It is the newest of the three and has not yet been tried on a real PC. Windows has
+no virtual MIDI ports, so MIDI goes to the first output device (the built-in GS Wavetable Synth, which makes sound at
+once) and comes from the first input; choose another device by name in a track's Output and Input boxes, and install a
+loopback driver such as loopMIDI if you want to send MIDI to another program. Where this manual says Cmd, use Ctrl.
 
 ### The first launch
 

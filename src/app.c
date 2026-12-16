@@ -10,6 +10,7 @@
 
 #include "core/overdub.h"
 #include "core/logical.h"
+#include "core/portable.h"
 #include "core/lanes.h"
 #include "core/recording.h"
 #include <sys/stat.h>
@@ -1051,7 +1052,7 @@ static void typing_set(App *app, int on);
 static void open_picker(App *app, int kind, int track);
 static int edit_map(App *app, int (*fn)(Song *, const void *), const void *arg);
 static int begin_edit(App *app);
-static void tell(App *app, const char *message);
+static void tell_user(App *app, const char *message);
 static void apply_pick(App *app, int row);
 static int song_position(const App *app);
 static void ask_text(App *app, int kind, const char *title, const char *label, const char *initial, int maxlen, int numeric);
@@ -1349,7 +1350,7 @@ static void finish_recording(App *app, double end_position) {
     int have_midi = ntakes > 0;
     app->ncapture = 0;
     if (!have_midi && naudio == 0) {
-        if (dropped_ms > 0) { char m[200]; snprintf(m, sizeof m, "The disk could not keep up while recording: about %d ms of the take is missing from the file.", dropped_ms); tell(app, m); }
+        if (dropped_ms > 0) { char m[200]; snprintf(m, sizeof m, "The disk could not keep up while recording: about %d ms of the take is missing from the file.", dropped_ms); tell_user(app, m); }
         return;
     }
 
@@ -1387,7 +1388,7 @@ static void finish_recording(App *app, double end_position) {
     if (dropped_ms > 0) {
         char message[200];
         snprintf(message, sizeof message, "The disk could not keep up while recording: about %d ms of the take is missing from the file.", dropped_ms);
-        tell(app, message);
+        tell_user(app, message);
     }
 }
 
@@ -1558,7 +1559,7 @@ static int audio_record_open(App *app, int from_tick, int to_tick) {
     int n = audio_record_tracks(app, tracks, AUDIO_REC_SLOTS);
     if (n == 0) return 1;
     char message[300];
-    if (!app->engine || audio_engine_inputs(app->engine) <= 0) { tell(app, "There is no audio input to record from. Choose an audio device with inputs in Preferences."); return 0; }
+    if (!app->engine || audio_engine_inputs(app->engine) <= 0) { tell_user(app, "There is no audio input to record from. Choose an audio device with inputs in Preferences."); return 0; }
     for (int i = 0; i < n; i++) {                                                     /* every track can record before any starts (a message names the track when there are several) */
         const Track *tr = &app->song.tracks[tracks[i]];
         int ch = tr->audio_in > 0 && tr->audio_in < 255 ? tr->audio_in - 1 : 0, channels = tr->audio_mono ? 1 : 2, first = tr->audio_mono ? ch : 2 * ch;
@@ -1568,7 +1569,7 @@ static int audio_record_open(App *app, int from_tick, int to_tick) {
         if (problem) {
             if (n == 1) snprintf(message, sizeof message, "This track's %s", problem);
             else snprintf(message, sizeof message, "The input of \"%.40s\" is not usable: its %s", tr->name, problem);
-            tell(app, message);
+            tell_user(app, message);
             return 0;
         }
     }
@@ -1584,14 +1585,14 @@ static int audio_record_open(App *app, int from_tick, int to_tick) {
         AudioTake *k = &app->atake[app->natake];
         char stem[40];
         snprintf(stem, sizeof stem, "%s", tr->name[0] ? tr->name : "Take");
-        if (!af_new_name(app->audio, stem, k->name, sizeof k->name, k->path, sizeof k->path)) { tell(app, "The recording could not be given a file name."); audio_takes_abandon(app); return 0; }
+        if (!af_new_name(app->audio, stem, k->name, sizeof k->name, k->path, sizeof k->path)) { tell_user(app, "The recording could not be given a file name."); audio_takes_abandon(app); return 0; }
         const char *err = NULL;
         k->rec = audiorec_open(k->path, channels, rate, 8.0, &err);
         if (!k->rec) { char path[1400]; snprintf(path, sizeof path, "%s", k->path); notice(app, "record", path, err); audio_takes_abandon(app); return 0; }
         k->track = tracks[i];
         k->slot = audio_engine_record_attach_window(app->engine, k->rec, first, channels, from, to);
         app->natake++;
-        if (k->slot < 0) { tell(app, "Too many audio tracks to record at once."); audio_takes_abandon(app); return 0; }
+        if (k->slot < 0) { tell_user(app, "Too many audio tracks to record at once."); audio_takes_abandon(app); return 0; }
     }
     return 1;
 }
@@ -1610,7 +1611,7 @@ static int audio_record_collect(App *app, AudioTakeResult *out, int *dropped_ms)
         int64_t dropped = audiorec_dropped(k->rec), written = 0, comp = app->arec_comp;
         int rate = audiorec_rate(k->rec);
         int ok = audiorec_close(k->rec, &written);
-        if (!ok) tell(app, "The recording could not be written to disk.");
+        if (!ok) tell_user(app, "The recording could not be written to disk.");
         int keep = ok && starts[i] >= 0 && k->track < app->song.ntracks;
         double first_sec = keep ? (double)starts[i] / (double)rate : 0;
         int start = 0;
@@ -2003,7 +2004,7 @@ static void open_combo(App *app, int kind, int track, Rect field) {
 
 static void set_track_drum(App *app, int track, int drum);
 static void set_track_type(App *app, int track, int type);
-static void tell(App *app, const char *message);
+static void tell_user(App *app, const char *message);
 
 typedef struct { int track, value; } MonitorEdit;
 static int auto_mode_edit_fn(Song *s, const void *arg) {
@@ -2073,11 +2074,11 @@ static void apply_combo(App *app, int row) {
 static void apply_pick(App *app, int row) {
     const char *name = app->pick_name[row];
     if (app->pick_kind == PICK_OUTPUT) {
-        if (!app_set_output(app, name)) tell(app, "That MIDI output could not be opened.");
+        if (!app_set_output(app, name)) tell_user(app, "That MIDI output could not be opened.");
     } else if (app->pick_kind == PICK_INPUT) {
-        if (!app_set_input(app, name)) tell(app, "That MIDI input could not be opened.");
+        if (!app_set_input(app, name)) tell_user(app, "That MIDI input could not be opened.");
     } else if (app->pick_kind == PICK_SYNC) {
-        if (!app_set_sync_input(app, name)) tell(app, "That MIDI input could not be opened.");
+        if (!app_set_sync_input(app, name)) tell_user(app, "That MIDI input could not be opened.");
     } else if (app->pick_kind == PICK_TRACK_IN) {
         app_set_track_input(app, app->pick_track, name);
     } else if (app->pick_kind == PICK_TRACK) {
@@ -2204,7 +2205,7 @@ int app_set_sync_input(App *app, const char *name) {
 static void sync_set_on(App *app, int on) {
     if (on == app->sync_on) return;
     if (on) {
-        if (!sync_open(app)) { tell(app, "The clock input could not be opened."); return; }
+        if (!sync_open(app)) { tell_user(app, "The clock input could not be opened."); return; }
         clocksync_reset(&app->clk, app->song.ppqn);
         app->sync_on = 1;
     } else {
@@ -2704,7 +2705,7 @@ static void toggle_folder(App *app, int track) {
 static void new_part(App *app) {
     int track = app->arrange.selected;
     if (track < 0 || track >= app->song.ntracks) return;
-    if (app->song.tracks[track].audio) { tell(app, "An audio track's parts are regions of recorded or imported audio, not blank parts."); return; }
+    if (app->song.tracks[track].audio) { tell_user(app, "An audio track's parts are regions of recorded or imported audio, not blank parts."); return; }
     if (!begin_edit(app)) return;
     int made = arr_new_part(&app->song.tracks[track], app->left_loc, app->right_loc - app->left_loc, "Part");
     if (made >= 0) arrange_select(&app->arrange, &(PartRef){track, made}, 1);
@@ -2899,7 +2900,7 @@ static void apply_logical(App *app, char text[][PROMPT_TEXT]) {
         const KeyEdit *k = top->data;
         refs[n++] = (PartRef){k->track, k->part};
     } else n = selected_parts(app, refs, ARR_MAX_SEL + 1);
-    if (n == 0) { tell(app, "Select a part (or open it in Key Edit) first."); return; }
+    if (n == 0) { tell_user(app, "Select a part (or open it in Key Edit) first."); return; }
     if (!begin_edit(app)) return;
     int changed = 0;
     for (int i = 0; i < n; i++) {
@@ -2908,7 +2909,7 @@ static void apply_logical(App *app, char text[][PROMPT_TEXT]) {
     }
     end_edit(app, changed > 0);
     if (changed > 0) wm_song_replaced(&app->wm);                 /* (notes may have gone: the editors forget their selections) */
-    else tell(app, "No note matched.");
+    else tell_user(app, "No note matched.");
 }
 
 /* How long a region's file is, in seconds (0: not there), for the crossfade command. */
@@ -3142,7 +3143,7 @@ static void keys_dialog(App *app) {
 
 static void apply_drum_prompt(App *app, char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]);
 static void apply_tempo_prompt(App *app, char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]);
-static void tell(App *app, const char *message);
+static void tell_user(App *app, const char *message);
 
 static void apply_prompt(App *app, char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) {                       /* (not const: a pointer to an array of const is not what gcc takes for one of char) */
     int track = app->prompt_track, part = app->prompt_part;
@@ -3211,7 +3212,7 @@ static void apply_prompt(App *app, char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) { 
         else {
             char *end = NULL;
             double db = strtod(text[0], &end);
-            if (end == text[0]) { tell(app, "Type the gain as a number of decibels, like -3.5 or +2."); break; }
+            if (end == text[0]) { tell_user(app, "Type the gain as a number of decibels, like -3.5 or +2."); break; }
             tenths = (int)lround(db * 10.0);
             if (tenths < CLIP_GAIN_MIN) tenths = CLIP_GAIN_MIN;
             if (tenths > CLIP_GAIN_MAX) tenths = CLIP_GAIN_MAX;
@@ -3232,7 +3233,7 @@ static void apply_prompt(App *app, char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) { 
         int pairs = arr_crossfade_touching(&app->song, refs, n, atoi(text[0]) * 1000, crossfade_file_seconds, app);
         end_edit(app, pairs > 0);
         if (pairs > 0) audio_refresh(app);
-        else tell(app, "No two of the selected audio regions touch, end to start, on the same track.");
+        else tell_user(app, "No two of the selected audio regions touch, end to start, on the same track.");
         break;
     }
     case PK_AUDIO_DELAY: {
@@ -3486,7 +3487,7 @@ static void apply_tempo_prompt(App *app, char text[PROMPT_MAX_FIELDS][PROMPT_TEX
     if (beat < 1) beat = 1;
     if (beat > in_bar.num) beat = in_bar.num;                    /* the last beat of that bar */
     int tick = in_bar.bar_start + (beat - 1) * in_bar.beat_ticks;
-    if (index > 0 && tick == 0) { tell(app, "The first tempo is the one at the very start: edit that one instead."); return; }
+    if (index > 0 && tick == 0) { tell_user(app, "The first tempo is the one at the very start: edit that one instead."); return; }
     edit_tempo_map(app, &(TempoEdit){index < 0 ? TE_ADD : TE_EDIT, index, tick, bpm, ramp, NULL, 0});
 }
 
@@ -3613,7 +3614,7 @@ static void freeze_play(App *app) {
         if (r < 0) failed = 1; else changed += r;
     }
     end_edit(app, changed > 0);
-    if (failed) tell(app, "Out of memory: some parts could not be frozen.");
+    if (failed) tell_user(app, "Out of memory: some parts could not be frozen.");
 }
 
 /* -- Part Info: the filter, and a part's start and end typed ---------------------------- */
@@ -3696,7 +3697,7 @@ static int ticks_of(const Song *s, int bar, int beat, int tick) {
 static void apply_part_position(App *app, char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) {
     int start = ticks_of(&app->song, atoi(text[0]), atoi(text[2]), atoi(text[4]));
     int end = ticks_of(&app->song, atoi(text[1]), atoi(text[3]), atoi(text[5]));
-    if (end <= start) { tell(app, "A part must end after it starts."); return; }
+    if (end <= start) { tell_user(app, "A part must end after it starts."); return; }
     if (app->prompt_track >= 0 && app->prompt_track < app->song.ntracks && app->prompt_part >= 0 && app->prompt_part < app->song.tracks[app->prompt_track].nparts) {
         Part moved = app->song.tracks[app->prompt_track].parts[app->prompt_part];          /* an audio region ends where its file does, if it is moved to start here */
         moved.start = start;
@@ -3749,11 +3750,11 @@ static void signature_prompt(App *app, int index, int at_bar) {
 /* The answer of the Time Signature dialog: change `index` (-1: a new one) to bar (1-based, as typed), num and den. */
 static void apply_signature(App *app, int index, int bar_typed, int num, int den) {
     int at = index;
-    if (!sig_valid(num, den)) { tell(app, "A time signature has 1 to 32 beats in a bar, and each beat is a 1, 2, 4, 8, 16 or 32nd note."); return; }
+    if (!sig_valid(num, den)) { tell_user(app, "A time signature has 1 to 32 beats in a bar, and each beat is a 1, 2, 4, 8, 16 or 32nd note."); return; }
     int bar = index == 0 ? 0 : bar_typed - 1;
     if (bar < 0) bar = 0;
     if (bar > 99999) bar = 99999;
-    if (at > 0 && bar == 0) { tell(app, "The first signature is the one at the very start: edit that one instead."); return; }
+    if (at > 0 && bar == 0) { tell_user(app, "The first signature is the one at the very start: edit that one instead."); return; }
     edit_map(app, do_sig_edit, &(SigEdit){SE_SET, index, bar, num, den});
 }
 
@@ -4159,7 +4160,7 @@ static void notice(App *app, const char *what, const char *path, const char *why
     ask(app, ASK_NOTICE, message, 1, ok, 0, 0);
 }
 
-static void tell(App *app, const char *message) {
+static void tell_user(App *app, const char *message) {
     static const char *const ok[] = {"OK"};
     ask(app, ASK_NOTICE, message, 1, ok, 0, 0);
 }
@@ -4197,7 +4198,7 @@ static void set_track_type(App *app, int track, int type) {
     int now = t->audio ? 2 : t->drum ? 1 : 0;
     if (t->folder || type == now || type < 0 || type > 2) return;
     if (type == 2 || now == 2) {
-        if (t->nparts > 0) { tell(app, "Only a track with no parts in it can become, or stop being, an audio track. Delete its parts first."); return; }
+        if (t->nparts > 0) { tell_user(app, "Only a track with no parts in it can become, or stop being, an audio track. Delete its parts first."); return; }
         if (!begin_edit(app)) return;
         t->audio = type == 2;
         t->drum = type == 1;
@@ -4290,8 +4291,8 @@ static void apply_drum_prompt(App *app, char text[PROMPT_MAX_FIELDS][PROMPT_TEXT
         chn = chn < 1 ? -1 : chn > 16 ? 15 : chn - 1;
         int have = drum_map_find(&song->drum_map, pitch);
         int other = in != pitch ? drum_map_find(&song->drum_map, in) : -1;
-        if (other >= 0) { tell(app, "Another drum sound already has that input note."); return; }
-        if (have < 0 && song->drum_map.n >= DRUM_MAP_MAX && song->drum_map.n > 0) { tell(app, "The drum map is full."); return; }
+        if (other >= 0) { tell_user(app, "Another drum sound already has that input note."); return; }
+        if (have < 0 && song->drum_map.n >= DRUM_MAP_MAX && song->drum_map.n > 0) { tell_user(app, "The drum map is full."); return; }
         if (!begin_edit(app)) return;
         int i = ensure_sound(app, pitch);
         if (i >= 0 && in != pitch) drum_retarget_input(song, i, in);
@@ -4300,7 +4301,7 @@ static void apply_drum_prompt(App *app, char text[PROMPT_MAX_FIELDS][PROMPT_TEXT
     }
     case PK_DRUM_NAME: {
         if (!song->tracks[track].drum) return;
-        if (drum_map_find(&song->drum_map, pitch) < 0 && song->drum_map.n >= DRUM_MAP_MAX) { tell(app, "The drum map is full."); return; }
+        if (drum_map_find(&song->drum_map, pitch) < 0 && song->drum_map.n >= DRUM_MAP_MAX) { tell_user(app, "The drum map is full."); return; }
         if (!begin_edit(app)) return;
         int i = ensure_sound(app, pitch);
         if (i >= 0) drum_map_name(&song->drum_map, i, text[0]);
@@ -4330,8 +4331,8 @@ static void default_dir(const App *app, char *out, size_t size) {
         if (slash) { if (slash == out) out[1] = 0; else *slash = 0; }
         return;
     }
-    const char *home = getenv("HOME");
-    snprintf(out, size, "%s", home && home[0] ? home : "/");
+    const char *home = portable_home();
+    snprintf(out, size, "%s", home ? home : "/");
 }
 
 static void show_file_dialog(App *app, int mode, const char *dir, const char *name) {
@@ -4504,7 +4505,7 @@ static int export_audio_with(App *app, const char *path, int locators, double ga
             if (!app->song.tracks[t].audio) for (int j = 0; j < app->song.tracks[t].nparts; j++) if (app->song.tracks[t].parts[j].nnotes) { snprintf(message, sizeof message, "The file has the audio tracks only: the MIDI tracks are played by your instruments, so they are not in it."); break; }
         if (message[0]) app->told_midi_export = 1;
     }
-    if (message[0]) tell(app, message);
+    if (message[0]) tell_user(app, message);
     return 1;
 }
 
@@ -4615,7 +4616,7 @@ static void merge_file(App *app, const char *path) {
     if (failed > 0) {
         char message[256];
         snprintf(message, sizeof message, "%d audio file%s of \"%.60s\" could not be copied in (missing, or not a WAV this program plays): %s regions are silent.", failed, failed == 1 ? "" : "s", base_name(path), failed == 1 ? "its" : "their");
-        tell(app, message);
+        tell_user(app, message);
     }
 }
 
@@ -4721,7 +4722,7 @@ static void clean_audio_ask(App *app) {
     long long total;
     int n = unused_audio(app, &unused, &total);
     free(unused);
-    if (n <= 0) { tell(app, "There are no unused audio files in this project's Audio folder."); return; }
+    if (n <= 0) { tell_user(app, "There are no unused audio files in this project's Audio folder."); return; }
     char message[300];
     snprintf(message, sizeof message, "%d audio file%s (%.1f MB) in this project's Audio folder %s used by nothing in the song, nor by anything Undo can bring back. Move %s to the Trash?",
              n, n == 1 ? "" : "s", (double)total / 1e6, n == 1 ? "is" : "are", n == 1 ? "it" : "them");
@@ -4749,7 +4750,7 @@ static void clean_audio(App *app) {
     char message[200];
     if (failed) snprintf(message, sizeof message, "%d file%s moved to the Trash; %d could not be.", moved, moved == 1 ? "" : "s", failed);
     else snprintf(message, sizeof message, "%d file%s (%.1f MB) moved to the Trash.", moved, moved == 1 ? "" : "s", (double)freed / 1e6);
-    tell(app, message);
+    tell_user(app, message);
 }
 
 static void answered(App *app, int kind, int button) {
@@ -4903,14 +4904,14 @@ static void pump(App *app) {
                     snprintf(app->prefs.audio_device, sizeof app->prefs.audio_device, "%s", got.audio_device);
                     snprintf(app->prefs.audio_input, sizeof app->prefs.audio_input, "%s", got.audio_input);
                     app->prefs.audio_frames = got.audio_frames;
-                    if (r == 2) tell(app, "That audio input could not be used, so the output's own inputs are in use instead.");
+                    if (r == 2) tell_user(app, "That audio input could not be used, so the output's own inputs are in use instead.");
                 } else if (r == 0) {                         /* that output would not open: the default is in use, and is what is remembered */
                     app->prefs.audio_device[0] = 0;
                     snprintf(app->prefs.audio_input, sizeof app->prefs.audio_input, "%s", got.audio_input);
                     app->prefs.audio_frames = got.audio_frames;
-                    tell(app, "That audio output could not be opened. The system default is being used instead.");
+                    tell_user(app, "That audio output could not be opened. The system default is being used instead.");
                 } else {
-                    tell(app, "No audio output could be opened, so the beep is silent. The MIDI click still works.");
+                    tell_user(app, "No audio output could be opened, so the beep is silent. The MIDI click still works.");
                 }
             }
             app_save_prefs(app);
@@ -5045,14 +5046,14 @@ void app_action(App *app, int action) {
     }
     case A_GOTO_LEFT: if (!app->recording) seek(app, app->left_loc); break;
     case A_ABOUT:
-        tell(app, "Trak92 " TRAK92_VERSION ": a linear MIDI and audio sequencer in the spirit of Cubase Audio, with the look of Mac System 7, with the look of Mac System 7. "
+        tell_user(app, "Trak92 " TRAK92_VERSION ": a linear MIDI and audio sequencer in the spirit of Cubase Audio, with the look of Mac System 7, with the look of Mac System 7. "
                   "Plain C and SDL2. The type is ChiKareGo2 by Giles Booth (CC BY 4.0), a recreation of Chicago. "
                   "Free software under the GNU General Public License, version 3 or later (see LICENSE). Not affiliated with Apple or Steinberg.");
         break;
     case A_MANUAL: {
         char path[1024], url[1600];
         if (!app->open_url || !manual_find(app->manual_base, path, sizeof path)) {
-            tell(app, "The user manual was not found beside the program. It is docs/MANUAL.md in the source, and make manual builds it as a page you can open in a browser.");
+            tell_user(app, "The user manual was not found beside the program. It is docs/MANUAL.md in the source, and make manual builds it as a page you can open in a browser.");
             break;
         }
         manual_url(path, url, sizeof url);

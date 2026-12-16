@@ -5,9 +5,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
 #include <sys/stat.h>
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#else
+#include <sys/mman.h>
 #include <unistd.h>
+#endif
 
 struct Wav {
     const uint8_t *base;              /* the whole file */
@@ -82,9 +89,25 @@ static Wav *parse(const uint8_t *data, size_t size, int mapped, const char **err
 
 Wav *wav_open_memory(const uint8_t *data, size_t size, const char **err) { return parse(data, size, 0, err); }
 
-Wav *wav_open(const char *path, const char **err) {
-    const char *dummy;
-    if (!err) err = &dummy;
+#ifdef _WIN32
+/* The file's bytes mapped read-only (the view stays valid after the handles are closed). NULL if it cannot be. *size is the file's length. */
+static void *map_file(const char *path, size_t *size, const char **err) {
+    HANDLE f = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) { *err = "the file could not be opened"; return NULL; }
+    LARGE_INTEGER len;
+    if (!GetFileSizeEx(f, &len) || len.QuadPart < 12 || (unsigned long long)len.QuadPart > (unsigned long long)(size_t)-1 / 2) { CloseHandle(f); *err = "not a WAV file"; return NULL; }
+    HANDLE m = CreateFileMappingA(f, NULL, PAGE_READONLY, 0, 0, NULL);
+    CloseHandle(f);
+    if (!m) { *err = "the file could not be read"; return NULL; }
+    void *view = MapViewOfFile(m, FILE_MAP_READ, 0, 0, 0);
+    CloseHandle(m);
+    if (!view) { *err = "the file could not be read"; return NULL; }
+    *size = (size_t)len.QuadPart;
+    return view;
+}
+static void unmap_file(void *p, size_t size) { (void)size; UnmapViewOfFile(p); }
+#else
+static void *map_file(const char *path, size_t *size, const char **err) {
     int fd = open(path, O_RDONLY);
     if (fd < 0) { *err = "the file could not be opened"; return NULL; }
     struct stat st;
@@ -92,14 +115,26 @@ Wav *wav_open(const char *path, const char **err) {
     void *map = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
     close(fd);                                                    /* (the mapping stays valid) */
     if (map == MAP_FAILED) { *err = "the file could not be read"; return NULL; }
-    Wav *w = parse(map, (size_t)st.st_size, 1, err);
-    if (!w) munmap(map, (size_t)st.st_size);
+    *size = (size_t)st.st_size;
+    return map;
+}
+static void unmap_file(void *p, size_t size) { munmap(p, size); }
+#endif
+
+Wav *wav_open(const char *path, const char **err) {
+    const char *dummy;
+    if (!err) err = &dummy;
+    size_t size = 0;
+    void *map = map_file(path, &size, err);
+    if (!map) return NULL;
+    Wav *w = parse(map, size, 1, err);
+    if (!w) unmap_file(map, size);
     return w;
 }
 
 void wav_close(Wav *w) {
     if (!w) return;
-    if (w->mapped) munmap((void *)w->base, w->size);
+    if (w->mapped) unmap_file((void *)w->base, w->size);
     free(w);
 }
 
@@ -133,12 +168,17 @@ int wav_read(const Wav *w, int64_t start, int n, float *out) {
 }
 
 void wav_prefetch(const Wav *w, int64_t start, int64_t frames) {
+#ifdef _WIN32
+    (void)w; (void)start; (void)frames;                          /* (Windows reads a mapped file in as it is touched; there is no madvise) */
+    return;
+#else
     if (!w->mapped || frames <= 0 || start >= w->frames) return;
     if (start < 0) { frames += start; start = 0; }
     if (start + frames > w->frames) frames = w->frames - start;
     size_t bytes_per_frame = (size_t)w->channels * (size_t)w->bytes, first = (size_t)(w->data - w->base) + (size_t)start * bytes_per_frame;
     size_t page = (size_t)sysconf(_SC_PAGESIZE), aligned = first / page * page;
     madvise((void *)(w->base + aligned), first - aligned + (size_t)frames * bytes_per_frame, MADV_WILLNEED);
+#endif
 }
 
 /* -- writing ------------------------------------------------------------------------------------------------------------------- */

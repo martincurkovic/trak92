@@ -8,6 +8,11 @@
 #include <string.h>
 #include <time.h>
 
+#ifdef _WIN32
+__declspec(dllimport) void *__stdcall GetCurrentThread(void);
+__declspec(dllimport) int __stdcall SetThreadPriority(void *thread, int priority);
+__declspec(dllimport) unsigned __stdcall timeBeginPeriod(unsigned ms);       /* winmm */
+#endif
 #ifdef __APPLE__
 #include <mach/mach.h>
 #include <mach/mach_time.h>
@@ -262,6 +267,15 @@ static void realtime_policy(void) {
 }
 #endif
 
+#ifdef _WIN32
+/* The dispatcher is the one thread that must wake on time: the highest priority an ordinary program may ask for, and the system timer at 1 ms (it is 15.6 ms otherwise, which would make every
+ * sleep that long; the dispatcher also spins the last stretch). */
+static void realtime_policy(void) {
+    timeBeginPeriod(1);
+    SetThreadPriority(GetCurrentThread(), 15);                /* THREAD_PRIORITY_TIME_CRITICAL */
+}
+#endif
+
 /* -- silencing tracks while playing -------------------------------------------------- */
 
 #define HELD_PER_TRACK (16 * 128)
@@ -413,6 +427,8 @@ static void *dispatch_thread(void *arg) {
     /* Timing is this thread's whole job: ask for interactive priority so a busy
      * desktop does not delay it, and so it stays off the slow efficiency cores. */
     pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+    realtime_policy();
+#elif defined(_WIN32)
     realtime_policy();
 #else
     struct sched_param sp = {.sched_priority = 30};                  /* as high a priority as we are allowed (the user may have no real-time rights, and then it stays an ordinary thread) */

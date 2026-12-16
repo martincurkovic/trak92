@@ -18,6 +18,9 @@ static void write_file(const char *path, const char *text) {
 
 int main(void) {
     const char *tmp = getenv("TMPDIR");
+#ifdef _WIN32
+    if (!tmp || !tmp[0]) tmp = getenv("TEMP");
+#endif
     char root[600];
     snprintf(root, sizeof root, "%s%strak92-trash-XXXXXX", tmp && tmp[0] ? tmp : "/tmp", tmp && tmp[0] && tmp[strlen(tmp) - 1] == '/' ? "" : "/");
     if (!mkdtemp(root)) { perror("mkdtemp"); return 2; }
@@ -36,6 +39,11 @@ int main(void) {
     snprintf(trashed, sizeof trashed, "%s/.Trash/trak92-trash-test-%d.wav", home ? home : "", (int)getpid());
     CHECK(home && exists(trashed));                                       /* in the user's Trash */
     unlink(trashed);                                                      /* (and not left there) */
+#elif defined(_WIN32)
+    write_file(path, "two");                                              /* the Recycle Bin is the shell's: all that can be checked is that the file leaves, and again for a name used before */
+    CHECK(trash_file(path, &err) && !exists(path));
+    write_file(path, "three");
+    CHECK(trash_file(path, &err) && !exists(path));
 #else
     char data[700], files[800], infos[800], infofile[900], other[800];
     snprintf(data, sizeof data, "%s/data", root);

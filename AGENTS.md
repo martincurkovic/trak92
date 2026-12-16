@@ -1,7 +1,7 @@
 # Trak92: notes for agents
 
 A linear MIDI and audio sequencer in the spirit of Cubase 1.x/2.x and Cubase Audio, with a Mac System 7 look. Plain C11 + SDL2, macOS
-(CoreMIDI, CoreAudio) and Linux (ALSA), intended to be open source. It used to be called Miditrak. "Simple is best." Read `NOTES.md` for why things are the way they are,
+(CoreMIDI, CoreAudio), Linux (ALSA) and Windows (WinMM, WASAPI), intended to be open source. It used to be called Miditrak. "Simple is best." Read `NOTES.md` for why things are the way they are,
 `README.md` for features and layout, `TODO.md` for what is next.
 
 ## Build and test
@@ -17,8 +17,8 @@ launches. Add tests with the change, and update README / TODO / NOTES where they
 
 ## Rules that are not obvious
 
-- `src/core/` (the engine) must not include SDL or UI headers. MIDI leaves it only through a `SinkFn`. The one
-  platform-specific part is CoreMIDI (`midiout_macos.c`, `midiin_macos.c`); keep everything else portable.
+- `src/core/` (the engine) must not include SDL or UI headers. MIDI leaves it only through a `SinkFn`. The
+  platform-specific parts are the `_macos` / `_linux` / `_win` files (MIDI, audio device, trash) and `portable.h` for the few POSIX calls that differ on Windows; keep everything else portable.
 - Do not link AddressSanitizer into the SDL app (libSDL2's initializer aborts). Tests that need SDL use UBSan only.
 - The dispatcher thread is real-time on purpose: do not "simplify" it away. Anything it touches from the UI thread is
   atomic (mute flags, click mode).

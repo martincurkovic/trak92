@@ -2,6 +2,7 @@
  * records an answer; the app reads it with picker_result / picker_selected and removes it. Click or the arrow keys choose, a
  * double-click or Return is OK, Esc cancels, and the list scrolls (wheel, arrows) when it is longer than the window. */
 #include <SDL_keycode.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 

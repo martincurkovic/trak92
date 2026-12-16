@@ -1,0 +1,62 @@
+# Builds and tests Trak92 on the three systems it runs on. Each job uses that system's own toolchain and the platform backends
+# (CoreMIDI/CoreAudio, ALSA, WinMM/WASAPI); nothing is cross-compiled. A runner has no MIDI hardware and, on Linux and Windows, no sound card:
+# the tests that need one say so and skip (see "SKIPPED" in their output), which is the machine and not the code.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libasound2-dev python3
+      - name: Build
+        run: make
+      - name: Test
+        run: make test
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: brew install sdl2
+      - name: Build
+        run: make
+      - name: Test
+        run: make test
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            make
+            python
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-SDL2
+      - name: Build
+        run: make
+      - name: Test
+        run: make test
+      - name: Collect the program
+        run: |
+          mkdir -p dist
+          cp build/windows/trak92.exe dist/
+          cp /mingw64/bin/SDL2.dll dist/
+          cp LICENSE README.md dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Trak92-windows
+          path: dist
