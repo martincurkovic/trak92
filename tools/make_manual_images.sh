@@ -1,10 +1,10 @@
 #!/bin/bash
 # Makes the pictures in docs/images for the manual: it runs the program in --shot mode (no window), and tools/bmp2png.py turns each into a PNG at twice the size (whole
-# pixels: the type is a bitmap) and crops it where a picture is of one part of the window. Needs build/miditrak (make). Usage: tools/make_manual_images.sh
+# pixels: the type is a bitmap) and crops it where a picture is of one part of the window. Needs build/trak92 (make). Usage: tools/make_manual_images.sh
 # The pictures are kept in the repository: the manual's page embeds them, and nothing but this script and the program is needed to make them again.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-BIN=build/miditrak
+BIN=build/trak92
 [ -x "$BIN" ] || { echo "run make first" >&2; exit 1; }
 OUT=docs/images
 TMP=$(mktemp -d)

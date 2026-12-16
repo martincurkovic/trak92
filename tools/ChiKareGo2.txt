@@ -3,5 +3,5 @@ Attribution (CC BY): https://creativecommons.org/licenses/by/4.0/
 Source: https://github.com/sakofchit/system.css (distributed there as a .woff, converted to .ttf).
 Not affiliated with Apple; Apple's Chicago is not used and is not redistributable.
 
-Miditrak does not load this file at run time. tools/gen_font.py draws it once into the pixel table in src/font.c
+Trak92 does not load this file at run time. tools/gen_font.py draws it once into the pixel table in src/font.c
 (a change made to the font: it is rendered to a 1-bit grid and only the printable ASCII characters are kept).

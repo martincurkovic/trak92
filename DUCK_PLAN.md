@@ -7,7 +7,7 @@ undo) are assumed below.
 ## 1. What it is
 
 A track can be told to **duck**: its level dips each time a trigger happens and then recovers along a chosen curve, the way a pad "pumps"
-under a kick drum through a sidechain compressor. Miditrak is MIDI-only and has no audio, so the duck is a stream of **controller messages
+under a kick drum through a sidechain compressor. Trak92 is MIDI-only and has no audio, so the duck is a stream of **controller messages
 (a CC) on the track's channel**, generated while playing. Per track:
 
 | Setting | Meaning | Default |

@@ -24,7 +24,7 @@ int main(void) {
     int inputs = audiodev_input_count();                                     /* the devices with inputs are listed the same way */
     CHECK(inputs >= 0 && inputs <= 64);
     CHECK(!audiodev_input_name(-1, name, sizeof name) && name[0] == 0 && !audiodev_input_name(inputs, name, sizeof name) && !audiodev_input_name(0, name, 0));
-    for (int i = 0; i < inputs; i++) CHECK(audiodev_input_name(i, name, sizeof name) && name[0] && strcmp(name, "Miditrak Input + Output") != 0);    /* (never our own joined device) */
+    for (int i = 0; i < inputs; i++) CHECK(audiodev_input_name(i, name, sizeof name) && name[0] && strcmp(name, "Trak92 Input + Output") != 0);    /* (never our own joined device) */
 
     AudioDev *d = audiodev_open("", "", 256);
     if (!d) { printf("  (no audio output device: skipped)\n"); return finish(); }

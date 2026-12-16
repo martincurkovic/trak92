@@ -30,7 +30,7 @@ static void make_dir(const char *rel) {
 
 static void build_tree(void) {
     const char *base = getenv("TMPDIR");
-    snprintf(g_root, sizeof g_root, "%s/miditrak-dialogs-XXXXXX", base && base[0] ? base : "/tmp");
+    snprintf(g_root, sizeof g_root, "%s/trak92-dialogs-XXXXXX", base && base[0] ? base : "/tmp");
     if (!mkdtemp(g_root)) { perror("mkdtemp"); exit(2); }
     char clean[PATH_MAX];
     if (realpath(g_root, clean)) snprintf(g_root, sizeof g_root, "%s", clean);   /* no "//" from a TMPDIR with a trailing slash */
@@ -453,7 +453,7 @@ static void test_alert(void) {
     Wm wm;
     wm_init(&wm);
     const char *const three[] = {"Don't Save", "Cancel", "Save"};
-    Panel *p = wm_add(&wm, alert_new(640, 480, "Miditrak", "Save changes to \"Untitled\" before quitting?", 3, three, 2, 1));
+    Panel *p = wm_add(&wm, alert_new(640, 480, "Trak92", "Save changes to \"Untitled\" before quitting?", 3, three, 2, 1));
     CHECK(p && p->modal && alert_result(p) == -1);
     Fb fb = {0};
     CHECK(fb_resize(&fb, 640, 480));

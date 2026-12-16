@@ -1,5 +1,5 @@
 /* The duck: a track's level dips each time something triggers it and recovers along a curve, the way a pad pumps under a kick through a
- * sidechain compressor. Miditrak has no audio, so the duck is a controller (volume, CC 7, or expression, CC 11) sent on the track's channels
+ * sidechain compressor. Trak92 has no audio, so the duck is a controller (volume, CC 7, or expression, CC 11) sent on the track's channels
  * while it plays. It is generated from the song when the schedule is built and never stored, so it follows tempo changes, seeks, loops and live
  * edits. The design and the reasons are in DUCK_PLAN.md. No SDL, no UI.
  *

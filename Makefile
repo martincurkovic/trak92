@@ -68,9 +68,9 @@ APP_SRC := src/main.c src/app.c src/demo.c src/arrange.c src/menu.c src/screen.c
            src/beep.c src/beepvoice.c src/geometry.c src/manual.c $(PLAT_PINCH) $(CORE_ALL)
 APP_OBJ := $(patsubst src/%.m,$(BUILD)/%.o,$(patsubst src/%.c,$(BUILD)/%.o,$(APP_SRC)))
 
-all: $(BUILD)/miditrak
+all: $(BUILD)/trak92
 
-$(BUILD)/miditrak: $(APP_OBJ)
+$(BUILD)/trak92: $(APP_OBJ)
 	$(CC) $(LDFLAGS) -o $@ $^ $(SDL_LIBS) $(PLAT_LIBS) $(PLAT_TRASH_LIBS) $(PLAT_PINCH_LIBS)
 
 $(BUILD)/%.o: src/%.c $(wildcard src/*.h src/*.def src/core/*.h) | $(BUILD)
@@ -148,23 +148,23 @@ test: $(TESTS)
 	@for t in $(TESTS); do echo "== $$t"; ./$$t || exit 1; done
 	@if command -v python3 >/dev/null 2>&1; then echo "== tests/test_md2html.py"; PYTHONDONTWRITEBYTECODE=1 python3 -I tests/test_md2html.py || exit 1; fi
 
-# The user manual: docs/MANUAL.md as one self-contained page, build/Miditrak-Manual.html (what the program opens, and what `make app` puts in the bundle),
+# The user manual: docs/MANUAL.md as one self-contained page, build/Trak92-Manual.html (what the program opens, and what `make app` puts in the bundle),
 # and, if a Chromium-based browser is installed, a PDF of it (make manual-pdf).
-MANUAL_VERSION := $(shell sed -n 's/^\#define MIDITRAK_VERSION "\(.*\)".*/\1/p' src/app.h)
-manual: build/Miditrak-Manual.html
-build/Miditrak-Manual.html: docs/MANUAL.md $(wildcard docs/images/*.png) tools/md2html.py src/app.h
+MANUAL_VERSION := $(shell sed -n 's/^\#define TRAK92_VERSION "\(.*\)".*/\1/p' src/app.h)
+manual: build/Trak92-Manual.html
+build/Trak92-Manual.html: docs/MANUAL.md $(wildcard docs/images/*.png) tools/md2html.py src/app.h
 	@mkdir -p build
 	python3 -I tools/md2html.py docs/MANUAL.md $@ $(MANUAL_VERSION)
 manual-pdf: manual
 	tools/manual_pdf.sh
 
-# A double-clickable build/Miditrak.app with SDL inside it (see tools/make_app.sh).
+# A double-clickable build/Trak92.app with SDL inside it (see tools/make_app.sh).
 app: manual
 	tools/fetch_sdl.sh
-	$(MAKE) UNIVERSAL=1 build/universal/miditrak
+	$(MAKE) UNIVERSAL=1 build/universal/trak92
 	tools/make_app.sh
 
-# A disk image of it, build/Miditrak-<version>.dmg (make app first).
+# A disk image of it, build/Trak92-<version>.dmg (make app first).
 dmg:
 	tools/make_dmg.sh
 

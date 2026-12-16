@@ -1,13 +1,13 @@
-/* Miditrak, C edition.
+/* Trak92, C edition.
  *
- *   miditrak [song.mtk|file.mid]                  open the window (the demo song if no file)
- *   miditrak --midi NAME                   send to the destination matching NAME
- *   miditrak --midi-in NAME                record from the source matching NAME
- *   miditrak --list-midi                   list MIDI destinations and sources, then exit
- *   miditrak --shot out.bmp [WxH] [N] [key] [drum] [list] [open] [save] [ask] [metro] [prefs] [master] [punch] [inspector] [tempo] [sig] [position] [partinfo] [drumsound] [tall] [zoomin] [zoomout] [autosnap] [selpart] [quantize] [picker] [popup] [keyzoom] [lane] [folder] [folderclosed] [hover=X,Y]
+ *   trak92 [song.mtk|file.mid]                  open the window (the demo song if no file)
+ *   trak92 --midi NAME                   send to the destination matching NAME
+ *   trak92 --midi-in NAME                record from the source matching NAME
+ *   trak92 --list-midi                   list MIDI destinations and sources, then exit
+ *   trak92 --shot out.bmp [WxH] [N] [key] [drum] [list] [open] [save] [ask] [metro] [prefs] [master] [punch] [inspector] [tempo] [sig] [position] [partinfo] [drumsound] [tall] [zoomin] [zoomout] [autosnap] [selpart] [quantize] [picker] [popup] [keyzoom] [lane] [folder] [folderclosed] [hover=X,Y]
  *                                           render one frame to a BMP, no window: size, menu N open,
  *                                           windows opened first (editors, file dialogs, the unsaved-changes alert)
- *   miditrak --bench                       time drawing, presenting and live-resize steps */
+ *   trak92 --bench                       time drawing, presenting and live-resize steps */
 #include <stdio.h>
 #include <unistd.h>
 #include <math.h>
@@ -112,7 +112,7 @@ static void wake_loop(void) {
 static void set_zoom(void *ud, int zoom) { screen_set_zoom(ud, zoom); }
 
 /* Make a directory and its parents (an existing one is fine): the preferences and the auto-save backup go
- * under ~/Library/Application Support/Miditrak. */
+ * under ~/Library/Application Support/Trak92. */
 static void ensure_dir(const char *path) {
     char buf[1024];
     snprintf(buf, sizeof buf, "%s", path);
@@ -171,7 +171,7 @@ static int shot(const char *file, const char *path, int w, int h, int menu, unsi
     if (editors & 2147483648u) { app_action(&app, A_SIG_ADD); app_draw(&app, &fb); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_SPACE, 0); }    /* sig: the Time Signature dialog with the Note Value list open */
     if (editors & 17179869184ull) {                                                        /* audio: a track with a synthesised four-second WAV (a drum-like decaying burst each half second), to see the waveform */
         char wav[1024];
-        snprintf(wav, sizeof wav, "%s/miditrak-shot-%d.wav", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp", (int)getpid());
+        snprintf(wav, sizeof wav, "%s/trak92-shot-%d.wav", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp", (int)getpid());
         WavWriter *w = wavw_open(wav, 1, 44100, NULL);
         if (w) {
             float buf[4410];
@@ -297,7 +297,7 @@ static int bench(void) {
     App app;
     AppOptions opt = {NULL, NULL, NULL, 0, NULL, NULL};
     if (!app_init(&app, &opt)) return 1;
-    if (!screen_init(&screen, "Miditrak bench", 1)) return 1;
+    if (!screen_init(&screen, "Trak92 bench", 1)) return 1;
     screen.redraw = redraw;
     screen.redraw_ud = &app;
     SDL_PumpEvents();
@@ -497,7 +497,13 @@ int main(int argc, char **argv) {
     const char *home = getenv("HOME");
     if (home && home[0]) {
         char dir[1024];
-        snprintf(dir, sizeof dir, "%s/Library/Application Support/Miditrak", home);
+        snprintf(dir, sizeof dir, "%s/Library/Application Support/Trak92", home);
+        {                                                                    /* the program was called Miditrak: its preferences and backup move to the new folder, once */
+            char old[1024];
+            snprintf(old, sizeof old, "%s/Library/Application Support/Miditrak", home);
+            struct stat st;
+            if (stat(dir, &st) != 0 && stat(old, &st) == 0) rename(old, dir);
+        }
         ensure_dir(dir);
         snprintf(prefs_path, sizeof prefs_path, "%s/preferences", dir);
         snprintf(backup_path, sizeof backup_path, "%s/Backup.mtk", dir);
@@ -508,7 +514,7 @@ int main(int argc, char **argv) {
     Screen screen;
     App app;
     if (!app_init(&app, &opt)) return 1;
-    if (!screen_init(&screen, "Miditrak", 1)) return 1;
+    if (!screen_init(&screen, "Trak92", 1)) return 1;
     screen.redraw = redraw;
     screen.redraw_ud = &app;
     app.open_url = open_url;

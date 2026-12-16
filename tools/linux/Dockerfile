@@ -1,4 +1,4 @@
-# A Linux build and test box for Miditrak: `tools/linux/run.sh` builds this image and runs the build and the tests in it, with the repository mounted (so
+# A Linux build and test box for Trak92: `tools/linux/run.sh` builds this image and runs the build and the tests in it, with the repository mounted (so
 # nothing is copied in, and the build goes to build-linux/, never into the macOS build/). There is no sound card and no ALSA sequencer in a container:
 # the audio and MIDI tests use ALSA's "null" plug-in and skip what needs a real sequencer.
 FROM ubuntu:24.04

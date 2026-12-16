@@ -151,7 +151,7 @@ static void keys_from_prefs(App *app) {
             if (c >= 0) set->chord[c] = (Chord){ps->binds[i].key, ps->binds[i].mods};
         }
     }
-    int at = app->prefs.keys_preset[0] ? keysets_index_by_name(&app->keysets, app->prefs.keys_preset) : PRESET_MIDITRAK;
+    int at = app->prefs.keys_preset[0] ? keysets_index_by_name(&app->keysets, app->prefs.keys_preset) : PRESET_TRAK92;
     keysets_select(&app->keys, &app->keysets, at);
 }
 
@@ -438,10 +438,10 @@ int app_init(App *app, const AppOptions *options) {
     if (want_out) snprintf(app->out_name, sizeof app->out_name, "%s", want_out);
     if (want_in) snprintf(app->in_name, sizeof app->in_name, "%s", want_in);
     if (options->open_midi) {
-        app->midi = want_out ? midiout_open_port(want_out) : midiout_open_virtual("Miditrak");
+        app->midi = want_out ? midiout_open_port(want_out) : midiout_open_virtual("Trak92");
         if (!app->midi && want_out && !options->midi_match) {            /* a remembered output that is not there now: the virtual port */
             app->out_name[0] = 0;
-            app->midi = midiout_open_virtual("Miditrak");
+            app->midi = midiout_open_virtual("Trak92");
         }
         if (!app->midi) {
             if (options->midi_match && midiout_last_error() == 0)
@@ -458,10 +458,10 @@ int app_init(App *app, const AppOptions *options) {
     clocksync_init(&app->clk, 480);
     snprintf(app->sync_name, sizeof app->sync_name, "%s", app->prefs.midi_sync);
     if (options->open_midi) {
-        app->midi_in = want_in ? midiin_open_port(want_in, &app->inbox) : midiin_open_virtual("Miditrak in", &app->inbox);
+        app->midi_in = want_in ? midiin_open_port(want_in, &app->inbox) : midiin_open_virtual("Trak92 in", &app->inbox);
         if (!app->midi_in && want_in && !options->midi_in_match) {
             app->in_name[0] = 0;
-            app->midi_in = midiin_open_virtual("Miditrak in", &app->inbox);
+            app->midi_in = midiin_open_virtual("Trak92 in", &app->inbox);
         }
         if (!app->midi_in) {
             if (options->midi_in_match && midiin_last_error() == 0)
@@ -730,7 +730,7 @@ int app_init(App *app, const AppOptions *options) {
     if (combo) combo->hidden = 1;
 
     Menu *about = menubar_add(mb, "");                       /* an empty title is the diamond menu: drawn first, whatever its place in this list */
-    menu_add(about, "About Miditrak...", "", A_ABOUT);
+    menu_add(about, "About Trak92...", "", A_ABOUT);
     menu_add(about, "User Manual", "", A_MANUAL);
 
     sync_recent_menu(app);
@@ -1753,7 +1753,7 @@ int app_set_output(App *app, const char *name) {
     if (app->recording) return 0;
     if (!name) name = "";
     if (app->midi && strcmp(name, app->out_name) == 0) return 1;
-    MidiOut *fresh = name[0] ? midiout_open_port(name) : midiout_open_virtual("Miditrak");
+    MidiOut *fresh = name[0] ? midiout_open_port(name) : midiout_open_virtual("Trak92");
     if (!fresh) return 0;
     if (app->player.playing) stop(app, 0);
     app_preview_stop(app);
@@ -1776,7 +1776,7 @@ int app_set_input(App *app, const char *name) {
     if (app->recording) return 0;
     if (!name) name = "";
     if (app->midi_in && strcmp(name, app->in_name) == 0) return 1;
-    MidiIn *fresh = name[0] ? midiin_open_port(name, &app->inbox) : midiin_open_virtual("Miditrak in", &app->inbox);
+    MidiIn *fresh = name[0] ? midiin_open_port(name, &app->inbox) : midiin_open_virtual("Trak92 in", &app->inbox);
     if (!fresh) return 0;
     midiin_close(app->midi_in);
     app->midi_in = fresh;
@@ -1794,12 +1794,12 @@ static int port_rows(App *app, int kind, int track, const char **labels, int *se
     int is_in = kind == PICK_INPUT || kind == PICK_SYNC || kind == PICK_TRACK_IN;
     int total = is_in ? midiin_list(names, MAX_PORTS * 4) : midiout_list(names, MAX_PORTS * 4);
     if (total > MAX_PORTS * 4) total = MAX_PORTS * 4;
-    const char *own = is_in ? "Miditrak" : "Miditrak in";          /* what we made ourselves is not a place to send to */
+    const char *own = is_in ? "Trak92" : "Trak92 in";          /* what we made ourselves is not a place to send to */
     int n = 0, selected = 0;
     const char *current = kind == PICK_OUTPUT ? app->out_name : kind == PICK_INPUT ? app->in_name : kind == PICK_SYNC ? app->sync_name : kind == PICK_TRACK_IN ? app->song.tracks[track].input : app->song.tracks[track].port;
     int track_kind = kind == PICK_TRACK || kind == PICK_TRACK_IN;
     app->pick_name[n][0] = 0;
-    labels[n++] = kind == PICK_INPUT ? "Miditrak in (virtual port)" : kind == PICK_SYNC ? "Miditrak sync (virtual port)" : kind == PICK_TRACK_IN ? "Default input" : kind == PICK_OUTPUT ? "Miditrak (virtual port)" : "Default output";
+    labels[n++] = kind == PICK_INPUT ? "Trak92 in (virtual port)" : kind == PICK_SYNC ? "Trak92 sync (virtual port)" : kind == PICK_TRACK_IN ? "Default input" : kind == PICK_OUTPUT ? "Trak92 (virtual port)" : "Default output";
     if (track_kind) {                                                            /* and the one that goes nowhere */
         snprintf(app->pick_name[n], MIDI_NAME_MAX, "%s", PORT_NONE);
         labels[n] = "None";
@@ -2111,7 +2111,7 @@ void app_key_up(App *app, int key) {
 
 static int sync_open(App *app) {
     if (app->sync_in) return 1;
-    app->sync_in = app->sync_name[0] ? midiin_open_port_sync(app->sync_name, &app->sync_inbox) : midiin_open_virtual_sync("Miditrak sync", &app->sync_inbox);
+    app->sync_in = app->sync_name[0] ? midiin_open_port_sync(app->sync_name, &app->sync_inbox) : midiin_open_virtual_sync("Trak92 sync", &app->sync_inbox);
     return app->sync_in != NULL;
 }
 
@@ -3936,7 +3936,7 @@ static const char *base_name(const char *path) {
 static void ask(App *app, int kind, const char *message, int n, const char *const *labels, int def, int cancel) {
     app->editing_tempo = 0;
     app->menubar.open = -1;
-    if (wm_add(&app->wm, alert_new(app->canvas_w, app->canvas_h, "Miditrak", message, n, labels, def, cancel)))
+    if (wm_add(&app->wm, alert_new(app->canvas_w, app->canvas_h, "Trak92", message, n, labels, def, cancel)))
         app->ask = kind;
 }
 
@@ -4831,7 +4831,7 @@ void app_action(App *app, int action) {
     }
     case A_GOTO_LEFT: if (!app->recording) seek(app, app->left_loc); break;
     case A_ABOUT:
-        tell(app, "Miditrak " MIDITRAK_VERSION ": a MIDI-only linear sequencer in the spirit of Cubase 1.x and 2.x, with the look of Mac System 7. "
+        tell(app, "Trak92 " TRAK92_VERSION ": a linear MIDI and audio sequencer in the spirit of Cubase Audio, with the look of Mac System 7, with the look of Mac System 7. "
                   "Plain C and SDL2. The type is ChiKareGo2 by Giles Booth (CC BY 4.0), a recreation of Chicago. "
                   "Not affiliated with Apple or Steinberg.");
         break;

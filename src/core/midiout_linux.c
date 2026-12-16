@@ -61,7 +61,7 @@ void midiout_print_destinations(void) {
 }
 
 MidiOut *midiout_open_port(const char *match) {
-    MidiOut *m = open_seq("Miditrak", "Miditrak");
+    MidiOut *m = open_seq("Trak92", "Trak92");
     if (!m) return NULL;
     AlsaPort ports[ALSA_PORTS_MAX], dest;
     int n = alsaseq_ports(m->seq, SND_SEQ_PORT_CAP_WRITE | SND_SEQ_PORT_CAP_SUBS_WRITE, snd_seq_client_id(m->seq), ports, ALSA_PORTS_MAX);

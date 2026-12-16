@@ -46,8 +46,8 @@ typedef struct { const char *id; int key, mods; } Binding;
 #define SHIFT KM_SHIFT
 #define ALT KM_ALT
 
-/* Miditrak's own: the Cubase handbook's Control keys as Cmd, and a letter for the switches of the transport bar. */
-static const Binding MIDITRAK[] = {
+/* Trak92's own: the Cubase handbook's Control keys as Cmd, and a letter for the switches of the transport bar. */
+static const Binding TRAK92[] = {
     {"new", SDLK_n, CMD}, {"open", SDLK_o, CMD}, {"save", SDLK_s, CMD}, {"save-as", SDLK_s, CMD | SHIFT}, {"quit", SDLK_q, CMD},
     {"undo", SDLK_z, CMD}, {"redo", SDLK_z, CMD | SHIFT}, {"cut", SDLK_x, CMD}, {"copy", SDLK_c, CMD}, {"paste", SDLK_v, CMD}, {"select-all", SDLK_a, CMD},
     {"zoom-in", SDLK_EQUALS, CMD}, {"zoom-out", SDLK_MINUS, CMD}, {"taller", SDLK_EQUALS, CMD | SHIFT}, {"shorter", SDLK_MINUS, CMD | SHIFT},
@@ -62,7 +62,7 @@ static const Binding MIDITRAK[] = {
 };
 
 /* The Cubase 1.x / 2.x handbook's commands: the Control (here Cmd) keys of its menus, [S] for solo, [Q] to quantize, the Spacebar and Enter to play.
- * Not the extras Miditrak added (the single letters for record, click and the locators). */
+ * Not the extras Trak92 added (the single letters for record, click and the locators). */
 static const Binding CUBASE[] = {
     {"new", SDLK_n, CMD}, {"open", SDLK_o, CMD}, {"save", SDLK_s, CMD}, {"save-as", SDLK_s, CMD | SHIFT}, {"quit", SDLK_q, CMD},
     {"undo", SDLK_z, CMD}, {"redo", SDLK_z, CMD | SHIFT}, {"cut", SDLK_x, CMD}, {"copy", SDLK_c, CMD}, {"paste", SDLK_v, CMD}, {"select-all", SDLK_a, CMD},
@@ -104,7 +104,7 @@ static const Binding LOGIC[] = {
 };
 
 static const struct { const char *name; const Binding *b; int n; } PRESETS[PRESET_COUNT] = {
-    {"Miditrak", MIDITRAK, (int)(sizeof MIDITRAK / sizeof *MIDITRAK)},
+    {"Trak92", TRAK92, (int)(sizeof TRAK92 / sizeof *TRAK92)},
     {"Cubase 1.x / 2.x", CUBASE, (int)(sizeof CUBASE / sizeof *CUBASE)},
     {"Ableton style", ABLETON, (int)(sizeof ABLETON / sizeof *ABLETON)},
     {"Logic style", LOGIC, (int)(sizeof LOGIC / sizeof *LOGIC)},
@@ -118,7 +118,7 @@ int keymap_preset_by_name(const char *name) {
 
 void keymap_load_preset(Keymap *k, int preset) {
     memset(k, 0, sizeof *k);
-    if (preset < 0 || preset >= PRESET_COUNT) preset = PRESET_MIDITRAK;
+    if (preset < 0 || preset >= PRESET_COUNT) preset = PRESET_TRAK92;
     k->preset = preset;
     for (int i = 0; i < PRESETS[preset].n; i++) {
         int c = keymap_index_of(PRESETS[preset].b[i].id);
@@ -204,6 +204,7 @@ const char *keysets_name(const KeySets *s, int index) {
 }
 
 int keysets_index_by_name(const KeySets *s, const char *name) {
+    if (strcmp(name, "Miditrak") == 0) name = "Trak92";                    /* the built-in set was named for the program's old name: a preferences file may still say so */
     for (int i = 0; i < keysets_total(s); i++) if (strcmp(keysets_name(s, i), name) == 0) return i;
     return -1;
 }
@@ -213,7 +214,7 @@ void keysets_select(Keymap *k, const KeySets *s, int index) {
         memset(k, 0, sizeof *k);
         k->preset = index;
         memcpy(k->chord, s->set[index - PRESET_COUNT].chord, sizeof k->chord);
-    } else keymap_load_preset(k, index >= 0 && index < PRESET_COUNT ? index : PRESET_MIDITRAK);
+    } else keymap_load_preset(k, index >= 0 && index < PRESET_COUNT ? index : PRESET_TRAK92);
 }
 
 int keysets_fork(KeySets *s, Keymap *k) {
@@ -240,7 +241,7 @@ int keysets_delete(KeySets *s, Keymap *k, int index) {
     int at = index - PRESET_COUNT;
     for (int i = at; i < s->n - 1; i++) s->set[i] = s->set[i + 1];
     s->n--;
-    if (k->preset == index) keymap_load_preset(k, PRESET_MIDITRAK);
+    if (k->preset == index) keymap_load_preset(k, PRESET_TRAK92);
     else if (k->preset > index) k->preset--;
     return 1;
 }

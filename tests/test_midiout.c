@@ -49,13 +49,13 @@ static int wait_for(int count) {
 
 int main(void) {
     if (!coremidi_works(20)) return 0;
-    MidiOut *out = midiout_open_virtual("miditrak-test-loopback");
+    MidiOut *out = midiout_open_virtual("trak92-test-loopback");
     CHECK(out != NULL);
     if (!out) return finish();
 
     MIDIClientRef client;
     MIDIPortRef in;
-    CHECK(MIDIClientCreate(CFSTR("miditrak-test-client"), NULL, NULL, &client) == noErr);
+    CHECK(MIDIClientCreate(CFSTR("trak92-test-client"), NULL, NULL, &client) == noErr);
     CHECK(MIDIInputPortCreateWithProtocol(client, CFSTR("in"), kMIDIProtocol_1_0, &in,
           ^(const MIDIEventList *list, void *src) { (void)src; on_events(list); }) == noErr);
 
@@ -69,7 +69,7 @@ int main(void) {
             CFStringGetCString(name, buf, sizeof buf, kCFStringEncodingUTF8);
             CFRelease(name);
         }
-        if (strcmp(buf, "miditrak-test-loopback") == 0) source = e;
+        if (strcmp(buf, "trak92-test-loopback") == 0) source = e;
     }
     CHECK(source != 0);
     if (!source) return finish();

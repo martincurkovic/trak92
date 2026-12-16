@@ -47,7 +47,7 @@ Saving creates a **project folder**, as Ableton does: `Name/Name.mtk` and `Name/
 
 - **Save As...** makes the folder from the name given, then writes the `.mtk` inside it and moves any audio the song has into `Audio/` (copying from the
   temporary session folder). **Save** writes in place.
-- **Untitled songs** record into a temporary session folder (`$TMPDIR/miditrak-<pid>/`); the first Save As moves the audio.
+- **Untitled songs** record into a temporary session folder (`$TMPDIR/trak92-<pid>/`); the first Save As moves the audio.
 - **Opening** any `.mtk` works. A song that is *not* in a project folder (an older one, or one saved loose) can have audio only after it is saved as a
   project: the first recording asks for it ("Audio needs a project folder: Save As...").
 - A missing audio file opens as a region with a "missing" mark and plays silence; the song still opens. (Later: a "find file" step.)

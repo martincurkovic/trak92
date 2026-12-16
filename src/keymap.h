@@ -1,7 +1,7 @@
 /* Keyboard shortcuts: which key does which command, in sets (presets) that can be changed.
  *
  * A command is a name (a stable id, for the preferences file), the menu action it runs, and a chord. The table of commands is fixed here; what is
- * variable is the chord of each, and a preset is one way of filling those in (Miditrak's own, the Cubase 1.x / 2.x handbook's, and keys in the
+ * variable is the chord of each, and a preset is one way of filling those in (Trak92's own, the Cubase 1.x / 2.x handbook's, and keys in the
  * spirit of Ableton Live and of Logic). A Keymap is the chords in force. Keys that do something that is not a command (the arrows, the cue point
  * digits, the numeric keypad, the tempo bend) are not here and cannot be moved. No SDL calls: only its key codes. */
 #ifndef KEYMAP_H
@@ -15,7 +15,7 @@ enum { KM_CMD = 1, KM_SHIFT = 2, KM_ALT = 4 };          /* the same bits as the 
 typedef struct { int key, mods; } Chord;                 /* key 0: no shortcut */
 typedef struct { const char *id, *label; int action; } Command;
 
-enum { PRESET_MIDITRAK, PRESET_CUBASE, PRESET_ABLETON, PRESET_LOGIC, PRESET_COUNT };
+enum { PRESET_TRAK92, PRESET_CUBASE, PRESET_ABLETON, PRESET_LOGIC, PRESET_COUNT };
 
 /* The chords in force. `preset` says which set they came from: below PRESET_COUNT a built-in one, else PRESET_COUNT + the index of a custom set. */
 typedef struct { int preset; Chord chord[KM_MAX_COMMANDS]; } Keymap;
@@ -40,13 +40,13 @@ void keymap_load_preset(Keymap *k, int preset);
 int  keysets_total(const KeySets *s);
 const char *keysets_name(const KeySets *s, int index);
 int  keysets_index_by_name(const KeySets *s, const char *name);      /* -1 if there is none */
-void keysets_select(Keymap *k, const KeySets *s, int index);          /* load a set from the list (an index out of range loads Miditrak's) */
+void keysets_select(Keymap *k, const KeySets *s, int index);          /* load a set from the list (an index out of range loads Trak92's) */
 /* A new custom set holding the chords of k ("Custom 1", "Custom 2"...), which k now belongs to; its index in the list, or -1 if there are
  * KM_MAX_SETS already. */
 int  keysets_fork(KeySets *s, Keymap *k);
 /* If k belongs to a custom set, write its chords back into it. */
 void keysets_store(KeySets *s, const Keymap *k);
-/* Remove a custom set (not a built-in one: returns 0). k is moved to Miditrak's if it belonged to it; to the same set if it was another. */
+/* Remove a custom set (not a built-in one: returns 0). k is moved to Trak92's if it belonged to it; to the same set if it was another. */
 int  keysets_delete(KeySets *s, Keymap *k, int index);
 
 /* Rename a custom set. The name is trimmed. KEYSET_OK, or why not: a built-in set (or no such one), nothing in it, or the name is another set's

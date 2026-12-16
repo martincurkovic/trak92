@@ -96,7 +96,7 @@ enum { A_MARKER_ADD = 250, A_MARKER_RENAME, A_MARKER_DELETE, A_MARKER_NEXT, A_MA
 
 enum { MOD_CMD = 1, MOD_SHIFT = 2, MOD_ALT = 4 };
 
-#define MIDITRAK_VERSION "0.1.0"     /* shown in About; tools/make_app.sh reads it for the bundle */
+#define TRAK92_VERSION "0.1.0"     /* shown in About; tools/make_app.sh reads it for the bundle */
 #define CUE_POINTS 9
 enum { EXPORT_NONE = 0, EXPORT_FORMAT1, EXPORT_FORMAT0, EXPORT_WAV, EXPORT_WAV_LOCATORS };
 
@@ -181,7 +181,7 @@ typedef struct App {
 #define MAX_PORTS 16            /* the most outputs, and the most extra inputs, in use at once */
     MidiIn *sync_in;            /* the clock of another machine, when following it (MIDI > Sync to Clock) */
     Inbox sync_inbox;
-    char sync_name[MIDI_NAME_MAX];   /* what was asked for (empty: the virtual port "Miditrak sync") */
+    char sync_name[MIDI_NAME_MAX];   /* what was asked for (empty: the virtual port "Trak92 sync") */
     ClockSync clk;
     int sync_on;                /* Sync to Clock is switched on: Play waits for the master instead of starting */
     int sync_armed;             /* Play was pressed: the song starts when the master sends Start or Continue */
@@ -380,7 +380,7 @@ int  app_set_output(App *app, const char *name);
 int  app_set_input(App *app, const char *name);
 /* The input a track records from (a source's name; empty: the default input), as one undo step; opened if it is not yet. 0 if nothing changed. */
 int  app_set_track_input(App *app, int track, const char *name);
-/* Where the clock of another machine is heard (a source's name; empty: the virtual port "Miditrak sync"). Reopens it if Sync to Clock is on. */
+/* Where the clock of another machine is heard (a source's name; empty: the virtual port "Trak92 sync"). Reopens it if Sync to Clock is on. */
 int  app_set_sync_input(App *app, const char *name);
 /* Make a track play to the output called `name` ("" the default one): one undo step. 1 if it changed. */
 int  app_set_track_port(App *app, int track, const char *name);

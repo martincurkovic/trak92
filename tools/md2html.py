@@ -2,7 +2,7 @@
 """Turns docs/MANUAL.md into one self-contained HTML page (its style is inside it), so the manual can sit beside the app
 and open in any browser, and be printed to a PDF from there. Standard library only.
 
-    python3 -I tools/md2html.py docs/MANUAL.md build/Miditrak-Manual.html [version]
+    python3 -I tools/md2html.py docs/MANUAL.md build/Trak92-Manual.html [version]
 
 It reads the small part of Markdown the manual uses: # ## ### headings, paragraphs, - and 1. lists (one level of
 continuation lines), pipe tables, --- rules, **bold**, *italic*, `code`, and [text](url). Headings get ids, and the numbered
@@ -158,7 +158,7 @@ def convert(md, version="", base=None):
 
     text = re.sub(r'(?s)(?<=<h2 id="contents">Contents</h2>\n)<ol>.*?</ol>', link_toc, text)
     title = heads[0][1] if heads else "Manual"
-    foot = '<p><small>Miditrak %s</small></p>' % html.escape(version) if version else ""
+    foot = '<p><small>Trak92 %s</small></p>' % html.escape(version) if version else ""
     return ('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
             "<title>%s</title><style>%s</style></head><body>\n%s\n%s\n</body></html>\n") % (html.escape(title), CSS, text, foot)
 

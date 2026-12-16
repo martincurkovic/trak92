@@ -39,14 +39,14 @@ static void run(int legacy_out, int legacy_in) {
     atomic_store(&g_thru, 0);
     static Inbox q;
     inbox_init(&q);
-    MidiOut *out = midiout_open_virtual("miditrak-test-in-src");
+    MidiOut *out = midiout_open_virtual("trak92-test-in-src");
     CHECK(out != NULL);
     if (!out) return;
     sleep_ms(50);
 
     CHECK(midiin_open_port("no-such-source-anywhere", &q) == NULL);
 
-    MidiIn *in = midiin_open_port("miditrak-test-in-src", &q);
+    MidiIn *in = midiin_open_port("trak92-test-in-src", &q);
     CHECK(in != NULL);
     if (!in) return;
     sleep_ms(50);
@@ -88,9 +88,9 @@ static void run(int legacy_out, int legacy_in) {
 
     /* the virtual destination: another program (here, us) sends to it by name */
     inbox_init(&q);
-    MidiIn *virt = midiin_open_virtual("miditrak-test-in-virtual", &q);
+    MidiIn *virt = midiin_open_virtual("trak92-test-in-virtual", &q);
     CHECK(virt != NULL);
-    MidiOut *to_virtual = midiout_open_port("miditrak-test-in-virtual");
+    MidiOut *to_virtual = midiout_open_port("trak92-test-in-virtual");
     CHECK(to_virtual != NULL);
     if (virt && to_virtual) {
         midiout_send(to_virtual, on, 3);
@@ -106,11 +106,11 @@ static void run_sync(int legacy_out, int legacy_in) {
     midiin_force_legacy(legacy_in);
     static Inbox q;
     inbox_init(&q);
-    MidiIn *in = midiin_open_virtual_sync("miditrak-test-sync", &q);
+    MidiIn *in = midiin_open_virtual_sync("trak92-test-sync", &q);
     CHECK(in != NULL);
     if (!in) return;
     midiin_set_source(in, 7);                                          /* what it delivers is marked with that source */
-    MidiOut *out = midiout_open_port("miditrak-test-sync");
+    MidiOut *out = midiout_open_port("trak92-test-sync");
     CHECK(out != NULL);
     if (!out) { midiin_close(in); return; }
     sleep_ms(50);

@@ -624,7 +624,7 @@ static void test_rejects_bad_values(void) {
     f[0] = 'M';
     CHECK(!reads(f, 4, &back, &err));
     free(f);
-    CHECK(!reads((const uint8_t *)"MThd1234", 8, &back, &err) && strstr(err, "not a Miditrak"));
+    CHECK(!reads((const uint8_t *)"MThd1234", 8, &back, &err) && strstr(err, "not a Trak92"));
 }
 
 static void test_caps(void) {

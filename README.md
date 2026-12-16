@@ -1,46 +1,46 @@
-# Miditrak
+# Trak92
 
-A MIDI-only linear sequencer in the spirit of Cubase 1.x/2.x (Atari ST and 68k
-Mac, 1989-1993), with a Mac System 7 look. No audio, no plugins, no notation.
-Plain C11 + SDL2, macOS only, about 175 KB plus the system SDL library.
+A linear MIDI and audio sequencer in the spirit of Cubase 1.x/2.x and Cubase Audio (Atari ST and 68k
+Mac, 1989-1994), with a Mac System 7 look. No plugins, no notation.
+Plain C11 + SDL2, for macOS and Linux: a binary under a megabyte, plus the system SDL library (the app bundle with SDL, the manual and its pictures is about 9 MB).
 
-Miditrak is a working title. See `NOTES.md` for the goals and decisions, and `TODO.md` for what is next.
+Trak92 (the working title was Miditrak; the 92 is the year Cubase Audio arrived). See `NOTES.md` for the goals and decisions, and `TODO.md` for what is next.
 
 ## Build and run
 
 Needs SDL2 (`brew install sdl2`) and the Xcode command-line tools.
 
-    make              build ./build/miditrak
+    make              build ./build/trak92
     make test         engine + pure-logic + app tests; no window needed
     make SAN=1        UBSan on the app, AddressSanitizer on the tests
     make clean        do this after switching SAN on or off: make does not
                       track flags, and mixed objects fail to link
 
-    ./build/miditrak                         run, with a built-in four-bar demo song
-    ./build/miditrak song.mtk                open a song (or a .mid: it is read, and Save makes a song of it)
-    ./build/miditrak --midi NAME             send to the MIDI destination matching NAME
-    ./build/miditrak --midi-in NAME          record from the source matching NAME
-    ./build/miditrak --list-midi             list destinations and sources
+    ./build/trak92                         run, with a built-in four-bar demo song
+    ./build/trak92 song.mtk                open a song (or a .mid: it is read, and Save makes a song of it)
+    ./build/trak92 --midi NAME             send to the MIDI destination matching NAME
+    ./build/trak92 --midi-in NAME          record from the source matching NAME
+    ./build/trak92 --list-midi             list destinations and sources
 
-    ./build/miditrak --shot out.bmp 640x480  render one frame to a BMP, no window
-    ./build/miditrak --shot out.bmp 640x480 3   ... with menu 3 (Options) open
-    ./build/miditrak --shot out.bmp 640x480 key drum list open save ask metro prefs
+    ./build/trak92 --shot out.bmp 640x480  render one frame to a BMP, no window
+    ./build/trak92 --shot out.bmp 640x480 3   ... with menu 3 (Options) open
+    ./build/trak92 --shot out.bmp 640x480 key drum list open save ask metro prefs
                                               ... with windows open: editors, the Open and
                                               Save As dialogs, the unsaved-changes alert, the
                                               Metronome and Preferences dialogs
-    ./build/miditrak --shot out.bmp 640x480 key keyzoom
+    ./build/trak92 --shot out.bmp 640x480 key keyzoom
                                               ... Key Edit one step in along time and in pitch
-    ./build/miditrak --bench                 time draw / present / live-resize steps
-    make app                                 build/Miditrak.app: a double-clickable universal bundle (arm64 + x86_64,
+    ./build/trak92 --bench                 time draw / present / live-resize steps
+    make app                                 build/Trak92.app: a double-clickable universal bundle (arm64 + x86_64,
                                               macOS 10.13+ on Intel, 11+ on Apple Silicon) with the official
                                               SDL2 inside it; fetches SDL on first use
-    make manual                              build/Miditrak-Manual.html from docs/MANUAL.md (make manual-pdf: a PDF of it, if a
+    make manual                              build/Trak92-Manual.html from docs/MANUAL.md (make manual-pdf: a PDF of it, if a
                                               Chromium-based browser is installed); make app puts it in the bundle
-    make dmg                                 build/Miditrak-<version>.dmg: that app and a link to /Applications in a
+    make dmg                                 build/Trak92-<version>.dmg: that app and a link to /Applications in a
                                               disk image (not signed or notarised)
 
-By default the app offers a virtual MIDI output called "Miditrak" (point a
-synth at it) and a virtual input called "Miditrak in". Do not route the
+By default the app offers a virtual MIDI output called "Trak92" (point a
+synth at it) and a virtual input called "Trak92 in". Do not route the
 output back into the input: thru would feed back.
 
 **Multirecord.** *Options > Multirecord* (remembered in the preferences, `Prefs.multirecord`) lets the A box of a MIDI track arm it as an audio track's does (`Track.rec_arm`, runtime only, carried across Undo). A take then records on every armed MIDI track: `midi_record_tracks` lists them (the selected one if none is armed, or Multirecord is off), `drain_input` accepts what any of them takes from its input, and `finish_recording` sorts the captured messages by channel (the status byte's low nibble against the track's channel; system messages go to all) into one `Take` per track, applied inside the single `history_push` of the take. With one target it takes everything, whatever the channel, as before; the record mode applies to each track; turning Multirecord off clears the MIDI arms.
@@ -48,7 +48,7 @@ output back into the input: thru would feed back.
 **Input filter.** *MIDI > Input Filter...* opens the Part Info dialog's twin for what comes in: tick the kinds of data to **drop on the way in** (poly aftertouch, channel pressure, pitch bend, program change, all controllers) and give up to four controller numbers to drop on their own. A dropped message is not recorded, does not drive Step Input and is not heard through the track's output (`thru_send` reads the packed filter, `App.in_filter_bits`, as an atomic, since the echo runs on the input thread); notes are never dropped, and neither are the computer-keyboard notes of Musical Typing. It applies to every input and is remembered in the preferences (`in_filter_kinds`, `in_filter_ctl0-3`).
 
 **MIDI outputs and inputs.** *MIDI > Output...* chooses where Play goes (a list of the system's destinations, or the virtual
-"Miditrak" port) and *MIDI > Input...* where recording comes from; both are remembered in the preferences, and the old
+"Trak92" port) and *MIDI > Input...* where recording comes from; both are remembered in the preferences, and the old
 choice stays if the new one cannot be opened. A command-line `--midi` / `--midi-in` still wins for that run. **Structure > Track
 Output...** makes the selected track play to an output of its own (or back to the default): each track can go to a different
 synth or interface, with the channel it already has. The choice is part of the song (saved in the .mtk by the output's name, undoable),
@@ -61,7 +61,7 @@ somewhere else, and it plays once the synth is plugged in and Play pressed again
 **The user manual** is `docs/MANUAL.md`, written for someone at the program: a tour of the window, a first song, then each job
 (recording, editing, audio, automation, sync) and a keyboard reference. The diamond menu's **User Manual** opens it in the system's
 browser: `make manual` turns the Markdown into one self-contained page (`tools/md2html.py`, standard-library Python, no other tools),
-`make app` puts that page in the bundle's Resources, and the program looks for it there, beside the binary, in `../share/doc/miditrak/`
+`make app` puts that page in the bundle's Resources, and the program looks for it there, beside the binary, in `../share/doc/trak92/`
 and in the folder above (a `build/` tree, so a development build finds it too). The page prints well, and `make manual-pdf`
 (`tools/manual_pdf.sh`) makes a PDF of it with whichever Chrome, Brave, Edge or Chromium is installed. The manual has about thirty pictures, in `docs/images`: `tools/make_manual_images.sh` makes them with `--shot` (`tools/bmp2png.py` enlarges each by whole pixels and crops it) and they are kept in the repository, so the page embeds them and a fresh clone can make the manual without the program. Keep the manual in step with the
 features: a change that adds or alters something a user does belongs in it as well as in this README.
@@ -79,7 +79,7 @@ Options > **Hover Help** turns them off and on (it has a check mark when they ar
 Cmd+Z / Shift+Cmd+Z undo/redo (on Linux, Cmd is Ctrl), Cmd+N/O/S/Shift+S new/open/save/save as,
 Cmd+1/2/3 zoom, Cmd+Q quit. Esc also closes a menu.
 
-**Track Duck** (*Tracks > Track Duck...*) makes a track's level pump the way a pad does under a kick through a sidechain compressor. Miditrak
+**Track Duck** (*Tracks > Track Duck...*) makes a track's level pump the way a pad does under a kick through a sidechain compressor. Trak92
 has no audio, so the duck is a controller (volume, CC 7, or expression, CC 11) sent on the track's channels while it plays. Choose **Amount** (how far
 the level falls, 100 is to silence), what it **Follows**: a grid (every quarter, eighth or sixteenth note) or another track's notes, with an optional
 **Note** so that only the kick of a drum track triggers it (the pitch as it is played, after the drum map); the **Shape** of the recovery (Pump, Hard,
@@ -92,7 +92,7 @@ second per output, so a 5-pin DIN cable keeps its room for notes; each track's s
 
 **Keyboard shortcuts** are yours to change: *Options > Keyboard Shortcuts...* lists every command with its key. Choose one and press Return
 (or double-click it, or *Set Key...*), then press the key or combination you want; it is taken from whichever command had it. Delete or *Clear*
-leaves a command with none. The drop-down at the top picks the set: **Miditrak** (the keys above), **Cubase 1.x / 2.x** (the handbook's:
+leaves a command with none. The drop-down at the top picks the set: **Trak92** (the keys above), **Cubase 1.x / 2.x** (the handbook's:
 Cmd where the book says Control, S solo, Q quantize, Space and Enter to play), **Ableton style** (Cmd+E split, Cmd+D repeat, Cmd+U quantize,
 Cmd+L cycle, F9 arm, 0 mute) and **Logic style** (R arm, C cycle, K click, S solo, M mute, I / O punch, Q quantize, Cmd+R repeat, Cmd+T split),
 and then your own. Those four cannot be changed: changing a key in one makes a copy, "Custom 1", for your changes (*New* makes a copy by hand,
@@ -158,8 +158,8 @@ them does not mark the song as having unsaved changes), and a MIDI file has no p
 
 **Song start and end:** **Transport > Set Song Start** and **Set Song End** put the song's own boundaries at the song position (an end can only go after the start, and the start before the end); **Clear Song Start/End** takes both away. They show on the ruler as a black **S** and **E** flag, with a dotted line down through the tracks. **Stop** (the rewind button, and keypad `0` once there is no left locator to go to) goes back to the song start instead of bar 1, playing stops by itself at the song end (the song may hold more after it), and **Export Audio Mix** of the whole song covers just the start to the end (locators still win when you export between them). With neither set the song starts at 0 and ends where its last part does, as before. They are kept in the .mtk like the locators (no undo).
 
-**About:** the diamond at the far left of the menu bar is a menu, as in System 7; its one item, About Miditrak..., names the
-program and its version (`MIDITRAK_VERSION` in `src/app.h`, which the app bundle reads too) and credits the typeface.
+**About:** the diamond at the far left of the menu bar is a menu, as in System 7; its one item, About Trak92..., names the
+program and its version (`TRAK92_VERSION` in `src/app.h`, which the app bundle reads too) and credits the typeface.
 
 **Musical Typing** (MIDI > Musical Typing) turns the letter keys into a piano: A W S E D F T G Y H U J K O L P are the notes from C (the
 white ones on the home row, the black ones above, as on a keyboard), Z and X move the octave down and up, C and V the velocity. The
@@ -231,7 +231,7 @@ and forward (a rest) when no editor has anything selected. It goes into the fron
 selected track's part under the position, else a new bar-long part. A part grows by whole bars to hold what runs past its end.
 
 **Following a clock (MIDI clock in).** *MIDI > Sync Input...* chooses where another machine's clock arrives (a list of the system's sources, or a
-virtual port "Miditrak sync" for software to send to); it is remembered. *MIDI > Sync to Clock* switches following on. While it is on, **Play
+virtual port "Trak92 sync" for software to send to); it is remembered. *MIDI > Sync to Clock* switches following on. While it is on, **Play
 waits for the master**: press Play (or Space) and the info strip says "Clock: waiting"; when the master sends Start the song starts from the
 beginning, and when it sends Song Position and Continue it starts from there, at once (if the master is already running when you press Play, it
 joins in). The song then runs at the master's speed (the Tempo field shows it, and bending is off), a little faster or slower as needed to stay
@@ -239,7 +239,7 @@ in step, and it finds its place again if the two drift a sixteenth note apart. T
 next Start; the Stop button, Space or Esc stops and disarms. Record armed works too (the take starts with the master, with no count-in). The
 song's own tempo map is ignored while following. Only the clock is listened to on this input, never notes.
 
-**MIDI clock out** (MIDI > Clock Out, off to begin with) makes Miditrak the master for gear that follows a clock: while the song
+**MIDI clock out** (MIDI > Clock Out, off to begin with) makes Trak92 the master for gear that follows a clock: while the song
 plays it sends the timing clock (24 pulses a quarter note, through the tempo map), Start from the beginning, or Song Position and Continue
 from anywhere else (and again each time a cycle goes round), and Stop when you stop. It goes to the default output. Receiving a clock
 (following another sequencer) is not done.
@@ -393,7 +393,7 @@ click), Punch Cycle, and a mark for the punch range on the ruler.
 in you started. A note held across the loop end lasts to the end of the loop. Overdub, Replace and
 New Part apply when you stop, as usual.
 
-**Files** (File menu): New, Open, Save, Save As, Export. A song is saved in Miditrak's own format, **.mtk**, which keeps
+**Files** (File menu): New, Open, Save, Save As, Export. A song is saved in Trak92's own format, **.mtk**, which keeps
 everything a MIDI file cannot: parts and their loops, part, track and solo state, the locators and the cue points
 (and whatever is added later; see NOTES.md for the layout). **Open** reads songs and Standard MIDI Files alike, by what
 the file contains, not by its name. A MIDI file opens as an unsaved song: its name is shown in the title, Save asks for
@@ -419,11 +419,11 @@ setting), anywhere else on a new track. While you drag, a dotted line in the tim
 short row it is the whole block with the name on a tab, and with View > Taller Tracks the name has its own line above it. The audio plays with the song, through the audio output chosen in Preferences, started on the same instant as the MIDI (Play, Stop, a start in the middle, Cycle, mute and solo all
 work; a count-in is waited through). The Track Info pane of an audio track shows its Type, **Chan** (Mono or Stereo: click to change; a stereo file on a mono track is mixed down to one channel), a **pan knob** (drag up and down, two
 steps a pixel; double-click for the centre; mono sources pan at constant power, stereo ones as a balance) and a **level meter** beside the fader on its scale (one bar for a mono track, left and right bars for a stereo one: the loudest sample each side, after the fader and pan, with the peak held for a moment and a lamp above that lights if it reached full scale; it falls back when the song stops) and a **volume fader** (-inf to +6 dB; drag the thumb, or click anywhere on the
-fader to bring it there; double-click for 0 dB), each change one undo step and heard at once. Its **In** row lists Default, None and the audio device's inputs (one at a time on a mono track, pairs on a stereo one: "Input 3", "Inputs 3-4"); its **Mon** row sets input monitoring, Auto, On or Off: On always sends the input through the track's fader and pan, Off never does, and Auto does it for the track you record on (the selected one) while the song is not playing back. Every audio track's meter shows what it puts out; when its input is not being heard and nothing is playing it shows the level coming in instead, before any fader, so that a recording level can be set. The first time the input is used, macOS asks for permission to use the audio input (Miditrak is a built .app: System Settings > Privacy & Security > Microphone lists it). Its Out row chooses Default or None (no input: nothing records on it; no output: it is silent); the device's own channels come with recording. A MIDI track's Input and Output lists have a **None** too: with no input nothing played or typed reaches it, with no output what it plays goes nowhere. **File > Export Audio Mix...** renders the audio tracks to one stereo 24-bit WAV (the whole song, to the end of the last region), and **Export Audio Mix Between Locators...** only from the left locator to the right one. It is the same mixer as playback, run offline as fast as it goes (a few seconds for a song), at the audio device's sample rate (44.1 kHz with none), and it is what you would hear: muted tracks and tracks silenced by a solo, and tracks whose output is None, are left out, faders, pans, mono/stereo and the region fades are in. The MIDI tracks are not in the file (your instruments play those), which you are told once; The mix is measured first, before anything is written. If it goes over full scale you are asked what to do: **Stop** the export, **Clip** it (what is over is cut off, and you are told how far over it was) or **Normalise** it (all of it is lowered just enough to fit). **Options > Normalise Audio Export**, when ticked (and remembered), instead scales every export so that its loudest sample is at full scale, a quiet mix up and a loud one down, and asks nothing. Both are dimmed while there is no audio region. A render that takes more than 0.4 s shows a **progress window** (what it is doing, a bar, Cancel or Esc): the export calls `app_job_progress` from inside `audio_export`, and `main.c` gives the app a pump (`App.pump`) that draws a frame and hears events while it works (the window is modal, so only it answers; a quit request cancels the job and is put back to be heard afterwards). Cancel removes the half-written file and tells nothing; a short export never shows the window. The same two hooks (`job_begin` / `job_end`, `app_job_progress`) are there for any other long job.
+fader to bring it there; double-click for 0 dB), each change one undo step and heard at once. Its **In** row lists Default, None and the audio device's inputs (one at a time on a mono track, pairs on a stereo one: "Input 3", "Inputs 3-4"); its **Mon** row sets input monitoring, Auto, On or Off: On always sends the input through the track's fader and pan, Off never does, and Auto does it for the track you record on (the selected one) while the song is not playing back. Every audio track's meter shows what it puts out; when its input is not being heard and nothing is playing it shows the level coming in instead, before any fader, so that a recording level can be set. The first time the input is used, macOS asks for permission to use the audio input (Trak92 is a built .app: System Settings > Privacy & Security > Microphone lists it). Its Out row chooses Default or None (no input: nothing records on it; no output: it is silent); the device's own channels come with recording. A MIDI track's Input and Output lists have a **None** too: with no input nothing played or typed reaches it, with no output what it plays goes nowhere. **File > Export Audio Mix...** renders the audio tracks to one stereo 24-bit WAV (the whole song, to the end of the last region), and **Export Audio Mix Between Locators...** only from the left locator to the right one. It is the same mixer as playback, run offline as fast as it goes (a few seconds for a song), at the audio device's sample rate (44.1 kHz with none), and it is what you would hear: muted tracks and tracks silenced by a solo, and tracks whose output is None, are left out, faders, pans, mono/stereo and the region fades are in. The MIDI tracks are not in the file (your instruments play those), which you are told once; The mix is measured first, before anything is written. If it goes over full scale you are asked what to do: **Stop** the export, **Clip** it (what is over is cut off, and you are told how far over it was) or **Normalise** it (all of it is lowered just enough to fit). **Options > Normalise Audio Export**, when ticked (and remembered), instead scales every export so that its loudest sample is at full scale, a quiet mix up and a loud one down, and asks nothing. Both are dimmed while there is no audio region. A render that takes more than 0.4 s shows a **progress window** (what it is doing, a bar, Cancel or Esc): the export calls `app_job_progress` from inside `audio_export`, and `main.c` gives the app a pump (`App.pump`) that draws a frame and hears events while it works (the window is modal, so only it answers; a quit request cancels the job and is put back to be heard afterwards). Cancel removes the half-written file and tells nothing; a short export never shows the window. The same two hooks (`job_begin` / `job_end`, `app_job_progress`) are there for any other long job.
 
 **Automation of volume and pan.** **View > Show Automation** (or **A**) makes the tracks taller (48 pixels, so the envelopes have room; the height comes back when the view is turned off, `arrange_set_auto_view`) and draws, over every audio track's row, the envelope of its parameter, which each audio track chooses itself with the **box under its name** (Volume or Pan: `Track.auto_param`, a view setting that is not saved or undone, carried across Undo): a line through the points you have made, with a small box on each (a track with no points shows its own fader or pan as a dotted line). While it is on, a click on an audio track's row edits the envelope instead of its clips: a click on empty row **makes a point** there (its time to the Snap setting, Shift to leave it free; its height is the value: volume from +6 dB at the top to off at the bottom, pan from right at the top to left at the bottom), and dragging carries on moving it; a click on a point **takes hold of it** (it cannot pass its neighbours); **double-click it or press Delete** to remove it. Between points the value goes in a straight line (volume in dB), before the first and after the last it holds; the small **S-curve button** beside the Auto row of the Track Info pane (black while on; one undo step) joins the points with a **smooth curve** instead (`Track.auto_smooth`, bit 5 of the audio-flags byte; a monotone cubic, `core/autocurve.h`, so it passes through every point and never swells past the two it runs between), which the envelope view, the fader readout, playback and export all follow. Each gesture is one undo step. Points are tied to song time (ticks), so they follow tempo changes, and are saved with the song. Playback, the meter and **Export Audio Mix** all follow the envelope, and while a parameter has points the track's fader or knob shows the envelope's value at the playhead (with an "A") and is not set by dragging it: delete the points to hand it back. A duplicated track keeps its points. **Writing it by playing:** each audio track has an **Auto** mode (Read, Touch, Latch, Write; `Track.auto_mode`, bits 3-4 of the audio-flags byte of `TINF`; it is the Auto row that replaced the Type row of the audio pane, since a track's type is also in the track list's type column). With the song playing and a mode other than Read, a fader or knob press starts a *session* (`TouchSession` in `app.c`) that keeps what is written (a point at most every tick, the latest value in a tick) apart from the song: the control sets the track's own value as usual (heard at once) and `Track.auto_live` makes the plan ignore the lane meanwhile, so no snapshot of the undo history is ever half a pass. The pass is merged into the lane as one undo step (`touch_merge`): the old points before the first touch, an anchor so the old line holds up to it, what was written, then for **Touch** (at release) a point half a second on at the old line's value and the old points after it, for **Latch** and **Write** (at Stop, `touch_finish_all`) the held value to the end of the pass and the old points after it; points on the line between their neighbours (to 0.1 dB or 1 % of pan) are dropped. **Write** sessions begin at Play for every track in that mode. Undo, Redo and a change of mode end the passes first.
 
-**Tools (press T).** **T** (or View > Tool Palette) opens a small palette at the pointer with nine tools, each with its picture (`cursorart.c`, drawn in the menu by `menu_add_icon` and used as the pointer's shape); the one you pick stays in hand, shows as the pointer's shape over the tracks and is ticked in the palette, until you pick another (**Pointer** puts the ordinary behaviour back). **With the palette open a letter picks the tool** (T Pointer, P Pencil, E Eraser, I Scissors, R Trim, A Fade, G Glue, M Mute, Y Zoom: handled in `handle_key` before the keymap, so they mean this only while the palette is open), and a second **T** is the pointer: **T, T**. **Glue**: a click on a MIDI part joins it with the next part on its track (as Glue Parts does for a selection). **Mute**: a click mutes the part or unmutes it. **Zoom**: a click zooms time in about it (Alt-click out); a drag across the tracks zooms to fit the span. **Pencil**: a click on empty row of a MIDI track makes a part there (the bar, as a double-click does). **Eraser**: a click on a part deletes it. **Scissors**: a click on a part cuts it there, to the Snap setting (Shift for free), as Split does. **Trim**: a drag from anywhere on a part trims its nearer end (the left half the start, the right half the end), never moving the part or looping it. **Fade**: on an audio region, a drag from the left half sets its **fade in** and from the right half its **fade out**, to the Snap setting; a fade shows as a line across the region (straight, or curved for an equal-power one). With several regions under the pointer a tool takes the one on top (the later one). Each is one undo step. **A** shows or hides the automation view. Both keys are commands in the Keyboard Shortcuts dialog (Miditrak and Logic presets).
+**Tools (press T).** **T** (or View > Tool Palette) opens a small palette at the pointer with nine tools, each with its picture (`cursorart.c`, drawn in the menu by `menu_add_icon` and used as the pointer's shape); the one you pick stays in hand, shows as the pointer's shape over the tracks and is ticked in the palette, until you pick another (**Pointer** puts the ordinary behaviour back). **With the palette open a letter picks the tool** (T Pointer, P Pencil, E Eraser, I Scissors, R Trim, A Fade, G Glue, M Mute, Y Zoom: handled in `handle_key` before the keymap, so they mean this only while the palette is open), and a second **T** is the pointer: **T, T**. **Glue**: a click on a MIDI part joins it with the next part on its track (as Glue Parts does for a selection). **Mute**: a click mutes the part or unmutes it. **Zoom**: a click zooms time in about it (Alt-click out); a drag across the tracks zooms to fit the span. **Pencil**: a click on empty row of a MIDI track makes a part there (the bar, as a double-click does). **Eraser**: a click on a part deletes it. **Scissors**: a click on a part cuts it there, to the Snap setting (Shift for free), as Split does. **Trim**: a drag from anywhere on a part trims its nearer end (the left half the start, the right half the end), never moving the part or looping it. **Fade**: on an audio region, a drag from the left half sets its **fade in** and from the right half its **fade out**, to the Snap setting; a fade shows as a line across the region (straight, or curved for an equal-power one). With several regions under the pointer a tool takes the one on top (the later one). Each is one undo step. **A** shows or hides the automation view. Both keys are commands in the Keyboard Shortcuts dialog (Trak92 and Logic presets).
 
 **Text fields.** A field that is offered with text in it (the file dialog's name, the Track Duck numbers, a keyboard set's name, as the prompts and Preferences already did) shows it highlighted when you start: the first key you type, or Backspace, replaces all of it; after that, keys edit as usual. Tab to a field highlights its text again.
 
@@ -461,7 +461,7 @@ position** and **Play starts from the selection** (they change what the Play but
 last began, or to the start of the selected part, which wins when both are on and something is selected; recording is not
 affected) and
 **Auto save** every 2-30 minutes (0 turns it off). They are kept in a plain text file,
-`~/Library/Application Support/Miditrak/preferences`, together with the recent-file list; with no home directory
+`~/Library/Application Support/Trak92/preferences`, together with the recent-file list; with no home directory
 none of it is written. **Auto save** writes a backup copy of a song with unsaved changes to the same folder
 (`Backup.mtk`), never the document itself and never clearing its changed state, so it can be opened like any other
 song after a crash. The **File** menu lists the last five files opened or saved; choosing one asks about unsaved
@@ -704,7 +704,7 @@ not, that is a real failure.
 
 Working and usable for simple work: Arrange, the transport, recording (three modes) with
 thru and a metronome, Key / Drum / List Edit, file dialogs, snapshot undo. Open a file with
-the dialog or `./build/miditrak song.mtk` (or a .mid).
+the dialog or `./build/trak92 song.mtk` (or a .mid).
 
 Known limits:
 - Edits made while the song plays (notes, parts, tracks, controllers, Quantize, undo and redo) are carried into the running play a moment
@@ -730,7 +730,7 @@ code however you like. CoreMIDI is part of macOS.
 
 ## Linux (work in progress)
 
-Miditrak builds and runs on Linux with ALSA: `src/core/midiout_linux.c` and `midiin_linux.c` (the ALSA sequencer: a virtual port called "Miditrak" that `aconnect` or a synth can subscribe to, or a named port of another client) and `audiodev_linux.c` (ALSA PCM: the audio tracks, recording, and a separate input device kept in step by a ring that is trimmed when the two clocks drift). Install `build-essential libsdl2-dev libasound2-dev`, then `make` and `./build/linux/miditrak`. **Cmd is Ctrl** there. The Makefile picks the platform from `uname`; everything else is the same code as the Mac's.
+Trak92 builds and runs on Linux with ALSA: `src/core/midiout_linux.c` and `midiin_linux.c` (the ALSA sequencer: a virtual port called "Trak92" that `aconnect` or a synth can subscribe to, or a named port of another client) and `audiodev_linux.c` (ALSA PCM: the audio tracks, recording, and a separate input device kept in step by a ring that is trimmed when the two clocks drift). Install `build-essential libsdl2-dev libasound2-dev`, then `make` and `./build/linux/trak92`. **Cmd is Ctrl** there. The Makefile picks the platform from `uname`; everything else is the same code as the Mac's.
 
 What is checked: the whole test suite builds and passes on Linux in a container (`tools/linux/run.sh`, which needs Docker; the container has no sound card, so the audio device test runs on ALSA's null device, which the code notices does not block and paces itself on, and the MIDI loopback test skips itself where there is no sequencer). What is **not** checked is anything on real hardware: MIDI through a real sequencer, a real card's latency and buffer sizes, PipeWire/PulseAudio behaviour, and a second interface as input. Real-time priority is asked for and quietly not had without rtprio rights. Please try it and report what it does.
 

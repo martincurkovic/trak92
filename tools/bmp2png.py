@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Turns a screenshot BMP made by `miditrak --shot` into a PNG, enlarged by whole pixels (the program's own type is a bitmap, so it stays sharp), optionally cropped first.
+"""Turns a screenshot BMP made by `trak92 --shot` into a PNG, enlarged by whole pixels (the program's own type is a bitmap, so it stays sharp), optionally cropped first.
 Standard library only.
 
     python3 -I tools/bmp2png.py in.bmp out.png [scale] [x y w h]

@@ -95,7 +95,7 @@ static int ensure_base(AudioFiles *af) {
     if (af->base[0]) return 1;
     static int counter;
     const char *tmp = getenv("TMPDIR");
-    snprintf(af->base, sizeof af->base, "%s%smiditrak-session-%d-%d", tmp && tmp[0] ? tmp : "/tmp", tmp && tmp[0] && tmp[strlen(tmp) - 1] == '/' ? "" : "/", (int)getpid(), ++counter);
+    snprintf(af->base, sizeof af->base, "%s%strak92-session-%d-%d", tmp && tmp[0] ? tmp : "/tmp", tmp && tmp[0] && tmp[strlen(tmp) - 1] == '/' ? "" : "/", (int)getpid(), ++counter);
     if (!make_dirs(af->base, 1)) { af->base[0] = 0; return 0; }
     af->session = 1;
     return 1;

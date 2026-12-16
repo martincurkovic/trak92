@@ -4,10 +4,10 @@
 #include <string.h>
 #include <sys/stat.h>
 
-#define MANUAL_NAME "Miditrak-Manual.html"
+#define MANUAL_NAME "Trak92-Manual.html"
 
 int manual_find(const char *base, char *out, size_t n) {
-    static const char *const where[] = {"../Resources/", "", "../share/doc/miditrak/", "../"};
+    static const char *const where[] = {"../Resources/", "", "../share/doc/trak92/", "../"};
     if (!base || !*base || n == 0) return 0;
     for (size_t i = 0; i < sizeof where / sizeof *where; i++) {
         char path[1024];

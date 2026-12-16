@@ -188,7 +188,7 @@ static void test_fuzz(void) {
 static void test_writer(void) {
     char path[512];
     const char *dir = getenv("TMPDIR");
-    snprintf(path, sizeof path, "%s/miditrak-wavtest-%d.wav", dir && dir[0] ? dir : "/tmp", (int)getpid());
+    snprintf(path, sizeof path, "%s/trak92-wavtest-%d.wav", dir && dir[0] ? dir : "/tmp", (int)getpid());
     const char *err = NULL;
     CHECK(wavw_open("/no/such/dir/x.wav", 1, 44100, &err) == NULL && wavw_open(path, 3, 44100, &err) == NULL && wavw_open(path, 1, 10, &err) == NULL);
     WavWriter *w = wavw_open(path, 2, 48000, &err);

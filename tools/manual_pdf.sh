@@ -1,11 +1,11 @@
 #!/bin/bash
-# Prints build/Miditrak-Manual.html (make manual) to build/Miditrak-Manual.pdf with whichever Chromium-based browser is installed
+# Prints build/Trak92-Manual.html (make manual) to build/Trak92-Manual.pdf with whichever Chromium-based browser is installed
 # (Chrome, Brave, Edge, Chromium). Nothing else here can lay out a page, and the PDF is optional: the HTML is the manual that the
 # program opens. Usage: make manual-pdf
 set -euo pipefail
 cd "$(dirname "$0")/.."
-HTML=build/Miditrak-Manual.html
-PDF=build/Miditrak-Manual.pdf
+HTML=build/Trak92-Manual.html
+PDF=build/Trak92-Manual.pdf
 [ -f "$HTML" ] || { echo "run make manual first" >&2; exit 1; }
 BROWSER=""
 for b in "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser" \

@@ -239,7 +239,7 @@ static MidiIn *open_port(const char *match, Inbox *inbox, int sync) {
     MidiIn *m = alloc_in(inbox);
     if (!m) return NULL;
     m->sync = sync;
-    CFStringRef n1 = cfstr(sync ? "Miditrak sync" : "Miditrak in");
+    CFStringRef n1 = cfstr(sync ? "Trak92 sync" : "Trak92 in");
     OSStatus b = -1;
     for (int attempt = 0; attempt < MIDI_RETRIES && b != noErr; attempt++) {
         if (attempt) retry_pause();

@@ -18,9 +18,9 @@ typedef struct { char name[24]; PrefBind binds[PREFS_MAX_BINDS]; int nbinds; } P
 typedef struct {
     int tips;                       /* hover help on */
     int remember_zoom;              /* keep the Arrange zoom for next time */
-    char midi_out[128];             /* the MIDI output (a destination's name) Play goes to; empty: the virtual port "Miditrak" */
-    char midi_sync[128];            /* the MIDI input the clock of another machine arrives on; empty: the virtual port "Miditrak sync" */
-    char midi_in[128];              /* the MIDI input (a source's name); empty: the virtual port "Miditrak in" */
+    char midi_out[128];             /* the MIDI output (a destination's name) Play goes to; empty: the virtual port "Trak92" */
+    char midi_sync[128];            /* the MIDI input the clock of another machine arrives on; empty: the virtual port "Trak92 sync" */
+    char midi_in[128];              /* the MIDI input (a source's name); empty: the virtual port "Trak92 in" */
     int tempo_lane;                 /* the tempo lane under the tracks in Arrange is shown (on to begin with) */
     int tempo_collapsed, sig_collapsed;   /* the tempo lane and the Signature lane folded to a strip (their arrows) */
     int tempo_lane_h;               /* its height, as dragged by its top edge (0: the usual) */
@@ -42,7 +42,7 @@ typedef struct {
     int autosave_minutes;           /* 0 off, else 2-30 (the book's range) */
     char recent[PREFS_MAX_RECENT][PREFS_PATH_MAX];   /* newest first */
     int nrecent;
-    char keys_preset[24];           /* the name of the keyboard shortcut set in use (empty: Miditrak's), built in or one of the custom ones */
+    char keys_preset[24];           /* the name of the keyboard shortcut set in use (empty: Trak92's), built in or one of the custom ones */
     PrefKeySet keysets[PREFS_MAX_SETS];
     int nkeysets;
 } Prefs;

@@ -624,10 +624,10 @@ int mtk_read(const uint8_t *data, size_t size, Song *out, MtkMarks *marks, const
         memset(marks, 0, sizeof *marks);
         for (int i = 0; i < MTK_CUES; i++) marks->cue[i] = -1;
     }
-    if (size < 8 || memcmp(data, "MTKF", 4) != 0) FAIL("not a Miditrak song");
+    if (size < 8 || memcmp(data, "MTKF", 4) != 0) FAIL("not a Trak92 song");
     unsigned version = (unsigned)((data[4] << 8) | data[5]);
-    if (version == 0) FAIL("not a Miditrak song");
-    if (version > MTK_VERSION) FAIL("made by a newer version of Miditrak");
+    if (version == 0) FAIL("not a Trak92 song");
+    if (version > MTK_VERSION) FAIL("made by a newer version of Trak92");
 
     Span in = {data + 8, size - 8};
     Song song;

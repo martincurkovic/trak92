@@ -249,7 +249,7 @@ static char g_dir[300];
 
 static void make_files_dir(void) {
     const char *base = getenv("TMPDIR");
-    snprintf(g_dir, sizeof g_dir, "%s/miditrak-app-XXXXXX", base && base[0] ? base : "/tmp");
+    snprintf(g_dir, sizeof g_dir, "%s/trak92-app-XXXXXX", base && base[0] ? base : "/tmp");
     if (!mkdtemp(g_dir)) { perror("mkdtemp"); exit(2); }
     char clean[PATH_MAX];                                     /* (realpath writes up to PATH_MAX bytes, whatever the path) */
     if (realpath(g_dir, clean)) snprintf(g_dir, sizeof g_dir, "%s", clean);
@@ -810,7 +810,7 @@ static __attribute__((noinline)) void test_song_format(void) {
     CHECK(app.left_loc == 0 && app.right_loc == 480 * 16 && app.cue[2] == -1 && app.cue[8] == -1);
     app_close(&app);
 
-    /* a song from a newer Miditrak is refused with the reason, and the song on screen stays */
+    /* a song from a newer Trak92 is refused with the reason, and the song on screen stays */
     char bad[400];
     in_dir(bad, sizeof bad, "future.mtk");
     FILE *f = fopen(bad, "wb");
@@ -1222,12 +1222,12 @@ static __attribute__((noinline)) void test_arm_box_and_readout(void) {
  * must match where the clock was when we sent it. */
 static __attribute__((noinline)) void test_recording_from_real_midi(void) {
     if (!coremidi_works(20)) return;                  /* an OS outage: skipped loudly, not a failure */
-    MidiOut *keyboard = midiout_open_virtual("miditrak-e2e-keyboard");
+    MidiOut *keyboard = midiout_open_virtual("trak92-e2e-keyboard");
     CHECK(keyboard != NULL);
     if (!keyboard) return;
     sleep_ms(50);
     App app;
-    CHECK(app_init(&app, &(AppOptions){NULL, NULL, "miditrak-e2e-keyboard", 1, NULL, NULL}));
+    CHECK(app_init(&app, &(AppOptions){NULL, NULL, "trak92-e2e-keyboard", 1, NULL, NULL}));
     CHECK(app.midi_in != NULL);
     if (!app.midi_in) { midiout_close(keyboard); app_close(&app); return; }
     app.rec_mode = REC_NEW;
@@ -4884,7 +4884,7 @@ static __attribute__((noinline)) void test_shortcuts(void) {
 
     /* assigning a chord takes it from its old owner; a key of 0 clears */
     Keymap k;
-    keymap_load_preset(&k, PRESET_MIDITRAK);
+    keymap_load_preset(&k, PRESET_TRAK92);
     int undo = keymap_index_of("undo"), redo = keymap_index_of("redo");
     CHECK(keymap_find(&k, SDLK_z, KM_CMD) == undo && keymap_find(&k, SDLK_z, KM_CMD | KM_SHIFT) == redo && keymap_find(&k, SDLK_z, 0) == -1);
     CHECK(keymap_assign(&k, redo, (Chord){SDLK_z, KM_CMD}) == undo);
@@ -4911,8 +4911,9 @@ static __attribute__((noinline)) void test_shortcuts(void) {
     keysets_select(&other, &sets, PRESET_COUNT);
     CHECK(other.preset == PRESET_COUNT && other.chord[keymap_index_of("solo")].key == SDLK_F6 && other.chord[keymap_index_of("mute-track")].key == SDLK_m);
     CHECK(keysets_index_by_name(&sets, "Custom 2") == PRESET_COUNT + 1 && keysets_index_by_name(&sets, "Logic style") == PRESET_LOGIC && keysets_index_by_name(&sets, "Custom 3") == -1);
+    CHECK(keysets_index_by_name(&sets, "Miditrak") == PRESET_TRAK92 && keysets_index_by_name(&sets, "Trak92") == PRESET_TRAK92);      /* (the set's old name, in an old preferences file) */
     CHECK(!keysets_delete(&sets, &other, PRESET_CUBASE));                                    /* a built-in set stays */
-    CHECK(keysets_delete(&sets, &other, PRESET_COUNT) && sets.n == 1 && other.preset == PRESET_MIDITRAK);
+    CHECK(keysets_delete(&sets, &other, PRESET_COUNT) && sets.n == 1 && other.preset == PRESET_TRAK92);
     CHECK(strcmp(keysets_name(&sets, PRESET_COUNT), "Custom 2") == 0 && other.chord[keymap_index_of("undo")].key == SDLK_z);
     keysets_select(&other, &sets, PRESET_COUNT);
     CHECK(keysets_fork(&sets, &other) == PRESET_COUNT + 1 && strcmp(keysets_name(&sets, other.preset), "Custom 1") == 0);       /* the freed name comes back first */
@@ -4940,7 +4941,7 @@ static __attribute__((noinline)) void test_shortcuts(void) {
     CHECK(app_init(&app, &opt));
     fb_resize(&fb, 1024, 768);
     app_draw(&app, &fb);
-    CHECK(app.keys.preset == PRESET_MIDITRAK);
+    CHECK(app.keys.preset == PRESET_TRAK92);
     CHECK(strcmp(menu_item(&app, A_REDO)->shortcut, "Shift Cmd Z") == 0 && strcmp(menu_item(&app, A_ARM)->shortcut, "R") == 0);
     CHECK(strcmp(menu_item(&app, A_ZOOM_IN)->shortcut, "Cmd +") == 0 && menu_item(&app, A_TEMPO_LANE)->shortcut[0] == 0);
     CHECK(!app.player.playing);
@@ -4949,7 +4950,7 @@ static __attribute__((noinline)) void test_shortcuts(void) {
     app_key(&app, SDLK_ESCAPE, 0);
     CHECK(!app.player.playing);
 
-    /* the dialog: choose "Metronome" with Down, give it F5, OK. Miditrak's set cannot change, so the change lands in a copy, "Custom 1" */
+    /* the dialog: choose "Metronome" with Down, give it F5, OK. Trak92's set cannot change, so the change lands in a copy, "Custom 1" */
     app_action(&app, A_KEYS_DIALOG);
     Panel *pd = wm_find(&app.wm, PANEL_KEYS);
     CHECK(pd && pd->modal);
@@ -4964,7 +4965,7 @@ static __attribute__((noinline)) void test_shortcuts(void) {
     KeySets sets_in_dialog;
     keysdialog_keymap(pd, &in_dialog, &sets_in_dialog);
     CHECK(in_dialog.chord[metro].key == SDLK_F5 && in_dialog.preset == PRESET_COUNT && sets_in_dialog.n == 1);
-    CHECK(app.keys.chord[metro].key == SDLK_m && app.keys.preset == PRESET_MIDITRAK && app.keysets.n == 0);     /* a copy until OK */
+    CHECK(app.keys.chord[metro].key == SDLK_m && app.keys.preset == PRESET_TRAK92 && app.keysets.n == 0);     /* a copy until OK */
     app_draw(&app, &fb);
     Rect c = chrome_content(pd->rect);
     app_mouse_down(&app, c.x + c.w - 12 - 40, c.y + c.h - 12 - 11);
@@ -4978,7 +4979,7 @@ static __attribute__((noinline)) void test_shortcuts(void) {
     app_key(&app, SDLK_m, 0);                                                /* M does nothing now */
     CHECK(app.metronome != metronome_was);
     Keymap pristine;
-    keymap_load_preset(&pristine, PRESET_MIDITRAK);
+    keymap_load_preset(&pristine, PRESET_TRAK92);
     CHECK(pristine.chord[metro].key == SDLK_m);                              /* the built-in set is as it was */
 
     /* it was saved: the set in use and the custom sets, whole */
@@ -5013,7 +5014,7 @@ static __attribute__((noinline)) void test_shortcuts(void) {
     app_mouse_down(&app, c.x + 400, c.y + 8 + 11);                           /* Delete Set */
     app_mouse_up(&app, c.x + 400, c.y + 8 + 11);
     keysdialog_keymap(pd, &in_dialog, &sets_in_dialog);
-    CHECK(in_dialog.preset == PRESET_MIDITRAK && sets_in_dialog.n == 1);
+    CHECK(in_dialog.preset == PRESET_TRAK92 && sets_in_dialog.n == 1);
     app_mouse_down(&app, c.x + 100, c.y + 8 + 11);
     app_mouse_up(&app, c.x + 100, c.y + 8 + 11);
     app_key(&app, SDLK_ESCAPE, 0);                                           /* closes the list only */
@@ -12331,13 +12332,13 @@ static int lamp_black(const App *app, const Fb *fb, int which) {              /*
 
 static __attribute__((noinline)) void test_midi_lamps(void) {
     if (!coremidi_works(20)) return;
-    MidiOut *keyboard = midiout_open_virtual("miditrak-lamp-keyboard");
+    MidiOut *keyboard = midiout_open_virtual("trak92-lamp-keyboard");
     CHECK(keyboard != NULL);
     if (!keyboard) return;
     sleep_ms(50);
     App app;
     Fb fb = {0};
-    CHECK(app_init(&app, &(AppOptions){NULL, NULL, "miditrak-lamp-keyboard", 1, NULL, NULL}));
+    CHECK(app_init(&app, &(AppOptions){NULL, NULL, "trak92-lamp-keyboard", 1, NULL, NULL}));
     fb_resize(&fb, 1024, 768);
     CHECK(app.midi != NULL && app.midi_in != NULL);
     if (!app.midi || !app.midi_in) { midiout_close(keyboard); fb_free(&fb); app_close(&app); return; }
@@ -12955,10 +12956,10 @@ static __attribute__((noinline)) void test_manual(void) {
 
     char dir[500], cmd[1200];
     snprintf(dir, sizeof dir, "%s/app/Contents/Resources", g_dir);
-    snprintf(cmd, sizeof cmd, "mkdir -p '%s/app/Contents/MacOS' '%s' && echo hi > '%s/Miditrak-Manual.html'", g_dir, dir, dir);
+    snprintf(cmd, sizeof cmd, "mkdir -p '%s/app/Contents/MacOS' '%s' && echo hi > '%s/Trak92-Manual.html'", g_dir, dir, dir);
     CHECK(system(cmd) == 0);
     CHECK(manual_find(base, found, sizeof found));                         /* a bundle: ../Resources/ */
-    CHECK(strstr(found, "/Contents/MacOS/../Resources/Miditrak-Manual.html") != NULL);
+    CHECK(strstr(found, "/Contents/MacOS/../Resources/Trak92-Manual.html") != NULL);
     CHECK(!manual_find(base, found, 20));                                   /* a path that does not fit is not cut short */
 
     manual_url("/Users/a b/Mi#di.html", url, sizeof url);                   /* what a URL cannot hold is written as %XX */
@@ -12973,7 +12974,7 @@ static __attribute__((noinline)) void test_manual(void) {
     app.open_url = record_url;
     snprintf(app.manual_base, sizeof app.manual_base, "%s", base);
     app_action(&app, A_MANUAL);
-    CHECK(strncmp(g_opened, "file://", 7) == 0 && strstr(g_opened, "Miditrak-Manual.html") != NULL);
+    CHECK(strncmp(g_opened, "file://", 7) == 0 && strstr(g_opened, "Trak92-Manual.html") != NULL);
     CHECK(modal_kind(&app) == 0);
 
     g_opened[0] = 0;                                                        /* not found: an alert, and nothing opened */
@@ -13019,7 +13020,7 @@ static __attribute__((noinline)) void test_about(void) {
     app_draw(&app, &fb);
     answer_alert(&app, 0);
     CHECK(modal_kind(&app) == 0);
-    CHECK(strlen(MIDITRAK_VERSION) >= 3);
+    CHECK(strlen(TRAK92_VERSION) >= 3);
     fb_free(&fb);
     app_close(&app);
 }
@@ -13046,8 +13047,8 @@ static __attribute__((noinline)) void test_midi_ports(void) {
     if (!coremidi_works(20)) return;
     static Inbox qa, qb, qk;
     inbox_init(&qa); inbox_init(&qb); inbox_init(&qk);
-    MidiIn *da = midiin_open_virtual("miditrak-port-A", &qa), *db = midiin_open_virtual("miditrak-port-B", &qb);
-    MidiOut *keyboard = midiout_open_virtual("miditrak-port-keys");
+    MidiIn *da = midiin_open_virtual("trak92-port-A", &qa), *db = midiin_open_virtual("trak92-port-B", &qb);
+    MidiOut *keyboard = midiout_open_virtual("trak92-port-keys");
     CHECK(da && db && keyboard);
     if (!da || !db || !keyboard) { midiin_close(da); midiin_close(db); midiout_close(keyboard); return; }
     sleep_ms(80);
@@ -13060,13 +13061,13 @@ static __attribute__((noinline)) void test_midi_ports(void) {
 
     /* assign: undoable, saved in the song, opened at once; a second assignment of the same is no change */
     int depth = app.history.npast;
-    CHECK(app_set_track_port(&app, 1, "miditrak-port-A") && app.history.npast == depth + 1);
-    CHECK(strcmp(app.song.tracks[1].port, "miditrak-port-A") == 0 && app.nports == 1 && app.ports[0].out != NULL);
-    CHECK(!app_set_track_port(&app, 1, "miditrak-port-A") && app.history.npast == depth + 1);
+    CHECK(app_set_track_port(&app, 1, "trak92-port-A") && app.history.npast == depth + 1);
+    CHECK(strcmp(app.song.tracks[1].port, "trak92-port-A") == 0 && app.nports == 1 && app.ports[0].out != NULL);
+    CHECK(!app_set_track_port(&app, 1, "trak92-port-A") && app.history.npast == depth + 1);
     app_key(&app, SDLK_z, MOD_CMD);
     CHECK(app.song.tracks[1].port[0] == 0);
     app_key(&app, SDLK_z, MOD_CMD | MOD_SHIFT);
-    CHECK(strcmp(app.song.tracks[1].port, "miditrak-port-A") == 0);
+    CHECK(strcmp(app.song.tracks[1].port, "trak92-port-A") == 0);
 
     /* the Bass track (channel 2) plays to A; the default output has no listener of ours, B stays quiet */
     app.player.playhead = 0;
@@ -13081,8 +13082,8 @@ static __attribute__((noinline)) void test_midi_ports(void) {
 
     /* the default output moved to B: the other tracks play there, and Bass still plays to A */
     depth = app.history.npast;
-    CHECK(app_set_output(&app, "miditrak-port-B") && strcmp(app.out_name, "miditrak-port-B") == 0 && app.history.npast == depth);
-    CHECK(strcmp(app.prefs.midi_out, "miditrak-port-B") == 0);
+    CHECK(app_set_output(&app, "trak92-port-B") && strcmp(app.out_name, "trak92-port-B") == 0 && app.history.npast == depth);
+    CHECK(strcmp(app.prefs.midi_out, "trak92-port-B") == 0);
     app.player.playhead = 0;
     app_key(&app, SDLK_SPACE, 0);
     sleep_ms(650);
@@ -13091,10 +13092,10 @@ static __attribute__((noinline)) void test_midi_ports(void) {
     int a2 = heard_channels(&qa), b2 = heard_channels(&qb);
     CHECK(a2 == (1 << 1));
     CHECK((b2 & (1 << 1)) == 0 && (b2 & (1 << 0)) != 0 && (b2 & (1 << 9)) != 0);   /* Piano and Drums at B, never the bass */
-    CHECK(!app_set_output(&app, "no-such-synth-anywhere") && strcmp(app.out_name, "miditrak-port-B") == 0);   /* a bad name changes nothing */
+    CHECK(!app_set_output(&app, "no-such-synth-anywhere") && strcmp(app.out_name, "trak92-port-B") == 0);   /* a bad name changes nothing */
 
     /* what you play is echoed to the selected track's output */
-    CHECK(app_set_input(&app, "miditrak-port-keys") && strcmp(app.in_name, "miditrak-port-keys") == 0);
+    CHECK(app_set_input(&app, "trak92-port-keys") && strcmp(app.in_name, "trak92-port-keys") == 0);
     app.arrange.selected = 1;
     app_update(&app);
     sleep_ms(30);
@@ -13130,13 +13131,13 @@ static __attribute__((noinline)) void test_midi_ports(void) {
     CHECK(pick != NULL && picker_selected(pick) == 0 && app.pick_n >= 3);
     int found = -1;
     for (int i = 1; i < app.pick_n; i++) {
-        CHECK(strcmp(app.pick_name[i], "Miditrak in") != 0);
-        if (strcmp(app.pick_name[i], "miditrak-port-A") == 0) found = i;
+        CHECK(strcmp(app.pick_name[i], "Trak92 in") != 0);
+        if (strcmp(app.pick_name[i], "trak92-port-A") == 0) found = i;
     }
     CHECK(found > 0);
     for (int i = 0; i < found; i++) app_key(&app, SDLK_DOWN, 0);
     app_key(&app, SDLK_RETURN, 0);
-    CHECK(wm_find(&app.wm, PANEL_PICKER) == NULL && strcmp(app.song.tracks[2].port, "miditrak-port-A") == 0);
+    CHECK(wm_find(&app.wm, PANEL_PICKER) == NULL && strcmp(app.song.tracks[2].port, "trak92-port-A") == 0);
     app_action(&app, A_TRACK_OUTPUT);                                      /* reopened: the current one is highlighted; Default clears it */
     pick = wm_find(&app.wm, PANEL_PICKER);
     CHECK(pick && picker_selected(pick) == found);
@@ -13153,7 +13154,7 @@ static __attribute__((noinline)) void test_midi_ports(void) {
     app_key(&app, SDLK_ESCAPE, 0);
 
     /* a track whose output is not there is silent rather than sent somewhere else; plugged in later, it plays */
-    CHECK(app_set_track_port(&app, 3, "miditrak-port-late"));
+    CHECK(app_set_track_port(&app, 3, "trak92-port-late"));
     app.player.playhead = 0;
     app_key(&app, SDLK_SPACE, 0);
     sleep_ms(300);
@@ -13162,7 +13163,7 @@ static __attribute__((noinline)) void test_midi_ports(void) {
     CHECK((heard_channels(&qb) & (1 << 9)) == 0);                          /* the drums did not leak to the default */
     static Inbox qc;
     inbox_init(&qc);
-    MidiIn *late = midiin_open_virtual("miditrak-port-late", &qc);
+    MidiIn *late = midiin_open_virtual("trak92-port-late", &qc);
     sleep_ms(80);
     app.player.playhead = 0;
     app_key(&app, SDLK_SPACE, 0);

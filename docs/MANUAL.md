@@ -1,6 +1,6 @@
-# Miditrak User Manual
+# Trak92 User Manual
 
-Miditrak is a linear MIDI and audio sequencer in the spirit of Cubase 1.x and 2.x (the Atari ST and early Mac programs of
+Trak92 is a linear MIDI and audio sequencer in the spirit of Cubase 1.x and 2.x (the Atari ST and early Mac programs of
 1989-1993), drawn in the style of the System 7 Macintosh. You record and edit MIDI on tracks, put audio on audio tracks
 beside them, and play the lot back together from one transport. It is small, quick to learn, and does not have plugins,
 notation or a virtual-instrument host: your synths, drum machines and interface do the sounding.
@@ -39,24 +39,24 @@ Throughout, **Cmd** is the Command key on a Mac and the Ctrl key on Linux.
 
 ### Installing
 
-**macOS.** Open the disk image (`Miditrak-<version>.dmg`) and drag Miditrak to Applications. It runs on Apple Silicon
+**macOS.** Open the disk image (`Trak92-<version>.dmg`) and drag Trak92 to Applications. It runs on Apple Silicon
 (macOS 11 and later) and on Intel Macs (macOS 10.13 and later). Because the app is not yet signed and notarised by
 Apple, the first launch needs one extra step: right-click (or Control-click) the app, choose **Open**, and confirm. After
 that it opens like any other.
 
-**Linux.** Miditrak is built from source against SDL2 and ALSA; see the README for the two or three commands. The Linux
+**Linux.** Trak92 is built from source against SDL2 and ALSA; see the README for the two or three commands. The Linux
 version is newer and has been tested far less than the Mac one (see chapter 17).
 
 ### The first launch
 
-Miditrak opens with a short four-bar demo song so that there is something to play. It also creates two virtual MIDI
-ports for other programs: an output called **Miditrak** (point a software synth at it) and an input called
-**Miditrak in**. Do not connect one back to the other, or what you play will loop round on itself.
+Trak92 opens with a short four-bar demo song so that there is something to play. It also creates two virtual MIDI
+ports for other programs: an output called **Trak92** (point a software synth at it) and an input called
+**Trak92 in**. Do not connect one back to the other, or what you play will loop round on itself.
 
 If you have a hardware synth or interface connected, choose where the sound should go: **MIDI > Output...** picks the
 destination for playback and **MIDI > Input...** picks where recording comes from. Both are remembered.
 
-The first time an audio track listens to an audio input, macOS asks whether Miditrak may use the microphone. This is
+The first time an audio track listens to an audio input, macOS asks whether Trak92 may use the microphone. This is
 how the system names *all* audio inputs, not just microphones. Say yes. If you said no by mistake, it is in System
 Settings > Privacy & Security > Microphone.
 
@@ -117,7 +117,7 @@ Other windows open on top of Arrange when you need them: the **Key Edit** piano 
 
 ## 3. Your first song in ten minutes
 
-1. **Choose where the sound goes.** MIDI > Output..., pick your synth (or the virtual Miditrak port if you use a software
+1. **Choose where the sound goes.** MIDI > Output..., pick your synth (or the virtual Trak92 port if you use a software
    one).
 2. **Make a track.** Structure > New Track (Cmd+T). Click its name in the list to select it. In the Track Info pane,
    set its **Channel** to the one your instrument listens on.
@@ -544,7 +544,7 @@ writes the swing into the notes when you want it permanent.
 
 ### Track Delay
 
-Structure > **Track Delay...** (also in the Track Info pane) tells Miditrak how many milliseconds (0-500) a track's gear
+Structure > **Track Delay...** (also in the Track Info pane) tells Trak92 how many milliseconds (0-500) a track's gear
 takes to sound. The slowest track is sent on time and the others are held back to match, so everything is heard together,
 and the song position runs that long after the first message.
 
@@ -661,7 +661,7 @@ level back. Ducks are made while the song plays and are never stored as events, 
 
 ## 11. Audio tracks
 
-Miditrak can play audio files alongside the MIDI, record from your audio interface, and render the audio tracks to a WAV
+Trak92 can play audio files alongside the MIDI, record from your audio interface, and render the audio tracks to a WAV
 file. Audio and MIDI start on the same instant.
 
 ### Choosing the audio device
@@ -870,7 +870,7 @@ in any mode.
 
 ### Outputs and inputs
 
-**MIDI > Output...** chooses where Play goes (a list of the system's destinations, or the virtual **Miditrak** port).
+**MIDI > Output...** chooses where Play goes (a list of the system's destinations, or the virtual **Trak92** port).
 **MIDI > Input Filter...** opens a small dialog, the twin of Part Info, to drop kinds of MIDI data *as they come in*: poly
 aftertouch, channel pressure, pitch bend, program change, all controllers, or up to four controller numbers on their own.
 What is dropped is not recorded, does not enter notes in Step Input and is not heard through the track's output; notes are
@@ -883,13 +883,13 @@ use.
 
 ### MIDI clock out
 
-**MIDI > Clock Out** (off to begin with) makes Miditrak the master for gear that follows a clock: while the song plays it
+**MIDI > Clock Out** (off to begin with) makes Trak92 the master for gear that follows a clock: while the song plays it
 sends timing clock (24 pulses per quarter note, through the tempo map), Start or Song Position and Continue, and Stop.
 
 ### Following a clock
 
 **MIDI > Sync Input...** chooses where another machine's clock arrives (a list of the system's sources, or a virtual port
-called "Miditrak sync" for software to send to). **MIDI > Sync to Clock** switches following on. Then **Play waits for the
+called "Trak92 sync" for software to send to). **MIDI > Sync to Clock** switches following on. Then **Play waits for the
 master**: press Play and the info strip says "Clock: waiting"; when the master sends Start, the song starts from the
 beginning, and with Song Position and Continue it starts from there. The song runs at the master's speed (the tempo bend is
 off), and the master's Stop stops it, leaving Play armed. The Stop button, Space or Esc stops and disarms. Only the clock is
@@ -908,7 +908,7 @@ click, the cycle and the locators. Edits to the song do not apply while recordin
 
 ### The song format
 
-A song is saved as **.mtk**, Miditrak's own format, which keeps everything a MIDI file cannot: loops, mute and solo state,
+A song is saved as **.mtk**, Trak92's own format, which keeps everything a MIDI file cannot: loops, mute and solo state,
 the locators and cue points, markers, folders, per-track outputs and swing, automation, audio regions. Standard MIDI Files
 are for import and export only. **Open** reads both by what the file contains, not by its name.
 
@@ -964,7 +964,7 @@ type the name (".mtk" is added if you leave it off); choosing an existing file a
 
 ### Auto save
 
-If **Auto save** is on in Preferences, Miditrak writes a backup of a song with unsaved changes every few minutes to
+If **Auto save** is on in Preferences, Trak92 writes a backup of a song with unsaved changes every few minutes to
 `Backup.mtk` in its settings folder. It never overwrites the document and never clears its changed state. After a crash,
 open it like any other song.
 
@@ -987,7 +987,7 @@ Options > **Preferences...**:
 | Audio output / Audio input / Buffer size | chapter 11 |
 | Recording offset | trims where a recorded audio take lands, in milliseconds (-500 to 500) |
 
-The settings are kept in a plain text file, `preferences`, in `~/Library/Application Support/Miditrak/`, together with the
+The settings are kept in a plain text file, `preferences`, in `~/Library/Application Support/Trak92/`, together with the
 list of recent files.
 
 ### Keyboard shortcuts
@@ -1000,7 +1000,7 @@ choose *Set Key...*), then press the key or combination you want; it is taken fr
 
 The drop-down at the top picks the **set**:
 
-- **Miditrak** (the keys in chapter 16),
+- **Trak92** (the keys in chapter 16),
 - **Cubase 1.x / 2.x** (the handbook's keys: Cmd where the book says Control, S solo, Q quantize, Space and Enter to play),
 - **Ableton style** (Cmd+E split, Cmd+D repeat, Cmd+U quantize, Cmd+L cycle, F9 arm, 0 mute),
 - **Logic style** (R arm, C cycle, K click, S solo, M mute, I / O punch, Q quantize, Cmd+R repeat, Cmd+T split),
@@ -1014,7 +1014,7 @@ and OK keeps them. The arrows, the cue digits, the numeric keypad and `,` `.` (t
 
 ## 16. Keyboard shortcuts
 
-These are the default **Miditrak** set. Change them in Options > Keyboard Shortcuts.
+These are the default **Trak92** set. Change them in Options > Keyboard Shortcuts.
 
 ### File and Edit
 
@@ -1111,7 +1111,7 @@ Raise the **Buffer size** in Preferences (Options > Preferences...). If you use 
 using one interface for both is the most reliable.
 
 **Audio recording does nothing.**
-The track must be an audio track with an **In** selected (not None). macOS must have allowed Miditrak the microphone
+The track must be an audio track with an **In** selected (not None). macOS must have allowed Trak92 the microphone
 (System Settings > Privacy & Security > Microphone). Check the meter: it shows the level coming in while nothing is
 playing.
 
@@ -1120,7 +1120,7 @@ Check the prompt when it measures the mix: Normalise lowers the whole mix to fit
 **Options > Normalise Audio Export** to make every export as loud as it can be without clipping.
 
 **Linux notes.**
-The Linux version uses ALSA. The MIDI output is a virtual port named "Miditrak" that you connect with `aconnect` or your
+The Linux version uses ALSA. The MIDI output is a virtual port named "Trak92" that you connect with `aconnect` or your
 synth's own patching. It has been built and tested against a container with no sound card; it has not yet been tried
 widely on real hardware. Real-time priority is asked for and quietly not had without rights for it, in which case timing is
 less tight.
@@ -1129,7 +1129,7 @@ less tight.
 
 ## 18. What is not there (yet)
 
-To save you looking for them: Miditrak does not have plugins, a virtual-instrument host, notation, audio time-stretching,
+To save you looking for them: Trak92 does not have plugins, a virtual-instrument host, notation, audio time-stretching,
 audio editing beyond region and fade operations, or MIDI Machine Control. In the list of things still to come:
 
 - A mark on the ruler for the punch range, preroll, and Punch Cycle.
@@ -1138,4 +1138,4 @@ audio editing beyond region and fade operations, or MIDI Machine Control. In the
 
 ---
 
-*Miditrak's Chicago-style text face is ChiKareGo2 by Giles Booth, licensed CC BY. SDL2 is zlib-licensed.*
+*Trak92's Chicago-style text face is ChiKareGo2 by Giles Booth, licensed CC BY. SDL2 is zlib-licensed.*

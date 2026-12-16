@@ -174,7 +174,7 @@ MidiIn *midiin_open_virtual(const char *name, Inbox *inbox) { return open_virtua
 MidiIn *midiin_open_virtual_sync(const char *name, Inbox *inbox) { return open_virtual(name, inbox, 1); }
 
 static MidiIn *open_port(const char *match, Inbox *inbox, int sync) {
-    MidiIn *m = create(inbox, sync, sync ? "Miditrak sync" : "Miditrak in", "in");
+    MidiIn *m = create(inbox, sync, sync ? "Trak92 sync" : "Trak92 in", "in");
     if (!m) return NULL;
     AlsaPort ports[ALSA_PORTS_MAX], source;
     int n = alsaseq_ports(m->seq, SND_SEQ_PORT_CAP_READ | SND_SEQ_PORT_CAP_SUBS_READ, snd_seq_client_id(m->seq), ports, ALSA_PORTS_MAX);

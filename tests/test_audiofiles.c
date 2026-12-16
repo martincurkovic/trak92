@@ -27,7 +27,7 @@ static void test_session_and_names(void) {
     CHECK(af_base(af)[0] == 0 && !af_in_session(af) && af_get(af, "Audio/x.wav") == NULL && !af_exists(af, "Audio/x.wav"));
     char name[AUDIO_FILE_MAX], path[1400];
     CHECK(af_new_name(af, "Vocal", name, sizeof name, path, sizeof path));
-    CHECK(strcmp(name, "Audio/Vocal-001.wav") == 0 && af_in_session(af) && strstr(path, "miditrak-session-") != NULL);
+    CHECK(strcmp(name, "Audio/Vocal-001.wav") == 0 && af_in_session(af) && strstr(path, "trak92-session-") != NULL);
     char session[1024];
     snprintf(session, sizeof session, "%s", af_base(af));
     CHECK(exists(session));
@@ -170,7 +170,7 @@ static void test_list(void) {
 
 int main(void) {
     const char *base = getenv("TMPDIR");
-    snprintf(g_root, sizeof g_root, "%s%smiditrak-af-XXXXXX", base && base[0] ? base : "/tmp", base && base[0] && base[strlen(base) - 1] == '/' ? "" : "/");
+    snprintf(g_root, sizeof g_root, "%s%strak92-af-XXXXXX", base && base[0] ? base : "/tmp", base && base[0] && base[strlen(base) - 1] == '/' ? "" : "/");
     if (!mkdtemp(g_root)) { perror("mkdtemp"); return 2; }
     test_session_and_names();
     test_import();

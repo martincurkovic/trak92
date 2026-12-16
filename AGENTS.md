@@ -1,15 +1,15 @@
-# Miditrak: notes for agents
+# Trak92: notes for agents
 
-A MIDI-only linear sequencer in the spirit of Cubase 1.x/2.x, with a Mac System 7 look. Plain C11 + SDL2, macOS only
-for now (CoreMIDI), intended to be open source. "Simple is best." Read `NOTES.md` for why things are the way they are,
+A linear MIDI and audio sequencer in the spirit of Cubase 1.x/2.x and Cubase Audio, with a Mac System 7 look. Plain C11 + SDL2, macOS
+(CoreMIDI, CoreAudio) and Linux (ALSA), intended to be open source. It used to be called Miditrak. "Simple is best." Read `NOTES.md` for why things are the way they are,
 `README.md` for features and layout, `TODO.md` for what is next.
 
 ## Build and test
 
-    make                 # build/miditrak, zero warnings expected
+    make                 # build/trak92, zero warnings expected
     make SAN=1 test      # all suites; AddressSanitizer on the tests only
     ./build/test_app beep    # one suite, and some take a filter word (see WANT(...) in tests/test_app.c)
-    ./build/miditrak --shot out.bmp 640x300 [key] [drum] [list] [hover=X,Y]    # headless screenshot, to look at a change
+    ./build/trak92 --shot out.bmp 640x300 [key] [drum] [list] [hover=X,Y]    # headless screenshot, to look at a change
 
 A change is done when: no compiler warnings, `make SAN=1 test` passes, `leaks --atExit` is clean on the suites you
 touched, timing-sensitive suites (scheduler, player, app, midiout) pass several runs in a row, and the release build

@@ -217,7 +217,7 @@ the Logical Editor and the MIDI Mixer (sections below), and the non-code decisio
 - [x] **Revert** to the last saved version.
 - [x] **Auto save** (a backup copy every 2-30 minutes, never the document) and a recent-files list in the File menu.
 - [x] **Preferences** ["Useful: the Preferences"]: a dialog for hover help, remembering the Arrange zoom and auto
-  save, kept in `~/Library/Application Support/Miditrak/preferences`. Still to do: default record mode, thru on / off,
+  save, kept in `~/Library/Application Support/Trak92/preferences`. Still to do: default record mode, thru on / off,
   mouse speeder. **S**
 - [ ] **Value entry the Mac way** [20.10]: double-click a value to type; click the
   top / bottom edge to raise / lower it (there is no right mouse button on a Mac). **S**
@@ -242,7 +242,7 @@ the Logical Editor and the MIDI Mixer (sections below), and the non-code decisio
 
 - [x] **Live edits**, **Undo Quantize**, **tempo bend**, **MIDI clock in and out**, **step input**, **musical typing**, controller
   lanes, List Edit's filter and insert: see their entries above.
-- [x] **Remappable keyboard shortcuts**: Options > Keyboard Shortcuts... (a drop-down of Miditrak, Cubase 1.x / 2.x, Ableton style and Logic style, then your own custom sets). Custom sets can be renamed and deleted. Still to do: shortcuts for more commands (folder in / out, the Key Edit tools), importing and exporting a set as a file.
+- [x] **Remappable keyboard shortcuts**: Options > Keyboard Shortcuts... (a drop-down of Trak92, Cubase 1.x / 2.x, Ableton style and Logic style, then your own custom sets). Custom sets can be renamed and deleted. Still to do: shortcuts for more commands (folder in / out, the Key Edit tools), importing and exporting a set as a file.
 - [x] **A macOS app bundle**: `make app` (universal arm64 + x86_64, macOS 10.13+ on Intel and 11+ on Apple Silicon, official SDL2
   inside, ad hoc signed, temporary icon; the older CoreMIDI calls are used where the newer ones do not exist). Still to do: a real
   icon (drop a 1024x1024 `tools/icon.png`), a Developer ID signature and notarisation (`make dmg` makes an unsigned `.dmg` of the app); trying it on a real 10.13-10.15 Mac.

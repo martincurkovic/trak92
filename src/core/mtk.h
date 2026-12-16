@@ -1,4 +1,4 @@
-/* Miditrak's own song format (.mtk): everything the program knows about a song, which a Standard MIDI File cannot
+/* Trak92's own song format (.mtk): everything the program knows about a song, which a Standard MIDI File cannot
  * hold (part boundaries, loops, mutes, locators, cue points and whatever comes next). SMF stays as import and export.
  *
  * Layout, all numbers big-endian like SMF:

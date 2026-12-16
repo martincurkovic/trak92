@@ -30,7 +30,7 @@ struct AudioDev {
 
 /* -- finding devices --------------------------------------------------------------------------------------------------------- */
 
-#define AGGREGATE_NAME "Miditrak Input + Output"          /* our own private device (see make_aggregate): never offered in a list */
+#define AGGREGATE_NAME "Trak92 Input + Output"          /* our own private device (see make_aggregate): never offered in a list */
 
 static int has_streams(AudioDeviceID id, AudioObjectPropertyScope scope) {
     AudioObjectPropertyAddress a = {kAudioDevicePropertyStreams, scope, kAudioObjectPropertyElementMain};
@@ -182,7 +182,7 @@ static AudioDeviceID make_aggregate(AudioDeviceID out_id, AudioDeviceID in_id) {
     AudioDeviceID agg = kAudioObjectUnknown;
     if (out_uid && in_uid) {
         char uid[96];
-        snprintf(uid, sizeof uid, "com.miditrak.aggregate.%d.%d", (int)getpid(), serial++);
+        snprintf(uid, sizeof uid, "com.trak92.aggregate.%d.%d", (int)getpid(), serial++);
         CFStringRef uid_s = CFStringCreateWithCString(NULL, uid, kCFStringEncodingUTF8);
         CFStringRef name_s = CFStringCreateWithCString(NULL, AGGREGATE_NAME, kCFStringEncodingUTF8);
         int one = 1, zero = 0;
