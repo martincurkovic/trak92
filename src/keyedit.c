@@ -790,6 +790,14 @@ static void draw_info(App *app, KeyEdit *k, const Part *part, Pen *pen, int w) {
         FIELD(KF_VELOCITY, "New Vel", value);                      /* with nothing selected it sets what new notes get */
     }
 #undef FIELD
+    {                                                          /* the Loop button at the right end: Play loops this part, to hear it while editing */
+        int bw = text_width("Loop", 1) + 10;
+        k->loop_box = rect_make(w - KEY_SCROLL - bw - 4, 1, bw, KEY_INFO_H - 3);
+        pen_fillr(pen, k->loop_box, k->loop ? BLACK : WHITE);
+        pen_frame(pen, k->loop_box, BLACK);
+        pen_text(pen, k->loop_box.x + 5, 4, "Loop", k->loop ? WHITE : BLACK, 1);
+        pen_tip(pen, k->loop_box, tip_text(TIP_KEY_LOOP));
+    }
 }
 
 /* The velocity lane: a bar per note at its start, the height its velocity. Selected notes are grey in an outline. */
@@ -1139,6 +1147,12 @@ static int mouse_down(Panel *p, void *vapp, int x, int y) {
         k->drag = KD_PREVIEW;
         k->preview_pitch = pitch_at(k, y);
         app_preview_note(app, k->track, k->part, k->preview_pitch);
+        return 1;
+    }
+    if (y < KEY_INFO_H && k->loop_box.w > 0 && rect_contains(k->loop_box, x, y)) {          /* the Loop button */
+        k->loop = !k->loop;
+        k->edit_field = -1;
+        app_edit_loop_changed(app);
         return 1;
     }
     if (y < KEY_INFO_H) {                                      /* the info strip: a click on a field starts typing into it */

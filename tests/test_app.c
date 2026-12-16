@@ -6518,6 +6518,46 @@ static __attribute__((noinline)) void test_merge_drag(void) {
     fb_free(&fb);
 }
 
+/* Key Edit's Loop button: Play goes round that part's own range, the song's cycle and locators left alone; off, or the window closed, and it stops. */
+static __attribute__((noinline)) void test_edit_loop(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_open_key_edit(&app, 1, 0);
+    Panel *p = wm_find(&app.wm, PANEL_KEY);
+    KeyEdit *k = p->data;
+    app_draw(&app, &fb);
+    const Part *part = &app.song.tracks[1].parts[0];
+    int left = app.left_loc, right = app.right_loc;
+    CHECK(k->loop_box.w > 0 && !k->loop && !app.cycle);
+    kdown(&app, p, k->loop_box.x + 3, 3);
+    app_mouse_up(&app, 0, 0);
+    CHECK(k->loop && app.edit_loop_seen && !app.cycle);
+    app.player.playhead = 30000;                                         /* the song position is elsewhere: Play begins at the loop */
+    app_action(&app, A_PLAY_STOP);
+    CHECK(app.player.playing && app.player.cycle == 1 && app.player.loop_start == part->start && app.player.loop_end == part_end(part));
+    CHECK(app.player.start_tick >= part->start && app.player.start_tick < part_end(part));
+    CHECK(app.left_loc == left && app.right_loc == right && !app.cycle);          /* the song's own cycle is as it was */
+    kdown(&app, p, k->loop_box.x + 3, 3);                                 /* off, while playing: it carries on without the loop */
+    app_mouse_up(&app, 0, 0);
+    app_update(&app);
+    CHECK(!k->loop && !app.edit_loop_seen);
+    app_action(&app, A_PLAY_STOP);
+    CHECK(!app.player.playing);
+    app_action(&app, A_PLAY_STOP);
+    CHECK(app.player.playing && app.player.cycle == 0);
+    app_action(&app, A_PLAY_STOP);
+
+    k->loop = 1;                                                          /* on, and the window closed: the loop goes with it */
+    app_edit_loop_changed(&app);
+    CHECK(app.edit_loop_seen);
+    wm_remove(&app.wm, p);
+    app_update(&app);
+    CHECK(!app.edit_loop_seen);
+    app_close(&app);
+    fb_free(&fb);
+}
+
 /* The Glue, Mute and Zoom tools. */
 static __attribute__((noinline)) void test_more_tools(void) {
     App app;
@@ -14100,6 +14140,7 @@ int main(int argc, char **argv) {
     if (WANT("multirecord")) test_multirecord();
     if (WANT("moretools")) test_more_tools();
     if (WANT("mergedrag")) test_merge_drag();
+    if (WANT("editloop")) test_edit_loop();
     if (WANT("transport")) test_transport(&app, &fb);
     if (WANT("tkeys")) test_transport_keys();
     if (WANT("playopts")) test_play_options();

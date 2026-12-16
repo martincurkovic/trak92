@@ -81,6 +81,8 @@ typedef struct {
     double click_time;           /* the last plain click on the grid, for a double-click: when (0: none), where, and on which note (-1: empty grid) */
     int click_x, click_y, click_note;
     int double_click;            /* the press now held is the second of a double-click */
+    int loop;                    /* the Loop button is on: Play goes round this part (see loop_bounds in app.c); the song's own cycle is left alone */
+    Rect loop_box;               /* where it was drawn (panel-local) */
 } KeyEdit;
 
 /* The lane under the grid, and choosing it (the Lane pop-up). Changing it drops the event selection. */

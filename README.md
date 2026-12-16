@@ -577,7 +577,7 @@ plays).
   in a MIDI file like any other.
 - **Typed values:** in the info strip, click Len, Pitch or Vel and type a number (digits, Backspace; Return applies,
   Esc or a click elsewhere gives up). It applies to every selected note; Pitch only when exactly one is selected.
-  With nothing selected the Vel field reads "New Vel" and sets the velocity of the notes you draw (default 100).
+  With nothing selected the Vel field reads "New Vel" and sets the velocity of the notes you draw (default 100). The **Loop** button at the right end of the strip (`KeyEdit.loop`) makes Play go round that part (`loop_bounds` in app.c: an editor's loop is 2, the cycle 1, and it wins) from the part's start, leaving the song's Cycle and the locators alone; turning it off or closing the editor ends it (`app_edit_loop_changed`).
 
 **The drum map and Drum Tracks** (the handbook's chapter 11.5). **Tracks > Drum Track** marks the selected track (a
 **D** in the track list's C column) as a Drum Track, and its parts play through the song's *drum map*: a list of

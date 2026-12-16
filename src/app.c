@@ -752,6 +752,7 @@ static void apply_part_position(App *app, char text[PROMPT_MAX_FIELDS][PROMPT_TE
 static void apply_part_filter(App *app, const PartFilter *filter);
 
 static void typing_release_all(App *app);
+static int edit_loop_on(const App *app);
 static void audio_drop(App *app);
 static void audio_refresh(App *app);
 static void audio_sync(App *app);
@@ -986,6 +987,7 @@ void app_update(App *app) {
     update_thru(app);
     sync_update(app);
     drain_input(app);
+    if (edit_loop_on(app) != app->edit_loop_seen) app_edit_loop_changed(app);                 /* (an editor with its Loop on was closed) */
     /* While recording, keep going past the end of the song: that is how an empty
      * song gets its first part. */
     player_update(&app->player, &app->song, app->recording);
@@ -1376,13 +1378,42 @@ static void finish_recording(App *app, double end_position) {
     }
 }
 
+/* The loop the transport goes round: a Key Edit's Loop button (that part's own range, the topmost such window: 2), else the cycle between the locators when it is on (1). 0: no loop. The song's cycle setting and the
+ * locators are never changed by the editor's loop. */
+static int loop_bounds(const App *app, int *left, int *right) {
+    for (int i = app->wm.n - 1; i >= 0; i--) {
+        const Panel *p = app->wm.panels[i];
+        if (p->kind != PANEL_KEY || !p->data) continue;
+        const KeyEdit *k = p->data;
+        if (!k->loop || k->track < 0 || k->track >= app->song.ntracks || k->part < 0 || k->part >= app->song.tracks[k->track].nparts) continue;
+        const Part *part = &app->song.tracks[k->track].parts[k->part];
+        *left = part->start;
+        *right = part_end(part);
+        return 2;
+    }
+    *left = app->left_loc;
+    *right = app->right_loc;
+    return app->cycle;
+}
+
+static int edit_loop_on(const App *app) {
+    for (int i = 0; i < app->wm.n; i++) if (app->wm.panels[i]->kind == PANEL_KEY && app->wm.panels[i]->data && ((const KeyEdit *)app->wm.panels[i]->data)->loop) return 1;
+    return 0;
+}
+
+void app_edit_loop_changed(App *app) {
+    app->edit_loop_seen = edit_loop_on(app);
+    if (app->player.playing && !app->recording) { app->live_dirty = 1; app->live_last = 0; }        /* it goes round the new loop (or no loop) from where it is */
+}
+
 /* What the transport needs to know before it plays or carries on: the click, the loop, the clock, where each track goes and how late it sounds. */
 static void configure_player(App *app) {
     app->player.metronome = app->metronome;
     app->player.click = app->click;
-    app->player.cycle = app->cycle;
-    app->player.loop_start = app->left_loc;
-    app->player.loop_end = app->right_loc;
+    int left, right;
+    app->player.cycle = loop_bounds(app, &left, &right) != 0;
+    app->player.loop_start = left;
+    app->player.loop_end = right;
     app->player.song_start = app->song_start;
     app->player.song_end = app->song_end;
     app->player.clock = app->prefs.clock_out != 0;
@@ -1616,10 +1647,10 @@ static void play(App *app) {
     app->player.precount_bars = app->armed && !app->sync_starting ? app->precount : 0;       /* a count-in is for recording (the master's start is the count-in) */
     /* The locators punch only when not cycling (round a loop a take is the whole loop). Recording with Punch In
      * starts at the left locator; without Record armed, Punch In records from the left locator on its way past. */
-    int punching = !app->cycle;
+    int loop_left, loop_right, looping = loop_bounds(app, &loop_left, &loop_right), punching = !looping;
     if (app->armed && punching && app->punch_in) app->player.playhead = app->left_loc;
-    if (app->armed && app->cycle && app->right_loc > app->left_loc && (app->player.playhead < app->left_loc || app->player.playhead >= app->right_loc))
-        app->player.playhead = app->left_loc;                        /* a take round a loop begins at the loop: it is the loop that is recorded */
+    if (looping && (app->armed || looping == 2) && loop_right > loop_left && (app->player.playhead < loop_left || app->player.playhead >= loop_right))
+        app->player.playhead = loop_left;                            /* a take round a loop begins at the loop: it is the loop that is recorded; and an editor's loop is where Play begins when the song position is elsewhere */
     /* An armed song may be empty: recording into silence is the whole point. */
     int started = player_play(&app->player, &app->song, app->armed);
     int punch_wait = started && !app->armed && punching && app->punch_in && app->player.start_tick < app->left_loc;

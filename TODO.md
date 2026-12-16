@@ -175,7 +175,7 @@ the Logical Editor and the MIDI Mixer (sections below), and the non-code decisio
 - [ ] **Paintbrush** in the toolbox: draw a run of notes. **M**
 - [x] **Tool icons as the cursors, and a key for each tool** (after Logic's toolbox): each tool's icon is drawn in the palette and is the pointer's shape while it is in hand (`cursorart.c`); with the palette open a letter picks a tool (T Pointer, P Pencil, E Eraser, I Scissors, A Fade...) and **T, T** in quick succession goes back to the Pointer. Glue, Mute and Zoom are in the palette too. **M**
 - [x] **Step input** from the keyboard: play a note, it is entered and the position advances (MIDI > Step Input). Drum Edit takes it too. Still to do: entering a note length other than the Quantize value.
-- [ ] **Edit loop** and **realtime correction** (hear the loop while you edit). **M**
+- [x] **Edit loop**: a Loop button in Key Edit makes Play go round that part. (Edits are already heard live while the song plays.) **M**
 - [x] **Auditioning**: hear a sound when you press a piano key or a drum name. **S**
 - [x] The rows of the black keys are tinted in the grid.
 

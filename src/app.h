@@ -254,6 +254,7 @@ typedef struct App {
     int strength;               /* Iterative Quantize: percent of the way to move */
     int dont_quantize;          /* Iterative Quantize: leave notes this close (ticks) to a line alone */
     int cycle;                  /* loop between the locators */
+    int edit_loop_seen;         /* a Key Edit has its Loop button on (see loop_bounds) */
     int left_loc, right_loc;    /* ticks; not part of the song file */
     int song_start, song_end;   /* the song start and end markers (kept with the song, like the locators; no undo): Stop and Go to Start return to the start, the song ends at the end (0: the end of its last part) */
     int cue[CUE_POINTS];        /* cue points 1-9, in ticks, or -1 where unset; not saved either */
@@ -301,6 +302,8 @@ void app_right_click(App *app, int x, int y);
 void app_mouse_up(App *app, int x, int y);
 void app_mouse_move(App *app, int x, int y);
 void app_wheel(App *app, int x, int y, int dx, int dy);
+/* A Key Edit's Loop button was pressed (or its window closed): the transport goes round that part now, or no longer does. */
+void app_edit_loop_changed(App *app);
 /* A pinch on the trackpad: `dist` is how much the two fingers' spread changed (positive: apart, zoom in). The changes add up until they come to a step of the zoom, so a slow pinch
  * and a quick one both move step by step; it zooms time about the pointer, or with Shift held the heights. A two-finger scroll sends tiny changes too, so a wheel turn clears the sum. */
 void app_pinch(App *app, int x, int y, double dist);   /* dy > 0: scroll up, dx > 0: scroll left */

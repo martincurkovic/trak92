@@ -425,6 +425,10 @@ Double-click a part (or choose View > Key Edit) to open its piano roll. From the
 - **The info strip** shows the selected note's position, length, pitch and velocity. Click **Len**, **Pitch** or **Vel**
   and type a number (Return applies, Esc gives up). It applies to every selected note (Pitch only when exactly one is
   selected). With nothing selected, "New Vel" sets the velocity of notes you draw.
+- **Loop** (the button at the right end of the info strip) makes **Play go round this part** while it is on, so you hear
+  what you edit as you edit it: Play starts at the part (if the song position is elsewhere) and repeats from its end to
+  its start. The song's own Cycle and locators are not touched, and it stops looping when you turn the button off or
+  close the window.
 - **The time ruler** is in the song's own bars and beats. The white stretch is the part that plays. Drag the **start
   flag** to trim the part or the **end flag** to set its length. For a looped part you see one pass of the pattern.
 - **The grid** is the piano roll, with the black-key rows tinted. The piano keys on the left play the note when you click
