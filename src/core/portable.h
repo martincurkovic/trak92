@@ -11,6 +11,7 @@
 #include <io.h>
 #include <process.h>
 #define mkdir(path, mode) _mkdir(path)
+#define setenv(name, value, overwrite) _putenv_s(name, value)
 /* rename() fails on Windows when the target exists; MoveFileEx replaces it (declared here so that <windows.h> and its many macros stay out of the headers). */
 __declspec(dllimport) int __stdcall MoveFileExA(const char *from, const char *to, unsigned long flags);
 static inline int portable_rename(const char *from, const char *to) { return MoveFileExA(from, to, 1 | 8) ? 0 : -1; }   /* MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH */

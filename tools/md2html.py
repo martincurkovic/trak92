@@ -4,7 +4,7 @@ and open in any browser, and be printed to a PDF from there. Standard library on
 
     python3 -I tools/md2html.py docs/MANUAL.md build/Trak92-Manual.html [version]
 
-It reads the small part of Markdown the manual uses: # ## ### headings, paragraphs, - and 1. lists (one level of
+It reads the small part of Markdown the manual uses: # ## ### #### headings, paragraphs, - and 1. lists (one level of
 continuation lines), pipe tables, --- rules, **bold**, *italic*, `code`, and [text](url). Headings get ids, and the numbered
 list of chapters under "Contents" is turned into links to them.
 """
@@ -20,6 +20,7 @@ body { font: 16px/1.55 -apple-system, "Helvetica Neue", Helvetica, Arial, sans-s
 h1 { font-size: 2rem; border-bottom: 3px solid #111; padding-bottom: .3rem; }
 h2 { font-size: 1.5rem; margin-top: 2.4rem; border-bottom: 1px solid #888; padding-bottom: .2rem; }
 h3 { font-size: 1.15rem; margin-top: 1.6rem; }
+h4 { font-size: 1rem; margin-top: 1.3rem; }
 code { font: .9em Menlo, Consolas, monospace; background: #eee; padding: 0 .25em; border-radius: 3px; }
 table { border-collapse: collapse; margin: 1rem 0; width: 100%; font-size: .95rem; }
 th, td { border: 1px solid #999; padding: .3rem .55rem; text-align: left; vertical-align: top; }
@@ -35,7 +36,7 @@ figcaption { font-size: .9rem; color: #555; margin-top: .3rem; }
   body { color: #e8e8e8; background: #1c1c1c; } h1 { border-color: #e8e8e8; } code { background: #333; } th { background: #333; } th, td { border-color: #666; } a { color: #8ab4ff; }
 }
 @media print {
-  body { max-width: none; margin: 0; font-size: 10.5pt; } h2 { break-before: page; } h2#contents { break-before: auto; } h2, h3 { break-after: avoid; } table, li, figure { break-inside: avoid; }
+  body { max-width: none; margin: 0; font-size: 10.5pt; } h2 { break-before: page; } h2#contents { break-before: auto; } h2, h3, h4 { break-after: avoid; } table, li, figure { break-inside: avoid; }
   a { color: inherit; text-decoration: none; } nav ol { columns: 2; } :root { color-scheme: light; }
 }
 """
@@ -81,7 +82,7 @@ def convert(md, version="", base=None):
         if not line.strip():
             i += 1
             continue
-        m = re.match(r"^(#{1,3}) +(.*)$", line)
+        m = re.match(r"^(#{1,4}) +(.*)$", line)
         if m:
             level, text = len(m.group(1)), m.group(2).strip()
             hid = slug(text)

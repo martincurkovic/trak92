@@ -18,7 +18,9 @@
 #endif
 #define mkdir(path, mode) _mkdir(path)
 #define lstat(path, st) stat(path, st)
+#ifndef setenv
 #define setenv(name, value, overwrite) _putenv_s(name, value)
+#endif
 #define symlink(target, link) (-1)                      /* (no links to make: the tests that need one see it fail and carry on, as they do where it is not allowed) */
 __attribute__((unused)) static char *realpath(const char *path, char *out) {
     if (!_fullpath(out, path, PATH_MAX)) return NULL;

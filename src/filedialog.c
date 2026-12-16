@@ -182,6 +182,12 @@ static void change_dir(FileDialog *f, const char *dir, const char *came_from, in
 
 /* -- layout ---------------------------------------------------------------- */
 
+static char g_alias_real[512], g_alias_shown[128];
+void filedialog_alias(const char *real, const char *shown) {
+    snprintf(g_alias_real, sizeof g_alias_real, "%s", real ? real : "");
+    snprintf(g_alias_shown, sizeof g_alias_shown, "%s", shown ? shown : "");
+}
+
 typedef struct { Rect path, list, bar, name, cancel, ok; int rows; } Layout;
 
 static Layout layout(const FileDialog *f, int w, int h) {
@@ -286,7 +292,11 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
     pen_fillr(pen, l.path, WHITE);
     pen_frame(pen, l.path, BLACK);
     folder_icon(pen, l.path.x + 6, l.path.y + 4, BLACK);
-    fit_text(shown, sizeof shown, f->dir, l.path.w - 30, 1);
+    char as_shown[1100];
+    size_t alias_len = strlen(g_alias_real);
+    if (alias_len && strncmp(f->dir, g_alias_real, alias_len) == 0 && (f->dir[alias_len] == '/' || f->dir[alias_len] == 0)) snprintf(as_shown, sizeof as_shown, "%s%s", g_alias_shown, f->dir + alias_len);
+    else snprintf(as_shown, sizeof as_shown, "%s", f->dir);
+    fit_text(shown, sizeof shown, as_shown, l.path.w - 30, 1);
     pen_text(pen, l.path.x + 24, l.path.y + 6, shown, BLACK, 1);
 
     pen_fillr(pen, l.list, WHITE);

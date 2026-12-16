@@ -244,16 +244,29 @@ static Rect labelled_field(Pen *p, int x, int y, const char *label, const char *
     return box;
 }
 
+/* The compact bar's field: a small label at its left and the box after it (no room below for a label). */
+static int inline_label_w(const char *label) { return text_width_small(label) + 5; }
+static int inline_width(const char *label, int chars) { return inline_label_w(label) + chars * font_advance('0') + 14; }
+static Rect inline_field(Pen *p, int x, int y, const char *label, const char *value, int chars) {
+    pen_text_small(p, x, y + (BUTTON_H - 7) / 2, label, BLACK);
+    Rect box = rect_make(x + inline_label_w(label), y, chars * font_advance('0') + 14, BUTTON_H);
+    p_fillr(p, box, WHITE);
+    p_frame(p, box, BLACK);
+    p_text(p, box.x + (box.w - text_width(value, 1)) / 2, box.y + (box.h - FONT_CAP) / 2, value, BLACK, 1);
+    return box;
+}
+
 /* The transport buttons' tips are TIP_BTN_ZERO + the button's index (they are in the same order). */
 _Static_assert(TIP_BTN_PUNCH_OUT - TIP_BTN_ZERO == BTN_PUNCH_OUT - BTN_ZERO, "tips.def lists the transport buttons in their drawing order");
 static const char *button_tip(int button) { return tip_text((TipId)(TIP_BTN_ZERO + button)); }
 
 /* The transport bar, across the whole window. Returns where the last thing ended, so the caller can say how far to shift it to centre it (`shift`). */
-static int draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t, int shift) {
+static int g_transport_measuring;                  /* a measuring pass draws every field, room or not, so that the caller can tell whether they all fit */
+static int draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t, int shift, int compact) {
     p_fillr(p, t, FACE);
     p_hline(p, t.x, t.y, t.w, BLACK);
 
-    int y = t.y + 9, x = t.x + 6 + shift;
+    int y = compact ? t.y + 2 : t.y + 9, x = t.x + 6 + shift;             /* (a window too narrow for one row of everything has two: the buttons, then the fields, each with its label beside it) */
     /* The MIDI lamps, one above the other: a small square that is black while a message is going through, and its name. */
     for (int i = 0; i < 2; i++) {
         int lit = i == 0 ? v->midi_in_lit : v->midi_out_lit, ly = y + 1 + i * 12;
@@ -281,6 +294,7 @@ static int draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t, int 
     for (int i = 0; i < 4; i++) {
         int bw = text_width(texts[i].label, 1) + 12;
         if (i == 2) x += 4;                                                   /* the punch pair stands a little apart */
+        if (i == 2 && compact) { pen_text_small(p, x, y + (BUTTON_H - 7) / 2, "Punch", BLACK); x += text_width_small("Punch") + 4; }
         int least = i < 2 ? 38 : 28;
         Rect b = rect_make(x, y, bw > least ? bw : least, BUTTON_H);
         int flag = texts[i].which == BTN_CLICK ? v->metronome : texts[i].which == BTN_CYCLE ? v->cycle
@@ -296,11 +310,13 @@ static int draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t, int 
         x = rect_right(b) + 3;
         last = b;
     }
-    {                                                                         /* "Punch", under the pair of buttons */
+    if (!compact) {                                                           /* "Punch", under the pair of buttons */
         int px = punch_in_box.x + (rect_right(last) - punch_in_box.x - text_width("Punch", 1)) / 2;
         p_text(p, px, rect_bottom(punch_in_box) + 3, "Punch", BLACK, 1);
     }
+    int row1_end = rect_right(last);
     x = rect_right(last) + 9;
+    if (compact) { x = t.x + 6 + shift; y = t.y + 2 + BUTTON_H + 2; }
 
     const Song *song = v->song;
     double bpm = song->ntempos ? song_bpm_at(song, v->playhead < 0 ? 0 : (int)v->playhead) : DEFAULT_BPM;   /* the tempo in force here */
@@ -315,7 +331,7 @@ static int draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t, int 
     char signature[12];
     snprintf(signature, sizeof signature, "%d/%d", here.num, here.den);                  /* the signature of the bar the song is in */
 
-    Rect box = labelled_field(p, x, y, "Tempo", tempo, 5);
+    Rect box = compact ? inline_field(p, x, y, "Tempo", tempo, 5) : labelled_field(p, x, y, "Tempo", tempo, 5);
     a->tempo_field = rect_make(p->ox + box.x, p->oy + box.y, box.w, box.h);
     pen_tip(p, rect_make(box.x, box.y, box.w, box.h + 14), tip_text(TIP_TEMPO));
     {                                                                          /* the bend buttons, to the right of the reading, as in Ableton */
@@ -334,10 +350,10 @@ static int draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t, int 
         box = rect_make(box.x, box.y, bx - 1 - box.x, box.h);                  /* the next field goes after them */
     }
     x = rect_right(box) + 8;
-    box = labelled_field(p, x, y, "Song Position", position, 9);
+    box = compact ? inline_field(p, x, y, "Pos", position, 9) : labelled_field(p, x, y, "Song Position", position, 9);
     pen_tip(p, rect_make(box.x, box.y, box.w, box.h + 14), tip_text(TIP_POSITION));
     x = rect_right(box) + 8;
-    box = labelled_field(p, x, y, "Signature", signature, 5);
+    box = compact ? inline_field(p, x, y, "Sig", signature, 5) : labelled_field(p, x, y, "Signature", signature, 5);
     a->sig_field = rect_make(p->ox + box.x, p->oy + box.y, box.w, box.h);
     pen_tip(p, rect_make(box.x, box.y, box.w, box.h + 14), tip_text(TIP_SIGNATURE));
 
@@ -349,8 +365,9 @@ static int draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t, int 
         song_bar_at(song, tick, &at);
         snprintf(text, sizeof text, "%03d.%02d.%03d", at.bar + 1, at.beat + 1, at.tick);
         int fx = rect_right(box) + 8;
-        if (fx + field_width(i == 0 ? "Left" : "Right", 10) > rect_right(t) - 6) break;
-        box = labelled_field(p, fx, y, i == 0 ? "Left" : "Right", text, 10);
+        const char *name = compact ? (i == 0 ? "L" : "R") : (i == 0 ? "Left" : "Right");
+        if (!g_transport_measuring && fx + (compact ? inline_width(name, 10) : field_width(name, 10)) > rect_right(t) - 6) break;
+        box = compact ? inline_field(p, fx, y, name, text, 10) : labelled_field(p, fx, y, name, text, 10);
         pen_tip(p, rect_make(box.x, box.y, box.w, box.h + 14), tip_text(i == 0 ? TIP_LOCATOR_LEFT : TIP_LOCATOR_RIGHT));
     }
 
@@ -365,7 +382,7 @@ static int draw_transport(Arrange *a, const ArrangeView *v, Pen *p, Rect t, int 
         p_text(p, rx, t.y + 12, line, BLACK, 1);
         p_text(p, rx, t.y + 25, modes[v->rec_mode], BLACK, 1);
     }
-    return rect_right(box);                                                    /* (not the take's label: the bar must not shift when it comes and goes) */
+    return compact && row1_end > rect_right(box) ? row1_end : rect_right(box);       /* (not the take's label: the bar must not shift when it comes and goes) */
 }
 
 
@@ -1562,7 +1579,8 @@ static void draw_midi_faders(Arrange *a, Pen *p, Rect r, const Track *t, int y) 
     int top = lane_y + THUMB_H / 2 + 1, bottom = lane_y + track_h - THUMB_H / 2 - 1;
     p_vline(p, cx, top, bottom - top + 1, BLACK);
     p_vline(p, cx + 1, top, bottom - top + 1, BLACK);
-    for (int mark = 0; mark <= 127; mark += 16) p_hline(p, cx - (mark == 96 ? 14 : 9), midi_fader_y(top, bottom, mark), mark == 96 ? 7 : 4, BLACK);
+    static const int MARKS[] = {0, 32, 64, 100, 127};                            /* the long notch is at 100, where a fader that was never touched sits (and Delete or a double-click returns it) */
+    for (int m = 0; m < 5; m++) p_hline(p, cx - (MARKS[m] == 100 ? 14 : 9), midi_fader_y(top, bottom, MARKS[m]), MARKS[m] == 100 ? 7 : 4, BLACK);
     int ty = midi_fader_y(top, bottom, vol);
     Rect thumb = rect_make(cx - THUMB_W / 2 + 1, ty - THUMB_H / 2, THUMB_W, THUMB_H);
     p_fillr(p, thumb, vol_set ? WHITE : FACE);
@@ -2215,10 +2233,14 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
     fb_set_clip(fb, rect_make(0, 0, 0, 0));                                   /* a first pass that draws nothing, to measure */
     Pen dry = *p;
     dry.tips = NULL;
-    int used = draw_transport(a, v, &dry, bar, 0) - bar.x - 6;
+    g_transport_measuring = 1;
+    int used = draw_transport(a, v, &dry, bar, 0, 0) - bar.x - 6;
+    int compact = used > bar.w - 12;                                          /* too wide for one row: two */
+    if (compact) used = draw_transport(a, v, &dry, bar, 0, 1) - bar.x - 6;
+    g_transport_measuring = 0;
     fb_set_clip(fb, rect_make(whole.x, c.y + bar.y, whole.w, bar.h));
     int shift = bar.w - used - 12 > 0 ? (bar.w - used - 12) / 2 : 0;
-    draw_transport(a, v, p, bar, shift);
+    draw_transport(a, v, p, bar, shift, compact);
     fb_reset_clip(fb);
 }
 

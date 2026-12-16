@@ -28,6 +28,7 @@
 #include "core/wav.h"
 #include "core/scheduler.h"
 #include "core/lanes.h"
+#include "dialogs.h"
 #include "editors.h"
 #include "pinch.h"
 #include "screen.h"
@@ -199,8 +200,21 @@ static int shot(const char *file, const char *path, int w, int h, int menu, unsi
     if (editors & 1 && (editors & 1048576)) { Panel *kp = wm_find(&app.wm, PANEL_KEY); if (kp) keyedit_select_all(&app, kp); }     /* key + selpart: every note selected */
     if (editors & 2) app_open_drum_edit(&app, app.song.ntracks > 3 ? 3 : 0, 0);
     if (editors & 4) app_open_list_edit(&app);
-    if (editors & 8) app_action(&app, A_OPEN);
-    if (editors & 16) app_action(&app, A_SAVE_AS);
+    if (editors & (8 | 16)) {                              /* open, save: the dialog starts in a home folder; a made-up one, not the person's who made the picture */
+        char root[1024];
+        snprintf(root, sizeof root, "%s/trak92-shot-home-%d", portable_tmp(), (int)getpid());
+        char home[1100];
+        snprintf(home, sizeof home, "%s/musician", root);
+        static const char *const dirs[] = {"Applications", "Desktop", "Documents", "Downloads", "Movies", "Music", "Music/Trak92 Songs", "Pictures"};
+        for (size_t k = 0; k < sizeof dirs / sizeof *dirs; k++) { char d[1200]; snprintf(d, sizeof d, "%s/%s", home, dirs[k]); ensure_dir(d); }
+        setenv("HOME", home, 1);
+        filedialog_alias(root, "/Users");
+        if (editors & 8) app_action(&app, A_OPEN);
+        else app_action(&app, A_SAVE_AS);
+        app_draw(&app, &fb);
+        for (size_t k = sizeof dirs / sizeof *dirs; k-- > 0; ) { char d[1200]; snprintf(d, sizeof d, "%s/%s", home, dirs[k]); rmdir(d); }
+        rmdir(home); rmdir(root);
+    }
     if (editors & 32) { app_push_undo(&app); app_action(&app, A_QUIT); }
     if (editors & 256) app_action(&app, A_METRONOME_DIALOG);
     if (editors & 1024) app_action(&app, A_PREFS);

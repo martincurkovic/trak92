@@ -144,7 +144,9 @@ Other windows open on top of Arrange when you need them: the **Key Edit** piano 
 
 ![The transport bar: the IN and OUT lamps, the buttons, Punch In and Out, the tempo and its bend arrows, the song position, the signature and the locators.](images/transport.png)
 
-The transport bar runs along the bottom of the window.
+The transport bar runs along the bottom of the window. In a window too narrow for one row of everything (under about 980
+pixels, counting the zoom) it makes two: the buttons above, and below them the tempo, song position, signature and
+locators, each with its small label beside it instead of under it. The bar is the same height either way.
 
 | Control | What it does |
 |---|---|
@@ -665,6 +667,8 @@ four, 0 is a real value, and Delete turns one Off.
 
 ### The MIDI Mixer
 
+![The MIDI Mixer: a pan slider, a volume fader and Mute and Solo for each MIDI track.](images/midi-mixer.png)
+
 **MIDI > MIDI Mixer** opens a strip for each MIDI track: a pan slider on top, a volume fader, and **M**ute and **S**olo
 buttons. The fader is the track's **Volume** and the slider its **Pan** (the same values as the Inspector's rows), so they
 are sent at once, on the track's output and channel, and again at the start of each part. A drag is one undo step.
@@ -711,7 +715,7 @@ file. Audio and MIDI start on the same instant.
 
 ![Options > Preferences...: the audio output, input and buffer size, and the other settings.](images/preferences.png)
 
-Options > **Preferences...** has three drop-down lists:
+Options > **Preferences...** (Cmd+,) has three drop-down lists:
 
 - **Audio output**: the device used for the click and for audio tracks (System Default first).
 - **Audio input**: the device audio tracks record and monitor from. **Same as Output** uses the output device's own
@@ -1094,6 +1098,7 @@ These are the default **Trak92** set. Change them in Options > Keyboard Shortcut
 | Cmd+D | Drum Edit |
 | Cmd+L | List Edit |
 | Cmd+M | Master Track |
+| Cmd+, | Preferences |
 | Cmd+I | Part Info |
 | Cmd+ + / Cmd+ - | Zoom In / Out (time) |
 | Shift+Cmd+ + / - | Taller / Shorter Tracks |

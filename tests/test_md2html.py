@@ -44,6 +44,8 @@ Some **bold**, *italic*, `a<b` and [a link](http://x.y/z).
 
 ## 2. Second thing
 
+#### A small heading
+
 1. step
 2. step
 """
@@ -57,6 +59,7 @@ check("<li>one continued</li>" in out, "a continuation line joins its item")
 check("<th>A</th>" in out and "<td>x | y</td>" in out, "a table, with an escaped bar")
 check("<hr>" in out and "Trak92 9.9" in out, "a rule and the version")
 check("<title>Title</title>" in out, "the title")
+check('<h4 id="a-small-heading">A small heading</h4>' in out and "####" not in out, "a fourth-level heading is a heading, not text")
 
 # a picture on a line of its own is embedded, and one that is missing is an error (not a broken page)
 import tempfile
@@ -91,6 +94,7 @@ check(all(l in ids for l in links), "every link goes to a heading")
 check(page.count("<table>") >= 10, "the manual has tables")
 body = re.sub(r"<(code|style)[^>]*>.*?</\1>", "", page, flags=re.S)
 check("**" not in body and "](" not in body, "no Markdown marks are left")
+check(not re.search(r"(?m)^<p>#+ ", body), "no heading mark is left at the start of a paragraph")
 check("<td>|" not in page and "| ---" not in page, "no table is left as text")
 
 print("  %d checks, %d failed" % (checks, failed))

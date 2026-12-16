@@ -34,6 +34,7 @@ shot key-edit          800x480 "key"
 shot drum-edit         800x480 "drum"
 shot list-edit         800x480 "list"
 shot inspector         800x480 "inspector"
+shot midi-mixer        800x420 "faders"      108 68 240 306
 shot master-track      800x480 "master"
 shot quantize-menu     800x420 "popup"
 shot tool-palette      800x420 "toolmenu"

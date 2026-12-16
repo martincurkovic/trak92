@@ -97,7 +97,8 @@ static void draw(Panel *p, void *vapp, Pen *pen, Rect content) {
         int vol_set = tr->play.volume != 0, vol_v = vol_set ? tr->play.volume - 1 : 100, cx = fr.x + fr.w / 2;
         pen_vline(pen, cx, fader_top(fr), fader_bottom(fr) - fader_top(fr) + 1, BLACK);
         pen_vline(pen, cx + 1, fader_top(fr), fader_bottom(fr) - fader_top(fr) + 1, BLACK);
-        for (int mark = 0; mark <= 127; mark += 16) pen_hline(pen, cx - 12, fader_y(fr, mark), 5, BLACK);
+        static const int MARKS[] = {0, 32, 64, 100, 127};                         /* the long one is 100, where an untouched fader sits */
+        for (int m = 0; m < 5; m++) pen_hline(pen, cx - (MARKS[m] == 100 ? 16 : 12), fader_y(fr, MARKS[m]), MARKS[m] == 100 ? 9 : 5, BLACK);
         Rect knob = rect_make(cx - THUMB_W / 2 + 1, fader_y(fr, vol_v) - THUMB_H / 2, THUMB_W, THUMB_H);
         pen_fillr(pen, knob, vol_set ? WHITE : FACE);
         pen_frame(pen, knob, BLACK);

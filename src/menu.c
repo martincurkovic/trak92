@@ -77,14 +77,14 @@ void menubar_draw_bar(MenuBar *m, Fb *fb, int width) {
         if (m->menus[i].title[0] == 0) {                       /* the diamond menu, at the far left whichever place it has in the list */
             Rect r = rect_make(0, 1, 16, MENU_BAR_H - 3);
             m->title[i] = r;
-            if (m->open == i) { fb_fill(fb, r, BLACK); fb_diamond(fb, 7, MENU_BAR_H / 2 - 1, 3, 1, WHITE); }
+            if (m->open == i && !(m->anchor_y >= 0 && m->anchor_menu == i)) { fb_fill(fb, r, BLACK); fb_diamond(fb, 7, MENU_BAR_H / 2 - 1, 3, 1, WHITE); }
             else fb_diamond(fb, 7, MENU_BAR_H / 2 - 1, 3, 1, BLACK);
             continue;
         }
         int w = text_width(m->menus[i].title, 1) + 18;
         Rect r = rect_make(x, 1, w, MENU_BAR_H - 3);
         m->title[i] = r;
-        if (m->open == i) {
+        if (m->open == i && !(m->anchor_y >= 0 && m->anchor_menu == i)) {         /* (a menu popped up from a field in the window, such as Snap or Quantize in the info strip, does not light its name in the bar) */
             fb_fill(fb, r, BLACK);
             fb_text(fb, x + 9, text_y, m->menus[i].title, WHITE, 1);
         } else {

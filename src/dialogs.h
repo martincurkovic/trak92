@@ -96,6 +96,8 @@ enum { FILE_OPEN = 0, FILE_SAVE, FILE_EXPORT, FILE_AUDIO, FILE_EXPORT_WAV };    
 /* Lists folders and the files the mode calls for in `dir` (falls back to "/" if unreadable).
  * `name` is the suggested file name when saving. */
 Panel *filedialog_new(int canvas_w, int canvas_h, int mode, const char *dir, const char *name);
+/* For the manual's pictures: a folder whose path starts `real` is shown as if it started `shown` (a made-up home folder, not the maker's own). "" turns it off. */
+void filedialog_alias(const char *real, const char *shown);
 /* 0 while open, 1 once a file was chosen (path filled in), -1 if cancelled. For a
  * save, the mode's extension is added to a name that lacks it. */
 int    filedialog_result(const Panel *p, char *path, size_t size);

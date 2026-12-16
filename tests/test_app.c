@@ -4881,6 +4881,11 @@ static __attribute__((noinline)) void test_shortcuts(void) {
         CHECK(bound >= 25 && k.preset == preset && keymap_preset_by_name(keymap_preset_name(preset)) == preset);
     }
     for (int i = 0; i < keymap_count(); i++) CHECK(keymap_index_of(keymap_command(i)->id) == i);
+    for (int preset = 0; preset < PRESET_COUNT; preset++) {                                   /* Cmd+, opens the Preferences, in every set */
+        Keymap pk;
+        keymap_load_preset(&pk, preset);
+        CHECK(keymap_find(&pk, SDLK_COMMA, KM_CMD) == keymap_index_of("preferences"));
+    }
     CHECK(keymap_index_of("no-such-command") == -1 && keymap_preset_by_name("nothing") == -1);
 
     /* assigning a chord takes it from its old owner; a key of 0 clears */
