@@ -187,13 +187,13 @@ int player_play(Player *p, const Song *song, int allow_empty) {
     silenced = NULL;
     /* The song position runs from `origin`; the MIDI goes out `latency` earlier, so that what is heard (after the synth's delay)
      * lines up with the position, and with what is recorded against it. Starting now, the position starts `latency` from now. */
-    int slowest = 0;
+    int slowest = 0;                                         /* (a track's number is how early its MIDI goes; a negative one holds it back, past even the slowest, and so plays later than the others) */
     for (int t = 0; t < song->ntracks && t < p->nlatency; t++) if (p->latency_ms[t] > slowest) slowest = p->latency_ms[t];
     if (slowest > 500) slowest = 500;
     double *hold = song->ntracks > 0 ? calloc((size_t)song->ntracks, sizeof *hold) : NULL;
     if (hold) for (int t = 0; t < song->ntracks; t++) {
         int own = t < p->nlatency ? p->latency_ms[t] : 0;
-        own = own < 0 ? 0 : own > 500 ? 500 : own;
+        own = own < -500 ? -500 : own > 500 ? 500 : own;
         hold[t] = (slowest - own) / 1000.0;                      /* the others wait for the slowest */
     }
     dispatcher_prepare_delays(&p->disp, hold, song->ntracks, slowest / 1000.0);

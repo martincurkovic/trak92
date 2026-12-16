@@ -4626,7 +4626,7 @@ static __attribute__((noinline)) void test_track_info(void) {
     app_draw(&app, &fb);
     CHECK(app.arrange.pane.w == PANE_W && app.arrange.content.x == app.arrange.pane.x + PANE_W);
     for (int i = 0; i < PANE_FIELDS; i++) {
-        if (i == PANE_MONO || i == PANE_PAN || i == PANE_VOLUME || i == PANE_MONITOR || i == PANE_CLIP || i == PANE_INVERT || i == PANE_FADES || i == PANE_AUTO || i == PANE_SMOOTH) { CHECK(app.arrange.pane_field[i].w == 0); continue; }      /* (an audio track's) */
+        if (i == PANE_MONO || i == PANE_MONITOR || i == PANE_CLIP || i == PANE_INVERT || i == PANE_FADES || i == PANE_AUTO || i == PANE_SMOOTH) { CHECK(app.arrange.pane_field[i].w == 0); continue; }      /* (an audio track's) */
         CHECK(app.arrange.pane_field[i].w > 0 && rect_right(app.arrange.pane_field[i]) <= rect_right(app.arrange.pane));
     }
 
@@ -5423,10 +5423,10 @@ static __attribute__((noinline)) void test_audio_pane(void) {
     app_action(&app, A_UNDO);
     CHECK(app.song.tracks[base].audio_mono);
 
-    /* a MIDI track keeps its own pane: no knob, no fader */
+    /* a MIDI track keeps its own pane: a knob and a fader for its Pan and Volume, but none of the audio rows */
     app.arrange.selected = 0;
     app_draw(&app, &fb);
-    CHECK(app.arrange.pane_field[PANE_PAN].w == 0 && app.arrange.pane_field[PANE_VOLUME].w == 0 && app.arrange.pane_field[PANE_SWING].w > 0);
+    CHECK(app.arrange.pane_field[PANE_PAN].w > 0 && app.arrange.pane_field[PANE_VOLUME].w > 0 && app.arrange.pane_field[PANE_SWING].w > 0 && app.arrange.pane_field[PANE_MONO].w == 0 && app.arrange.pane_field[PANE_MONITOR].w == 0);
 
     /* what is heard follows: a track pulled to -inf is silent in the engine, a pan of hard left leaves the right empty */
     AudioEngine *e = audio_engine_new(44100);
@@ -6905,6 +6905,55 @@ static __attribute__((noinline)) void test_midi_mixer(void) {
     fb_free(&fb);
 }
 
+/* A MIDI track's Track Info pane has a fader and a knob, its Volume and Pan: a drag is one undo step and sends the controller; a double-click puts it back. */
+static __attribute__((noinline)) void test_midi_pane_faders(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app.player.sink = mix_sink;
+    app.arrange.pane_collapsed = 0;
+    app.arrange.selected = 1;
+    app_draw(&app, &fb);
+    Rect vol = app.arrange.pane_field[PANE_VOLUME], pan = app.arrange.pane_field[PANE_PAN];
+    CHECK(vol.w > 0 && pan.w > 0 && app.arrange.fader_bottom > app.arrange.fader_top + 30);
+    int depth = app.history.npast, cx = vol.x + vol.w / 2;
+    CHECK(app.song.tracks[1].play.volume == 0 && app.song.tracks[1].play.pan == 0);
+    int mid = (app.arrange.fader_top + app.arrange.fader_bottom) / 2, low = app.arrange.fader_bottom - 8;
+    g_mix_n = 0;
+    app.arrange.last_gain_time = 0;
+    app_mouse_down(&app, cx, mid);                                           /* not on the thumb (it rests at 100): the fader jumps to the pointer */
+    int v1 = playparam_get(&app.song.tracks[1].play, PP_VOLUME);
+    CHECK(v1 > 45 && v1 < 80 && app.history.npast == depth + 1);
+    app_mouse_move(&app, cx, low);
+    app_mouse_up(&app, cx, low);
+    int v2 = playparam_get(&app.song.tracks[1].play, PP_VOLUME);
+    CHECK(v2 >= 0 && v2 < 15 && app.history.npast == depth + 1);            /* one step for the whole drag */
+    CHECK(g_mix_n >= 2 && g_mix_sent[g_mix_n - 1][1] == 7 && g_mix_sent[g_mix_n - 1][0] == (0xB0 | app.song.tracks[1].channel) && g_mix_sent[g_mix_n - 1][2] == v2);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[1].play.volume == 0);
+    app_draw(&app, &fb);
+
+    /* the knob: dragging up turns it to the right */
+    app.arrange.selected = 1;
+    app_draw(&app, &fb);
+    pan = app.arrange.pane_field[PANE_PAN];
+    int kx = pan.x + pan.w / 2, ky = pan.y + pan.h / 2;
+    app.arrange.last_gain_time = 0;
+    app_mouse_down(&app, kx, ky);
+    app_mouse_move(&app, kx, ky - 20);
+    app_mouse_up(&app, kx, ky - 20);
+    CHECK(playparam_get(&app.song.tracks[1].play, PP_PAN) == 84);
+    app_draw(&app, &fb);
+    app.arrange.last_gain_time = 0;
+    app_mouse_down(&app, kx, ky);                                           /* twice: the middle */
+    app_mouse_up(&app, kx, ky);
+    app_mouse_down(&app, kx, ky);
+    app_mouse_up(&app, kx, ky);
+    CHECK(playparam_get(&app.song.tracks[1].play, PP_PAN) == 64);
+    app_close(&app);
+    fb_free(&fb);
+}
+
 /* Tracks > Crossfade Touching Regions...: asks for a length, then runs the earlier of two touching regions on into its file and crossfades; one undo step; told when nothing touches. */
 static __attribute__((noinline)) void test_crossfade_command(void) {
     make_files_dir();
@@ -7430,6 +7479,7 @@ static __attribute__((noinline)) void test_audio_phase_duck(void) {
     type(&app, "-50");
     app_key(&app, SDLK_RETURN, 0);
     CHECK(app.song.tracks[base].audio_delay_ms == -50 && app.history.npast == depth + 1);
+    app.arrange.pane_collapsed = 0;
     app_draw(&app, &fb);
     CHECK(app.arrange.pane_field[PANE_DELAY].w > 0);
     app_action(&app, A_UNDO);
@@ -13854,11 +13904,11 @@ static __attribute__((noinline)) void test_track_delay(void) {
 
     app_action(&app, A_TRACK_DELAY);
     CHECK(wm_modal(&app.wm));
-    type(&app, "120");
+    type(&app, "-120");                                                    /* shown as audio's is: minus is earlier, which is what slow gear needs: the MIDI is sent 120 ms early */
     app_key(&app, SDLK_RETURN, 0);
     CHECK(app.song.tracks[3].latency_ms == 120 && app.history.npast == depth + 1);
     app_action(&app, A_TRACK_DELAY);
-    type(&app, "120");
+    type(&app, "-120");
     app_key(&app, SDLK_RETURN, 0);
     CHECK(app.history.npast == depth + 1);                                 /* the same number: no undo step */
     app_key(&app, SDLK_z, MOD_CMD);
@@ -13866,13 +13916,25 @@ static __attribute__((noinline)) void test_track_delay(void) {
     app_key(&app, SDLK_z, MOD_CMD | MOD_SHIFT);
     CHECK(app.song.tracks[3].latency_ms == 120);
     app_action(&app, A_TRACK_DELAY);
-    type(&app, "999");
+    type(&app, "-999");
     app_key(&app, SDLK_RETURN, 0);
     CHECK(app.song.tracks[3].latency_ms == 500);                           /* the most there is */
+    app_action(&app, A_TRACK_DELAY);
+    type(&app, "80");                                                      /* plus: later than the others */
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[3].latency_ms == -80);
+    app_action(&app, A_TRACK_DELAY);
+    type(&app, "9999");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.song.tracks[3].latency_ms == -500);                          /* (held to the most) */
+    app.song.tracks[3].latency_ms = 500;
     app_action(&app, A_TRACK_DELAY);
     type(&app, "30");
     app_key(&app, SDLK_ESCAPE, 0);
     CHECK(app.song.tracks[3].latency_ms == 500);
+    app.arrange.pane_collapsed = 0;
+    app_draw(&app, &fb);
+    CHECK(app.arrange.pane_field[PANE_DELAY].w > 0);
 
     /* the next play hands every track's number to the player, and the slowest one decides when the position begins */
     app.song.tracks[1].latency_ms = 200;
@@ -13888,7 +13950,7 @@ static __attribute__((noinline)) void test_track_delay(void) {
     snprintf(app.song.tracks[3].port, NAME_MAX_LEN, "Drum Machine");
     app_draw(&app, &fb);
     const char *tip = tip_at(&app, &fb, app.arrange.content.x + 70, row_py(&app, 3));
-    CHECK(has(tip, "Plays to Drum Machine") && has(tip, "Swing 1/8 62%") && has(tip, "Delay 500 ms"));
+    CHECK(has(tip, "Plays to Drum Machine") && has(tip, "Swing 1/8 62%") && has(tip, "Delay -500 ms"));
     fb_free(&fb);
     app_close(&app);
 }
@@ -14617,7 +14679,7 @@ int main(int argc, char **argv) {
     if (WANT("fadehandles")) test_fade_handles();
     if (WANT("duckaudio")) test_duck_follows_audio();
     if (WANT("logicaledit")) test_logical_edit();
-    if (WANT("midimixer")) test_midi_mixer();
+    if (WANT("midimixer")) { test_midi_mixer(); test_midi_pane_faders(); }
     if (WANT("midiauto")) test_midi_automation_view();
     if (WANT("transport")) test_transport(&app, &fb);
     if (WANT("tkeys")) test_transport_keys();

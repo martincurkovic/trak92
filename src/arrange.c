@@ -1511,6 +1511,72 @@ static void draw_audio_pane(Arrange *a, const ArrangeView *v, Pen *p, Rect r, co
     p_text(p, cx - text_width(text, 1) / 2, y, text, BLACK, 1);
 }
 
+/* -- a MIDI track's fader and knob: its Volume (controller 7) and Pan (controller 10), 0-127, the same play parameters as the Inspector's and the MIDI Mixer's. Nothing set shows as an outline at 100 and the middle. -- */
+
+static int midi_fader_y(int top, int bottom, int v) { return top + (int)lround((double)(127 - v) / 127.0 * (bottom - top)); }
+static int midi_fader_value(int top, int bottom, int y) {
+    if (bottom <= top) return 0;
+    int v = 127 - (int)lround((double)(y - top) / (bottom - top) * 127.0);
+    return v < 0 ? 0 : v > 127 ? 127 : v;
+}
+static void midi_pan_text(int v, char *out, size_t size) {
+    if (v == 64) snprintf(out, size, "C");
+    else if (v < 64) snprintf(out, size, "L%d", 64 - v);
+    else snprintf(out, size, "R%d", v - 64);
+}
+static void midi_levels(const Track *t, int *vol, int *pan, int *vol_set, int *pan_set) {
+    *vol_set = t->play.volume != 0; *pan_set = t->play.pan != 0;
+    *vol = *vol_set ? t->play.volume - 1 : 100;
+    *pan = *pan_set ? t->play.pan - 1 : 64;
+}
+
+/* The knob and the fader hang from the bottom of the pane as an audio track's do (without the meter), below the rows of `y`. */
+static void draw_midi_faders(Arrange *a, Pen *p, Rect r, const Track *t, int y) {
+    int vol, pan, vol_set, pan_set;
+    midi_levels(t, &vol, &pan, &vol_set, &pan_set);
+    char text[32];
+    int cx = r.w / 2;
+    int read_y = r.h - 17;
+    int knob_block = 2 * KNOB_R + 5 + 5 + 14;
+    int track_h = read_y - 3 - (y + knob_block + 4);
+    track_h = track_h < 36 ? 36 : track_h > 120 ? 120 : track_h;
+    int lane_y = read_y - 3 - track_h;
+    int cy = lane_y - 14 - KNOB_R - 5;
+    knob_disc(p, cx, cy, KNOB_R);
+    double angle = (double)(pan - 64) / 64.0 * (135.0 * M_PI / 180.0);
+    int len = KNOB_R - 3;
+    for (int k = 0; k <= len; k++) {
+        int px = cx + (int)lround(sin(angle) * k), py = cy - (int)lround(cos(angle) * k);
+        if (pan_set || k % 2 == 0) pen_pixel(p, px, py, BLACK);                    /* (nothing set: a thin dotted pointer) */
+        if (pan_set) pen_pixel(p, px + 1, py, BLACK);
+    }
+    for (int k = -1; k <= 1; k++) {
+        double ta = k * 135.0 * M_PI / 180.0;
+        pen_pixel(p, cx + (int)lround(sin(ta) * (KNOB_R + 3)), cy - (int)lround(cos(ta) * (KNOB_R + 3)), BLACK);
+    }
+    Rect knob = rect_make(cx - KNOB_R - 2, cy - KNOB_R - 2, 2 * KNOB_R + 5, 2 * KNOB_R + 5);
+    a->pane_field[PANE_PAN] = rect_make(p->ox + knob.x, p->oy + knob.y, knob.w, knob.h);
+    pen_tip(p, knob, tip_text(TIP_PANE_MIDI_PAN));
+    midi_pan_text(pan, text, sizeof text);
+    pen_text_small(p, cx - text_width_small(text) / 2, cy + KNOB_R + 6, text, BLACK);
+    int top = lane_y + THUMB_H / 2 + 1, bottom = lane_y + track_h - THUMB_H / 2 - 1;
+    p_vline(p, cx, top, bottom - top + 1, BLACK);
+    p_vline(p, cx + 1, top, bottom - top + 1, BLACK);
+    for (int mark = 0; mark <= 127; mark += 16) p_hline(p, cx - (mark == 96 ? 14 : 9), midi_fader_y(top, bottom, mark), mark == 96 ? 7 : 4, BLACK);
+    int ty = midi_fader_y(top, bottom, vol);
+    Rect thumb = rect_make(cx - THUMB_W / 2 + 1, ty - THUMB_H / 2, THUMB_W, THUMB_H);
+    p_fillr(p, thumb, vol_set ? WHITE : FACE);
+    p_frame(p, thumb, BLACK);
+    if (vol_set) p_hline(p, thumb.x + 2, ty, THUMB_W - 4, BLACK);
+    Rect lane = rect_make(cx - THUMB_W / 2 - 14, lane_y, THUMB_W + 28, track_h);
+    a->pane_field[PANE_VOLUME] = rect_make(p->ox + lane.x, p->oy + lane.y, lane.w, lane.h);
+    a->fader_top = p->oy + top;
+    a->fader_bottom = p->oy + bottom;
+    pen_tip(p, lane, tip_text(TIP_PANE_MIDI_VOLUME));
+    snprintf(text, sizeof text, "%d", vol);
+    pen_text_small(p, cx - text_width_small(text) / 2, read_y + 4, text, BLACK);
+}
+
 /* The Track Info pane for the selected track: its name, where it records from and plays to, its channel, swing and delay. */
 static void draw_pane(Arrange *a, const ArrangeView *v, Fb *fb, Rect r, int collapsed) {
     Pen pen = {fb, r.x, r.y, v->tips}, *p = &pen;
@@ -1542,26 +1608,24 @@ static void draw_pane(Arrange *a, const ArrangeView *v, Fb *fb, Rect r, int coll
     }
     y += PANE_H + 8;
     if (t->audio) { draw_audio_pane(a, v, p, r, t, x, y, fw); return; }
-    pane_label(p, x, y - 2, "Input");
-    y += 11;
-    pane_box(p, rect_make(x, y, fw, PANE_H), strcmp(t->input, PORT_NONE) == 0 ? "None" : t->input[0] ? t->input : "Default input", PANE_INPUT, a, 1);
+    int lw = text_width_small("Delay") + 8, bx = x + lw;                          /* the small ones: a label, and a box beside it (as the audio pane's, so that the fader has room below) */
+    pane_label(p, x, y, "In");
+    pane_box(p, rect_make(bx, y, fw - lw, PANE_H), strcmp(t->input, PORT_NONE) == 0 ? "None" : t->input[0] ? t->input : "Default", PANE_INPUT, a, 1);
     pen_tip(p, rect_make(x, y, fw, PANE_H), tip_text(TIP_PANE_INPUT));
-    y += PANE_H + 7;
-    pane_label(p, x, y - 2, "Output");
-    y += 11;
-    pane_box(p, rect_make(x, y, fw, PANE_H), strcmp(t->port, PORT_NONE) == 0 ? "None" : t->port[0] ? t->port : "Default output", PANE_OUTPUT, a, 1);
+    y += PANE_H + ROW_GAP;
+    pane_label(p, x, y, "Out");
+    pane_box(p, rect_make(bx, y, fw - lw, PANE_H), strcmp(t->port, PORT_NONE) == 0 ? "None" : t->port[0] ? t->port : "Default", PANE_OUTPUT, a, 1);
     pen_tip(p, rect_make(x, y, fw, PANE_H), tip_text(TIP_PANE_OUTPUT));
-    y += PANE_H + 9;
-    int lw = text_width_small("Delay") + 8, bx = x + lw;                          /* the small ones: a label, and a box beside it */
+    y += PANE_H + ROW_GAP;
     pane_label(p, x, y, "Type");
     pane_box(p, rect_make(bx, y, fw - lw, PANE_H), t->audio ? "Audio" : t->drum ? "Drum" : "MIDI", PANE_TYPE, a, 1);
     pen_tip(p, rect_make(x, y, fw, PANE_H), tip_text(TIP_PANE_TYPE));
-    y += PANE_H + 5;
+    y += PANE_H + ROW_GAP;
     snprintf(text, sizeof text, "%d", t->channel + 1);
     pane_label(p, x, y, "Chn");
     pane_box(p, rect_make(bx, y, 50, PANE_H), text, PANE_CHANNEL, a, 1);
     pen_tip(p, rect_make(x, y, lw + 44, PANE_H), tip_text(TIP_PANE_CHANNEL));
-    y += PANE_H + 5;
+    y += PANE_H + ROW_GAP;
     pane_label(p, x, y, "Swing");                                     /* the steps it swings, and by how much */
     pane_box(p, rect_make(bx, y, 46, PANE_H), t->swing_grid ? swing_grid_name(t->swing_grid) : "Off", PANE_SWING_GRID, a, 1);
     pen_tip(p, rect_make(bx, y, 46, PANE_H), tip_text(TIP_PANE_SWING_GRID));
@@ -1569,16 +1633,17 @@ static void draw_pane(Arrange *a, const ArrangeView *v, Fb *fb, Rect r, int coll
     pane_box(p, rect_make(bx + 50, y, fw - lw - 50, PANE_H), text, PANE_SWING, a, 0);
     pen_tip(p, rect_make(x, y, lw, PANE_H), tip_text(TIP_PANE_SWING));
     pen_tip(p, rect_make(bx + 50, y, fw - lw - 50, PANE_H), tip_text(TIP_PANE_SWING));
-    y += PANE_H + 5;
-    snprintf(text, sizeof text, "%d ms", t->latency_ms);
+    y += PANE_H + ROW_GAP;
+    if (t->latency_ms) snprintf(text, sizeof text, "%+d ms", -t->latency_ms); else snprintf(text, sizeof text, "0 ms");
     pane_label(p, x, y, "Delay");
-    pane_box(p, rect_make(bx, y, 56, PANE_H), text, PANE_DELAY, a, 0);
-    pen_tip(p, rect_make(x, y, lw + 56, PANE_H), tip_text(TIP_PANE_DELAY));
-    y += PANE_H + 5;
+    pane_box(p, rect_make(bx, y, 64, PANE_H), text, PANE_DELAY, a, 0);
+    pen_tip(p, rect_make(x, y, lw + 64, PANE_H), tip_text(TIP_PANE_DELAY));
+    y += PANE_H + ROW_GAP;
     duck_text(t, song, text, sizeof text);
     pane_label(p, x, y, "Duck");
     pane_box(p, rect_make(bx, y, fw - lw, PANE_H), text, PANE_DUCK, a, 0);
     pen_tip(p, rect_make(x, y, fw, PANE_H), tip_text(TIP_PANE_DUCK));
+    draw_midi_faders(a, p, r, t, y + PANE_H + ROW_GAP);
 }
 
 void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mouse_x) {
@@ -1792,7 +1857,7 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
             if (strcmp(tr->port, PORT_NONE) == 0) at += (size_t)snprintf(more + at, sizeof more - at, "No output");
             else if (tr->port[0]) at += (size_t)snprintf(more + at, sizeof more - at, "Plays to %.40s", tr->port);
             if (swing_active(tr)) at += (size_t)snprintf(more + at, sizeof more - at, "%sSwing %s %d%%", at ? "; " : "", swing_grid_name(tr->swing_grid), tr->swing);
-            if (tr->latency_ms) snprintf(more + at, sizeof more - at, "%sDelay %d ms", at ? "; " : "", tr->latency_ms);
+            if (tr->latency_ms) snprintf(more + at, sizeof more - at, "%sDelay %+d ms", at ? "; " : "", -tr->latency_ms);
             snprintf(tip, sizeof tip, "%.30s\n%s", tr->name, more);
             pen_tip(p, rect_make(COL_NAME - 3, l.rows.y + row * row_h(a), COL_CHN - COL_NAME + 3, row_h(a)), tip);
         }
@@ -2451,7 +2516,34 @@ static void scroll_bar_press(Arrange *a, const Song *song, const Layout *l, int 
  * was not on its thumb. */
 static ArrangeEvent gain_press(Arrange *a, const Song *song, int field, int y) {
     int t = a->selected;
-    if (t < 0 || t >= song->ntracks || !song->tracks[t].audio) return none_event();
+    if (t < 0 || t >= song->ntracks) return none_event();
+    if (!song->tracks[t].audio) {                                                 /* a MIDI track's: 0-127, double-click for the middle and 100 */
+        int pan = field == PANE_PAN, vol, pv, vs, ps;
+        midi_levels(&song->tracks[t], &vol, &pv, &vs, &ps);
+        int value = pan ? pv : vol;
+        double now = clock_now();
+        int again = a->last_gain_field == field + 1 && now - a->last_gain_time < 0.4;
+        a->last_gain_field = field + 1;
+        a->last_gain_time = now;
+        if (again) { a->last_gain_time = 0; return (ArrangeEvent){AR_TRACK_GAIN, t, pan, pan ? 64 : 100, 1}; }
+        a->drag = pan ? DRAG_PAN : DRAG_VOLUME;
+        a->gain_start = a->gain_cur = value;
+        a->gain_press_y = y;
+        a->gain_pushed = 0;
+        a->gain_grab = 0;
+        a->gain_touch_track = 0;
+        if (!pan) {
+            int ty = midi_fader_y(a->fader_top, a->fader_bottom, value);
+            if (abs(y - ty) <= THUMB_H / 2 + 1) a->gain_grab = ty - y;
+            else {
+                int v = midi_fader_value(a->fader_top, a->fader_bottom, y);
+                a->gain_cur = v;
+                a->gain_pushed = 1;
+                return (ArrangeEvent){AR_TRACK_GAIN, t, 0, v, 1};
+            }
+        }
+        return none_event();
+    }
     int pan = field == PANE_PAN, value = pan ? song->tracks[t].pan : song->tracks[t].volume;
     const Track *tk = &song->tracks[t];
     int lane = tk->nautom[pan ? AUTO_PAN : AUTO_VOLUME] > 0 && !(tk->auto_live & (pan ? 2 : 1));
@@ -2851,9 +2943,9 @@ ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y) {
     case DRAG_VOLUME: {
         int t = a->selected;
         if (t < 0 || t >= song->ntracks) return none_event();
-        int pan = a->drag == DRAG_PAN;
-        int v = pan ? a->gain_start + (a->gain_press_y - y) * 2 : fader_value(a->fader_top, a->fader_bottom, y + a->gain_grab);
-        if (pan) v = v < -100 ? -100 : v > 100 ? 100 : v;
+        int pan = a->drag == DRAG_PAN, midi = !song->tracks[t].audio;
+        int v = pan ? a->gain_start + (a->gain_press_y - y) * (midi ? 1 : 2) : midi ? midi_fader_value(a->fader_top, a->fader_bottom, y + a->gain_grab) : fader_value(a->fader_top, a->fader_bottom, y + a->gain_grab);
+        if (pan) v = midi ? (v < 0 ? 0 : v > 127 ? 127 : v) : (v < -100 ? -100 : v > 100 ? 100 : v);
         if (v == a->gain_cur) return none_event();
         a->gain_cur = v;
         ArrangeEvent e = {AR_TRACK_GAIN, t, pan, v, a->gain_pushed ? 0 : 1};

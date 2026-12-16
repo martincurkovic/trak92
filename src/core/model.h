@@ -127,7 +127,7 @@ typedef struct {
     int depth;                   /* how deep in folders it is: 0 at the top level. A track is never more than one deeper than a folder just above it, or the same as another's */
     int collapsed;               /* (folders) the tracks inside are hidden in the track list */
     int drum;                    /* a Drum Track: what it plays goes through the song's drum map */
-    int latency_ms;              /* how long this track's hardware takes to sound, 0-500: its MIDI is sent that much early */
+    int latency_ms;              /* -500..500: its MIDI is sent that many milliseconds early (a negative number: late). The program shows it the other way round, as the Delay that audio tracks have: plays later (+) or earlier (-), which is -latency_ms */
     int swing;                   /* how far its swung steps are pushed, 50 (straight) to 74 percent of the way through each pair; 0 is straight too (see swing.h) */
     int swing_grid;              /* the steps it swings: SWING_OFF (0), 1/8, 1/16 or 1/32 */
     char input[NAME_MAX_LEN];    /* the MIDI input it records from, by the name the system gives it; "" is the default input, PORT_NONE is no input at all */

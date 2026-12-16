@@ -265,6 +265,8 @@ Select a track and the pane at the left shows:
   nothing reaches it), **Output** (where it plays; "None" means nowhere) and **Channel**.
 - **Type** (MIDI / Drum / Audio).
 - **Swing** and **Delay** (chapter 8) and **Duck** (chapter 10).
+- A **pan knob** and a **volume fader** (a MIDI track's Pan and Volume, controllers 10 and 7, 0-127): drag them; double-click
+  for the middle and for 100. An outline means nothing is set. They are the same values as the MIDI Mixer's.
 
 Click a field to change it. Names, swing and delay ask for a value; the others are drop-down lists. A track with an input
 of its own records what arrives on that input, and you hear that input through the track's output while the track is
@@ -569,9 +571,12 @@ writes the swing into the notes when you want it permanent.
 
 ### Track Delay
 
-Structure > **Track Delay...** (also in the Track Info pane) tells Trak92 how many milliseconds (0-500) a track's gear
-takes to sound. The slowest track is sent on time and the others are held back to match, so everything is heard together,
-and the song position runs that long after the first message.
+Structure > **Track Delay...** (also in the Track Info pane) plays a track later or earlier by up to 500 milliseconds,
+on a MIDI track just as on an audio track: **plus is later, minus is earlier**. Minus is what a slow synth needs (its notes
+are sent that much early so that they sound on time); plus holds a track back, for example one whose gear is quicker than
+the rest. Trak92 holds every other track back to match the earliest one, so everything is heard together, and the song
+position runs from when the earliest sounds. (Songs saved by an earlier version, which only had "send early by 0-500", play
+exactly as before; their number is shown with a minus sign.)
 
 ---
 
@@ -665,8 +670,8 @@ buttons. The fader is the track's **Volume** and the slider its **Pan** (the sam
 are sent at once, on the track's output and channel, and again at the start of each part. A drag is one undo step.
 Double-click a fader to put it at 100, a pan slider to put it in the middle. A thumb drawn as an outline means nothing is
 set: no controller is sent, and the fader shows the usual 100. With more strips than fit, the wheel and the Left and Right
-arrows move along. Moving a fader during playback is heard at once but is not recorded as events (see the automation lanes
-for that).
+arrows move along. Moving a fader during playback is heard at once but is not recorded as events (draw the controller in the automation
+view instead). The same fader and pan knob are in the **Track Info pane** of every MIDI track, below its Delay and Duck.
 
 ### Part Info
 
@@ -1158,7 +1163,7 @@ Check MIDI > Input... and that the **IN** lamp flashes when you play. Check the 
 armed. A track whose Input is set to something that is not connected records nothing until it is.
 
 **Everything is slightly late or early.**
-Set **Track Delay** for a synth that sounds late, and the **Recording offset** in Preferences for audio. The tempo field
+Set **Track Delay** to a minus number for a synth that sounds late, and the **Recording offset** in Preferences for audio. The tempo field
 shows the song's tempo, and the tempo bend buttons only act while held.
 
 **The audio is crackling or dropping out.**

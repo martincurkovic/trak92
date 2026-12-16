@@ -32,7 +32,7 @@ static Song make_song(void) {
     snprintf(a->input, sizeof a->input, "Keystation 49");
     a->swing = 66;
     a->swing_grid = SWING_8;
-    a->latency_ms = 37;
+    a->latency_ms = -37;
     Part *p = track_add_part(a, 960, 7680, "Verse");
     p->loop_len = 1920;
     p->mute = 1;
@@ -306,6 +306,22 @@ static void test_forward_compatibility(void) {
     CHECK(reads(f, size, &back, &err) && back.tracks[0].latency_ms == 500);
     song_free(&back);
     free(f);
+    tinf[6] = 0xFE; tinf[7] = 0x0C;                                        /* -500 as two bytes: the other end, a track played 500 ms later */
+    tn = chunk(trak, "TINF", tinf, 8);
+    n = chunk(tail, "SONG", song_body, 8);
+    n += chunk(tail + n, "TRAK", trak, tn);
+    f = file_of((const char *)tail, n, &size, 1);
+    CHECK(reads(f, size, &back, &err) && back.tracks[0].latency_ms == -500);
+    song_free(&back);
+    free(f);
+    tinf[6] = 0xFE; tinf[7] = 0x0B;                                        /* -501: no */
+    tn = chunk(trak, "TINF", tinf, 8);
+    n = chunk(tail, "SONG", song_body, 8);
+    n += chunk(tail + n, "TRAK", trak, tn);
+    f = file_of((const char *)tail, n, &size, 1);
+    CHECK(!reads(f, size, &back, &err));
+    free(f);
+    tinf[6] = 0x01; tinf[7] = 0xF4;
     tinf[4] = 0; tinf[5] = 0; tinf[6] = 0; tinf[7] = 0; tinf[8] = 3; tinf[9] = 'U'; tinf[10] = 'S'; tinf[11] = 'B';     /* an input name after the rest */
     tn = chunk(trak, "TINF", tinf, 12);
     n = chunk(tail, "SONG", song_body, 8);

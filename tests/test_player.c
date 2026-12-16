@@ -88,10 +88,37 @@ static void test_latency(void) {
     player_stop(&p, &song, 1);
     player_free(&p);
 
-    /* no latencies, a negative one, or a track that has none set: everything on time, the position starts with the first message */
+    /* a negative one holds that track back, past the others, and the position still starts with the first message */
+    Player n;
+    player_init(&n, timed_sink, NULL);
+    player_set_latencies(&n, (int[]){0, -150}, 2);                     /* the second plays 150 ms later than the first */
+    g_n = 0;
+    double began = clock_now();
+    CHECK(player_play(&n, &song, 0));
+    sleep_ms(300);
+    CHECK(when_of(0x90, 60) > 0 && when_of(0x91, 62) > 0);
+    CHECK(when_of(0x90, 60) - began < 0.05);                           /* the first at once... */
+    CHECK(when_of(0x91, 62) - when_of(0x90, 60) > 0.12 && when_of(0x91, 62) - when_of(0x90, 60) < 0.22);       /* ...the second 150 ms after it */
+    CHECK(fabs(n.origin - when_of(0x90, 60)) < 0.03);
+    player_stop(&n, &song, 1);
+    player_free(&n);
+
+    /* a slow one and a late one together: the late one waits for the slow one's lead as well */
+    Player m;
+    player_init(&m, timed_sink, NULL);
+    player_set_latencies(&m, (int[]){100, -100}, 2);
+    g_n = 0;
+    CHECK(player_play(&m, &song, 0));
+    sleep_ms(400);
+    CHECK(when_of(0x90, 60) > 0 && when_of(0x91, 62) - when_of(0x90, 60) > 0.18 && when_of(0x91, 62) - when_of(0x90, 60) < 0.26);       /* 200 ms apart */
+    CHECK(fabs(m.origin - (when_of(0x90, 60) + 0.1)) < 0.03);          /* the position begins when the slow one sounds, 100 ms after it is sent */
+    player_stop(&m, &song, 1);
+    player_free(&m);
+
+    /* no latencies, or a track that has none set: everything on time, the position starts with the first message */
     Player q;
     player_init(&q, timed_sink, NULL);
-    player_set_latencies(&q, (int[]){-5}, 1);
+    player_set_latencies(&q, (int[]){0}, 1);
     g_n = 0;
     CHECK(player_play(&q, &song, 0));
     sleep_ms(80);

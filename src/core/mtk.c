@@ -224,7 +224,7 @@ uint8_t *mtk_write(const Song *song, const MtkMarks *marks, size_t *size) {
         put_string(&b, track->name);
         put_string(&b, track->port);                             /* appended: the output it plays to (empty: the default) */
         put8(&b, track->swing >= SWING_MIN && track->swing <= SWING_MAX ? track->swing : 0);   /* appended: its own swing (0: the Quantize menu's) */
-        put16(&b, (uint32_t)(track->latency_ms < 0 ? 0 : track->latency_ms > 500 ? 500 : track->latency_ms));   /* appended: its output's delay */
+        put16(&b, (uint32_t)(uint16_t)(int16_t)(track->latency_ms < -500 ? -500 : track->latency_ms > 500 ? 500 : track->latency_ms));   /* appended: its output's delay (signed: older files only had 0-500) */
         put_string(&b, track->input);                            /* appended: the input it records from (empty: the default) */
         put8(&b, (uint32_t)(track->depth < 0 ? 0 : track->depth > 32 ? 32 : track->depth));   /* appended: how deep in folders it is... */
         put8(&b, (track->folder ? 1 : 0) | (track->collapsed ? 2 : 0));                     /* ...and whether it is a folder, and a closed one */
@@ -463,9 +463,9 @@ static int read_track(Span in, Song *song, int *parts_left, const char **err) {
                 track->swing = sw;
             }
             if (pos + 2 <= body.n) {
-                int ms = (body.p[pos] << 8) | body.p[pos + 1];
+                int ms = (int16_t)((body.p[pos] << 8) | body.p[pos + 1]);
                 pos += 2;
-                if (ms > 500) FAIL("a track's output delay is out of range");
+                if (ms > 500 || ms < -500) FAIL("a track's output delay is out of range");
                 track->latency_ms = ms;
             }
             if (pos < body.n && !read_name(&body, &pos, track->input)) FAIL("truncated track input");

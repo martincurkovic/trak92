@@ -3222,7 +3222,7 @@ static void apply_prompt(App *app, char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) { 
     }
     case PK_TRACK_DELAY: {
         int v = atoi(text[0]);
-        edit_map(app, track_delay_fn, &(SwingEdit){track, v < 0 ? 0 : v > 500 ? 500 : v});   /* the same shape: a track and a number */
+        edit_map(app, track_delay_fn, &(SwingEdit){track, v < -500 ? 500 : v > 500 ? -500 : -v});   /* (shown as later = plus; stored as how early the MIDI goes) */
         break;
     }
     case PK_LOGICAL: apply_logical(app, text); break;
@@ -3934,6 +3934,10 @@ static void touch_write_begin(App *app) {
 }
 
 static void set_track_gain(App *app, int track, int which, int value, int first) {
+    if (track >= 0 && track < app->song.ntracks && !app->song.tracks[track].audio) {            /* a MIDI track's fader and knob: its Volume and Pan (controllers 7 and 10), 0-127 */
+        app_mix_set(app, track, which ? PP_PAN : PP_VOLUME, value, first);
+        return;
+    }
     if (track < 0 || track >= app->song.ntracks || !app->song.tracks[track].audio || app->recording) return;
     Track *t = &app->song.tracks[track];
     int *field = which ? &t->pan : &t->volume;
@@ -5182,10 +5186,10 @@ void app_action(App *app, int action) {
         if (app->arrange.selected >= 0 && app->arrange.selected < app->song.ntracks && !app->recording) {
             char initial[8];
             const Track *dt = &app->song.tracks[app->arrange.selected];
-            snprintf(initial, sizeof initial, "%d", dt->audio ? dt->audio_delay_ms : dt->latency_ms);
+            snprintf(initial, sizeof initial, "%d", dt->audio ? dt->audio_delay_ms : -dt->latency_ms);
             app->prompt_track = app->arrange.selected;
             if (dt->audio) ask_text(app, PK_AUDIO_DELAY, "Track Delay", "Play later by (ms, -500 to 500; minus is earlier):", initial, 4, 0);
-            else ask_text(app, PK_TRACK_DELAY, "Track Delay", "Send early by (ms, 0-500; for slow gear):", initial, 3, 1);
+            else ask_text(app, PK_TRACK_DELAY, "Track Delay", "Play later by (ms, -500 to 500; minus is earlier, for slow gear):", initial, 4, 2);
         }
         break;
     case A_TRACK_DUCK:
