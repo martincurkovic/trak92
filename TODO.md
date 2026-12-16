@@ -123,8 +123,7 @@ the Logical Editor and the MIDI Mixer (sections below), and the non-code decisio
 - [x] **Clipboard**: cut / copy / paste parts [4.2.10]. Notes and events in the editors still need theirs.
 - [x] **Scrolling in Arrange**, both ways, wheel / arrows / pages / thumbs, with Follow Song while playing,
   and while a part is dragged to an edge. **Zoom** in and out is in the View menu [2.4].
-- [ ] **Merge parts** (drag one onto another with a modifier: notes merge at the drop position, or
-  replace in Replace mode) ["Merging Parts"]. **M**
+- [x] **Merge parts** (Alt-drag one onto another: notes merge at the drop position, or replace in Replace mode) ["Merging Parts"]. **M**
 - [x] **Toolbox** [3.13]: pencil, eraser, scissors, trim, fade, glue, mute and zoom as clickable tools in a palette at the pointer (T), each with its picture as the cursor. Still to do: a tear-off palette as on the Mac [20.10].
 - [x] **Part resize and looping** by dragging the lower / upper right corner of a part (non-destructive; Unloop Parts).
 - [x] **Part mute** (Structure > Mute Parts; a muted part is still saved in a MIDI file, the mute itself is not).

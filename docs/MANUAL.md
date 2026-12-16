@@ -302,6 +302,7 @@ Nothing is drawn on a part to grab; the pointer changes instead.
 | Repeat Parts... | Cmd+K | asks how many copies; each starts where the one before ends |
 | Split at Song Position | Cmd+B | cuts the selected parts at the song position |
 | Glue Parts | Cmd+J | joins the selected parts of each track into the earliest one |
+| Merge by Alt-drag | hold Alt, drag a MIDI part and drop it **onto another part of a MIDI track** | its notes and events are merged into that part at the drop position (the part the middle of the dropped one lands in), which grows to hold them; in Replace mode what the target had where the dropped part lands is replaced; the part you dragged stays where it was. Dropped on nothing, Alt-drag is the ordinary copy |
 | Unloop Parts | | writes a loop's repeats out as notes |
 | Mute Parts | | silences the selected parts (choose again to unmute) |
 | Part Info... | Cmd+I | see chapter 10 |

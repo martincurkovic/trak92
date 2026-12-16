@@ -280,6 +280,69 @@ static void test_clipboard(void) {
     song_free(&s);
 }
 
+/* Merging one part's notes into another (Alt-drag one onto the other): at the drop position, the target growing to hold them, Replace clearing the range first. */
+static void test_merge_part(void) {
+    Song s;
+    song_init(&s, 480);
+    Track *t = song_add_track(&s, "A", 0);
+    Part *a = track_add_part(t, 0, 1920, "a");
+    part_add_note(a, (Note){0, 240, 60, 90, 0});
+    part_add_note(a, (Note){960, 240, 62, 90, 0});
+    part_add_event(a, (Event){480, 3, {0xB0, 7, 99}});
+    Part *b = track_add_part(t, 4000, 3840, "b");
+    part_add_note(b, (Note){100, 100, 40, 80, 0});
+    part_add_note(b, (Note){1000, 100, 41, 80, 0});
+    Track *au = song_add_track(&s, "Audio", 0);
+    au->audio = 1;
+    track_add_part(au, 0, 1920, "r");
+
+    /* the target: the part holding the middle of where the source would land */
+    CHECK(arr_merge_target(&s, (PartRef){0, 0}, 0, 4000) == 1);             /* dropped 4000 ticks on: its middle (4960) is in b */
+    CHECK(arr_merge_target(&s, (PartRef){0, 0}, 0, 0) == -1);               /* where it is: only itself is there */
+    CHECK(arr_merge_target(&s, (PartRef){0, 0}, 0, 20000) == -1);           /* nothing there */
+    CHECK(arr_merge_target(&s, (PartRef){0, 0}, 1, 0) == -1 && arr_merge_target(&s, (PartRef){1, 0}, 0, 4000) == -1);       /* audio is not merged into or from */
+
+    /* 4000 + 0 lands the source's start on b's start: its notes at b's 0 and 960, the event at 480; the source stays */
+    CHECK(arr_merge_part(&s, (PartRef){0, 0}, 0, 1, 4000, 0));
+    b = &s.tracks[0].parts[1];
+    CHECK(s.tracks[0].nparts == 2 && s.tracks[0].parts[0].nnotes == 2 && b->start == 4000 && b->length == 3840 && b->nnotes == 4 && b->nevents == 1);
+    int has0 = 0, has960 = 0;
+    for (int i = 0; i < b->nnotes; i++) { if (b->notes[i].pitch == 60) has0 = b->notes[i].tick == 0; if (b->notes[i].pitch == 62) has960 = b->notes[i].tick == 960; }
+    CHECK(has0 && has960 && b->events[0].tick == 480 && b->events[0].b[2] == 99);
+
+    /* dropped so that it begins before the target: the target grows to the left, its own notes staying where they are in time */
+    CHECK(arr_merge_part(&s, (PartRef){0, 0}, 0, 1, 3000, 0));
+    b = &s.tracks[0].parts[1];
+    CHECK(b->start == 3000 && b->length == 4840);
+    int old_note = -1;
+    for (int i = 0; i < b->nnotes; i++) if (b->notes[i].pitch == 40) old_note = b->notes[i].tick;
+    CHECK(old_note == 1100);                                                /* 4000 + 100 - 3000 */
+
+    /* Replace: what the target has where the source lands goes first */
+    Song r;
+    song_init(&r, 480);
+    Track *rt = song_add_track(&r, "A", 0);
+    Part *ra = track_add_part(rt, 0, 960, "a");
+    part_add_note(ra, (Note){0, 100, 70, 90, 0});
+    Part *rb = track_add_part(rt, 2000, 3000, "b");
+    part_add_note(rb, (Note){100, 50, 50, 80, 0});            /* inside the range the source will cover (0..960 from 2000) */
+    part_add_note(rb, (Note){2000, 50, 51, 80, 0});           /* outside it */
+    CHECK(arr_merge_part(&r, (PartRef){0, 0}, 0, 1, 2000, 1));
+    rb = &r.tracks[0].parts[1];
+    int kept = 0, replaced = 0;
+    for (int i = 0; i < rb->nnotes; i++) { if (rb->notes[i].pitch == 51) kept = 1; if (rb->notes[i].pitch == 50) replaced = 1; }
+    CHECK(rb->nnotes == 2 && kept && !replaced);                             /* the new note, and the one beyond the range */
+
+    /* a looped source is merged as it plays (its repeats made real), and bad arguments change nothing */
+    Part *loop = &s.tracks[0].parts[0];
+    loop->length = 3840;
+    loop->loop_len = 1920;
+    CHECK(arr_merge_part(&s, (PartRef){0, 0}, 0, 1, 4000, 0));
+    CHECK(!arr_merge_part(&s, (PartRef){0, 0}, 0, 0, 0, 0) && !arr_merge_part(&s, (PartRef){0, 5}, 0, 1, 0, 0) && !arr_merge_part(&s, (PartRef){0, 0}, 1, 0, 0, 0));
+    song_free(&r);
+    song_free(&s);
+}
+
 static void test_merge_song(void) {
     Song dst = make();                                             /* 480 ppqn, three tracks */
     dst.tempos[0].bpm = 100.0;
@@ -1055,6 +1118,7 @@ int main(void) {
     test_split();
     test_glue();
     test_clipboard();
+    test_merge_part();
     test_merge_song();
     test_mute_parts();
     test_resize();

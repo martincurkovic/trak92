@@ -6479,6 +6479,45 @@ static __attribute__((noinline)) void test_clip_gain(void) {
 
 /* The tools: T opens the palette at the pointer and a choice stays in hand; the eraser deletes the part clicked, the scissors cut it where clicked (to the Snap setting), the pencil makes a part on empty
  * MIDI row, the trim tool trims the nearer end from anywhere on the part, and the fade tool drags an audio region's fade in or out (a crossfade over an overlap); each a single undo step. A and T are keys. */
+/* Alt-drag a part onto another part of the same MIDI track: its notes are merged in at the drop position, the source stays, one undo step; onto nothing it is the ordinary copy. */
+static __attribute__((noinline)) void test_merge_drag(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    fb_resize(&fb, 1100, 600);
+    Track *bass = &app.song.tracks[1];
+    Part *other = track_add_part(bass, 8640, 7680, "other");
+    part_add_note(other, (Note){100, 100, 30, 70, 1});
+    app_draw(&app, &fb);
+    int src_notes = bass->parts[0].nnotes, other_notes = other->nnotes, depth = app.history.npast;
+    int x0 = part_px(&app, 0) + 8, y = row_py(&app, 1), dx = part_px(&app, 6000) - part_px(&app, 0);
+    app.arrange.selected = 1;
+    press_part(&app, 1, 0);
+    app_mouse_move(&app, x0 + dx / 2, y);
+    app_mouse_move(&app, x0 + dx, y);
+    app.mods = MOD_ALT;
+    app_mouse_up(&app, x0 + dx, y);
+    app.mods = 0;
+    bass = &app.song.tracks[1];
+    CHECK(bass->nparts == 2 && bass->parts[0].nnotes == src_notes && bass->parts[1].nnotes == other_notes + src_notes);      /* no new part: merged in, the source still there */
+    CHECK(bass->parts[1].start == 6000 && app.history.npast == depth + 1);                      /* (it began before the target, which grew to the left) */
+    CHECK(nselected(&app) == 1);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[1].nparts == 2 && app.song.tracks[1].parts[1].nnotes == other_notes);
+
+    /* dropped on nothing: a plain copy, as before */
+    press_part(&app, 1, 0);
+    int far = part_px(&app, 30000) - part_px(&app, 0);
+    app_mouse_move(&app, x0 + far / 2, y);
+    app_mouse_move(&app, x0 + far, y);
+    app.mods = MOD_ALT;
+    app_mouse_up(&app, x0 + far, y);
+    app.mods = 0;
+    CHECK(app.song.tracks[1].nparts == 3);
+    app_close(&app);
+    fb_free(&fb);
+}
+
 /* The Glue, Mute and Zoom tools. */
 static __attribute__((noinline)) void test_more_tools(void) {
     App app;
@@ -14060,6 +14099,7 @@ int main(int argc, char **argv) {
     if (WANT("inputfilter")) test_input_filter();
     if (WANT("multirecord")) test_multirecord();
     if (WANT("moretools")) test_more_tools();
+    if (WANT("mergedrag")) test_merge_drag();
     if (WANT("transport")) test_transport(&app, &fb);
     if (WANT("tkeys")) test_transport_keys();
     if (WANT("playopts")) test_play_options();

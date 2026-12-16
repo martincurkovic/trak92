@@ -838,6 +838,55 @@ done:
     return absorbed;
 }
 
+int arr_merge_target(const Song *s, PartRef src, int track, int dtick) {
+    if (src.track < 0 || src.track >= s->ntracks || src.part < 0 || src.part >= s->tracks[src.track].nparts) return -1;
+    if (track < 0 || track >= s->ntracks || s->tracks[track].audio || s->tracks[track].folder || s->tracks[src.track].audio) return -1;
+    const Part *p = &s->tracks[src.track].parts[src.part];
+    long middle = (long)p->start + dtick + p->length / 2;
+    const Track *t = &s->tracks[track];
+    for (int j = t->nparts - 1; j >= 0; j--) {                     /* the later one, if two overlap: it is drawn on top */
+        if (track == src.track && j == src.part) continue;
+        if (middle >= t->parts[j].start && middle < part_end(&t->parts[j])) return j;
+    }
+    return -1;
+}
+
+int arr_merge_part(Song *s, PartRef src, int dst_track, int dst_part, int dtick, int replace) {
+    if (src.track < 0 || src.track >= s->ntracks || src.part < 0 || src.part >= s->tracks[src.track].nparts) return 0;
+    if (dst_track < 0 || dst_track >= s->ntracks || dst_part < 0 || dst_part >= s->tracks[dst_track].nparts) return 0;
+    if (s->tracks[src.track].audio || s->tracks[dst_track].audio || s->tracks[dst_track].folder) return 0;
+    if (src.track == dst_track && src.part == dst_part) return 0;
+    Part from;
+    if (!part_clone(&from, &s->tracks[src.track].parts[src.part])) return 0;
+    Part *to = &s->tracks[dst_track].parts[dst_part];
+    if (!part_flatten(&from) || !part_flatten(to)) { part_free(&from); return 0; }
+    int start = from.start + dtick;
+    if (start < 0) start = 0;
+    if (start < to->start) {                                         /* it begins before the target: the target grows to the left, its own content staying where it is in time */
+        int grow = to->start - start;
+        for (int i = 0; i < to->nnotes; i++) to->notes[i].tick += grow;
+        for (int i = 0; i < to->nevents; i++) to->events[i].tick += grow;
+        to->length += grow;
+        to->start = start;
+    }
+    int end = start + from.length;
+    if (end > part_end(to)) to->length = end - to->start;
+    int offset = start - to->start;
+    if (replace) {                                                   /* what the target has where the source lands goes first */
+        int k = 0;
+        for (int i = 0; i < to->nnotes; i++) if (to->notes[i].tick < offset || to->notes[i].tick >= offset + from.length) to->notes[k++] = to->notes[i];
+        to->nnotes = k;
+        k = 0;
+        for (int i = 0; i < to->nevents; i++) if (to->events[i].tick < offset || to->events[i].tick >= offset + from.length) to->events[k++] = to->events[i];
+        to->nevents = k;
+    }
+    int ok = 1;
+    for (int i = 0; i < from.nnotes && ok; i++) { Note n = from.notes[i]; n.tick += offset; ok = part_add_note(to, n); }
+    for (int i = 0; i < from.nevents && ok; i++) { Event e = from.events[i]; e.tick += offset; ok = part_add_event(to, e); }
+    part_free(&from);
+    return ok;
+}
+
 /* -- clipboard ------------------------------------------------------------------------------ */
 
 void clip_free(Clip *c) {

@@ -106,6 +106,12 @@ int  arr_split_parts(Song *s, const PartRef *refs, int n, int tick);
 /* Join the listed parts, per track, into the earliest of each track; the others are removed.
  * Returns how many parts were absorbed (0 if no track had two or more listed). */
 int  arr_glue_parts(Song *s, const PartRef *refs, int n);
+/* Merge: copy the notes and events of part `src` into part `dst_part` of track `dst_track` as if the source stood `dtick` ticks from where it is (the source stays where it is). The target grows to
+ * hold them, to the left too. With `replace` the target's own notes and events in the range the source covers are removed first. Both are made real (loops flattened). MIDI parts only, not the
+ * same part; 1 if it was done. */
+int  arr_merge_part(Song *s, PartRef src, int dst_track, int dst_part, int dtick, int replace);
+/* The part of track `track` that a part from `src` dropped `dtick` ticks along would be merged into: the one holding the middle of where it lands (not `src` itself), or -1 for none. */
+int  arr_merge_target(const Song *s, PartRef src, int track, int dtick);
 
 /* -- clipboard ------------------------------------------------------------------------ */
 

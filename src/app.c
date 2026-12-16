@@ -2854,12 +2854,27 @@ static void unloop_parts(App *app) {
 
 /* Drop of a drag in Arrange: move (or, with Alt, copy) the selected parts. */
 static void move_selected_parts(App *app, int dtick, int dtrack, int copy) {
-    PartRef refs[ARR_MAX_SEL + 1], out[ARR_MAX_SEL + 1];
+    PartRef refs[ARR_MAX_SEL + 1];
     int n = selected_parts(app, refs, ARR_MAX_SEL + 1);
     if (n == 0 || !begin_edit(app)) return;
-    int placed = arr_move_parts(&app->song, refs, n, dtick, dtrack, copy, out);
-    if (placed > 0) arrange_select(&app->arrange, out, n);
-    end_edit(app, placed > 0);
+    PartRef merged[ARR_MAX_SEL + 1], plain[ARR_MAX_SEL + 1];
+    int nmerged = 0, nplain = 0, done = 0;
+    if (copy) {                                                      /* an Alt-drag that lands on another part of a MIDI track: its notes are merged in (Replace mode: over what is there), the source staying */
+        for (int i = 0; i < n; i++) {
+            int to = refs[i].track + dtrack, target = arr_merge_target(&app->song, refs[i], to, dtick);
+            if (target >= 0 && (to != refs[i].track || dtick != 0) && arr_merge_part(&app->song, refs[i], to, target, dtick, app->rec_mode == REC_REPLACE)) { merged[nmerged++] = (PartRef){to, target}; done++; }
+            else plain[nplain++] = refs[i];
+        }
+    } else for (int i = 0; i < n; i++) plain[nplain++] = refs[i];
+    int placed = 0;
+    PartRef placed_at[ARR_MAX_SEL + 1];
+    if (nplain > 0) placed = arr_move_parts(&app->song, plain, nplain, dtick, dtrack, copy, placed_at);
+    int total = 0;
+    PartRef sel[2 * ARR_MAX_SEL + 2];
+    for (int i = 0; i < nmerged; i++) sel[total++] = merged[i];
+    if (placed > 0) for (int i = 0; i < nplain; i++) sel[total++] = placed_at[i];
+    if (total > 0) arrange_select(&app->arrange, sel, total);
+    end_edit(app, placed > 0 || done > 0);
 }
 
 static void ask_text(App *app, int kind, const char *title, const char *label, const char *initial, int maxlen, int numeric) {

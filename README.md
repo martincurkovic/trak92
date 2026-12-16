@@ -141,6 +141,7 @@ channel to change it (every note on the track moves to that channel).
 | Repeat Parts | Cmd+K | asks how many; each copy starts where the one before it ends |
 | Split at Song Position | Cmd+B | notes starting before the cut stay left; a held note keeps its length |
 | Glue Parts | Cmd+J | joins the selected parts of each track into the earliest one |
+| Merge by Alt-drag | Alt-drag a MIDI part onto another part of a MIDI track | merges its notes and events into that part at the drop position (`arr_merge_target`: the part the middle of the dropped one lands in; `arr_merge_part`: the target grows to hold them, to the left too; Replace mode clears the range first); the source stays; one undo step. On nothing it is the ordinary copy |
 | Unloop Parts | | turns a looped part's repeats into real notes (see below) |
 | Mute Parts | | silences the selected parts (a dithered part is muted); choose it again to unmute. Takes effect at once while playing |
 | Cut / Copy / Paste | Cmd+X / C / V | paste puts the earliest part at the song position, on the selected track |
