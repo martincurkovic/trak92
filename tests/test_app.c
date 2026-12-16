@@ -6971,6 +6971,53 @@ static __attribute__((noinline)) void test_keyedit_tools(void) {
     kdown(&app, p, KEY_W + 4 * 40, row_y); kup(&app, p, KEY_W + 4 * 40, row_y);
     part = &app.song.tracks[2].parts[0];
     CHECK(part->nnotes == 3);
+    app_action(&app, A_UNDO);                                                            /* (the click-made note) */
+
+    /* dragging: the pencil makes a note as long as the drag, the eraser deletes all it crosses, the glue joins all it crosses */
+    NoteSpec row[] = {{0, 240, 60}, {480, 240, 60}, {960, 240, 60}};
+    set_notes(&app, row, 3);
+    app_draw(&app, &fb);
+    depth = app.history.npast;
+    app.arrange.tool = TOOL_PENCIL;
+    int py = KEY_TOP + (k->top_pitch - 72) * KEY_ROW_H + 3;
+    int sx = KEY_W + 20 * 8, ex = sx + 80;                                               /* 80 pixels along: about two bars' worth of ticks at this zoom, however many ticks that is */
+    kdown(&app, p, sx, py);
+    kmove(&app, p, sx + 30, py);
+    kmove(&app, p, ex, py);
+    kup(&app, p, ex, py);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->nnotes == 4 && app.history.npast == depth + 1);
+    int made = -1;
+    for (int i = 0; i < part->nnotes; i++) if (part->notes[i].pitch == 72) made = i;
+    CHECK(made >= 0 && part->notes[made].length > app_grid_for_zoom(&app, 0.04));          /* longer than one step: it is as long as the drag */
+    app_action(&app, A_UNDO);
+    app_draw(&app, &fb);
+
+    app.arrange.tool = TOOL_ERASER;
+    part = &app.song.tracks[2].parts[0];
+    Rect a0 = keyedit_note_rect(k, &part->notes[0]), a2 = keyedit_note_rect(k, &part->notes[2]);
+    depth = app.history.npast;
+    kdown(&app, p, a0.x + 2, a0.y + a0.h / 2);
+    kmove(&app, p, a2.x + a2.w / 2, a0.y + a0.h / 2);                                     /* one stroke across all three, in one jump */
+    kup(&app, p, a2.x + a2.w / 2, a0.y + a0.h / 2);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->nnotes == 0 && app.history.npast == depth + 1);
+    app_action(&app, A_UNDO);
+    app_draw(&app, &fb);
+    kdown(&app, p, KEY_W + 700, KEY_TOP + 4); kmove(&app, p, KEY_W + 720, KEY_TOP + 4); kup(&app, p, KEY_W + 720, KEY_TOP + 4);
+    CHECK(app.song.tracks[2].parts[0].nnotes == 3);                                        /* a stroke over nothing: no change, and no undo step */
+    CHECK(app.history.npast == depth);
+
+    app.arrange.tool = TOOL_GLUE;
+    part = &app.song.tracks[2].parts[0];
+    a0 = keyedit_note_rect(k, &part->notes[0]);
+    a2 = keyedit_note_rect(k, &part->notes[2]);
+    kdown(&app, p, a0.x + 2, a0.y + a0.h / 2);
+    kmove(&app, p, a2.x + a2.w / 2, a0.y + a0.h / 2);
+    kup(&app, p, a2.x + a2.w / 2, a0.y + a0.h / 2);
+    part = &app.song.tracks[2].parts[0];
+    CHECK(part->nnotes == 1 && part->notes[0].tick == 0 && part->notes[0].length == 1200);   /* from the first's start to the last's end */
+    app_action(&app, A_UNDO);
     app.arrange.tool = TOOL_POINTER;
 
     /* the region's start flag: in, and then back out past the left edge of the view, which follows */

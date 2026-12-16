@@ -490,10 +490,11 @@ song and appear in an exported MIDI file.
 #### The Tools palette in Key Edit
 
 The tool chosen in the Tools palette (View > Tool Palette, or **T** then a letter, in the Arrange window) also works on the notes in
-Key Edit: the **Pencil** makes a note where you click (to the grid), the **Eraser** deletes the note you click, the
-**Scissors** cut it at the pointer (to the grid), the **Glue** joins it to the next note of its pitch, the **Zoom** zooms in on
-the point you click (Alt-click zooms out), and the **Brush** paints notes along a drag, as the Brush button does. The Pointer, Trim,
-Fade and Mute tools leave Key Edit working as usual.
+Key Edit: the **Pencil** makes a note where you press (to the grid), and dragging along makes it as long as the drag; the **Eraser**
+deletes the notes you press on, and dragging it deletes everything in its path; the **Scissors** cut the note you click at the pointer
+(to the grid); the **Glue** joins a note you click to the next note of its pitch, and dragged across several notes it joins those of each pitch
+into one, from the first one's start to the last one's end; the **Zoom** zooms in on the point you click (Alt-click zooms out); and the **Brush** paints notes along a
+drag, as the Brush button does. Each stroke is one undo step. The Pointer, Trim, Fade and Mute tools leave Key Edit working as usual.
 
 ### Drum tracks and Drum Edit
 

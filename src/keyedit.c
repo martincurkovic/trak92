@@ -1125,6 +1125,9 @@ int keyedit_cursor(const Panel *p, const App *app, int x, int y) {
     const KeyEdit *k = p->data;
     if (k->drag == KD_LANE_SIZE) return ARR_CURSOR_VSIZE;
     if (k->drag == KD_BRUSH) return ARR_CURSOR_BRUSH;
+    if (k->drag == KD_TOOL_PENCIL) return ARR_CURSOR_PENCIL;
+    if (k->drag == KD_TOOL_ERASE) return ARR_CURSOR_ERASER;
+    if (k->drag == KD_TOOL_GLUE) return ARR_CURSOR_GLUE;
     if (k->drag == KD_REGION_START || k->drag == KD_REGION_END) return ARR_CURSOR_TRIM;
     if (k->drag == KD_RESIZE || k->drag == KD_TRIMSTART) return ARR_CURSOR_TRIM;
     if (k->drag != KD_NONE) return ARR_CURSOR_ARROW;
@@ -1182,14 +1185,101 @@ static void region_target_at(App *app, KeyEdit *k, const Part *part, int x) {
     else k->region_target = imax(imin(snap, part->length), t);
 }
 
-/* The Tools palette's tool in hand, used on the notes: Pencil makes one where it is clicked, the Eraser deletes the one clicked, the Scissors split it at the pointer and the Glue joins it to the next
- * of its pitch; the Zoom tool zooms in on the point (Alt: out). The Brush is the Brush button's (see below); the others act as the Pointer. Each is one undo step. Returns 1 if it took the press. */
+/* The Tools palette's tool in hand, used on the notes. Pencil: a press makes a note, and dragging along makes it as long as the drag. Eraser: deletes the notes it is dragged over. Scissors: cut the
+ * note clicked at the pointer. Glue: joins the notes it is dragged over (of one pitch) into one, or a click joins a note to the next of its pitch. Zoom: zooms in on the point (Alt: out). The Brush is
+ * the Brush button's; the other tools act as the Pointer. Each is one undo step. */
+static int tool_snap(const App *app, const KeyEdit *k) {
+    int snap = app_grid_for_zoom(app, ppt(k));
+    return snap < 1 ? 1 : snap;
+}
+
+/* The points a pointer passed between (x0, y0) and (x1, y1), a few pixels apart, so that a quick stroke misses no note. `fn` is called on each (and on the end). */
+static void along(KeyEdit *k, App *app, int x0, int y0, int x1, int y1, void (*fn)(App *, KeyEdit *, int, int)) {
+    int steps = imax(abs(x1 - x0), abs(y1 - y0)) / 3 + 1;
+    for (int i = 1; i <= steps; i++) fn(app, k, x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps);
+}
+
+static void erase_here(App *app, KeyEdit *k, int x, int y) {
+    Part *part = part_of(app, k);
+    if (!part) return;
+    int hit = note_under(k, part, x, y);
+    if (hit < 0) return;
+    editing_remove_note(part, hit);
+    clear_selection(k);
+    k->selected = -1;
+    k->tool_count++;
+}
+
+static void glue_collect(App *app, KeyEdit *k, int x, int y) {
+    Part *part = part_of(app, k);
+    if (!part || !k->drag_idx) return;
+    int hit = note_under(k, part, x, y);
+    if (hit < 0) return;
+    for (int i = 0; i < k->ndrag; i++) if (k->drag_idx[i] == hit) return;
+    if (k->ndrag < part->nnotes) k->drag_idx[k->ndrag++] = hit;
+}
+
+/* The Glue let go: with one note touched, it joins the next note of its pitch; with several, the ones of each pitch (and channel) become one note from the first's start to the last's end. */
+static void glue_finish(App *app, KeyEdit *k) {
+    Part *part = part_of(app, k);
+    int n = k->ndrag;
+    if (!part || n == 0) return;
+    int *hits = malloc((size_t)n * sizeof *hits);
+    char *gone = calloc((size_t)(part->nnotes > 0 ? part->nnotes : 1), 1);
+    if (!hits || !gone) { free(hits); free(gone); return; }
+    memcpy(hits, k->drag_idx, (size_t)n * sizeof *hits);
+    int changed = 0;
+    if (!app_push_undo(app)) { free(hits); free(gone); return; }
+    part = part_of(app, k);
+    if (n == 1) {
+        int h = hits[0], next = -1;
+        Note a = part->notes[h];
+        for (int i = 0; i < part->nnotes; i++)
+            if (i != h && part->notes[i].pitch == a.pitch && part->notes[i].channel == a.channel && part->notes[i].tick >= a.tick && (next < 0 || part->notes[i].tick < part->notes[next].tick)) next = i;
+        if (next >= 0) {
+            int end = part->notes[next].tick + part->notes[next].length;
+            if (end < a.tick + a.length) end = a.tick + a.length;
+            part->notes[h].length = end - a.tick;
+            gone[next] = 1;
+            changed = 1;
+        }
+    } else {
+        for (int a = 0; a < n; a++) {
+            if (gone[hits[a]]) continue;
+            int first = hits[a], end = part->notes[first].tick + part->notes[first].length, group = 0;
+            for (int b = 0; b < n; b++) {
+                int j = hits[b];
+                if (j == first || gone[j] || part->notes[j].pitch != part->notes[first].pitch || part->notes[j].channel != part->notes[first].channel) continue;
+                group++;
+                if (part->notes[j].tick < part->notes[first].tick) first = j;
+            }
+            if (!group) continue;
+            for (int b = 0; b < n; b++) {                                                  /* the group: from the earliest start to the latest end */
+                int j = hits[b];
+                if (part->notes[j].pitch != part->notes[first].pitch || part->notes[j].channel != part->notes[first].channel) continue;
+                int e = part->notes[j].tick + part->notes[j].length;
+                if (e > end) end = e;
+                if (j != first) gone[j] = 1;
+            }
+            part->notes[first].length = end - part->notes[first].tick;
+            changed = 1;
+        }
+    }
+    for (int i = part->nnotes - 1; i >= 0; i--) if (gone[i]) editing_remove_note(part, i);        /* highest first */
+    if (!changed) app_drop_undo(app);
+    clear_selection(k);
+    k->selected = -1;
+    free(hits);
+    free(gone);
+}
+
 static int tool_press(Panel *p, App *app, KeyEdit *k, int x, int y) {
     Part *part = part_of(app, k);
     int tool = app->arrange.tool;
     if (!part || tool == TOOL_POINTER || tool == TOOL_BRUSH) return 0;
-    int hit = note_under(k, part, x, y), snap = app_grid_for_zoom(app, ppt(k));
-    if (snap < 1) snap = 1;
+    int hit = note_under(k, part, x, y), snap = tool_snap(app, k);
+    k->tool_x = x;
+    k->tool_y = y;
     if (tool == TOOL_ZOOM) {
         keyedit_zoom_at(app, p, (app->mods & MOD_ALT) ? -1 : 1, 0, x, y);
         return 1;
@@ -1200,20 +1290,36 @@ static int tool_press(Panel *p, App *app, KeyEdit *k, int x, int y) {
         if (tick >= part_pattern_len(part) || !app_push_undo(app)) return 1;
         part = part_of(app, k);
         int i = editing_insert_note(part, tick, pitch, snap, app->new_velocity, 0);
-        if (i < 0) app_drop_undo(app);
-        else { clear_selection(k); k->selected = i; }
+        if (i < 0) { app_drop_undo(app); return 1; }
+        clear_selection(k);
+        k->selected = i;
+        end_drag(k);
+        k->drag = KD_TOOL_PENCIL;                                /* dragging on lengthens it */
+        k->tool_tick = tick;
+        k->tool_note = i;
+        k->drag_pushed = 1;
         return 1;
     }
-    if (hit < 0) return tool == TOOL_ERASER || tool == TOOL_SCISSORS || tool == TOOL_GLUE;       /* (nothing there to act on) */
     if (tool == TOOL_ERASER) {
         if (!app_push_undo(app)) return 1;
-        part = part_of(app, k);
-        editing_remove_note(part, hit);
-        clear_selection(k);
-        k->selected = -1;
+        end_drag(k);
+        k->drag = KD_TOOL_ERASE;
+        k->tool_count = 0;
+        k->drag_pushed = 1;
+        erase_here(app, k, x, y);
+        return 1;
+    }
+    if (tool == TOOL_GLUE) {
+        end_drag(k);
+        k->drag_idx = malloc((size_t)(part->nnotes > 0 ? part->nnotes : 1) * sizeof *k->drag_idx);
+        if (!k->drag_idx) return 1;
+        k->ndrag = 0;
+        k->drag = KD_TOOL_GLUE;
+        glue_collect(app, k, x, y);
         return 1;
     }
     if (tool == TOOL_SCISSORS) {
+        if (hit < 0) return 1;
         Note n = part->notes[hit];
         int at = editing_snap(tick_at(k, x), snap);
         if (at <= n.tick || at >= n.tick + n.length || !app_push_undo(app)) return 1;           /* the cut has to be inside it */
@@ -1224,22 +1330,24 @@ static int tool_press(Panel *p, App *app, KeyEdit *k, int x, int y) {
         k->selected = -1;
         return 1;
     }
-    if (tool == TOOL_GLUE) {
-        Note n = part->notes[hit];
-        int next = -1;
-        for (int i = 0; i < part->nnotes; i++)                                                  /* the next note of the same pitch and channel */
-            if (i != hit && part->notes[i].pitch == n.pitch && part->notes[i].channel == n.channel && part->notes[i].tick >= n.tick && (next < 0 || part->notes[i].tick < part->notes[next].tick)) next = i;
-        if (next < 0 || !app_push_undo(app)) return 1;
-        part = part_of(app, k);
-        int end = part->notes[next].tick + part->notes[next].length;
-        if (end < n.tick + n.length) end = n.tick + n.length;
-        part->notes[hit].length = end - n.tick;
-        editing_remove_note(part, next);
-        clear_selection(k);
-        k->selected = -1;
-        return 1;
-    }
     return 0;
+}
+
+/* The pointer moves with the tool held down. */
+static void tool_drag(App *app, KeyEdit *k, int x, int y) {
+    Part *part = part_of(app, k);
+    if (!part) return;
+    if (k->drag == KD_TOOL_PENCIL) {
+        if (k->tool_note < 0 || k->tool_note >= part->nnotes) return;
+        int snap = tool_snap(app, k), end = editing_snap(tick_at(k, x), snap);
+        part->notes[k->tool_note].length = imax(snap, end - k->tool_tick);
+    } else if (k->drag == KD_TOOL_ERASE) {
+        along(k, app, k->tool_x, k->tool_y, x, y, erase_here);
+    } else if (k->drag == KD_TOOL_GLUE) {
+        along(k, app, k->tool_x, k->tool_y, x, y, glue_collect);
+    }
+    k->tool_x = x;
+    k->tool_y = y;
 }
 
 static int mouse_down(Panel *p, void *vapp, int x, int y) {
@@ -1431,6 +1539,7 @@ static void mouse_move(Panel *p, void *vapp, int x, int y) {
     case KD_VTHUMB: case KD_HTHUMB: thumb_drag(p, app, k, part, x, y); break;
     case KD_HZOOM: case KD_VZOOM: zoom_slider(p, app, k, x, y); break;
     case KD_BRUSH: brush_paint(app, k, x, y); break;
+    case KD_TOOL_PENCIL: case KD_TOOL_ERASE: case KD_TOOL_GLUE: tool_drag(app, k, x, y); break;
     default: break;
     }
 }
@@ -1439,6 +1548,9 @@ static void mouse_up(Panel *p, void *vapp, int x, int y) {
     App *app = vapp;
     KeyEdit *k = p->data;
     Part *part = part_of(app, k);
+    if (k->drag == KD_TOOL_ERASE && k->tool_count == 0) app_drop_undo(app);                  /* an Eraser stroke that touched nothing is no edit */
+    if (k->drag == KD_TOOL_GLUE) { glue_finish(app, k); end_drag(k); return; }
+    if (k->drag == KD_TOOL_PENCIL || k->drag == KD_TOOL_ERASE) { end_drag(k); return; }
     if (k->drag == KD_BRUSH && k->brush_count == 0) app_drop_undo(app);                   /* a stroke that painted nothing (all there already) is no edit */
     if (k->drag == KD_PENDING && part) {                      /* an ordinary click on empty grid */
         if (k->double_click) {                                /* the second of two: draw a note */
