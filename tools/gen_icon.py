@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A temporary app icon (standard library only): a System 7 style window with a few piano-roll notes, as a 1024x1024 PNG.
+"""A temporary app icon (standard library only): a System 7 style window with a few piano-roll notes above and an audio region with its waveform below (MIDI and audio), as a 1024x1024 PNG.
 Usage: gen_icon.py out.png. Replace it with a real icon later: tools/make_app.sh uses build/icon.png if tools/icon.png exists."""
 import struct, sys, zlib
 
@@ -28,8 +28,18 @@ rect(80, 172, 792, 12, BLACK)
 for g in range(240, 860, 130):                                     # a bar grid, dotted
     for y in range(200, 860, 24):
         rect(g, y, 4, 8, FACE)
-for x, y, w in [(130, 700, 220), (370, 620, 160), (550, 540, 260), (180, 440, 180), (400, 360, 220), (640, 280, 160)]:
-    rect(x, y, w, 44, BLACK)                                       # the notes
+for x, y, w in [(130, 430, 220), (370, 366, 160), (550, 302, 260), (180, 238, 180), (640, 238, 130)]:
+    rect(x, y, w, 40, BLACK)                                       # the notes (MIDI)
+rect(80, 500, 792, 12, BLACK)                                      # the divider between the two tracks
+rect(112, 540, 728, 296, WHITE)
+frame(112, 540, 728, 296, 12, BLACK)                               # an audio region, drawn as a part is
+rect(112, 540, 728, 44, BLACK)                                     # its name strip
+rect(140, 556, 120, 12, WHITE)
+mid = 710
+heights = [12, 36, 70, 100, 62, 30, 86, 108, 76, 42, 20, 52, 90, 112, 82, 46, 24, 64, 96, 72, 34, 16]   # a waveform: mirrored bars round the middle line
+for i, h in enumerate(heights):
+    rect(136 + i * 31, mid - h, 20, 2 * h, BLACK)
+rect(124, mid - 2, 704, 4, BLACK)                                  # (the centre line)
 
 raw = b"".join(b"\x00" + b"".join(bytes(p) for p in row) for row in px)
 def chunk(tag, data):
