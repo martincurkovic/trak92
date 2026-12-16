@@ -36,6 +36,8 @@ typedef struct {
     int play_selection;             /* Play starts at the selected part, when there is one */
     int reverse_scroll;             /* the wheel and trackpad scroll the other way (for "natural" scrolling) */
     double arrange_zoom;            /* pixels per tick, one of Arrange's steps; 0: the default */
+    int in_filter_kinds;            /* the input filter: kinds of MIDI data that are dropped on the way in (PF_* bits of a Part Info filter), and up to four controllers, each as its number plus 1 (0: none) */
+    int in_filter_ctl[4];
     int autosave_minutes;           /* 0 off, else 2-30 (the book's range) */
     char recent[PREFS_MAX_RECENT][PREFS_PATH_MAX];   /* newest first */
     int nrecent;

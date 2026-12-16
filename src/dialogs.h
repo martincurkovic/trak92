@@ -73,7 +73,7 @@ void   prefsdialog_values(const Panel *p, PrefsValues *out);
 /* -- Part Info ---------------------------------------------------------------- */
 
 /* The filter of a part: switches for the kinds of data (PF_*) and four controller numbers, starting as `filter` is. */
-Panel *partinfo_new(int canvas_w, int canvas_h, const char *part_name, const PartFilter *filter);
+Panel *partinfo_new(int canvas_w, int canvas_h, const char *part_name, const PartFilter *filter);   /* part_name NULL: the input filter's (what is not recorded or passed on) */
 int    partinfo_result(const Panel *p);             /* 0 while open, 1 OK, -1 cancelled */
 void   partinfo_filter(const Panel *p, PartFilter *out);   /* what was chosen (a controller field left empty is no controller) */
 

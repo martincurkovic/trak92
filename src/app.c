@@ -324,8 +324,25 @@ static void send_on_track(App *app, int track, const uint8_t *msg, int len) {
 /* What you play on the keyboard is echoed to the selected track's output. The input callback reads this pointer, so it is only ever
  * changed here, on the UI thread, and only to an output that is already open and stays open. */
 static void thru_send(void *ud, const uint8_t *msg, int len) {
-    MidiOut *m = atomic_load((_Atomic(MidiOut *) *)ud);
-    if (m) midiout_send(m, msg, len);
+    App *app = ud;
+    MidiOut *m = atomic_load(&app->thru_out);
+    if (!m) return;
+    uint64_t bits = atomic_load(&app->in_filter_bits);
+    if (bits && len >= 1) {                                         /* the input filter: what is dropped is not heard either */
+        PartFilter f = {(unsigned char)(bits & 0xFF), {(unsigned char)(bits >> 8), (unsigned char)(bits >> 16), (unsigned char)(bits >> 24), (unsigned char)(bits >> 32)}};
+        Event e = {0, len, {msg[0], len > 1 ? msg[1] : 0, len > 2 ? msg[2] : 0}};
+        if (part_filter_blocks(&f, &e)) return;
+    }
+    midiout_send(m, msg, len);
+}
+
+static void set_input_filter(App *app, const PartFilter *f) {
+    app->in_filter = *f;
+    app->prefs.in_filter_kinds = f->kinds;
+    for (int i = 0; i < 4; i++) app->prefs.in_filter_ctl[i] = f->ctl[i];
+    uint64_t bits = f->kinds;
+    for (int i = 0; i < 4; i++) bits |= (uint64_t)f->ctl[i] << (8 * (i + 1));
+    atomic_store(&app->in_filter_bits, bits);
 }
 
 static void update_thru(App *app) {
@@ -335,8 +352,8 @@ static void update_thru(App *app) {
     else if (t >= 0 && t < app->song.ntracks && app->song.tracks[t].port[0]) to = port_cached(app, app->song.tracks[t].port);
     atomic_store(&app->thru_out, to);
     int from = track_source(app, t);                                   /* only the input the selected track records from is heard through */
-    if (app->midi_in) midiin_set_thru(app->midi_in, from == 0 ? thru_send : NULL, &app->thru_out);
-    for (int i = 0; i < app->ninports; i++) midiin_set_thru(app->inports[i].in, from == i + 1 ? thru_send : NULL, &app->thru_out);
+    if (app->midi_in) midiin_set_thru(app->midi_in, from == 0 ? thru_send : NULL, app);
+    for (int i = 0; i < app->ninports; i++) midiin_set_thru(app->inports[i].in, from == i + 1 ? thru_send : NULL, app);
 }
 
 int app_init(App *app, const AppOptions *options) {
@@ -352,6 +369,11 @@ int app_init(App *app, const AppOptions *options) {
     if (options->prefs_path) {
         snprintf(app->prefs_path, sizeof app->prefs_path, "%s", options->prefs_path);
         prefs_load(&app->prefs, app->prefs_path);
+    }
+    {
+        PartFilter in = {(unsigned char)(app->prefs.in_filter_kinds & PF_ALL), {0}};
+        for (int i = 0; i < 4; i++) in.ctl[i] = (unsigned char)app->prefs.in_filter_ctl[i];
+        set_input_filter(app, &in);
     }
     app->arrange.pane_collapsed = app->prefs.pane_collapsed;
     app->arrange.tempo_lane = app->prefs.tempo_lane;
@@ -438,7 +460,7 @@ int app_init(App *app, const AppOptions *options) {
                         midiin_last_error());
         } else if (app->midi) {
             atomic_init(&app->thru_out, app->midi);
-            midiin_set_thru(app->midi_in, thru_send, &app->thru_out);    /* hear what you play */
+            midiin_set_thru(app->midi_in, thru_send, app);    /* hear what you play */
         }
     }
 
@@ -622,6 +644,7 @@ int app_init(App *app, const AppOptions *options) {
     Menu *midi = menubar_add(mb, "MIDI");                    /* the ports, the clock, and the keyboard as an instrument: Options no longer had room */
     menu_add(midi, "Output...", "", A_MIDI_OUTPUT);
     menu_add(midi, "Input...", "", A_MIDI_INPUT);
+    menu_add(midi, "Input Filter...", "", A_INPUT_FILTER);
     menu_add(midi, "Clock Out", "", A_CLOCK_OUT);
     menu_add(midi, "Sync Input...", "", A_SYNC_INPUT);
     menu_add(midi, "Sync to Clock", "", A_SYNC_CLOCK);
@@ -875,6 +898,10 @@ static void drain_input(App *app) {
     int want = track_source(app, app->arrange.selected);                  /* a track takes what comes from its own input, and the computer's keys */
     while (inbox_pop(&app->inbox, &m)) {
         if (want == SRC_NONE || (m.src != SRC_KEYBOARD && m.src != want)) continue;           /* (a track with no input takes nothing) */
+        if (m.src != SRC_KEYBOARD && (app->in_filter.kinds || app->in_filter.ctl[0] || app->in_filter.ctl[1] || app->in_filter.ctl[2] || app->in_filter.ctl[3])) {
+            Event e = {0, m.len, {m.b[0], m.b[1], m.b[2]}};
+            if (part_filter_blocks(&app->in_filter, &e)) continue;                              /* the input filter: dropped, for the take and for step input */
+        }
         if (!app->recording) {
             if (app->step_input && !app->player.playing) step_message(app, &m);
             continue;
@@ -1117,6 +1144,7 @@ static void sync_menus(App *app) {
     menubar_set_disabled(mb, A_TRACK_DUCK, tracks == 0 || app->recording || (app->arrange.selected >= 0 && app->arrange.selected < tracks && app->song.tracks[app->arrange.selected].folder));
     menubar_set_disabled(mb, A_MIDI_OUTPUT, app->recording);
     menubar_set_disabled(mb, A_MIDI_INPUT, app->recording);
+    menubar_set_disabled(mb, A_INPUT_FILTER, app->recording);
     menubar_set_disabled(mb, A_TRACK_UP, tracks == 0 || sel <= 0);
     menubar_set_disabled(mb, A_TRACK_DOWN, tracks == 0 || sel >= tracks - 1);
     menubar_set_disabled(mb, A_NEW_PART, tracks == 0);
@@ -1680,9 +1708,9 @@ int app_set_track_input(App *app, int track, const char *name) {
 }
 
 static void quiet_thru(App *app, int on_off) {                   /* the input thread must not be inside the old output while it is closed */
-    for (int i = 0; i < app->ninports; i++) midiin_set_thru(app->inports[i].in, NULL, &app->thru_out);
+    for (int i = 0; i < app->ninports; i++) midiin_set_thru(app->inports[i].in, NULL, app);
     if (!app->midi_in) return;
-    midiin_set_thru(app->midi_in, on_off ? thru_send : NULL, &app->thru_out);
+    midiin_set_thru(app->midi_in, on_off ? thru_send : NULL, app);
 }
 
 int app_set_output(App *app, const char *name) {
@@ -1716,7 +1744,7 @@ int app_set_input(App *app, const char *name) {
     if (!fresh) return 0;
     midiin_close(app->midi_in);
     app->midi_in = fresh;
-    if (app->midi) midiin_set_thru(fresh, thru_send, &app->thru_out);
+    if (app->midi) midiin_set_thru(fresh, thru_send, app);
     snprintf(app->in_name, sizeof app->in_name, "%s", name);
     snprintf(app->prefs.midi_in, sizeof app->prefs.midi_in, "%s", name);
     app_save_prefs(app);
@@ -4628,7 +4656,8 @@ static void pump(App *app) {
             PartFilter f;
             partinfo_filter(info, &f);
             wm_remove(&app->wm, info);
-            apply_part_filter(app, &f);
+            if (app->prompt_track < 0) { set_input_filter(app, &f); app_save_prefs(app); }
+            else apply_part_filter(app, &f);
         } else wm_remove(&app->wm, info);
     }
     Panel *dialog = wm_find(&app->wm, PANEL_FILE);
@@ -4848,6 +4877,13 @@ void app_action(App *app, int action) {
     case A_TRACK_CHANNEL: edit_channel(app); break;
     case A_MIDI_OUTPUT: open_picker(app, PICK_OUTPUT, -1); break;
     case A_MIDI_INPUT: open_picker(app, PICK_INPUT, -1); break;
+    case A_INPUT_FILTER:                                       /* the Part Info dialog again, for what is dropped before it is recorded or heard */
+        if (app->recording) break;
+        app->editing_tempo = 0;
+        app->menubar.open = -1;
+        app->prompt_track = -1;
+        wm_add(&app->wm, partinfo_new(app->canvas_w, app->canvas_h, NULL, &app->in_filter));
+        break;
     case A_TRACK_SWING:
         if (app->arrange.selected >= 0 && app->arrange.selected < app->song.ntracks && !app->recording) {
             char initial[8];

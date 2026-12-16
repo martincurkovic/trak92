@@ -227,7 +227,7 @@ the Logical Editor and the MIDI Mixer (sections below), and the non-code decisio
 
 ## Input processing ["Special Functions", chapter 13]
 
-- [ ] **Input filter** (drop aftertouch, a channel...) and **input split / layer** ["Useful: the Preferences"]. **M**
+- [x] **Input filter** (MIDI > Input Filter...: drop kinds of data and up to four controllers on the way in, remembered). Still to do: dropping a channel, and **input split / layer** ["Useful: the Preferences"]. **M**
 - [ ] **Multirecord** (several tracks recorded at once by channel). **M**
 - [ ] **Logical editor / transformer** [chapter 13]: select events by criteria and
   transform them (transpose, scale velocity, invert, random...) with presets. **L**

@@ -853,6 +853,11 @@ in any mode.
 ### Outputs and inputs
 
 **MIDI > Output...** chooses where Play goes (a list of the system's destinations, or the virtual **Miditrak** port).
+**MIDI > Input Filter...** opens a small dialog, the twin of Part Info, to drop kinds of MIDI data *as they come in*: poly
+aftertouch, channel pressure, pitch bend, program change, all controllers, or up to four controller numbers on their own.
+What is dropped is not recorded, does not enter notes in Step Input and is not heard through the track's output; notes are
+never dropped. It applies to every input and is remembered.
+
 **MIDI > Input...** chooses where recording comes from. Both are remembered. Each track can also have an output and an input
 of its own in the Track Info pane (stored in the song by name), so one song can play to several synths or interfaces. If a
 track's output is not connected, it is silent rather than sent somewhere else. Stopping sends a panic to every output in

@@ -43,6 +43,8 @@ By default the app offers a virtual MIDI output called "Miditrak" (point a
 synth at it) and a virtual input called "Miditrak in". Do not route the
 output back into the input: thru would feed back.
 
+**Input filter.** *MIDI > Input Filter...* opens the Part Info dialog's twin for what comes in: tick the kinds of data to **drop on the way in** (poly aftertouch, channel pressure, pitch bend, program change, all controllers) and give up to four controller numbers to drop on their own. A dropped message is not recorded, does not drive Step Input and is not heard through the track's output (`thru_send` reads the packed filter, `App.in_filter_bits`, as an atomic, since the echo runs on the input thread); notes are never dropped, and neither are the computer-keyboard notes of Musical Typing. It applies to every input and is remembered in the preferences (`in_filter_kinds`, `in_filter_ctl0-3`).
+
 **MIDI outputs and inputs.** *MIDI > Output...* chooses where Play goes (a list of the system's destinations, or the virtual
 "Miditrak" port) and *MIDI > Input...* where recording comes from; both are remembered in the preferences, and the old
 choice stays if the new one cannot be opened. A command-line `--midi` / `--midi-in` still wins for that run. **Structure > Track

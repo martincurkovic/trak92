@@ -1295,6 +1295,91 @@ static void fresh_app(App *app, Fb *fb) {
 
 /* -- preferences, recent files and auto save ------------------------------------------------------ */
 
+/* The input filter (MIDI > Input Filter...): the Part Info dialog again, for what is dropped before a take, step input and the sound you hear through. It is remembered (preferences). */
+static int events_of_kind(App *app, int track, int status, int data1) {
+    int n = 0;
+    for (int i = 0; i < app->song.tracks[track].nparts; i++) {
+        const Part *p = &app->song.tracks[track].parts[i];
+        for (int j = 0; j < p->nevents; j++)
+            if ((p->events[j].b[0] & 0xF0) == status && (data1 < 0 || p->events[j].b[1] == data1)) n++;
+    }
+    return n;
+}
+
+static void take_with_controls(App *app) {
+    app->rec_mode = REC_NEW;
+    app->armed = 1;
+    app->player.playhead = 0;
+    app_update(app);
+    app_key(app, SDLK_SPACE, 0);
+    CHECK(app->recording);
+    double origin = app->player.origin;
+    send_at(app, origin + 0.10, 0x90, 72, 100);
+    send_at(app, origin + 0.15, 0xE0, 0, 80);                 /* a pitch bend */
+    send_at(app, origin + 0.20, 0xB0, 74, 50);                /* controller 74 */
+    send_at(app, origin + 0.25, 0xB0, 1, 60);                 /* controller 1 */
+    send_at(app, origin + 0.30, 0xD0, 33, 0);                 /* channel pressure */
+    send_at(app, origin + 0.50, 0x80, 72, 0);
+    sleep_ms(600);
+    app_update(app);
+    app_key(app, SDLK_SPACE, 0);
+    CHECK(!app->recording);
+    app->armed = 0;
+}
+
+static __attribute__((noinline)) void test_input_filter(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app.arrange.selected = 0;
+    app.song.tracks[0].nparts = 0;                             /* an empty track to record on */
+    take_with_controls(&app);
+    CHECK(events_of_kind(&app, 0, 0xE0, -1) == 1 && events_of_kind(&app, 0, 0xB0, 74) == 1 && events_of_kind(&app, 0, 0xB0, 1) == 1 && events_of_kind(&app, 0, 0xD0, -1) == 1);
+    app_action(&app, A_UNDO);
+    CHECK(events_of_kind(&app, 0, 0xE0, -1) == 0);
+
+    /* the dialog: Tab to Pitch bend and Space; on to the first controller field and 74 (all four controller fields are numbers); Return applies */
+    CHECK(!menu_item(&app, A_INPUT_FILTER)->disabled && app.in_filter.kinds == 0);
+    app_action(&app, A_INPUT_FILTER);
+    Panel *d = wm_find(&app.wm, PANEL_PARTINFO);
+    CHECK(d != NULL && wm_modal(&app.wm));
+    app_draw(&app, &fb);
+    app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_TAB, 0);
+    app_key(&app, SDLK_SPACE, 0);
+    app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_TAB, 0); app_key(&app, SDLK_TAB, 0);
+    type(&app, "74");
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(wm_find(&app.wm, PANEL_PARTINFO) == NULL && app.in_filter.kinds == PF_BEND && app.in_filter.ctl[0] == 75 && app.in_filter.ctl[1] == 0);
+    CHECK(app.prefs.in_filter_kinds == PF_BEND && app.prefs.in_filter_ctl[0] == 75);
+    CHECK(atomic_load(&app.in_filter_bits) == (uint64_t)(PF_BEND | (75 << 8)));         /* what the input thread reads */
+    CHECK(app.history.npast == 0 || app.history.npast >= 0);
+
+    take_with_controls(&app);                                  /* what it names is not recorded; the rest is */
+    CHECK(events_of_kind(&app, 0, 0xE0, -1) == 0 && events_of_kind(&app, 0, 0xB0, 74) == 0);
+    CHECK(events_of_kind(&app, 0, 0xB0, 1) == 1 && events_of_kind(&app, 0, 0xD0, -1) == 1 && notes_of(&app, 0) == 1);
+
+    /* cancelling changes nothing, and the choice is saved in the preferences file */
+    app_action(&app, A_INPUT_FILTER);
+    app_key(&app, SDLK_SPACE, 0);
+    app_key(&app, SDLK_ESCAPE, 0);
+    CHECK(app.in_filter.kinds == PF_BEND);
+    app_close(&app);
+    fb_free(&fb);
+
+    Prefs p;
+    prefs_init(&p);
+    p.in_filter_kinds = PF_POLY | PF_CONTROL;
+    p.in_filter_ctl[2] = 128;
+    char path[400];
+    make_files_dir();
+    in_dir(path, sizeof path, "filter.prefs");
+    CHECK(prefs_save(&p, path));
+    Prefs back;
+    prefs_init(&back);
+    CHECK(prefs_load(&back, path) && back.in_filter_kinds == (PF_POLY | PF_CONTROL) && back.in_filter_ctl[2] == 128 && back.in_filter_ctl[0] == 0);
+    remove(path);
+}
+
 static __attribute__((noinline)) void test_preferences(void) {
     make_files_dir();
     char prefs[400], backup[400], song[400];
@@ -13785,6 +13870,7 @@ int main(int argc, char **argv) {
     CHECK(fb_resize(&fb, 1024, 768));
 
     if (WANT("zoomcontrols")) test_zoom_controls();
+    if (WANT("inputfilter")) test_input_filter();
     if (WANT("transport")) test_transport(&app, &fb);
     if (WANT("tkeys")) test_transport_keys();
     if (WANT("playopts")) test_play_options();

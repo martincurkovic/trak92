@@ -87,7 +87,7 @@ enum { A_ABOUT = 260, A_MIDI_OUTPUT, A_MIDI_INPUT, A_TRACK_OUTPUT, A_TRACK_SWING
 
 /* Commands that the keyboard shortcuts (keymap.c) can reach: the transport, and the dialog that sets them. */
 enum { A_PLAY_STOP = 360, A_PLAY, A_STOP, A_REWIND, A_MUTE_TRACK, A_KEYS_DIALOG, A_TRACK_DUCK, A_COMMIT_SWING, A_IMPORT_AUDIO, A_EXPORT_NORMALISE, A_AUTO_VIEW, A_AUTO_VOLUME, A_AUTO_PAN, A_SONG_START, A_SONG_END, A_SONG_CLEAR,
-       A_TOOL_MENU, A_TOOL_POINTER, A_TOOL_PENCIL, A_TOOL_ERASER, A_TOOL_SCISSORS, A_TOOL_TRIM, A_TOOL_FADE, A_MANUAL, A_CLEAN_AUDIO };
+       A_TOOL_MENU, A_TOOL_POINTER, A_TOOL_PENCIL, A_TOOL_ERASER, A_TOOL_SCISSORS, A_TOOL_TRIM, A_TOOL_FADE, A_MANUAL, A_CLEAN_AUDIO, A_INPUT_FILTER };
 
 /* The drop-down lists of the Track Info pane: A_COMBO0 + the row chosen (see open_combo). */
 enum { A_COMBO0 = 400, A_COMBO_LAST = A_COMBO0 + 38 };
@@ -194,6 +194,8 @@ typedef struct App {
     /* The other outputs tracks play to (Structure > Track Output), opened when first needed and kept until the app closes. */
     struct { char name[MIDI_NAME_MAX]; MidiOut *out; } ports[MAX_PORTS];
     int nports;
+    PartFilter in_filter;          /* the input filter (see Prefs): what is dropped before it is recorded, heard through or used for step input */
+    _Atomic uint64_t in_filter_bits;   /* the same, packed, for the input thread that echoes what is played (thru_send): kinds, then the four controllers a byte each */
     _Atomic(MidiOut *) thru_out;   /* where what you play is echoed: the selected track's output; read by the input thread */
     /* The picker open for a choice of port: what it was for, the names behind its rows (row 0 is the default / virtual one). */
     int pick_kind, pick_track, pick_n;

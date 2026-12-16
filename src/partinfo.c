@@ -27,6 +27,7 @@ static const int BITS[KINDS] = {PF_POLY, PF_CHANNEL, PF_BEND, PF_PROGRAM, PF_CON
 typedef struct {
     char name[NAME_MAX_LEN];
     int kinds;
+    int input;                       /* the input filter, not a part's */
     char buf[SLOTS][4];              /* the controller numbers as typed; empty: none */
     int fresh;                       /* the field in focus is as offered: the first digit replaces it */
     int focus;                       /* 0-4 the switches, 5-8 the controller fields */
@@ -48,10 +49,14 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
     (void)app;
     PartInfo *pi = p->data;
     pen_fill(pen, 0, 0, content.w, content.h, FACE);
-    pen_text(pen, 14, 8, "Do not play, from the part:", BLACK, 1);
-    char shown[NAME_MAX_LEN + 8];
-    snprintf(shown, sizeof shown, "\"%s\"", pi->name);
-    pen_text(pen, 14 + text_width("Do not play, from the part: ", 1), 8, shown, BLACK, 1);
+    if (pi->input) {
+        pen_text(pen, 14, 8, "Drop on the way in, from the input:", BLACK, 1);
+    } else {
+        pen_text(pen, 14, 8, "Do not play, from the part:", BLACK, 1);
+        char shown[NAME_MAX_LEN + 8];
+        snprintf(shown, sizeof shown, "\"%s\"", pi->name);
+        pen_text(pen, 14 + text_width("Do not play, from the part: ", 1), 8, shown, BLACK, 1);
+    }
 
     for (int i = 0; i < KINDS; i++) {
         Rect box = box_rect(i), row = row_rect(i);
@@ -157,6 +162,7 @@ Panel *partinfo_new(int canvas_w, int canvas_h, const char *part_name, const Par
     PartInfo *pi = calloc(1, sizeof *pi);
     if (!pi) return NULL;
     snprintf(pi->name, sizeof pi->name, "%s", part_name ? part_name : "");
+    pi->input = part_name == NULL;
     pi->kinds = filter->kinds & PF_ALL;
     for (int i = 0; i < SLOTS; i++)
         if (filter->ctl[i]) snprintf(pi->buf[i], sizeof pi->buf[i], "%d", filter->ctl[i] - 1);
@@ -164,7 +170,7 @@ Panel *partinfo_new(int canvas_w, int canvas_h, const char *part_name, const Par
     int w = WIDTH < canvas_w - 8 ? WIDTH : canvas_w - 8, h = fields_y() + 16 + FIELD_H + 18 + BUTTON_H + 12;
     int y = (canvas_h - h) / 3;
     Rect rect = rect_make((canvas_w - w) / 2, y > MENU_BAR_H + 8 ? y : MENU_BAR_H + 8, w, h);
-    Panel *p = panel_new(PANEL_PARTINFO, "Part Info", rect, 0);
+    Panel *p = panel_new(PANEL_PARTINFO, pi->input ? "Input Filter" : "Part Info", rect, 0);
     if (!p) { free(pi); return NULL; }
     p->data = pi;
     p->modal = 1;
