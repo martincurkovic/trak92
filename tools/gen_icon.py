@@ -41,6 +41,36 @@ for i, h in enumerate(heights):
     rect(136 + i * 31, mid - h, 20, 2 * h, BLACK)
 rect(124, mid - 2, 704, 4, BLACK)                                  # (the centre line)
 
+# macOS rounds (or masks) an icon's corners, so the picture is drawn smaller, with room all round: the window and its shadow (which falls below and to the right) are cropped out
+# as one group and scaled down by area averaging, so that the window is centred on a white square.
+GX0, GY0, GX1, GY1 = 64, 64, 924, 924                              # the window with its shadow
+G = 700                                                            # the size of the group in the finished icon
+src_n = GX1 - GX0
+ratio = src_n / G
+out = [[WHITE] * N for _ in range(N)]
+off = (N - round(824 / ratio)) // 2                                 # the window itself (824 wide before scaling) is in the middle; its shadow hangs below and to the right
+for oy in range(G):
+    y0 = GY0 + oy * ratio
+    y1 = y0 + ratio
+    for ox in range(G):
+        x0 = GX0 + ox * ratio
+        x1 = x0 + ratio
+        r = g = b = 0.0
+        wsum = 0.0
+        for yy in range(int(y0), min(int(y1) + 1, N)):
+            wy = min(y1, yy + 1) - max(y0, yy)
+            if wy <= 0: continue
+            row = px[yy]
+            for xx in range(int(x0), min(int(x1) + 1, N)):
+                wx = min(x1, xx + 1) - max(x0, xx)
+                if wx <= 0: continue
+                w = wx * wy
+                c = row[xx]
+                r += c[0] * w; g += c[1] * w; b += c[2] * w
+                wsum += w
+        out[off + oy][off + ox] = (int(r / wsum + 0.5), int(g / wsum + 0.5), int(b / wsum + 0.5))
+px = out
+
 raw = b"".join(b"\x00" + b"".join(bytes(p) for p in row) for row in px)
 def chunk(tag, data):
     c = struct.pack(">I", len(data)) + tag + data
