@@ -3,7 +3,10 @@
 #include <string.h>
 #include <time.h>
 
+#include "cursorart.h"
+
 #define ITEM_H 16
+#define ICON_ITEM_H 20                       /* a row that holds a 16-pixel picture */
 #define SEP_H 7
 
 void menubar_init(MenuBar *m) {
@@ -21,12 +24,17 @@ Menu *menubar_add(MenuBar *m, const char *title) {
 
 void menu_add(Menu *menu, const char *label, const char *shortcut, int action) {
     if (!menu || menu->n >= MENU_MAX_ITEMS) return;
-    menu->items[menu->n++] = (MenuItem){label, shortcut, action, 0, 0, 0};
+    menu->items[menu->n++] = (MenuItem){label, shortcut, action, 0, 0, 0, 0};
+}
+
+void menu_add_icon(Menu *menu, const char *label, const char *shortcut, int action, int icon) {
+    if (!menu || menu->n >= MENU_MAX_ITEMS) return;
+    menu->items[menu->n++] = (MenuItem){label, shortcut, action, 0, 0, 0, icon};
 }
 
 void menu_add_separator(Menu *menu) {
     if (!menu || menu->n >= MENU_MAX_ITEMS) return;
-    menu->items[menu->n++] = (MenuItem){"", "", 0, 1, 0, 0};
+    menu->items[menu->n++] = (MenuItem){"", "", 0, 1, 0, 0, 0};
 }
 
 void menubar_set_checked(MenuBar *m, int action, int checked) {
@@ -97,12 +105,14 @@ void menubar_draw_drop(MenuBar *m, Fb *fb, int mouse_x, int mouse_y) {
     if (m->open < 0 || m->open >= m->n) return;
     Menu *menu = &m->menus[m->open];
 
-    int widest = 120, height = 2, has_checks = 0;
+    int widest = 120, height = 2, has_checks = 0, has_icons = 0;
+    for (int i = 0; i < menu->n; i++) if (menu->items[i].icon) has_icons = 1;
+    int item_h = has_icons ? ICON_ITEM_H : ITEM_H, icon_w = has_icons ? 22 : 0;
     for (int i = 0; i < menu->n; i++) {
         MenuItem *it = &menu->items[i];
         if (it->separator) { height += SEP_H; continue; }
-        height += ITEM_H;
-        int w = text_width(it->label, 1) + text_width(it->shortcut, 1) + 52;
+        height += item_h;
+        int w = text_width(it->label, 1) + text_width(it->shortcut, 1) + 52 + icon_w;
         if (w > widest) widest = w;
         if (it->checked) has_checks = 1;
     }
@@ -126,13 +136,21 @@ void menubar_draw_drop(MenuBar *m, Fb *fb, int mouse_x, int mouse_y) {
             y += SEP_H;
             continue;
         }
-        Rect row = rect_make(box.x + 1, y, box.w - 2, ITEM_H);
+        Rect row = rect_make(box.x + 1, y, box.w - 2, item_h);
         int hover = !it->disabled && rect_contains(row, mouse_x, mouse_y);
         if (hover) fb_fill(fb, row, BLACK);
         uint32_t ink = hover ? WHITE : BLACK;
         if (it->checked) draw_check(fb, row.x + 8, row.y + 8, ink);
-        int tx = row.x + (has_checks ? 26 : 10);
-        int ty = row.y + 3;                                     /* the capitals centred in the row */
+        int tx = row.x + (has_checks ? 26 : 10) + icon_w;
+        int ty = row.y + (item_h - ITEM_H) / 2 + 3;             /* the capitals centred in the row */
+        if (it->icon) {                                         /* the picture: its black strokes, in the row's ink (the white outline is for the pointer over a window) */
+            uint8_t data[CURSOR_BYTES], mask[CURSOR_BYTES];
+            int hx, hy;
+            if (cursor_art(it->icon, data, mask, &hx, &hy))
+                for (int py = 0; py < CURSOR_SIZE; py++)
+                    for (int px = 0; px < CURSOR_SIZE; px++)
+                        if (data[py * (CURSOR_SIZE / 8) + px / 8] & (0x80 >> (px % 8))) fb_pixel(fb, row.x + (has_checks ? 22 : 8) + px, row.y + (item_h - CURSOR_SIZE) / 2 + py, ink);
+        }
         if (it->disabled) fb_text_dim(fb, tx, ty, it->label, ink);   /* the font is heavy: plain black against the grey */
         else fb_text(fb, tx, ty, it->label, ink, 1);
         if (it->shortcut[0]) {
@@ -143,7 +161,7 @@ void menubar_draw_drop(MenuBar *m, Fb *fb, int mouse_x, int mouse_y) {
         m->item_rect[m->item_count] = row;
         m->item_index[m->item_count] = i;
         m->item_count++;
-        y += ITEM_H;
+        y += item_h;
     }
 }
 

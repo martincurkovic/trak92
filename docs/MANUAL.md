@@ -781,14 +781,21 @@ Press **T** (or choose View > Tool Palette) to open a small palette at the point
 shows as the pointer's shape over the tracks, and is ticked in the palette until you pick another. **Pointer** puts the
 ordinary behaviour back.
 
-| Tool | What it does |
-|---|---|
-| Pointer | the ordinary behaviour |
-| Pencil | click empty row of a MIDI track to make a part there (a bar, as a double-click does) |
-| Eraser | click a part to delete it |
-| Scissors | click a part to cut it there, to the Snap setting (Shift for free) |
-| Trim | drag from anywhere on a part to trim its nearer end: the left half the start, the right half the end |
-| Fade | on an audio region, drag from the left half to set its fade in, from the right half its fade out |
+Each tool has its picture in the palette, and that picture is the pointer over the tracks. **With the palette open, a
+letter picks the tool** and closes it, so **T** then a letter is two quick key presses, and **T, T** goes back to the
+Pointer. (The letters mean something else with the palette closed, so they work only while it is open.)
+
+| Tool | Key | What it does |
+|---|---|---|
+| Pointer | T | the ordinary behaviour |
+| Pencil | P | click empty row of a MIDI track to make a part there (a bar, as a double-click does) |
+| Eraser | E | click a part to delete it |
+| Scissors | I | click a part to cut it there, to the Snap setting (Shift for free) |
+| Trim | R | drag from anywhere on a part to trim its nearer end: the left half the start, the right half the end |
+| Fade | A | on an audio region, drag from the left half to set its fade in, from the right half its fade out |
+| Glue | G | click a part to join it with the next part on its track (MIDI parts) |
+| Mute | M | click a part to mute it, or unmute it |
+| Zoom | Y | click to zoom in about the pointer (Alt-click: out); drag across the tracks to zoom to fit what you drag over |
 
 When several regions are under the pointer, a tool takes the one on top (the later one). Each action is one undo step.
 

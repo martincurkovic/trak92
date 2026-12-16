@@ -19,6 +19,7 @@
 #include "coremidi_probe.h"
 #include "geometry.h"
 #include "chrome.h"
+#include "cursorart.h"
 #include "core/editing.h"
 #include "core/eventlist.h"
 #include "core/midiout.h"
@@ -6477,6 +6478,70 @@ static __attribute__((noinline)) void test_clip_gain(void) {
 
 /* The tools: T opens the palette at the pointer and a choice stays in hand; the eraser deletes the part clicked, the scissors cut it where clicked (to the Snap setting), the pencil makes a part on empty
  * MIDI row, the trim tool trims the nearer end from anywhere on the part, and the fade tool drags an audio region's fade in or out (a crossfade over an overlap); each a single undo step. A and T are keys. */
+/* The Glue, Mute and Zoom tools. */
+static __attribute__((noinline)) void test_more_tools(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app_draw(&app, &fb);
+    Track *bass = &app.song.tracks[1];
+    Part *second = track_add_part(bass, 4 * 1920, 960, "two");               /* a second part on the bass, bars later */
+    part_add_note(second, (Note){0, 240, 50, 90, 1});
+    app_draw(&app, &fb);
+    int first_notes = bass->parts[0].nnotes, parts = bass->nparts;
+    CHECK(parts == 2 && !bass->parts[0].mute);
+
+    /* Mute: a click flips the part's mute, one undo step; again undoes it */
+    int depth = app.history.npast;
+    app_action(&app, A_TOOL_MUTE);
+    app_mouse_down(&app, part_px(&app, 480), row_py(&app, 1));
+    app_mouse_up(&app, part_px(&app, 480), row_py(&app, 1));
+    CHECK(app.song.tracks[1].parts[0].mute && app.history.npast == depth + 1);
+    app_mouse_down(&app, part_px(&app, 480), row_py(&app, 1));
+    app_mouse_up(&app, part_px(&app, 480), row_py(&app, 1));
+    CHECK(!app.song.tracks[1].parts[0].mute);
+    app.mouse_x = part_px(&app, 480); app.mouse_y = row_py(&app, 1);
+    CHECK(app_cursor(&app) == ARR_CURSOR_MUTE);
+
+    /* Glue: a click joins the part with the next one on its track */
+    depth = app.history.npast;
+    app_action(&app, A_TOOL_GLUE);
+    CHECK(app_cursor(&app) == ARR_CURSOR_GLUE);
+    app_mouse_down(&app, part_px(&app, 480), row_py(&app, 1));
+    app_mouse_up(&app, part_px(&app, 480), row_py(&app, 1));
+    CHECK(app.song.tracks[1].nparts == 1 && app.song.tracks[1].parts[0].nnotes == first_notes + 1 && app.history.npast == depth + 1);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[1].nparts == 2);
+    app_mouse_down(&app, part_px(&app, 4 * 1920 + 100), row_py(&app, 1));      /* the last one has no next: nothing */
+    app_mouse_up(&app, part_px(&app, 4 * 1920 + 100), row_py(&app, 1));
+    CHECK(app.song.tracks[1].nparts == 2);
+
+    /* Zoom: a click zooms in about it, Alt out, a drag fits its span */
+    app_action(&app, A_TOOL_ZOOM);
+    CHECK(app_cursor(&app) == ARR_CURSOR_ZOOM);
+    double before = app.arrange.px_per_tick;
+    int px = part_px(&app, 960), py = row_py(&app, 2);
+    depth = app.history.npast;
+    app_mouse_down(&app, px, py);
+    app_mouse_up(&app, px, py);
+    CHECK(app.arrange.px_per_tick > before && app.history.npast == depth);
+    app.mods = MOD_ALT;
+    app_mouse_down(&app, px, py);
+    app_mouse_up(&app, px, py);
+    app.mods = 0;
+    CHECK(app.arrange.px_per_tick == before);
+    int x0 = part_px(&app, 480), x1 = part_px(&app, 480 + 960);
+    app_mouse_down(&app, x0, py);
+    CHECK(app.arrange.drag == DRAG_ZBAND);
+    app_mouse_move(&app, x1, py + 5);
+    app_mouse_up(&app, x1, py + 5);
+    CHECK(app.arrange.px_per_tick > before * 2 && app.arrange.scroll_tick > 0 && app.arrange.scroll_tick <= 480 + 1);
+    CHECK(app.arrange.drag == DRAG_NONE);
+    app_action(&app, A_TOOL_POINTER);
+    app_close(&app);
+    fb_free(&fb);
+}
+
 static __attribute__((noinline)) void test_tools(void) {
     make_files_dir();
     write_test_wav("tone.wav", 4 * 44100, 1);
@@ -6491,7 +6556,24 @@ static __attribute__((noinline)) void test_tools(void) {
     app.mouse_x = 400; app.mouse_y = 200;
     app_key(&app, SDLK_t, 0);
     int tool_menu = menubar_find(&app.menubar, "Tool");
-    CHECK(tool_menu >= 0 && app.menubar.open == tool_menu && app.menubar.menus[tool_menu].n == 6);
+    CHECK(tool_menu >= 0 && app.menubar.open == tool_menu && app.menubar.menus[tool_menu].n == 9);
+    /* with it open a letter picks the tool (and closes it); T again is the pointer, so T T goes back */
+    app_key(&app, SDLK_p, 0);
+    CHECK(app.menubar.open < 0 && app.arrange.tool == TOOL_PENCIL);
+    app_key(&app, SDLK_t, 0);
+    CHECK(app.menubar.open == tool_menu && app.arrange.tool == TOOL_PENCIL);            /* (the first T opens it again: nothing yet) */
+    app_key(&app, SDLK_t, 0);
+    CHECK(app.menubar.open < 0 && app.arrange.tool == TOOL_POINTER);
+    static const struct { int key, tool; } PICKS[] = {{SDLK_e, TOOL_ERASER}, {SDLK_i, TOOL_SCISSORS}, {SDLK_r, TOOL_TRIM}, {SDLK_a, TOOL_FADE}, {SDLK_g, TOOL_GLUE}, {SDLK_m, TOOL_MUTE}, {SDLK_y, TOOL_ZOOM}};
+    for (size_t i = 0; i < sizeof PICKS / sizeof *PICKS; i++) {
+        app_key(&app, SDLK_t, 0);
+        app_key(&app, PICKS[i].key, 0);
+        CHECK(app.menubar.open < 0 && app.arrange.tool == PICKS[i].tool);
+    }
+    app_key(&app, SDLK_t, 0);
+    app_draw(&app, &fb);
+    CHECK(app.menubar.menus[tool_menu].items[0].icon == CURSOR_ART_POINTER && strcmp(app.menubar.menus[tool_menu].items[1].shortcut, "P") == 0);
+    app.menubar.open = -1;
     app_action(&app, A_TOOL_ERASER);
     app.menubar.open = -1;
     app_draw(&app, &fb);
@@ -13954,6 +14036,7 @@ int main(int argc, char **argv) {
     if (WANT("zoomcontrols")) test_zoom_controls();
     if (WANT("inputfilter")) test_input_filter();
     if (WANT("multirecord")) test_multirecord();
+    if (WANT("moretools")) test_more_tools();
     if (WANT("transport")) test_transport(&app, &fb);
     if (WANT("tkeys")) test_transport_keys();
     if (WANT("playopts")) test_play_options();

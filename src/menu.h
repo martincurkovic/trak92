@@ -15,6 +15,7 @@ typedef struct {
     const char *shortcut;
     int action;
     int separator, disabled, checked;
+    int icon;                           /* a 16x16 picture before the label: a CURSOR_ART_* kind (cursorart.h), 0 for none (the tool palette) */
 } MenuItem;
 
 typedef struct {
@@ -41,6 +42,7 @@ void menubar_init(MenuBar *m);
 Menu *menubar_add(MenuBar *m, const char *title);
 /* The label and shortcut are not copied: pass strings that outlive the menu (literals, or static tables). */
 void menu_add(Menu *menu, const char *label, const char *shortcut, int action);
+void menu_add_icon(Menu *menu, const char *label, const char *shortcut, int action, int icon);   /* with a picture */
 void menu_add_separator(Menu *menu);
 /* Set the check/disabled state of every item bound to `action`. */
 void menubar_set_checked(MenuBar *m, int action, int checked);

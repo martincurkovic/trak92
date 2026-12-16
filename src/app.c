@@ -24,6 +24,7 @@
 #include "core/mtk.h"
 #include "core/playparams.h"
 #include "core/smf.h"
+#include "cursorart.h"
 #include "dialogs.h"
 #include "manual.h"
 #include "core/trash.h"
@@ -681,12 +682,15 @@ int app_init(App *app, const AppOptions *options) {
     Menu *tool = menubar_add(mb, "Tool");                    /* not in the bar: the palette that T opens at the pointer */
     if (tool) {
         tool->hidden = 1;
-        menu_add(tool, "Pointer", "", A_TOOL_POINTER);
-        menu_add(tool, "Pencil", "", A_TOOL_PENCIL);
-        menu_add(tool, "Eraser", "", A_TOOL_ERASER);
-        menu_add(tool, "Scissors", "", A_TOOL_SCISSORS);
-        menu_add(tool, "Trim", "", A_TOOL_TRIM);
-        menu_add(tool, "Fade", "", A_TOOL_FADE);
+        menu_add_icon(tool, "Pointer", "T", A_TOOL_POINTER, CURSOR_ART_POINTER);          /* with the palette open, the letter picks the tool (see handle_key): T twice goes back to the pointer */
+        menu_add_icon(tool, "Pencil", "P", A_TOOL_PENCIL, CURSOR_ART_PENCIL);
+        menu_add_icon(tool, "Eraser", "E", A_TOOL_ERASER, CURSOR_ART_ERASER);
+        menu_add_icon(tool, "Scissors", "I", A_TOOL_SCISSORS, CURSOR_ART_SCISSORS);
+        menu_add_icon(tool, "Trim", "R", A_TOOL_TRIM, CURSOR_ART_TRIM);
+        menu_add_icon(tool, "Fade", "A", A_TOOL_FADE, CURSOR_ART_FADE);
+        menu_add_icon(tool, "Glue", "G", A_TOOL_GLUE, CURSOR_ART_GLUE);
+        menu_add_icon(tool, "Mute", "M", A_TOOL_MUTE, CURSOR_ART_MUTE);
+        menu_add_icon(tool, "Zoom", "Y", A_TOOL_ZOOM, CURSOR_ART_ZOOM);
     }
 
     Menu *lane = menubar_add(mb, "Lane");                    /* not in the bar: the pop-up from the label of Key Edit's lane */
@@ -754,6 +758,8 @@ static void audio_sync(App *app);
 static void set_clip_gain(App *app, int tenths);
 static void auto_edit(App *app, int track);
 static void tool_erase(App *app, int track, int part);
+static void tool_glue(App *app, int track, int part);
+static void tool_mute(App *app, int track, int part);
 static void tool_split(App *app, int track, int part, int tick);
 static void fade_edit(App *app, int track, int part, int us, int flags);
 static int song_has_audio_regions(const Song *s);
@@ -3764,6 +3770,26 @@ static void tool_erase(App *app, int track, int part) {
     delete_parts(app);
 }
 
+/* The glue: the part clicked is joined with the next one on its track (the one that starts next), as Glue Parts does for a selection. */
+static void tool_glue(App *app, int track, int part) {
+    if (app->recording || track < 0 || track >= app->song.ntracks || part < 0 || part >= app->song.tracks[track].nparts || app->song.tracks[track].audio) return;
+    const Track *t = &app->song.tracks[track];
+    int next = -1;
+    for (int j = 0; j < t->nparts; j++)
+        if (j != part && (t->parts[j].start > t->parts[part].start || (t->parts[j].start == t->parts[part].start && j > part)) && (next < 0 || t->parts[j].start < t->parts[next].start)) next = j;
+    if (next < 0) return;
+    PartRef refs[2] = {{track, part}, {track, next}};
+    arrange_select(&app->arrange, refs, 2);
+    glue_parts(app);
+}
+
+/* The mute tool: the part clicked is muted, or unmuted if it was. */
+static void tool_mute(App *app, int track, int part) {
+    if (app->recording || track < 0 || track >= app->song.ntracks || part < 0 || part >= app->song.tracks[track].nparts) return;
+    arrange_select(&app->arrange, &(PartRef){track, part}, 1);
+    mute_parts(app);
+}
+
 /* The scissors: the part clicked is cut at the tick (one undo step). */
 static void tool_split(App *app, int track, int part, int tick) {
     if (app->recording || track < 0 || track >= app->song.ntracks || part < 0 || part >= app->song.tracks[track].nparts || !begin_edit(app)) return;
@@ -4845,7 +4871,7 @@ void app_action(App *app, int action) {
         if (menu >= 0 && !wm_modal(&app->wm)) { app->editing_tempo = 0; app->menubar.open = -1; sync_menus(app); menubar_popup(&app->menubar, menu, app->mouse_x, app->mouse_y); }
         break;
     }
-    case A_TOOL_POINTER: case A_TOOL_PENCIL: case A_TOOL_ERASER: case A_TOOL_SCISSORS: case A_TOOL_TRIM: case A_TOOL_FADE:
+    case A_TOOL_POINTER: case A_TOOL_PENCIL: case A_TOOL_ERASER: case A_TOOL_SCISSORS: case A_TOOL_TRIM: case A_TOOL_FADE: case A_TOOL_GLUE: case A_TOOL_MUTE: case A_TOOL_ZOOM:
         app->arrange.tool = action - A_TOOL_POINTER;
         break;
     case A_AUTO_VIEW:                                           /* the envelopes: taller tracks, and each audio track's box under its name says volume or pan */
@@ -5085,6 +5111,8 @@ static void handle_mouse_down(App *app, int x, int y) {
     case AR_TRACK_GAIN: set_track_gain(app, e.index, e.part, e.tick, e.tick2); break;
     case AR_AUTO_EDIT: auto_edit(app, e.index); break;
     case AR_TOOL_ERASE: tool_erase(app, e.index, e.part); break;
+    case AR_TOOL_GLUE: tool_glue(app, e.index, e.part); break;
+    case AR_TOOL_MUTE: tool_mute(app, e.index, e.part); break;
     case AR_NEW_PART_AT: new_part_at(app, e.index, e.tick); break;                   /* (the pencil: a press, where a double-click makes it on the release) */
     case AR_TOOL_SPLIT: tool_split(app, e.index, e.part, e.tick); break;
     case AR_TOGGLE_FOLDER: toggle_folder(app, e.index); break;
@@ -5314,6 +5342,13 @@ static int handle_key(App *app, int key, int mods) {
     if (key == SDLK_ESCAPE && app->menubar.open >= 0) {
         app->menubar.open = -1;
         return 1;
+    }
+    {                                                      /* the tool palette is open (T): a letter picks its tool, whatever else the letter means, and T again is the pointer */
+        static const struct { int key, action; } TOOL_KEYS[] = {{SDLK_t, A_TOOL_POINTER}, {SDLK_p, A_TOOL_PENCIL}, {SDLK_e, A_TOOL_ERASER}, {SDLK_i, A_TOOL_SCISSORS}, {SDLK_r, A_TOOL_TRIM}, {SDLK_a, A_TOOL_FADE}, {SDLK_g, A_TOOL_GLUE}, {SDLK_m, A_TOOL_MUTE}, {SDLK_y, A_TOOL_ZOOM}};
+        int palette = menubar_find(&app->menubar, "Tool");
+        if (palette >= 0 && app->menubar.open == palette && !(mods & MOD_CMD))
+            for (size_t i = 0; i < sizeof TOOL_KEYS / sizeof *TOOL_KEYS; i++)
+                if (key == TOOL_KEYS[i].key) { app->menubar.open = -1; app_action(app, TOOL_KEYS[i].action); return 1; }
     }
     /* The front editor sees plain keys first; Cmd shortcuts are always the app's. */
     if (!(mods & MOD_CMD) && wm_key_down(&app->wm, app, key, mods)) return 1;

@@ -1917,7 +1917,7 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
     }
 
     /* The rubber band. */
-    if (a->drag == DRAG_BAND && a->band.w > 0) {
+    if ((a->drag == DRAG_BAND || a->drag == DRAG_ZBAND) && a->band.w > 0) {
         Rect b = rect_make(a->band.x - c.x, a->band.y - c.y, a->band.w, a->band.h);
         fb_set_clip(fb, parts_area);
         p_frame(p, b, BLACK);
@@ -2009,6 +2009,8 @@ static ArrangeEvent tool_press(Arrange *a, const Song *song, int i, int j, const
     const Part *part = &song->tracks[i].parts[j];
     switch (a->tool) {
     case TOOL_ERASER: return (ArrangeEvent){AR_TOOL_ERASE, i, j, 0, 0};
+    case TOOL_GLUE: return song->tracks[i].audio ? none_event() : (ArrangeEvent){AR_TOOL_GLUE, i, j, 0, 0};            /* (audio regions are not glued) */
+    case TOOL_MUTE: return (ArrangeEvent){AR_TOOL_MUTE, i, j, 0, 0};
     case TOOL_SCISSORS: {
         int tick = snap_to(tick_of(a, lx), snap_of(a, song));
         if (tick <= part->start || tick >= part_end(part)) return none_event();
@@ -2437,6 +2439,16 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
     }
     if (!rect_contains(l.rows, lx, ly)) return none;
 
+    if (a->tool == TOOL_ZOOM && lx > NAME_W) {                                    /* the Zoom tool: a click zooms in about it (Alt: out), a drag across the tracks zooms to fit what it spans */
+        a->drag = DRAG_ZBAND;
+        a->drag_moved = 0;
+        a->press_x = x;
+        a->press_y = y;
+        a->band_tick = tick_of(a, lx);
+        a->zoom_end_tick = a->band_tick;
+        a->band = rect_make(x, y, 0, 0);
+        return none;
+    }
     for (int row = 0; row < a->visible_rows; row++) {
         if (a->first_track + row >= a->nvis) break;
         int i = arrange_track_of_row(a, a->first_track + row);
@@ -2560,6 +2572,7 @@ int arrange_cursor(const Arrange *a, const Song *song, int x, int y) {
     if (a->drag == DRAG_RESIZE || a->drag == DRAG_TRIMSTART || a->drag == DRAG_SEAM) return ARR_CURSOR_TRIM;
     if (a->drag == DRAG_TLANE) return ARR_CURSOR_VSIZE;
     if (a->drag == DRAG_FADE) return ARR_CURSOR_FADE;
+    if (a->drag == DRAG_ZBAND) return ARR_CURSOR_ZOOM;
     if (a->drag != DRAG_NONE) return ARR_CURSOR_ARROW;
     Rect c = a->content;
     Layout l = layout(a, c.w, c.h);
@@ -2567,7 +2580,8 @@ int arrange_cursor(const Arrange *a, const Song *song, int x, int y) {
     if (l.lane.h > 0 && !a->tempo_collapsed && lx >= 0 && lx < l.lane.w && ly >= l.lane.y - 1 && ly < l.lane.y + 3) return ARR_CURSOR_VSIZE;
     if (lx < NAME_W || !rect_contains(l.rows, lx, ly)) return ARR_CURSOR_ARROW;
     if (a->tool != TOOL_POINTER)                                                 /* a tool in hand: its own pointer over the tracks */
-        return a->tool == TOOL_PENCIL ? ARR_CURSOR_PENCIL : a->tool == TOOL_ERASER ? ARR_CURSOR_ERASER : a->tool == TOOL_SCISSORS ? ARR_CURSOR_SCISSORS : a->tool == TOOL_FADE ? ARR_CURSOR_FADE : ARR_CURSOR_TRIM;
+        return a->tool == TOOL_PENCIL ? ARR_CURSOR_PENCIL : a->tool == TOOL_ERASER ? ARR_CURSOR_ERASER : a->tool == TOOL_SCISSORS ? ARR_CURSOR_SCISSORS : a->tool == TOOL_FADE ? ARR_CURSOR_FADE :
+               a->tool == TOOL_GLUE ? ARR_CURSOR_GLUE : a->tool == TOOL_MUTE ? ARR_CURSOR_MUTE : a->tool == TOOL_ZOOM ? ARR_CURSOR_ZOOM : ARR_CURSOR_TRIM;
     for (int row = 0; row < a->visible_rows; row++) {
         int i = a->first_track + row;
         if (i >= song->ntracks) break;
@@ -2697,6 +2711,13 @@ ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y) {
         update_band(a, song, &l, x, y);
         return none_event();
     }
+    case DRAG_ZBAND: {
+        if (abs(x - a->press_x) < DRAG_SLOP && abs(y - a->press_y) < DRAG_SLOP && !a->drag_moved) return none_event();
+        a->drag_moved = 1;
+        a->zoom_end_tick = tick_of(a, lx);
+        a->band = rect_make(imin(a->press_x, x), imin(a->press_y, y), imax(1, abs(x - a->press_x)), imax(1, abs(y - a->press_y)));
+        return none_event();
+    }
     case DRAG_HZOOM: case DRAG_VZOOM: zoom_slider_drag(a, song, &l, lx, ly); return none_event();
     case DRAG_VTHUMB: {
         int rows = a->visible_rows;
@@ -2757,6 +2778,18 @@ ArrangeEvent arrange_mouse_up(Arrange *a, int mods) {
     a->shift_unselect_track = 0;
     if (a->drag == DRAG_MARKER && !a->marker_moved) e = (ArrangeEvent){AR_SEEK, 0, 0, a->marker_cur, 0};       /* a click on a tag goes to it */
     if (a->drag == DRAG_HZOOM || a->drag == DRAG_VZOOM) e = (ArrangeEvent){AR_ZOOMED, 0, 0, 0, 0};
+    if (a->drag == DRAG_ZBAND) {                                                   /* a drag: the span fills the view; a click: one step in (Alt: out) about it */
+        int view_w = a->content.w - SCROLL_W - NAME_W;
+        if (a->drag_moved && view_w > 0) {
+            int t0 = imin(a->band_tick, a->zoom_end_tick), span = imax(1, abs(a->zoom_end_tick - a->band_tick)), at = 0;
+            for (int i = 0; i < NTIME_ZOOMS; i++) if ((double)span * TIME_ZOOMS[i] <= view_w) at = i;
+            zoom_time_to(a, at, -1);
+            a->scroll_tick = imax(0, t0);
+        } else {
+            zoom_time_to(a, time_zoom_index(a) + ((mods & ARR_MOD_ALT) ? -1 : 1), a->press_x - a->content.x);
+        }
+        e = (ArrangeEvent){AR_ZOOMED, 0, 0, 0, 0};
+    }
     if (a->drag == DRAG_TLANE && a->drag_moved) e = (ArrangeEvent){AR_LANE_SIZE, 0, 0, a->tl_h, 0};
     if (a->drag == DRAG_SIG && a->drag_moved && a->sig_drag_bar != a->sig_drag_from) e = (ArrangeEvent){AR_SIG_MOVE, a->sig_drag_index, 0, a->sig_drag_bar, 0};
     if (a->drag == DRAG_TBAND) a->tband = rect_make(0, 0, 0, 0);                                         /* (the changes inside it were chosen as it was drawn) */

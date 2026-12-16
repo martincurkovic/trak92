@@ -550,7 +550,8 @@ int main(int argc, char **argv) {
 
     /* The pointer shapes for the ends of a part: the arrow is the system's, the others are drawn in cursorart.c. */
     _Static_assert((int)ARR_CURSOR_TRIM == (int)CURSOR_ART_TRIM && (int)ARR_CURSOR_LOOP == (int)CURSOR_ART_LOOP && (int)ARR_CURSOR_VSIZE == (int)CURSOR_ART_VSIZE && (int)ARR_CURSOR_PENCIL == (int)CURSOR_ART_PENCIL && (int)ARR_CURSOR_ERASER == (int)CURSOR_ART_ERASER &&
-                   (int)ARR_CURSOR_SCISSORS == (int)CURSOR_ART_SCISSORS && (int)ARR_CURSOR_FADE == (int)CURSOR_ART_FADE, "cursor kinds line up");
+                   (int)ARR_CURSOR_SCISSORS == (int)CURSOR_ART_SCISSORS && (int)ARR_CURSOR_FADE == (int)CURSOR_ART_FADE &&
+                   (int)ARR_CURSOR_GLUE == (int)CURSOR_ART_GLUE && (int)ARR_CURSOR_MUTE == (int)CURSOR_ART_MUTE && (int)ARR_CURSOR_ZOOM == (int)CURSOR_ART_ZOOM, "cursor kinds line up");
     SDL_Cursor *cursors[ARR_CURSORS] = {SDL_GetDefaultCursor()};
     for (int kind = 1; kind < ARR_CURSORS; kind++) {
         uint8_t data[CURSOR_BYTES], mask[CURSOR_BYTES];
