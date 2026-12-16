@@ -6598,6 +6598,52 @@ static __attribute__((noinline)) void test_drum_brush(void) {
     fb_free(&fb);
 }
 
+/* Structure > Crossfade Touching Regions...: asks for a length, then runs the earlier of two touching regions on into its file and crossfades; one undo step; told when nothing touches. */
+static __attribute__((noinline)) void test_crossfade_command(void) {
+    make_files_dir();
+    write_test_wav("tone.wav", 4 * 44100, 1);                         /* four seconds: 3840 ticks at 120 bpm */
+    App app;
+    Fb fb = {0};
+    fresh_in_files(&app, &fb, NULL);
+    int base = app.song.ntracks;
+    app_action(&app, A_IMPORT_AUDIO);
+    type(&app, "tone");
+    app_key(&app, SDLK_RETURN, 0);
+    Track *t = &app.song.tracks[base];
+    CHECK(t->audio && t->nparts == 1);
+    t->parts[0].length = 1920;                                         /* the first half... */
+    Part *second = track_add_part(t, 1920, 1920, "two");               /* ...and the second half, touching it */
+    snprintf(second->file, sizeof second->file, "%s", t->parts[0].file);
+    second->file_offset_us = 2000000;
+    app_draw(&app, &fb);
+    CHECK(menu_item(&app, A_CROSSFADE)->disabled);                     /* nothing is selected */
+    arrange_select(&app.arrange, (PartRef[]){{base, 0}, {base, 1}}, 2);
+    app_draw(&app, &fb);
+    CHECK(!menu_item(&app, A_CROSSFADE)->disabled);
+    int depth = app.history.npast;
+    app_action(&app, A_CROSSFADE);
+    CHECK(modal_kind(&app) == PANEL_PROMPT);
+    for (int i = 0; i < 4; i++) app_key(&app, SDLK_BACKSPACE, 0);
+    type(&app, "30");
+    app_key(&app, SDLK_RETURN, 0);
+    t = &app.song.tracks[base];
+    CHECK(app.history.npast == depth + 1 && t->parts[0].length >= 1948 && t->parts[0].length <= 1950);              /* 30 ms is 28.8 ticks */
+    CHECK(t->parts[0].fade_out_us == 30000 && t->parts[1].fade_in_us == 30000 && t->parts[1].start == 1920);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[base].parts[0].length == 1920 && app.song.tracks[base].parts[0].fade_out_us == 0);
+
+    app.song.tracks[base].parts[1].start = 3000;                       /* a gap now: nothing to do, and it says so */
+    arrange_select(&app.arrange, (PartRef[]){{base, 0}, {base, 1}}, 2);
+    depth = app.history.npast;
+    app_action(&app, A_CROSSFADE);
+    app_key(&app, SDLK_RETURN, 0);
+    CHECK(app.history.npast == depth && modal_kind(&app) == PANEL_ALERT);
+    answer_alert(&app, 0);
+    app_close(&app);
+    fb_free(&fb);
+    remove_files_dir();
+}
+
 /* Key Edit's Loop button: Play goes round that part's own range, the song's cycle and locators left alone; off, or the window closed, and it stops. */
 static __attribute__((noinline)) void test_edit_loop(void) {
     App app;
@@ -14252,6 +14298,7 @@ int main(int argc, char **argv) {
     if (WANT("editloop")) test_edit_loop();
     if (WANT("keybrush")) test_key_brush();
     if (WANT("drumbrush")) test_drum_brush();
+    if (WANT("crossfadecmd")) test_crossfade_command();
     if (WANT("transport")) test_transport(&app, &fb);
     if (WANT("tkeys")) test_transport_keys();
     if (WANT("playopts")) test_play_options();

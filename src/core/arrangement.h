@@ -109,6 +109,10 @@ int  arr_glue_parts(Song *s, const PartRef *refs, int n);
 /* Merge: copy the notes and events of part `src` into part `dst_part` of track `dst_track` as if the source stood `dtick` ticks from where it is (the source stays where it is). The target grows to
  * hold them, to the left too. With `replace` the target's own notes and events in the range the source covers are removed first. Both are made real (loops flattened). MIDI parts only, not the
  * same part; 1 if it was done. */
+/* Crossfade audio regions that only touch (one ends where the next begins) among the listed ones, per track: the earlier region is let run on into its file for `us` microseconds (as far as the
+ * file has material: `file_seconds(ud, name)` is its length, 0 if unknown) so the two overlap, and the overlap gets an equal-power fade out on the earlier and fade in on the later. Where the
+ * file has nothing more, the pair gets short linear fades only (a dip, not a crossfade). Returns how many pairs were done. */
+int  arr_crossfade_touching(Song *s, const PartRef *refs, int n, int us, double (*file_seconds)(void *ud, const char *name), void *ud);
 int  arr_merge_part(Song *s, PartRef src, int dst_track, int dst_part, int dtick, int replace);
 /* The part of track `track` that a part from `src` dropped `dtick` ticks along would be merged into: the one holding the middle of where it lands (not `src` itself), or -1 for none. */
 int  arr_merge_target(const Song *s, PartRef src, int track, int dtick);

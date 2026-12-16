@@ -280,6 +280,47 @@ static void test_clipboard(void) {
     song_free(&s);
 }
 
+/* Crossfading regions that only touch: the earlier runs on into its file for the length, the overlap gets an equal-power crossfade; with no file left, short fades; a gap is left alone. */
+static double fake_file_seconds(void *ud, const char *name) { (void)name; return *(double *)ud; }
+
+static void test_crossfade_touching(void) {
+    Song s;
+    song_init(&s, 480);                                             /* 120 bpm: 960 ticks a second */
+    Track *t = song_add_track(&s, "A", 0);
+    t->audio = 1;
+    Part *a = track_add_part(t, 0, 1920, "a"), *b;
+    snprintf(a->file, sizeof a->file, "Audio/x.wav");
+    b = track_add_part(t, 1920, 1920, "b");                         /* touches a's end */
+    snprintf(b->file, sizeof b->file, "Audio/x.wav");
+    b->fade_in_us = 5000;
+    Part *c = track_add_part(t, 4800, 960, "c");                    /* a gap after b */
+    snprintf(c->file, sizeof c->file, "Audio/x.wav");
+    PartRef all[3] = {{0, 2}, {0, 0}, {0, 1}};                       /* (not in order) */
+    double long_file = 2.5, exact = 2.0;
+
+    CHECK(arr_crossfade_touching(&s, all, 3, 20000, fake_file_seconds, &long_file) == 1);
+    a = &t->parts[0]; b = &t->parts[1];
+    CHECK(a->length >= 1938 && a->length <= 1940 && a->fade_out_us == 20000 && b->fade_in_us == 20000);          /* 20 ms is 19.2 ticks */
+    CHECK(a->fade_out_curve == FADE_EQUAL_POWER && b->fade_in_curve == FADE_EQUAL_POWER && b->start == 1920 && t->parts[2].start == 4800);
+    CHECK(t->parts[2].fade_in_us == 0);                                                                          /* the one after the gap is untouched */
+
+    a->length = 1920;                                                                                           /* no material left past a's end: short fades */
+    a->fade_out_us = b->fade_in_us = 0;
+    CHECK(arr_crossfade_touching(&s, all, 3, 20000, fake_file_seconds, &exact) == 1);
+    CHECK(a->length == 1920 && a->fade_out_us == 20000 && b->fade_in_us == 20000 && a->fade_out_curve == FADE_LINEAR && b->fade_in_curve == FADE_LINEAR);
+
+    CHECK(arr_crossfade_touching(&s, all, 1, 20000, fake_file_seconds, &long_file) == 0);                       /* one region alone has nothing to cross with */
+    CHECK(arr_crossfade_touching(&s, (PartRef[]){{0, 0}, {0, 2}}, 2, 20000, fake_file_seconds, &long_file) == 0);   /* a gap */
+    song_free(&s);
+    Song m;
+    song_init(&m, 480);
+    Track *mt = song_add_track(&m, "M", 0);
+    track_add_part(mt, 0, 100, "x");
+    track_add_part(mt, 100, 100, "y");
+    CHECK(arr_crossfade_touching(&m, (PartRef[]){{0, 0}, {0, 1}}, 2, 20000, fake_file_seconds, &long_file) == 0);    /* MIDI parts are not regions */
+    song_free(&m);
+}
+
 /* The volume and pan points under an audio region go with it: moved, copied, repeated, cut and pasted, and removed when it is deleted. */
 static int lane_has(const Track *t, int k, int tick, int value) {
     for (int i = 0; i < t->nautom[k]; i++) if (t->autom[k][i].tick == tick && t->autom[k][i].value == value) return 1;
@@ -1195,6 +1236,7 @@ int main(void) {
     test_split();
     test_glue();
     test_clipboard();
+    test_crossfade_touching();
     test_audio_automation_travels();
     test_merge_part();
     test_merge_song();

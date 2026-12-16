@@ -894,6 +894,57 @@ done:
     return absorbed;
 }
 
+int arr_crossfade_touching(Song *s, const PartRef *refs, int n, int us, double (*file_seconds)(void *ud, const char *name), void *ud) {
+    if (us < 1000) us = 1000;
+    if (us > 1000000) us = 1000000;
+    int count, done = 0;
+    PartRef *list = valid_desc(s, refs, n, &count);                      /* highest track first, and within a track highest index first */
+    if (!list) return 0;
+    for (int i = 0; i < count;) {
+        int j = i;
+        while (j < count && list[j].track == list[i].track) j++;
+        Track *t = &s->tracks[list[i].track];
+        if (t->audio) {
+            int idx[256], m = 0;                                          /* (a track's selected regions: more than this are not looked at) */
+            for (int k = i; k < j && m < 256; k++) {
+                const Part *q = &t->parts[list[k].part];
+                if (q->file[0] && !part_is_looped(q)) idx[m++] = list[k].part;
+            }
+            for (int a = 1; a < m; a++) {                                  /* in time order */
+                int v = idx[a], b = a - 1;
+                while (b >= 0 && t->parts[idx[b]].start > t->parts[v].start) { idx[b + 1] = idx[b]; b--; }
+                idx[b + 1] = v;
+            }
+            for (int k = 0; k + 1 < m; k++) {
+                Part *first = &t->parts[idx[k]], *next = &t->parts[idx[k + 1]];
+                if (part_end(first) != next->start) continue;               /* they do not touch */
+                double first_us = (song_seconds_at(s, part_end(first)) - song_seconds_at(s, first->start)) * 1e6;
+                double next_us = (song_seconds_at(s, part_end(next)) - song_seconds_at(s, next->start)) * 1e6;
+                double have = file_seconds ? file_seconds(ud, first->file) * 1e6 : 0.0;
+                double spare = have - ((double)first->file_offset_us + first_us);          /* the file's material past where the first region ends */
+                double overlap = (double)us;
+                if (overlap > spare) overlap = spare;
+                if (overlap > next_us) overlap = next_us;
+                if (overlap >= 1000.0) {
+                    int end = (int)llround(song_tick_at(s, song_seconds_at(s, part_end(first)) + overlap / 1e6));
+                    if (end > part_end(first)) first->length = end - first->start;
+                    first->fade_out_us = next->fade_in_us = (int)overlap;
+                    first->fade_out_curve = next->fade_in_curve = FADE_EQUAL_POWER;
+                } else {                                                   /* nothing to run on into: a short fade out and in, to dip through rather than click */
+                    double f = (double)us < first_us ? (double)us : first_us;
+                    if (f > next_us) f = next_us;
+                    first->fade_out_us = next->fade_in_us = (int)f;
+                    first->fade_out_curve = next->fade_in_curve = FADE_LINEAR;
+                }
+                done++;
+            }
+        }
+        i = j;
+    }
+    free(list);
+    return done;
+}
+
 int arr_merge_target(const Song *s, PartRef src, int track, int dtick) {
     if (src.track < 0 || src.track >= s->ntracks || src.part < 0 || src.part >= s->tracks[src.track].nparts) return -1;
     if (track < 0 || track >= s->ntracks || s->tracks[track].audio || s->tracks[track].folder || s->tracks[src.track].audio) return -1;

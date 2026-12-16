@@ -36,7 +36,7 @@ _Static_assert((int)REC_NEW == (int)OD_NEW && (int)REC_MERGE == (int)OD_MERGE &&
                "the UI's record modes and the engine's must agree");
 
 enum { PK_NONE, PK_TRACK_NAME, PK_PART_NAME, PK_CHANNEL, PK_REPEAT, PK_QUANTIZE, PK_BEEP, PK_METRONOME,
-       PK_DRUM_SOUND, PK_DRUM_NAME, PK_DRUM_VELOCITY, PK_TEMPO_CHANGE, PK_PART_POSITION, PK_MARKER, PK_TRACK_SWING, PK_TRACK_DELAY, PK_AUDIO_DELAY, PK_LANE_CC, PK_CLIP_GAIN };      /* what a prompt is asking */
+       PK_DRUM_SOUND, PK_DRUM_NAME, PK_DRUM_VELOCITY, PK_TEMPO_CHANGE, PK_PART_POSITION, PK_MARKER, PK_TRACK_SWING, PK_TRACK_DELAY, PK_AUDIO_DELAY, PK_CROSSFADE, PK_LANE_CC, PK_CLIP_GAIN };      /* what a prompt is asking */
 
 #define PROMPT_TEXT 80                   /* what one prompt field can hold: room to spare */
 
@@ -628,6 +628,7 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(st, "Repeat Parts...", "Cmd K", A_REPEAT);
     menu_add(st, "Split at Song Position", "Cmd B", A_SPLIT);
     menu_add(st, "Glue Parts", "Cmd J", A_GLUE);
+    menu_add(st, "Crossfade Touching Regions...", "", A_CROSSFADE);
     menu_add(st, "Unloop Parts", "", A_UNLOOP);
     menu_add(st, "Mute Parts", "", A_PART_MUTE);
     menu_add(st, "Part Info...", "Cmd I", A_PART_INFO);
@@ -1139,6 +1140,7 @@ static void sync_menus(App *app) {
     menubar_set_disabled(mb, A_REPEAT, nsel == 0);
     menubar_set_disabled(mb, A_SPLIT, nsel == 0);
     menubar_set_disabled(mb, A_GLUE, nsel < 2);
+    menubar_set_disabled(mb, A_CROSSFADE, nsel < 2 || app->recording);
     menubar_set_disabled(mb, A_UNLOOP, nloops == 0);
     int nmuted = 0;
     for (int i = 0; i < nsel; i++) nmuted += app->song.tracks[refs[i].track].parts[refs[i].part].mute != 0;
@@ -2836,6 +2838,13 @@ static void split_parts(App *app) {
     end_edit(app, arr_split_parts(&app->song, refs, n, song_position(app)) > 0);
 }
 
+/* How long a region's file is, in seconds (0: not there), for the crossfade command. */
+static double crossfade_file_seconds(void *ud, const char *name) {
+    App *app = ud;
+    const Wav *w = app->audio ? af_get(app->audio, name) : NULL;
+    return w && wav_rate(w) > 0 ? (double)wav_frames(w) / (double)wav_rate(w) : 0.0;
+}
+
 static void glue_parts(App *app) {
     PartRef refs[ARR_MAX_SEL + 1];
     int n = selected_parts(app, refs, ARR_MAX_SEL + 1);
@@ -3140,6 +3149,16 @@ static void apply_prompt(App *app, char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) { 
     case PK_TRACK_DELAY: {
         int v = atoi(text[0]);
         edit_map(app, track_delay_fn, &(SwingEdit){track, v < 0 ? 0 : v > 500 ? 500 : v});   /* the same shape: a track and a number */
+        break;
+    }
+    case PK_CROSSFADE: {
+        PartRef refs[ARR_MAX_SEL + 1];
+        int n = selected_parts(app, refs, ARR_MAX_SEL + 1);
+        if (n < 2 || !begin_edit(app)) break;
+        int pairs = arr_crossfade_touching(&app->song, refs, n, atoi(text[0]) * 1000, crossfade_file_seconds, app);
+        end_edit(app, pairs > 0);
+        if (pairs > 0) audio_refresh(app);
+        else tell(app, "No two of the selected audio regions touch, end to start, on the same track.");
         break;
     }
     case PK_AUDIO_DELAY: {
@@ -5066,6 +5085,9 @@ void app_action(App *app, int action) {
     case A_REPEAT: repeat_parts(app); break;
     case A_SPLIT: split_parts(app); break;
     case A_GLUE: glue_parts(app); break;
+    case A_CROSSFADE:
+        { PartRef sel[ARR_MAX_SEL + 1]; if (!app->recording && selected_parts(app, sel, ARR_MAX_SEL + 1) >= 2) ask_text(app, PK_CROSSFADE, "Crossfade", "Crossfade length, in milliseconds (1-1000):", "20", 4, 1); }
+        break;
     case A_UNLOOP: unloop_parts(app); break;
     case A_PART_MUTE: mute_parts(app); break;
     case A_ZOOM_FIT: if (arrange_zoom_fit(&app->arrange, &app->song) && app->prefs.remember_zoom) app_save_prefs(app); break;
