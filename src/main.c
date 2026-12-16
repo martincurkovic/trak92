@@ -26,6 +26,7 @@
 #include "core/wav.h"
 #include "core/scheduler.h"
 #include "editors.h"
+#include "pinch.h"
 #include "screen.h"
 
 /* Keys that auto-repeat when held: the ones for moving and deleting, never the ones
@@ -97,6 +98,16 @@ static int audio_configure(void *ud, const char *device, const char *input, int 
 static void redraw(void *ud, Fb *fb) { app_draw(ud, fb); }
 
 static void open_url(const char *url) { SDL_OpenURL(url); }
+
+/* A pinch arrived while the loop waits for events: an event of its own wakes it. */
+static void wake_loop(void) {
+    SDL_Event e;
+    SDL_zero(e);
+    e.type = SDL_USEREVENT;
+    SDL_PushEvent(&e);
+}
+
+#define PINCH_PER_MAGNIFICATION 0.25                              /* AppKit's magnification (about 1 for a pinch of the whole pad) in app_pinch's units, whose step is 0.05 */
 
 static void set_zoom(void *ud, int zoom) { screen_set_zoom(ud, zoom); }
 
@@ -500,6 +511,7 @@ int main(int argc, char **argv) {
     screen.redraw = redraw;
     screen.redraw_ud = &app;
     app.open_url = open_url;
+    pinch_init(wake_loop);
     static PumpContext pump_context;
     pump_context.app = &app;
     pump_context.screen = &screen;
@@ -572,6 +584,14 @@ int main(int argc, char **argv) {
                 if ((buttons & SDL_BUTTON_LMASK) && gx >= wx && gx < wx + ww && gy >= wy && gy < wy + wh) { over = 1; screen_to_logical(&screen, gx - wx, gy - wy, &hx, &hy); }
             }
             if (app_drop_hover(&app, over, hx, hy)) dirty = 1;
+        }
+        {                                                            /* a pinch on the trackpad (AppKit's; SDL does not report one) */
+            double pinched = pinch_take();
+            if (pinched != 0.0) {
+                app_set_mods(&app, modifier_bits(SDL_GetModState()));
+                app_pinch(&app, app.mouse_x, app.mouse_y, pinched * PINCH_PER_MAGNIFICATION);
+                dirty = 1;
+            }
         }
         audio_watchdog(&g_audio, &app.prefs);
         int cursor = app_cursor(&app);
