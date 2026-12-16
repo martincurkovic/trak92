@@ -4,6 +4,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include "core/mathutil.h"
 
 Panel *panel_new(int kind, const char *title, Rect rect, int closable) {
     Panel *p = calloc(1, sizeof *p);
@@ -33,8 +34,6 @@ Rect wm_grow_box(const Panel *p) {
     return rect_make(rect_right(c) - GROW_SIZE, rect_bottom(c) - GROW_SIZE, GROW_SIZE, GROW_SIZE);
 }
 
-static int imax(int a, int b) { return a > b ? a : b; }
-static int imin(int a, int b) { return a < b ? a : b; }
 
 static void keep_size(Wm *wm, const Panel *p) {
     if (p->resizable && p->kind >= 0 && p->kind < WM_KINDS) { wm->kept_w[p->kind] = p->rect.w; wm->kept_h[p->kind] = p->rect.h; }

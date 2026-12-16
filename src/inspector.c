@@ -11,9 +11,8 @@
 #include "core/playparams.h"
 #include "editors.h"
 #include "tip_text.h"
+#include "core/mathutil.h"
 
-static int imin(int a, int b) { return a < b ? a : b; }
-static int imax(int a, int b) { return a > b ? a : b; }
 
 Rect inspector_cell(int row, int col) {
     return rect_make(col == INSP_PART ? INSP_COL_PART : INSP_COL_TRACK, INSP_HEADER_H + row * INSP_ROW_H, INSP_CELL_W, INSP_ROW_H - 3);

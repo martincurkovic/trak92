@@ -21,6 +21,7 @@
 #include "core/scheduler.h"          /* clock_now, for double-click timing */
 #include "editors.h"
 #include "tip_text.h"
+#include "core/mathutil.h"
 
 #define ROW_SHADE 0xFFE6E6E6u   /* the tint of a black key's rows in the grid: light, so notes and the dotted grid still read */
 #define DRAG_SLOP 4
@@ -29,8 +30,6 @@
 #define EDGE_MAX_OVER 40        /* the pointer further out than this does not scroll any faster (as in Arrange) */
 #define EDGE_STEP 2             /* pixels of scrolling a step, plus half of how far out the pointer is */
 
-static int imax(int a, int b) { return a > b ? a : b; }
-static int imin(int a, int b) { return a < b ? a : b; }
 
 /* The zoom steps, as Arrange's: a few fixed sizes, so nothing is drawn at a fraction of a pixel. */
 static const double TIME_ZOOMS[] = {0.02, 0.04, 0.08, 0.16, 0.32, 0.64};

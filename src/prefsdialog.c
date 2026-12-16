@@ -53,7 +53,6 @@ typedef struct {
     int pressed, inside;
 } PrefsDialog;
 
-enum { BTN_NONE = 0, BTN_CANCEL, BTN_OK };
 
 static const char *const SWITCH_LABEL[SWITCHES] = {
     "Hover help", "Remember the Arrange zoom", "Reverse the scroll direction",
@@ -83,8 +82,6 @@ static void list_text(const PrefsDialog *pr, int which, int i, char *out, size_t
     else if (which == DROP_IN) snprintf(out, size, "%s", i == 0 ? "Same as Output" : pr->inputs[i - 1]);
     else snprintf(out, size, "%d frames (%.1f ms)", FRAMES[i], 1000.0 * FRAMES[i] / 44100.0);
 }
-static Rect ok_rect(int w, int h) { return rect_make(w - 12 - BUTTON_W, h - 12 - BUTTON_H, BUTTON_W, BUTTON_H); }
-static Rect cancel_rect(int w, int h) { return rect_make(w - 12 - BUTTON_W - 18 - BUTTON_W, h - 12 - BUTTON_H, BUTTON_W, BUTTON_H); }
 
 static void checkbox(Pen *pen, int which, const char *label, int on, int focus) {
     Rect box = box_rect(which), row = row_rect(which);
@@ -131,11 +128,11 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
         pen_text(pen, f.x + 6, f.y + 5, text, BLACK, 1);
         if (pr->audio_available) for (int i = 0; i < 5; i++) pen_fill(pen, f.x + f.w - 17 + i, f.y + 7 + i, 9 - 2 * i, 1, BLACK);
     }
-    Rect cancel = cancel_rect(content.w, content.h), ok = ok_rect(content.w, content.h);
+    Rect cancel = dialog_button_rect(DLG_CANCEL, content.w, content.h, BUTTON_W), ok = dialog_button_rect(DLG_OK, content.w, content.h, BUTTON_W);
     cancel.x += pen->ox; cancel.y += pen->oy;
     ok.x += pen->ox; ok.y += pen->oy;
-    chrome_button(pen->fb, cancel, "Cancel", 0, pr->pressed == BTN_CANCEL && pr->inside, 0);
-    chrome_button(pen->fb, ok, "OK", 1, pr->pressed == BTN_OK && pr->inside, 0);
+    chrome_button(pen->fb, cancel, "Cancel", 0, pr->pressed == DLG_CANCEL && pr->inside, 0);
+    chrome_button(pen->fb, ok, "OK", 1, pr->pressed == DLG_OK && pr->inside, 0);
     if (pr->open) {                                                                 /* the list, over everything else */
         int which = pr->open - 1, n = list_count(pr, which), rows = n < LIST_ROWS ? n : LIST_ROWS;
         Rect lr = list_rect(pr, which);
@@ -155,12 +152,6 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
     }
 }
 
-static int button_at(const Panel *p, int x, int y) {
-    Rect c = chrome_content(p->rect);
-    if (rect_contains(cancel_rect(c.w, c.h), x, y)) return BTN_CANCEL;
-    if (rect_contains(ok_rect(c.w, c.h), x, y)) return BTN_OK;
-    return BTN_NONE;
-}
 
 static void keep_in_view(PrefsDialog *pr) {
     int which = pr->open - 1, n = list_count(pr, which), chosen = *choice_of(pr, which);
@@ -190,10 +181,10 @@ static int mouse_down(Panel *p, void *app, int x, int y) {
             if (rect_contains(drop_rect(d), x, y)) { pr->focus = SWITCHES + NUMBERS + d; pr->open = d + 1; pr->first = 0; keep_in_view(pr); return 1; }
     for (int i = 0; i < SWITCHES; i++) if (rect_contains(row_rect(i), x, y)) { pr->on[i] = !pr->on[i]; pr->focus = i; return 1; }
     for (int n = 0; n < NUMBERS; n++) if (rect_contains(number_rect(n), x, y)) { pr->focus = SWITCHES + n; return 1; }
-    int b = button_at(p, x, y);
+    int b = dialog_button_at(p, BUTTON_W, x, y);
     pr->pressed = b;
-    pr->inside = b != BTN_NONE;
-    return b != BTN_NONE;
+    pr->inside = b != DLG_NONE;
+    return b != DLG_NONE;
 }
 
 static void wheel(Panel *p, void *app, int x, int y, int dx, int dy) {
@@ -209,16 +200,16 @@ static void wheel(Panel *p, void *app, int x, int y, int dx, int dy) {
 static void mouse_move(Panel *p, void *app, int x, int y) {
     (void)app;
     PrefsDialog *pr = p->data;
-    if (pr->pressed) pr->inside = button_at(p, x, y) == pr->pressed;
+    if (pr->pressed) pr->inside = dialog_button_at(p, BUTTON_W, x, y) == pr->pressed;
 }
 
 static void mouse_up(Panel *p, void *app, int x, int y) {
     (void)app;
     PrefsDialog *pr = p->data;
     int was = pr->pressed;
-    pr->pressed = BTN_NONE;
-    if (!was || button_at(p, x, y) != was) return;
-    pr->result = was == BTN_CANCEL ? -1 : 1;
+    pr->pressed = DLG_NONE;
+    if (!was || dialog_button_at(p, BUTTON_W, x, y) != was) return;
+    pr->result = was == DLG_CANCEL ? -1 : 1;
 }
 
 static int key_down(Panel *p, void *app, int key, int mods) {

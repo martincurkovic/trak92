@@ -15,9 +15,8 @@
 #include "core/editing.h"
 #include "editors.h"
 #include "tip_text.h"
+#include "core/mathutil.h"
 
-static int imin(int a, int b) { return a < b ? a : b; }
-static int imax(int a, int b) { return a > b ? a : b; }
 
 static Part *part_of(App *app, const DrumEdit *d) {
     if (d->track < 0 || d->track >= app->song.ntracks) return NULL;

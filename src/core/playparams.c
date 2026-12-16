@@ -212,3 +212,10 @@ int playparams_freeze(Song *s, int track, const int *parts, int nparts) {
     free(baked);
     return changed;
 }
+
+void track_midi_levels(const Track *t, int *vol, int *pan, int *vol_set, int *pan_set) {
+    *vol_set = t->play.volume != 0;
+    *pan_set = t->play.pan != 0;
+    *vol = *vol_set ? t->play.volume - 1 : 100;
+    *pan = *pan_set ? t->play.pan - 1 : 64;
+}

@@ -33,16 +33,11 @@ typedef struct {
     int focus, open, fresh, pressed, inside, result;
 } FadeDialog;
 
-enum { BTN_NONE = 0, BTN_CANCEL, BTN_OK };
 
 static Rect ctrl_rect(int f) { return rect_make(CTRL_X, ROW_Y + f * ROW_H, CTRL_W, CTRL_H); }
 static Rect list_rect(int f) {
     Rect c = ctrl_rect(f);
     return rect_make(c.x, c.y + c.h - 1, c.w, FADE_CURVES * LIST_ROW + 2);
-}
-static Rect button_rect(int which, int w, int h) {
-    int y = h - 12 - BUTTON_H;
-    return which == BTN_OK ? rect_make(w - 12 - BUTTON_W, y, BUTTON_W, BUTTON_H) : rect_make(w - 12 - BUTTON_W - 18 - BUTTON_W, y, BUTTON_W, BUTTON_H);
 }
 
 /* A little picture of a curve as a fade in: the level climbs from the bottom left to the top right. */
@@ -84,10 +79,10 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
             for (int i = 0; i < 5; i++) pen_fill(pen, r.x + r.w - 17 + i, r.y + 8 + i, 9 - 2 * i, 1, BLACK);
         }
     }
-    for (int b = BTN_CANCEL; b <= BTN_OK; b++) {
-        Rect r = button_rect(b, content.w, content.h);
+    for (int b = DLG_CANCEL; b <= DLG_OK; b++) {
+        Rect r = dialog_button_rect(b, content.w, content.h, BUTTON_W);
         r.x += pen->ox; r.y += pen->oy;
-        chrome_button(pen->fb, r, b == BTN_OK ? "OK" : "Cancel", b == BTN_OK, d->pressed == b && d->inside, 0);
+        chrome_button(pen->fb, r, b == DLG_OK ? "OK" : "Cancel", b == DLG_OK, d->pressed == b && d->inside, 0);
     }
     if (d->open >= 0) {                                                                     /* the list, over everything else */
         Rect lr = list_rect(d->open);
@@ -102,11 +97,6 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
     }
 }
 
-static int button_at(const Panel *p, int x, int y) {
-    Rect c = chrome_content(p->rect);
-    for (int b = BTN_CANCEL; b <= BTN_OK; b++) if (rect_contains(button_rect(b, c.w, c.h), x, y)) return b;
-    return BTN_NONE;
-}
 
 static int mouse_down(Panel *p, void *app, int x, int y) {
     (void)app;
@@ -127,25 +117,25 @@ static int mouse_down(Panel *p, void *app, int x, int y) {
             if (!is_number(f)) d->open = f;
             return 1;
         }
-    int b = button_at(p, x, y);
+    int b = dialog_button_at(p, BUTTON_W, x, y);
     d->pressed = b;
-    d->inside = b != BTN_NONE;
+    d->inside = b != DLG_NONE;
     return 1;
 }
 
 static void mouse_move(Panel *p, void *app, int x, int y) {
     (void)app;
     FadeDialog *d = p->data;
-    if (d->pressed) d->inside = button_at(p, x, y) == d->pressed;
+    if (d->pressed) d->inside = dialog_button_at(p, BUTTON_W, x, y) == d->pressed;
 }
 
 static void mouse_up(Panel *p, void *app, int x, int y) {
     (void)app;
     FadeDialog *d = p->data;
     int was = d->pressed;
-    d->pressed = BTN_NONE;
-    if (!was || button_at(p, x, y) != was) return;
-    d->result = was == BTN_OK ? 1 : -1;
+    d->pressed = DLG_NONE;
+    if (!was || dialog_button_at(p, BUTTON_W, x, y) != was) return;
+    d->result = was == DLG_OK ? 1 : -1;
 }
 
 static int key_down(Panel *p, void *app, int key, int mods) {

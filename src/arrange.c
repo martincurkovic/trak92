@@ -9,6 +9,8 @@
 #include "core/duck.h"
 #include "core/lanes.h"
 #include "faderscale.h"
+#include "mixview.h"
+#include "core/playparams.h"
 #include "core/swing.h"
 #include "core/scheduler.h"      /* clock_now, for double-click timing */
 #include "tip_text.h"
@@ -17,6 +19,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "core/mathutil.h"
 
 #define INFO_H 15
 #define HEADER_H 16
@@ -47,8 +50,6 @@
 #define SUBDIV_MIN_PX 8       /* snap divisions are drawn in the grid when they are at least this far apart */
 #define HANDLE_MIN_PART 18    /* narrower parts have no handles */
 
-static int imax(int a, int b) { return a > b ? a : b; }
-static int imin(int a, int b) { return a < b ? a : b; }
 
 /* drawing relative to the window's content origin: see chrome.h */
 #define p_fill pen_fill
@@ -1382,16 +1383,6 @@ static int fader_value(int top, int bottom, int y) {               /* and the vo
     return v < VOL_MIN ? VOL_MIN : v > VOL_MAX ? VOL_MAX : v;
 }
 
-static void volume_text(int tenths, char *out, size_t size) {
-    if (tenths <= VOL_MIN) snprintf(out, size, "-inf dB");
-    else snprintf(out, size, "%+.1f dB", tenths / 10.0);
-}
-
-static void pan_text(int pan, char *out, size_t size) {
-    if (pan == 0) snprintf(out, size, "C");
-    else snprintf(out, size, "%c%d", pan < 0 ? 'L' : 'R', pan < 0 ? -pan : pan);
-}
-
 /* A circle outline of radius r (midpoint algorithm) filled white inside. */
 static void knob_disc(Pen *p, int cx, int cy, int r) {
     for (int dy = -r; dy <= r; dy++) {
@@ -1413,12 +1404,7 @@ static void knob_disc(Pen *p, int cx, int cy, int r) {
 
 /* -- the level meter beside the fader ----------------------------------------------------------------------------------------- */
 
-#define METER_FLOOR -60.0f
-#define METER_FALL 30.0f              /* dB a second the bar falls at */
-#define METER_HOLD_S 1.2              /* how long a peak is held before it falls too */
 #define METER_CLIP_S 3.0              /* how long the clip lamp stays lit after a sample at or past full scale */
-
-static float to_db(float peak) { return peak > 1e-6f ? 20.0f * log10f(peak) : -120.0f; }
 
 /* Bring the meter's state up to the peaks since the last draw. A different track starts it over. */
 static void meter_update(Arrange *a, const ArrangeView *v, int track) {
@@ -1434,14 +1420,7 @@ static void meter_update(Arrange *a, const ArrangeView *v, int track) {
     }
     float peak[2] = {v->meter_track == track ? v->meter_l : 0.0f, v->meter_track == track ? v->meter_r : 0.0f};
     for (int c = 0; c < 2; c++) {
-        float db = to_db(peak[c]);
-        a->meter_db[c] = db > a->meter_db[c] ? db : a->meter_db[c] - METER_FALL * dt;
-        if (a->meter_db[c] < -120.0f) a->meter_db[c] = -120.0f;
-        if (db >= a->meter_hold[c]) { a->meter_hold[c] = db; a->meter_hold_at[c] = now; }
-        else if (now - a->meter_hold_at[c] > METER_HOLD_S) {
-            a->meter_hold[c] -= METER_FALL * dt;
-            if (a->meter_hold[c] < a->meter_db[c]) a->meter_hold[c] = a->meter_db[c];
-        }
+        meter_follow(&a->meter_db[c], &a->meter_hold[c], &a->meter_hold_at[c], peak[c], now, dt);
         if (peak[c] >= 1.0f) a->meter_clip_at[c] = now;
     }
 }
@@ -1455,12 +1434,7 @@ int arrange_meter_moving(const Arrange *a) {
 static void meter_bar(Pen *p, int x, int w, int top, int bottom, float db, float hold, int clipped) {
     int level_y = fader_y(top, bottom, db <= METER_FLOOR ? VOL_MIN : (int)lroundf(db * 10.0f));
     int hold_y = fader_y(top, bottom, hold <= METER_FLOOR ? VOL_MIN : (int)lroundf(hold * 10.0f));
-    for (int sy = bottom; sy >= top; sy -= 4) {
-        Rect seg = rect_make(x, sy - 2, w, 3);
-        int lit = db > METER_FLOOR && level_y <= sy, held = hold > METER_FLOOR && abs(hold_y - sy) <= 1;
-        p_fillr(p, seg, lit || held ? BLACK : WHITE);
-        if (!lit && !held) p_frame(p, seg, BLACK);
-    }
+    meter_ladder(p, x, w, top, bottom, level_y, db > METER_FLOOR, hold_y, hold > METER_FLOOR);
     Rect lamp = rect_make(x, top - 7, w, 4);
     p_fillr(p, lamp, clipped ? BLACK : WHITE);
     p_frame(p, lamp, BLACK);
@@ -1507,6 +1481,59 @@ static void draw_region_row(Arrange *a, const ArrangeView *v, Pen *p, int x, int
     pane_box(p, rect_make(bx, y, fw - lw, PANE_H), name, PANE_REGION, a, 0);
     if (n == 0) a->pane_field[PANE_REGION] = rect_make(0, 0, 0, 0);               /* (nothing to rename: not a button) */
     pen_tip(p, rect_make(x, y, fw, PANE_H), tip_text(TIP_PANE_REGION));
+}
+
+/* The knob and the fader of a pane (an audio track's and a MIDI track's alike) hang from the bottom of the pane, the volume's reading at the very bottom above Mute and Solo; the fader takes what
+ * room there is between them and the rows above (`y` is the first free row; 36-120 px). */
+typedef struct { int cx, read_y, track_h, lane_y, cy, top, bottom; } FaderBox;
+
+static FaderBox fader_box(Rect r, int y) {
+    FaderBox f;
+    f.cx = r.w / 2;
+    f.read_y = r.h - 17 - MS_ROW;                                                 /* the volume's reading */
+    int knob_block = 2 * KNOB_R + 5 + 5 + 14;                                     /* the knob, its reading, and a gap */
+    f.track_h = f.read_y - 3 - (y + knob_block + 4);
+    f.track_h = f.track_h < 36 ? 36 : f.track_h > 120 ? 120 : f.track_h;
+    f.lane_y = f.read_y - 3 - f.track_h;                                          /* the top of the fader's lane */
+    f.cy = f.lane_y - 14 - KNOB_R - 5;                                            /* the knob's centre */
+    f.top = f.lane_y + THUMB_H / 2 + 1;
+    f.bottom = f.lane_y + f.track_h - THUMB_H / 2 - 1;
+    return f;
+}
+
+/* The pan knob: a disc, a pointer at `angle` (radians from straight up, 135 degrees either way at most), the stops outside it, and its place in the pane's fields. */
+static void pane_knob(Arrange *a, Pen *p, const FaderBox *f, double angle, TipId tip) {
+    knob_disc(p, f->cx, f->cy, KNOB_R);
+    for (int k = 0; k <= KNOB_R - 3; k++) {
+        int px = f->cx + (int)lround(sin(angle) * k), py = f->cy - (int)lround(cos(angle) * k);
+        pen_pixel(p, px, py, BLACK);
+        pen_pixel(p, px + 1, py, BLACK);
+    }
+    for (int k = -1; k <= 1; k++) {
+        double ta = k * 135.0 * M_PI / 180.0;
+        pen_pixel(p, f->cx + (int)lround(sin(ta) * (KNOB_R + 3)), f->cy - (int)lround(cos(ta) * (KNOB_R + 3)), BLACK);
+    }
+    Rect knob = rect_make(f->cx - KNOB_R - 2, f->cy - KNOB_R - 2, 2 * KNOB_R + 5, 2 * KNOB_R + 5);
+    a->pane_field[PANE_PAN] = rect_make(p->ox + knob.x, p->oy + knob.y, knob.w, knob.h);
+    pen_tip(p, knob, tip_text(tip));
+}
+
+static void pane_fader_groove(Pen *p, const FaderBox *f) {
+    p_vline(p, f->cx, f->top, f->bottom - f->top + 1, BLACK);
+    p_vline(p, f->cx + 1, f->top, f->bottom - f->top + 1, BLACK);
+}
+
+/* The thumb at height `ty`, and the lane that takes the mouse (its field, and where the travel is for the drag). */
+static void pane_fader_thumb(Arrange *a, Pen *p, const FaderBox *f, int ty, TipId tip) {
+    Rect thumb = rect_make(f->cx - THUMB_W / 2 + 1, ty - THUMB_H / 2, THUMB_W, THUMB_H);
+    p_fillr(p, thumb, WHITE);
+    p_frame(p, thumb, BLACK);
+    p_hline(p, thumb.x + 2, ty, THUMB_W - 4, BLACK);
+    Rect lane = rect_make(f->cx - THUMB_W / 2 - 14, f->lane_y, THUMB_W + 28, f->track_h);
+    a->pane_field[PANE_VOLUME] = rect_make(p->ox + lane.x, p->oy + lane.y, lane.w, lane.h);
+    a->fader_top = p->oy + f->top;                                                 /* (in the same coordinates as the field) */
+    a->fader_bottom = p->oy + f->bottom;
+    pen_tip(p, lane, tip_text(tip));
 }
 
 #define ROW_GAP 3                                                         /* between the audio pane's rows: it has more of them than a MIDI track's, and the knob and fader need their room at the shortest window */
@@ -1605,40 +1632,18 @@ static void draw_audio_pane(Arrange *a, const ArrangeView *v, Pen *p, Rect r, co
     }
     y += PANE_H + 5;
 
-    /* The knob and the fader hang from the bottom of the pane, the volume's reading at the very bottom; the fader takes what room there is between them and the rows above (36-120 px). */
     char text[32];
-    int cx = r.w / 2;
-    int read_y = r.h - 17 - MS_ROW;                                                       /* the volume's reading */
-    int knob_block = 2 * KNOB_R + 5 + 5 + 14;                                    /* the knob, its reading, and a gap */
-    int track_h = read_y - 3 - (y + knob_block + 4);
-    track_h = track_h < 36 ? 36 : track_h > 120 ? 120 : track_h;
-    int lane_y = read_y - 3 - track_h;                                           /* the top of the fader's lane */
-    int cy = lane_y - 14 - KNOB_R - 5;                                           /* the knob's centre */
-    knob_disc(p, cx, cy, KNOB_R);
+    FaderBox fb = fader_box(r, y);
+    int cx = fb.cx, top = fb.top, bottom = fb.bottom;
     int pan_auto = t->nautom[AUTO_PAN] > 0 && !(t->auto_live & 2), vol_auto = t->nautom[AUTO_VOLUME] > 0 && !(t->auto_live & 1);                       /* an automated parameter shows the envelope's value at the playhead, and is not set by the control */
     int pan_val = pan_auto ? (int)lround(auto_value_curve(t->autom[AUTO_PAN], t->nautom[AUTO_PAN], v->playhead, t->pan, t->auto_smooth)) : t->pan;
     int vol_val = vol_auto ? (int)lround(auto_value_curve(t->autom[AUTO_VOLUME], t->nautom[AUTO_VOLUME], v->playhead, t->volume, t->auto_smooth)) : t->volume;
-    double angle = (double)pan_val / 100.0 * (135.0 * M_PI / 180.0);              /* a pointer from the middle, 135 degrees either way from straight up */
-    int len = KNOB_R - 3;
-    for (int k = 0; k <= len; k++) {
-        pen_pixel(p, cx + (int)lround(sin(angle) * k), cy - (int)lround(cos(angle) * k), BLACK);
-        pen_pixel(p, cx + (int)lround(sin(angle) * k) + 1, cy - (int)lround(cos(angle) * k), BLACK);
-    }
-    for (int k = -1; k <= 1; k++) {                                              /* the stops and the centre, outside the circle */
-        double ta = k * 135.0 * M_PI / 180.0;
-        pen_pixel(p, cx + (int)lround(sin(ta) * (KNOB_R + 3)), cy - (int)lround(cos(ta) * (KNOB_R + 3)), BLACK);
-    }
-    Rect knob = rect_make(cx - KNOB_R - 2, cy - KNOB_R - 2, 2 * KNOB_R + 5, 2 * KNOB_R + 5);
-    a->pane_field[PANE_PAN] = rect_make(p->ox + knob.x, p->oy + knob.y, knob.w, knob.h);
-    pen_tip(p, knob, tip_text(TIP_PANE_PAN));
-    y = cy + KNOB_R + 5;
-    pan_text(pan_val, text, sizeof text);
+    pane_knob(a, p, &fb, (double)pan_val / 100.0 * (135.0 * M_PI / 180.0), TIP_PANE_PAN);         /* a pointer from the middle, 135 degrees either way from straight up */
+    y = fb.cy + KNOB_R + 5;
+    pan_name(pan_val, 0, text, sizeof text);
     if (pan_auto) strcat(text, " A");
-    p_text(p, cx - text_width(text, 1) / 2, y, text, BLACK, 1);
-    y = lane_y;
-    int top = y + THUMB_H / 2 + 1, bottom = y + track_h - THUMB_H / 2 - 1;
-    p_vline(p, cx, top, bottom - top + 1, BLACK);                                /* the groove */
-    p_vline(p, cx + 1, top, bottom - top + 1, BLACK);
+    p_text(p, fb.cx - text_width(text, 1) / 2, y, text, BLACK, 1);
+    pane_fader_groove(p, &fb);
     for (int tick = -600; tick <= 60; tick += 60) {                              /* dB marks every 6 dB, a longer one at 0 */
         int ty = fader_y(top, bottom, tick);
         p_hline(p, cx - (tick == 0 ? 14 : 9), ty, tick == 0 ? 7 : 4, BLACK);
@@ -1656,18 +1661,9 @@ static void draw_audio_pane(Arrange *a, const ArrangeView *v, Pen *p, Rect r, co
             meter_bar(p, cx + 19, 6, top, bottom, a->meter_db[1], a->meter_hold[1], clip1);
         }
     }
-    int ty = fader_y(top, bottom, vol_val);
-    Rect thumb = rect_make(cx - THUMB_W / 2 + 1, ty - THUMB_H / 2, THUMB_W, THUMB_H);
-    p_fillr(p, thumb, WHITE);
-    p_frame(p, thumb, BLACK);
-    p_hline(p, thumb.x + 2, ty, THUMB_W - 4, BLACK);
-    Rect lane = rect_make(cx - THUMB_W / 2 - 14, y, THUMB_W + 28, track_h);
-    a->pane_field[PANE_VOLUME] = rect_make(p->ox + lane.x, p->oy + lane.y, lane.w, lane.h);
-    a->fader_top = p->oy + top;                                                   /* (in the same coordinates as the field) */
-    a->fader_bottom = p->oy + bottom;
-    pen_tip(p, lane, tip_text(TIP_PANE_VOLUME));
-    y = read_y;
-    volume_text(vol_val, text, sizeof text);
+    pane_fader_thumb(a, p, &fb, fader_y(top, bottom, vol_val), TIP_PANE_VOLUME);
+    y = fb.read_y;
+    volume_name(vol_val, text, sizeof text);
     if (vol_auto) strcat(text, " A");
     p_text(p, cx - text_width(text, 1) / 2, y, text, BLACK, 1);
     draw_mute_solo(a, p, r, t);
@@ -1681,64 +1677,23 @@ static int midi_fader_value(int top, int bottom, int y) {
     int v = 127 - (int)lround((double)(y - top) / (bottom - top) * 127.0);
     return v < 0 ? 0 : v > 127 ? 127 : v;
 }
-static void midi_pan_text(int v, char *out, size_t size) {
-    if (v == 64) snprintf(out, size, "C");
-    else if (v < 64) snprintf(out, size, "L%d", 64 - v);
-    else snprintf(out, size, "R%d", v - 64);
-}
-static void midi_levels(const Track *t, int *vol, int *pan, int *vol_set, int *pan_set) {
-    *vol_set = t->play.volume != 0; *pan_set = t->play.pan != 0;
-    *vol = *vol_set ? t->play.volume - 1 : 100;
-    *pan = *pan_set ? t->play.pan - 1 : 64;
-}
 
 /* The knob and the fader hang from the bottom of the pane as an audio track's do (without the meter), below the rows of `y`. */
 static void draw_midi_faders(Arrange *a, Pen *p, Rect r, const Track *t, int y) {
     int vol, pan, vol_set, pan_set;
-    midi_levels(t, &vol, &pan, &vol_set, &pan_set);
+    track_midi_levels(t, &vol, &pan, &vol_set, &pan_set);
     char text[32];
-    int cx = r.w / 2;
-    int read_y = r.h - 17 - MS_ROW;
-    int knob_block = 2 * KNOB_R + 5 + 5 + 14;
-    int track_h = read_y - 3 - (y + knob_block + 4);
-    track_h = track_h < 36 ? 36 : track_h > 120 ? 120 : track_h;
-    int lane_y = read_y - 3 - track_h;
-    int cy = lane_y - 14 - KNOB_R - 5;
-    knob_disc(p, cx, cy, KNOB_R);
-    double angle = (double)(pan - 64) / 64.0 * (135.0 * M_PI / 180.0);
-    int len = KNOB_R - 3;
-    for (int k = 0; k <= len; k++) {
-        int px = cx + (int)lround(sin(angle) * k), py = cy - (int)lround(cos(angle) * k);
-        pen_pixel(p, px, py, BLACK);
-        pen_pixel(p, px + 1, py, BLACK);
-    }
-    for (int k = -1; k <= 1; k++) {
-        double ta = k * 135.0 * M_PI / 180.0;
-        pen_pixel(p, cx + (int)lround(sin(ta) * (KNOB_R + 3)), cy - (int)lround(cos(ta) * (KNOB_R + 3)), BLACK);
-    }
-    Rect knob = rect_make(cx - KNOB_R - 2, cy - KNOB_R - 2, 2 * KNOB_R + 5, 2 * KNOB_R + 5);
-    a->pane_field[PANE_PAN] = rect_make(p->ox + knob.x, p->oy + knob.y, knob.w, knob.h);
-    pen_tip(p, knob, tip_text(TIP_PANE_MIDI_PAN));
-    midi_pan_text(pan, text, sizeof text);
+    FaderBox fb = fader_box(r, y);
+    pane_knob(a, p, &fb, (double)(pan - 64) / 64.0 * (135.0 * M_PI / 180.0), TIP_PANE_MIDI_PAN);
+    pan_name(pan, 64, text, sizeof text);
     if (!pan_set) { char inner[32]; snprintf(inner, sizeof inner, "(%s)", text); snprintf(text, sizeof text, "%s", inner); }          /* (nothing set on it yet: the reading in brackets, the control drawn as ever) */
-    pen_text_small(p, cx - text_width_small(text) / 2, cy + KNOB_R + 6, text, BLACK);
-    int top = lane_y + THUMB_H / 2 + 1, bottom = lane_y + track_h - THUMB_H / 2 - 1;
-    p_vline(p, cx, top, bottom - top + 1, BLACK);
-    p_vline(p, cx + 1, top, bottom - top + 1, BLACK);
-    static const int MARKS[] = {0, 32, 64, 100, 127};                            /* the long notch is at 100, where a fader that was never touched sits (and Delete or a double-click returns it) */
-    for (int m = 0; m < 5; m++) p_hline(p, cx - (MARKS[m] == 100 ? 14 : 9), midi_fader_y(top, bottom, MARKS[m]), MARKS[m] == 100 ? 7 : 4, BLACK);
-    int ty = midi_fader_y(top, bottom, vol);
-    Rect thumb = rect_make(cx - THUMB_W / 2 + 1, ty - THUMB_H / 2, THUMB_W, THUMB_H);
-    p_fillr(p, thumb, WHITE);
-    p_frame(p, thumb, BLACK);
-    p_hline(p, thumb.x + 2, ty, THUMB_W - 4, BLACK);
-    Rect lane = rect_make(cx - THUMB_W / 2 - 14, lane_y, THUMB_W + 28, track_h);
-    a->pane_field[PANE_VOLUME] = rect_make(p->ox + lane.x, p->oy + lane.y, lane.w, lane.h);
-    a->fader_top = p->oy + top;
-    a->fader_bottom = p->oy + bottom;
-    pen_tip(p, lane, tip_text(TIP_PANE_MIDI_VOLUME));
+    pen_text_small(p, fb.cx - text_width_small(text) / 2, fb.cy + KNOB_R + 6, text, BLACK);
+    pane_fader_groove(p, &fb);
+    static const int MARKS[] = {0, 32, 64, 100, 127};                            /* the long notch is at 100, where a fader that was never touched sits (and a double-click returns it) */
+    for (int m = 0; m < 5; m++) p_hline(p, fb.cx - (MARKS[m] == 100 ? 14 : 9), midi_fader_y(fb.top, fb.bottom, MARKS[m]), MARKS[m] == 100 ? 7 : 4, BLACK);
+    pane_fader_thumb(a, p, &fb, midi_fader_y(fb.top, fb.bottom, vol), TIP_PANE_MIDI_VOLUME);
     snprintf(text, sizeof text, vol_set ? "%d" : "(%d)", vol);
-    pen_text_small(p, cx - text_width_small(text) / 2, read_y + 4, text, BLACK);
+    pen_text_small(p, fb.cx - text_width_small(text) / 2, fb.read_y + 4, text, BLACK);
     draw_mute_solo(a, p, r, t);
 }
 
@@ -2738,7 +2693,7 @@ static ArrangeEvent gain_press(Arrange *a, const Song *song, int field, int y) {
     if (t < 0 || t >= song->ntracks) return none_event();
     if (!song->tracks[t].audio) {                                                 /* a MIDI track's: 0-127, double-click for the middle and 100 */
         int pan = field == PANE_PAN, vol, pv, vs, ps;
-        midi_levels(&song->tracks[t], &vol, &pv, &vs, &ps);
+        track_midi_levels(&song->tracks[t], &vol, &pv, &vs, &ps);
         int value = pan ? pv : vol;
         double now = clock_now();
         int again = a->last_gain_field == field + 1 && now - a->last_gain_time < 0.4;

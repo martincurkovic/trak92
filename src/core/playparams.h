@@ -18,6 +18,8 @@ int  playparam_clamp(int which, int value, int ppqn);
 /* Set one parameter (clamped). 1 if that changed it. */
 int  playparam_set(PlayParams *p, int which, int value, int ppqn);
 int  playparams_neutral(const PlayParams *p);                   /* all off */
+/* A MIDI track's Volume and Pan as the Mixer and the Track Info pane show them: the value (100 and 64 when nothing is set) and whether it is set. */
+void track_midi_levels(const Track *t, int *vol, int *pan, int *vol_set, int *pan_set);
 /* Is `stored` something a file may hold for that field (the stored form: for Bank, Program and Volume the number sent plus 1)? */
 int  playparam_stored_ok(int which, int stored, int ppqn);
 

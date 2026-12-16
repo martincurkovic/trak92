@@ -7,9 +7,24 @@
 #include <stddef.h>
 
 #include "core/model.h"
+#include "chrome.h"
 #include "wm.h"
 
 enum { PANEL_FILE = 10, PANEL_ALERT = 11, PANEL_PROMPT = 12, PANEL_PREFS = 13, PANEL_PARTINFO = 14, PANEL_PICKER = 15, PANEL_KEYS = 16, PANEL_DUCK = 17, PANEL_SIG = 18, PANEL_FADES = 19, PANEL_PROGRESS = 20 };
+
+/* The OK and Cancel buttons every dialog has in its lower right corner (OK at the right edge, Cancel to its left), as `which` (DLG_CANCEL or DLG_OK) of a dialog `w` by `h` pixels with buttons `bw`
+ * wide, and which of them a point is on: they were written out in each of the six dialogs. */
+enum { DLG_NONE = 0, DLG_CANCEL, DLG_OK };
+#define DIALOG_BUTTON_H 22
+static inline Rect dialog_button_rect(int which, int w, int h, int bw) {
+    int y = h - 12 - DIALOG_BUTTON_H;
+    return which == DLG_OK ? rect_make(w - 12 - bw, y, bw, DIALOG_BUTTON_H) : rect_make(w - 12 - bw - 18 - bw, y, bw, DIALOG_BUTTON_H);
+}
+static inline int dialog_button_at(const Panel *p, int bw, int x, int y) {
+    Rect c = chrome_content(p->rect);
+    for (int b = DLG_CANCEL; b <= DLG_OK; b++) if (rect_contains(dialog_button_rect(b, c.w, c.h, bw), x, y)) return b;
+    return DLG_NONE;
+}
 
 /* The character a key types in a text field, or 0: letters (shifted for capitals), digits, space and a few
  * safe symbols (. - _ ( ) # + '), never '/' or ':'. The keyboard is assumed US, as SDL keycodes are. */

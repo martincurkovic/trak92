@@ -3,8 +3,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "mathutil.h"
 
-static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 static const Lane AUTO_LANES[] = {{LANE_CONTROLLER, 7}, {LANE_CONTROLLER, 10}, {LANE_CONTROLLER, 1}, {LANE_CONTROLLER, 11}, {LANE_CONTROLLER, 64},
                                   {LANE_BEND, 0}, {LANE_PRESSURE, 0}, {LANE_CONTROLLER, 91}, {LANE_CONTROLLER, 93}};
@@ -34,12 +34,12 @@ int lane_value(const Event *e) {
 
 Event lane_event(Lane l, int channel, int tick, int value) {
     Event e = {tick, 3, {0, 0, 0}};
-    int v = clampi(value, 0, lane_max(l)), ch = clampi(channel, 0, 15);
+    int v = iclamp(value, 0, lane_max(l)), ch = iclamp(channel, 0, 15);
     switch (l.kind) {
     case LANE_BEND: e.b[0] = (uint8_t)(0xE0 | ch); e.b[1] = (uint8_t)(v & 0x7F); e.b[2] = (uint8_t)(v >> 7); break;
     case LANE_PRESSURE: e.len = 2; e.b[0] = (uint8_t)(0xD0 | ch); e.b[1] = (uint8_t)v; break;
     case LANE_PROGRAM: e.len = 2; e.b[0] = (uint8_t)(0xC0 | ch); e.b[1] = (uint8_t)v; break;
-    default: e.b[0] = (uint8_t)(0xB0 | ch); e.b[1] = (uint8_t)clampi(l.cc, 0, 127); e.b[2] = (uint8_t)v; break;
+    default: e.b[0] = (uint8_t)(0xB0 | ch); e.b[1] = (uint8_t)iclamp(l.cc, 0, 127); e.b[2] = (uint8_t)v; break;
     }
     return e;
 }

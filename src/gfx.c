@@ -2,9 +2,8 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include "core/mathutil.h"
 
-static int imin(int a, int b) { return a < b ? a : b; }
-static int imax(int a, int b) { return a > b ? a : b; }
 static int iabs(int a) { return a < 0 ? -a : a; }
 
 int rect_contains(Rect r, int x, int y) {

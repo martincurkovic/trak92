@@ -46,7 +46,6 @@ typedef struct {
     int audio;                                            /* an audio track: it is ducked in the mixer, so there is no controller and no level to set */
 } DuckDialog;
 
-enum { BTN_NONE = 0, BTN_CANCEL, BTN_OK };
 
 static int follow_count(const DuckDialog *d) { return GRID_ENTRIES + d->ntracks; }
 static int follows_audio(const DuckDialog *d) { int f = d->choice[F_FOLLOW]; return f >= GRID_ENTRIES && d->track_audio[f - GRID_ENTRIES]; }
@@ -97,10 +96,6 @@ static Rect list_rect(const DuckDialog *d, int f) {
     Rect c = ctrl_rect(f);
     return rect_make(c.x, c.y + c.h - 1, c.w, rows * LIST_ROW + 2);
 }
-static Rect button_rect(int which, int w, int h) {
-    int y = h - 12 - BUTTON_H;
-    return which == BTN_OK ? rect_make(w - 12 - BUTTON_W, y, BUTTON_W, BUTTON_H) : rect_make(w - 12 - BUTTON_W - 18 - BUTTON_W, y, BUTTON_W, BUTTON_H);
-}
 
 /* A field that does nothing now: the note is for a track to follow. */
 /* Give the focus to field f; a number that has text in it is highlighted, to be replaced by what is typed. */
@@ -137,10 +132,10 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
     }
     pen_text(pen, 12, ROW_Y + F_COUNT * ROW_H + 4, "Scales the track's own volume at each trigger", BLACK, 1);
     pen_text(pen, 12, ROW_Y + F_COUNT * ROW_H + 18, "(or Level, if it sets none), then recovers.", BLACK, 1);
-    for (int b = BTN_CANCEL; b <= BTN_OK; b++) {
-        Rect r = button_rect(b, content.w, content.h);
+    for (int b = DLG_CANCEL; b <= DLG_OK; b++) {
+        Rect r = dialog_button_rect(b, content.w, content.h, BUTTON_W);
         r.x += pen->ox; r.y += pen->oy;
-        chrome_button(pen->fb, r, b == BTN_OK ? "OK" : "Cancel", b == BTN_OK, d->pressed == b && d->inside, 0);
+        chrome_button(pen->fb, r, b == DLG_OK ? "OK" : "Cancel", b == DLG_OK, d->pressed == b && d->inside, 0);
     }
     if (d->open >= 0) {                                                                     /* the list, over everything else */
         Rect lr = list_rect(d, d->open);
@@ -161,11 +156,6 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
     }
 }
 
-static int button_at(const Panel *p, int x, int y) {
-    Rect c = chrome_content(p->rect);
-    for (int b = BTN_CANCEL; b <= BTN_OK; b++) if (rect_contains(button_rect(b, c.w, c.h), x, y)) return b;
-    return BTN_NONE;
-}
 
 static void keep_in_view(DuckDialog *d) {
     int n = list_count(d, d->open);
@@ -196,25 +186,25 @@ static int mouse_down(Panel *p, void *app, int x, int y) {
             if (!is_number(f)) { d->open = f; d->first = 0; keep_in_view(d); }
             return 1;
         }
-    int b = button_at(p, x, y);
+    int b = dialog_button_at(p, BUTTON_W, x, y);
     d->pressed = b;
-    d->inside = b != BTN_NONE;
+    d->inside = b != DLG_NONE;
     return 1;
 }
 
 static void mouse_move(Panel *p, void *app, int x, int y) {
     (void)app;
     DuckDialog *d = p->data;
-    if (d->pressed) d->inside = button_at(p, x, y) == d->pressed;
+    if (d->pressed) d->inside = dialog_button_at(p, BUTTON_W, x, y) == d->pressed;
 }
 
 static void mouse_up(Panel *p, void *app, int x, int y) {
     (void)app;
     DuckDialog *d = p->data;
     int was = d->pressed;
-    d->pressed = BTN_NONE;
-    if (!was || button_at(p, x, y) != was) return;
-    d->result = was == BTN_OK ? 1 : -1;
+    d->pressed = DLG_NONE;
+    if (!was || dialog_button_at(p, BUTTON_W, x, y) != was) return;
+    d->result = was == DLG_OK ? 1 : -1;
 }
 
 static void wheel(Panel *p, void *app, int x, int y, int dx, int dy) {

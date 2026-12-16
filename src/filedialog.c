@@ -29,6 +29,7 @@
 #include "core/scheduler.h"      /* clock_now, for double-click timing */
 #include "dialogs.h"
 #include "menu.h"
+#include "core/mathutil.h"
 
 #define WIDTH 420
 #define HEIGHT 330
@@ -59,10 +60,7 @@ typedef struct {
     int unreadable;                    /* the folder could not be listed */
 } FileDialog;
 
-enum { BTN_NONE = 0, BTN_CANCEL, BTN_OK };
 
-static int imin(int a, int b) { return a < b ? a : b; }
-static int imax(int a, int b) { return a > b ? a : b; }
 
 /* -- names ----------------------------------------------------------------- */
 
@@ -335,10 +333,10 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
     Rect cancel = l.cancel, ok = l.ok;
     cancel.x += pen->ox; cancel.y += pen->oy;
     ok.x += pen->ox; ok.y += pen->oy;
-    chrome_button(pen->fb, cancel, "Cancel", 0, f->pressed == BTN_CANCEL && f->inside, 0);
+    chrome_button(pen->fb, cancel, "Cancel", 0, f->pressed == DLG_CANCEL && f->inside, 0);
     int enabled = ok_enabled(f);
     chrome_button(pen->fb, ok, f->mode == FILE_EXPORT || f->mode == FILE_EXPORT_WAV ? "Export" : f->mode == FILE_SAVE ? "Save" : f->mode == FILE_AUDIO ? "Import" : "Open", 1,
-                  f->pressed == BTN_OK && f->inside && enabled, !enabled);
+                  f->pressed == DLG_OK && f->inside && enabled, !enabled);
 }
 
 /* -- input ----------------------------------------------------------------- */
@@ -346,9 +344,9 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
 static int button_at(const FileDialog *f, const Panel *p, int x, int y) {
     Rect c = chrome_content(p->rect);
     Layout l = layout(f, c.w, c.h);
-    if (rect_contains(l.cancel, x, y)) return BTN_CANCEL;
-    if (rect_contains(l.ok, x, y)) return BTN_OK;
-    return BTN_NONE;
+    if (rect_contains(l.cancel, x, y)) return DLG_CANCEL;
+    if (rect_contains(l.ok, x, y)) return DLG_OK;
+    return DLG_NONE;
 }
 
 static int rows_of(const FileDialog *f, const Panel *p) {
@@ -368,8 +366,8 @@ static int mouse_down(Panel *p, void *app, int x, int y) {
     Layout l = layout(f, c.w, c.h);
 
     int b = button_at(f, p, x, y);
-    if (b != BTN_NONE) {
-        if (b == BTN_OK && !ok_enabled(f)) return 1;
+    if (b != DLG_NONE) {
+        if (b == DLG_OK && !ok_enabled(f)) return 1;
         f->pressed = b;
         f->inside = 1;
         return 1;
@@ -410,9 +408,9 @@ static void mouse_up(Panel *p, void *app, int x, int y) {
     (void)app;
     FileDialog *f = p->data;
     int was = f->pressed;
-    f->pressed = BTN_NONE;
+    f->pressed = DLG_NONE;
     if (!was || button_at(f, p, x, y) != was) return;
-    if (was == BTN_CANCEL) f->result = -1;
+    if (was == DLG_CANCEL) f->result = -1;
     else accept(f, rows_of(f, p));
 }
 

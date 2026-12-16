@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "mathutil.h"
 
 typedef struct { Row row; int seq; } Item;
 
@@ -139,34 +140,33 @@ void eventlist_describe(const Song *song, const Row *row, char out[DESCRIBE_COLU
     }
 }
 
-static int clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 int eventlist_apply_value(Song *song, const Row *row, int field, int value) {
     Note *n = (Note *)eventlist_note(song, row);
     Event *e = (Event *)eventlist_event(song, row);
     if (n) {
         switch (field) {
-        case FIELD_CHANNEL: n->channel = (uint8_t)clamp(value - 1, 0, 15); return 1;
-        case FIELD_DATA1: n->pitch = (uint8_t)clamp(value, 0, 127); return 1;
-        case FIELD_DATA2: n->velocity = (uint8_t)clamp(value, 1, 127); return 1;
+        case FIELD_CHANNEL: n->channel = (uint8_t)iclamp(value - 1, 0, 15); return 1;
+        case FIELD_DATA1: n->pitch = (uint8_t)iclamp(value, 0, 127); return 1;
+        case FIELD_DATA2: n->velocity = (uint8_t)iclamp(value, 1, 127); return 1;
         case FIELD_LENGTH: n->length = value < 1 ? 1 : value; return 1;
         default: return 0;
         }
     }
     if (!e) return 0;
     switch (field) {
-    case FIELD_CHANNEL: e->b[0] = (uint8_t)((e->b[0] & 0xF0) | clamp(value - 1, 0, 15)); return 1;
+    case FIELD_CHANNEL: e->b[0] = (uint8_t)((e->b[0] & 0xF0) | iclamp(value - 1, 0, 15)); return 1;
     case FIELD_DATA1:
         if (e->len < 2) return 0;
         if ((e->b[0] & 0xF0) == 0xE0 && e->len == 3) {                  /* a bend's 14 bits */
-            int v = clamp(value, 0, 16383);
+            int v = iclamp(value, 0, 16383);
             e->b[1] = (uint8_t)(v & 0x7F);
             e->b[2] = (uint8_t)(v >> 7);
             return 1;
         }
-        e->b[1] = (uint8_t)clamp(value, 0, 127);
+        e->b[1] = (uint8_t)iclamp(value, 0, 127);
         return 1;
-    case FIELD_DATA2: if (e->len < 3 || (e->b[0] & 0xF0) == 0xE0) return 0; e->b[2] = (uint8_t)clamp(value, 0, 127); return 1;   /* a bend has no second value */
+    case FIELD_DATA2: if (e->len < 3 || (e->b[0] & 0xF0) == 0xE0) return 0; e->b[2] = (uint8_t)iclamp(value, 0, 127); return 1;   /* a bend has no second value */
     default: return 0;
     }
 }

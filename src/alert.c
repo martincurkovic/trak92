@@ -8,6 +8,7 @@
 #include "chrome.h"
 #include "dialogs.h"
 #include "menu.h"
+#include "core/mathutil.h"
 
 #define WIDTH 360
 #define MARGIN 16
@@ -26,7 +27,6 @@ typedef struct {
     int result;                   /* -1 until answered */
 } Alert;
 
-static int imax(int a, int b) { return a > b ? a : b; }
 
 /* Break on spaces so no line is wider than `max_px` pixels; a word longer than a line is cut. Anything beyond
  * MAX_LINES is dropped. (A line also holds at most 63 characters: the font has narrow letters.) */

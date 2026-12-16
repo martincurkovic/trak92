@@ -1,7 +1,6 @@
 #include "geometry.h"
+#include "core/mathutil.h"
 
-static int imin(int a, int b) { return a < b ? a : b; }
-static int imax(int a, int b) { return a > b ? a : b; }
 
 int geo_clamp_zoom(int zoom) { return imax(1, imin(MAX_ZOOM, zoom)); }
 

@@ -12,9 +12,8 @@
 #include "core/scheduler.h"          /* clock_now, for double-click timing */
 #include "editors.h"
 #include "tip_text.h"
+#include "core/mathutil.h"
 
-static int imin(int a, int b) { return a < b ? a : b; }
-static int imax(int a, int b) { return a > b ? a : b; }
 
 typedef struct { int kind, index, tick; } Row;
 

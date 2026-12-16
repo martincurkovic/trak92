@@ -1,5 +1,6 @@
 #include "midiin.h"
 
+#include "portable.h"
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,13 +27,6 @@ struct MidiIn {
 static int g_last_error;
 int midiin_last_error(void) { return g_last_error; }
 void midiin_force_legacy(int on) { (void)on; }
-
-static int ci_contains(const char *hay, const char *needle) {
-    size_t n = strlen(needle);
-    if (n == 0) return 1;
-    for (; *hay; hay++) if (_strnicmp(hay, needle, n) == 0) return 1;
-    return 0;
-}
 
 static void CALLBACK on_midi(HMIDIIN h, UINT msg, DWORD_PTR inst, DWORD_PTR p1, DWORD_PTR p2) {
     (void)h;
@@ -97,7 +91,7 @@ static MidiIn *open_named(const char *match, Inbox *inbox, int sync) {
     for (UINT i = 0; i < n; i++) {
         MIDIINCAPSA caps;
         if (midiInGetDevCapsA(i, &caps, sizeof caps) != MMSYSERR_NOERROR) continue;
-        if (ci_contains(caps.szPname, match)) return open_id(i, inbox, sync);
+        if (portable_contains_nocase(caps.szPname, match)) return open_id(i, inbox, sync);
     }
     return NULL;
 }

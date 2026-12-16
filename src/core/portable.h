@@ -18,11 +18,17 @@ static inline int portable_rename(const char *from, const char *to) { return Mov
 #else
 #include <unistd.h>
 static inline int portable_rename(const char *from, const char *to) { return rename(from, to); }
+/* Does `hay` contain `needle`, in any case (ASCII)? An empty needle is in everything. How every backend matches a port or a device by the name it was asked for. */
+int portable_contains_nocase(const char *hay, const char *needle);
+
 #endif
 
 /* The user's home folder (HOME, or USERPROFILE on Windows), or NULL. */
 const char *portable_home(void);
 /* The folder for temporary files (TMPDIR, or TEMP on Windows, else /tmp), without a trailing slash problem: callers add their own "/". */
 const char *portable_tmp(void);
+
+/* Does `hay` contain `needle`, in any case (ASCII)? An empty needle is in everything. How every backend matches a port or a device by the name it was asked for. */
+int portable_contains_nocase(const char *hay, const char *needle);
 
 #endif

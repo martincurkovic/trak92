@@ -15,8 +15,10 @@
 #include "core/autocurve.h"
 #include "core/playparams.h"
 #include "faderscale.h"
+#include "mixview.h"
 #include "editors.h"
 #include "tip_text.h"
+#include "core/mathutil.h"
 
 #define STRIP_W 62
 #define HEAD_H 26
@@ -29,12 +31,7 @@
 #define THUMB_H 9
 #define VOL_MIN -600
 #define VOL_MAX 60
-#define METER_FLOOR -60.0f
-#define METER_FALL 30.0f
-#define METER_HOLD_S 1.2
 
-static int imin(int a, int b) { return a < b ? a : b; }
-static int imax(int a, int b) { return a > b ? a : b; }
 
 /* The tracks that have a strip: every one that is not a folder. Returns how many (up to max). */
 int mixeredit_strips(const Song *s, int *tracks, int max) {
@@ -112,21 +109,7 @@ static int audio_locked(const Track *t, int which) {                            
     return t->nautom[param] > 0 && !(t->auto_live & (1 << param)) && t->auto_mode == AUTO_READ;
 }
 
-static void midi_levels(const Track *t, int *vol, int *pan, int *vol_set, int *pan_set) {
-    *vol_set = t->play.volume != 0; *pan_set = t->play.pan != 0;
-    *vol = *vol_set ? t->play.volume - 1 : 100;
-    *pan = *pan_set ? t->play.pan - 1 : 64;
-}
-
-static void pan_label(int audio, int v, char *out, size_t size) {
-    int centre = audio ? 0 : 64, d = v - centre;
-    if (d == 0) snprintf(out, size, "C");
-    else snprintf(out, size, "%c%d", d < 0 ? 'L' : 'R', d < 0 ? -d : d);
-}
-
 /* -- meters ------------------------------------------------------------------------------------------------------------------------------ */
-
-static float to_db(float peak) { return peak > 1e-6f ? 20.0f * log10f(peak) : -120.0f; }
 
 static void meters_update(MixerEdit *m, const App *app) {
     double now = clock_now();
@@ -135,16 +118,7 @@ static void meters_update(MixerEdit *m, const App *app) {
     m->last_draw = now;
     for (int t = 0; t < app->song.ntracks && t < AUDIO_METERS; t++) {
         if (!app->song.tracks[t].audio) continue;
-        for (int c = 0; c < 2; c++) {
-            float db = to_db(app->meter_peak[t][c]);
-            m->db[t][c] = db > m->db[t][c] ? db : m->db[t][c] - METER_FALL * dt;
-            if (m->db[t][c] < -120.0f) m->db[t][c] = -120.0f;
-            if (db >= m->hold[t][c]) { m->hold[t][c] = db; m->hold_at[t][c] = now; }
-            else if (now - m->hold_at[t][c] > METER_HOLD_S) {
-                m->hold[t][c] -= METER_FALL * dt;
-                if (m->hold[t][c] < m->db[t][c]) m->hold[t][c] = m->db[t][c];
-            }
-        }
+        for (int c = 0; c < 2; c++) meter_follow(&m->db[t][c], &m->hold[t][c], &m->hold_at[t][c], app->meter_peak[t][c], now, dt);
     }
 }
 
@@ -156,17 +130,11 @@ int mixeredit_moving(const Panel *p) {
     return 0;
 }
 
-/* One bar of a meter as a ladder of little blocks from the bottom up (the same scale as the fader): the ones below the level are black, and one at the held peak. */
+/* One bar of a meter beside a fader, on the fader's scale. */
 static void meter_bar(Pen *pen, int x, int w, Rect f, float db, float hold) {
-    int top = fader_top(f), bottom = fader_bottom(f);
     int level_y = value_y(f, 1, db <= METER_FLOOR ? VOL_MIN : (int)lroundf(db * 10.0f));
     int hold_y = value_y(f, 1, hold <= METER_FLOOR ? VOL_MIN : (int)lroundf(hold * 10.0f));
-    for (int sy = bottom; sy >= top; sy -= 4) {
-        Rect seg = rect_make(x, sy - 2, w, 3);
-        int lit = db > METER_FLOOR && level_y <= sy, held = hold > METER_FLOOR && abs(hold_y - sy) <= 1;
-        pen_fillr(pen, seg, lit || held ? BLACK : WHITE);
-        if (!lit && !held) pen_frame(pen, seg, BLACK);
-    }
+    meter_ladder(pen, x, w, fader_top(f), fader_bottom(f), level_y, db > METER_FLOOR, hold_y, hold > METER_FLOOR);
 }
 
 /* -- drawing ----------------------------------------------------------------------------------------------------------------------------- */
@@ -189,7 +157,7 @@ static void draw_strip(App *app, MixerEdit *m, Pen *pen, int t, int x0, int y0, 
     /* pan */
     int pan_auto = 0, pan_v, pan_set = 1;
     if (audio) pan_v = audio_value(app, tr, 1, &pan_auto);
-    else { int vol, vs; midi_levels(tr, &vol, &pan_v, &vs, &pan_set); }
+    else { int vol, vs; track_midi_levels(tr, &vol, &pan_v, &vs, &pan_set); }
     Rect pr = pan_rect(x0, y0);
     pen_hline(pen, pr.x, pr.y + pr.h / 2, pr.w, BLACK);
     pen_vline(pen, pr.x + pr.w / 2, pr.y + 1, pr.h - 2, BLACK);
@@ -197,7 +165,7 @@ static void draw_strip(App *app, MixerEdit *m, Pen *pen, int t, int x0, int y0, 
     pen_fillr(pen, thumb, WHITE);                                           /* (every thumb is drawn alike; a MIDI control nothing was set on has its reading in brackets) */
     pen_frame(pen, thumb, BLACK);
     pen_vline(pen, thumb.x + 3, thumb.y + 2, thumb.h - 4, BLACK);
-    pan_label(audio, pan_v, text, sizeof text);
+    pan_name(pan_v, audio ? 0 : 64, text, sizeof text);
     if (pan_auto) strcat(text, " A");
     if (!pan_set) { char inner[40]; snprintf(inner, sizeof inner, "(%s)", text); snprintf(text, sizeof text, "%s", inner); }
     pen_text_small(pen, x0 + (STRIP_W - text_width_small(text)) / 2, pr.y + pr.h + 2, text, BLACK);
@@ -208,7 +176,7 @@ static void draw_strip(App *app, MixerEdit *m, Pen *pen, int t, int x0, int y0, 
     int cx = fader_cx(fr, audio), top = fader_top(fr), bottom = fader_bottom(fr);
     int vol_auto = 0, vol_v, vol_set = 1;
     if (audio) vol_v = audio_value(app, tr, 0, &vol_auto);
-    else { int pv, ps; midi_levels(tr, &vol_v, &pv, &vol_set, &ps); }
+    else { int pv, ps; track_midi_levels(tr, &vol_v, &pv, &vol_set, &ps); }
     pen_vline(pen, cx, top, bottom - top + 1, BLACK);
     pen_vline(pen, cx + 1, top, bottom - top + 1, BLACK);
     if (audio) {
@@ -230,7 +198,7 @@ static void draw_strip(App *app, MixerEdit *m, Pen *pen, int t, int x0, int y0, 
     pen_tip(pen, fr, tip_text(audio ? TIP_MIX_FADER_AUDIO : TIP_MIX_FADER));
 
     Rect rr = read_rect(x0, y0, sh);
-    if (audio) { if (vol_v <= VOL_MIN) snprintf(text, sizeof text, "-inf dB"); else snprintf(text, sizeof text, "%+.1f dB", vol_v / 10.0); }
+    if (audio) volume_name(vol_v, text, sizeof text);
     else snprintf(text, sizeof text, "%d", vol_v);
     if (vol_auto) strcat(text, " A");
     if (!vol_set) { char inner[40]; snprintf(inner, sizeof inner, "(%s)", text); snprintf(text, sizeof text, "%s", inner); }

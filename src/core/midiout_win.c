@@ -1,5 +1,6 @@
 #include "midiout.h"
 
+#include "portable.h"
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -22,13 +23,6 @@ struct MidiOut {
 static int g_last_error;
 int midiout_last_error(void) { return g_last_error; }
 void midiout_force_legacy(int on) { (void)on; }                  /* (there is only one API here) */
-
-static int ci_contains(const char *hay, const char *needle) {
-    size_t n = strlen(needle);
-    if (n == 0) return 1;
-    for (; *hay; hay++) if (_strnicmp(hay, needle, n) == 0) return 1;
-    return 0;
-}
 
 int midiout_list(char names[][MIDI_NAME_MAX], int max) {
     UINT n = midiOutGetNumDevs();
@@ -67,7 +61,7 @@ MidiOut *midiout_open_port(const char *match) {
     for (UINT i = 0; i < n; i++) {
         MIDIOUTCAPSA caps;
         if (midiOutGetDevCapsA(i, &caps, sizeof caps) != MMSYSERR_NOERROR) continue;
-        if (ci_contains(caps.szPname, match)) return open_id(i);
+        if (portable_contains_nocase(caps.szPname, match)) return open_id(i);
     }
     return NULL;
 }

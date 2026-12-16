@@ -1,9 +1,9 @@
 /* The drum map's side of the App: its sounds, names and velocities, and the questions asked about them. */
 #include "app_internal.h"
+#include "core/mathutil.h"
 
 /* the functions of this file, so that each may be used before it is defined */
 static void set_track_drum(App *app, int track, int drum);
-static int clamp(int v, int lo, int hi);
 static int ensure_sound(App *app, int pitch);
 static void replace_song(App *app, Song *song, const char *path, const char *origin, const MtkMarks *marks);
 
@@ -55,7 +55,6 @@ void toggle_drum_track(App *app) {
     if (track >= 0) set_track_drum(app, track, !app->song.tracks[track].drum);
 }
 
-static int clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 /* The sound for input note `pitch`, made if the map has none yet (and the map made, from the standard kit, if it
  * is empty). -1 if the map is full. Call after begin_edit: it changes the song. */
@@ -125,7 +124,7 @@ void apply_drum_prompt(App *app, char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) {
     switch (app->prompt_kind) {
     case PK_DRUM_SOUND: {
         if (!song->tracks[track].drum) return;
-        int in = clamp(atoi(text[0]), 0, 127), out = clamp(atoi(text[1]), 0, 127);
+        int in = iclamp(atoi(text[0]), 0, 127), out = iclamp(atoi(text[1]), 0, 127);
         int chn = atoi(text[2]);
         chn = chn < 1 ? -1 : chn > 16 ? 15 : chn - 1;
         int have = drum_map_find(&song->drum_map, pitch);
@@ -147,7 +146,7 @@ void apply_drum_prompt(App *app, char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) {
         break;
     }
     case PK_DRUM_VELOCITY: {
-        int vel = clamp(atoi(text[0]), 1, 127), part = app->prompt_part, tick = app->prompt_tick;
+        int vel = iclamp(atoi(text[0]), 1, 127), part = app->prompt_part, tick = app->prompt_tick;
         if (part < 0 || part >= song->tracks[track].nparts) return;
         Part *p = &song->tracks[track].parts[part];
         int hit = -1;

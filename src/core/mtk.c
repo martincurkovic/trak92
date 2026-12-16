@@ -12,6 +12,7 @@
 #include "fileio.h"
 #include "playparams.h"
 #include "smf.h"
+#include "bytebuf.h"
 
 /* Ticks are kept well below INT_MAX so arithmetic on them cannot overflow (the same bound as the SMF reader). */
 #define TICK_LIMIT (INT_MAX / 4)
@@ -23,25 +24,6 @@
 
 /* -- writing --------------------------------------------------------------- */
 
-typedef struct { uint8_t *p; size_t n, cap; int bad; } Buf;
-
-static void put(Buf *b, const void *src, size_t n) {
-    if (b->bad) return;
-    if (b->n + n > b->cap) {
-        size_t cap = b->cap ? b->cap : 1024;
-        while (cap < b->n + n) cap *= 2;
-        uint8_t *p = realloc(b->p, cap);
-        if (!p) { b->bad = 1; return; }
-        b->p = p;
-        b->cap = cap;
-    }
-    memcpy(b->p + b->n, src, n);
-    b->n += n;
-}
-
-static void put8(Buf *b, int v) { uint8_t x = (uint8_t)v; put(b, &x, 1); }
-static void put16(Buf *b, uint32_t v) { put8(b, (int)(v >> 8)); put8(b, (int)(v & 0xFF)); }
-static void put32(Buf *b, uint32_t v) { put16(b, v >> 16); put16(b, v & 0xFFFF); }
 static void put_i32(Buf *b, int v) { put32(b, (uint32_t)v); }
 static void put_f64(Buf *b, double v) {
     uint64_t bits;

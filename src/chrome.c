@@ -1,8 +1,8 @@
 #include "chrome.h"
 
 #include <stdlib.h>
+#include "core/mathutil.h"
 
-static int imax(int a, int b) { return a > b ? a : b; }
 
 Rect chrome_content(Rect w) {
     return rect_make(w.x + 1, w.y + TITLE_H + 2, imax(1, w.w - 2), imax(1, w.h - TITLE_H - 3));

@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "bytebuf.h"
 
 /* Ticks are kept well below INT_MAX so arithmetic on them cannot overflow. */
 #define TICK_LIMIT (INT_MAX / 4)
@@ -307,25 +308,6 @@ int smf_read(const uint8_t *data, size_t size, Song *out, const char **err) {
 
 /* -- writing -------------------------------------------------------------- */
 
-typedef struct { uint8_t *p; size_t n, cap; int bad; } Buf;
-
-static void put(Buf *b, const void *src, size_t n) {
-    if (b->bad) return;
-    if (b->n + n > b->cap) {
-        size_t cap = b->cap ? b->cap : 256;
-        while (cap < b->n + n) cap *= 2;
-        uint8_t *p = realloc(b->p, cap);
-        if (!p) { b->bad = 1; return; }
-        b->p = p;
-        b->cap = cap;
-    }
-    memcpy(b->p + b->n, src, n);
-    b->n += n;
-}
-
-static void put8(Buf *b, int v) { uint8_t x = (uint8_t)v; put(b, &x, 1); }
-static void put16(Buf *b, uint32_t v) { put8(b, (int)(v >> 8)); put8(b, (int)(v & 0xFF)); }
-static void put32(Buf *b, uint32_t v) { put16(b, v >> 16); put16(b, v & 0xFFFF); }
 static void put_vlq(Buf *b, uint32_t v) { uint8_t t[5]; size_t n = smf_write_vlq(v, t); put(b, t, n); }
 
 static void put_chunk(Buf *out, const Buf *body) {

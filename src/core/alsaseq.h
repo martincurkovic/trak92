@@ -3,6 +3,7 @@
 #ifndef CORE_ALSASEQ_H
 #define CORE_ALSASEQ_H
 
+#include "portable.h"
 #include <alsa/asoundlib.h>
 #include <ctype.h>
 #include <stdio.h>
@@ -48,23 +49,12 @@ static int alsaseq_ports(snd_seq_t *seq, unsigned need, int self, AlsaPort *out,
     return n;
 }
 
-static int alsaseq_contains_nocase(const char *hay, const char *needle) {
-    size_t n = strlen(needle);
-    if (!n) return 1;
-    for (; *hay; hay++) {
-        size_t i = 0;
-        while (i < n && hay[i] && tolower((unsigned char)hay[i]) == tolower((unsigned char)needle[i])) i++;
-        if (i == n) return 1;
-    }
-    return 0;
-}
-
 /* The port whose name is `match` exactly, else the first that contains it (any case). 1 if there is one. */
 static int alsaseq_find(AlsaPort *ports, int n, const char *match, AlsaPort *found) {
     if (n > ALSA_PORTS_MAX) n = ALSA_PORTS_MAX;
     for (int exact = 1; exact >= 0; exact--)
         for (int i = 0; i < n; i++)
-            if (exact ? strcmp(ports[i].name, match) == 0 : alsaseq_contains_nocase(ports[i].name, match)) { *found = ports[i]; return 1; }
+            if (exact ? strcmp(ports[i].name, match) == 0 : portable_contains_nocase(ports[i].name, match)) { *found = ports[i]; return 1; }
     return 0;
 }
 

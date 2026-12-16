@@ -1,5 +1,7 @@
 #include "midiout.h"
 
+#include "portable.h"
+#include "coremidi_util.h"
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreMIDI/CoreMIDI.h>
 #include <ctype.h>
@@ -35,13 +37,6 @@ struct MidiOut {
 #define MIDI_RETRIES 20
 static int g_last_error;
 int midiout_last_error(void) { return g_last_error; }
-
-static void retry_pause(void) {
-    struct timespec ts = {0, 100 * 1000 * 1000};
-    nanosleep(&ts, NULL);
-}
-
-static CFStringRef cfstr(const char *s) { return CFStringCreateWithCString(NULL, s, kCFStringEncodingUTF8); }
 
 static OSStatus create_source(MidiOut *m, CFStringRef name) {
     if (!g_force_legacy) {
@@ -82,17 +77,6 @@ static void destination_name(MIDIEndpointRef e, char *out, size_t size) {
     }
 }
 
-static int contains_nocase(const char *hay, const char *needle) {
-    size_t n = strlen(needle);
-    if (!n) return 1;
-    for (; *hay; hay++) {
-        size_t i = 0;
-        while (i < n && hay[i] && tolower((unsigned char)hay[i]) == tolower((unsigned char)needle[i])) i++;
-        if (i == n) return 1;
-    }
-    return 0;
-}
-
 void midiout_print_destinations(void) {
     ItemCount n = MIDIGetNumberOfDestinations();
     for (ItemCount i = 0; i < n; i++) {
@@ -116,7 +100,7 @@ MidiOut *midiout_open_port(const char *match) {
             char name[256];
             MIDIEndpointRef e = MIDIGetDestination(i);
             destination_name(e, name, sizeof name);
-            if (exact ? strcmp(name, match) == 0 : contains_nocase(name, match)) dest = e;
+            if (exact ? strcmp(name, match) == 0 : portable_contains_nocase(name, match)) dest = e;
         }
     if (!dest) return NULL;
     MidiOut *m = calloc(1, sizeof *m);

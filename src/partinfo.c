@@ -35,15 +35,12 @@ typedef struct {
     int pressed, inside;
 } PartInfo;
 
-enum { BTN_NONE = 0, BTN_CANCEL, BTN_OK };
 
 static int row_y(int which) { return 30 + which * ROW_H; }
 static Rect box_rect(int which) { return rect_make(14, row_y(which) + 1, BOX, BOX); }
 static Rect row_rect(int which) { return rect_make(14, row_y(which), 250, 15); }
 static int fields_y(void) { return row_y(KINDS) + 12; }
 static Rect field_rect(int slot) { return rect_make(14 + slot * (FIELD_W + 8), fields_y() + 16, FIELD_W, FIELD_H); }
-static Rect ok_rect(int w, int h) { return rect_make(w - 12 - BUTTON_W, h - 12 - BUTTON_H, BUTTON_W, BUTTON_H); }
-static Rect cancel_rect(int w, int h) { return rect_make(w - 12 - BUTTON_W - 18 - BUTTON_W, h - 12 - BUTTON_H, BUTTON_W, BUTTON_H); }
 
 static void draw(Panel *p, void *app, Pen *pen, Rect content) {
     (void)app;
@@ -80,19 +77,13 @@ static void draw(Panel *p, void *app, Pen *pen, Rect content) {
         pen_text(pen, f.x + 6, f.y + 4, text, inverted ? WHITE : BLACK, 1);
     }
 
-    Rect cancel = cancel_rect(content.w, content.h), ok = ok_rect(content.w, content.h);
+    Rect cancel = dialog_button_rect(DLG_CANCEL, content.w, content.h, BUTTON_W), ok = dialog_button_rect(DLG_OK, content.w, content.h, BUTTON_W);
     cancel.x += pen->ox; cancel.y += pen->oy;
     ok.x += pen->ox; ok.y += pen->oy;
-    chrome_button(pen->fb, cancel, "Cancel", 0, pi->pressed == BTN_CANCEL && pi->inside, 0);
-    chrome_button(pen->fb, ok, "OK", 1, pi->pressed == BTN_OK && pi->inside, 0);
+    chrome_button(pen->fb, cancel, "Cancel", 0, pi->pressed == DLG_CANCEL && pi->inside, 0);
+    chrome_button(pen->fb, ok, "OK", 1, pi->pressed == DLG_OK && pi->inside, 0);
 }
 
-static int button_at(const Panel *p, int x, int y) {
-    Rect c = chrome_content(p->rect);
-    if (rect_contains(cancel_rect(c.w, c.h), x, y)) return BTN_CANCEL;
-    if (rect_contains(ok_rect(c.w, c.h), x, y)) return BTN_OK;
-    return BTN_NONE;
-}
 
 static void focus_on(PartInfo *pi, int which) {
     pi->focus = which;
@@ -105,25 +96,25 @@ static int mouse_down(Panel *p, void *app, int x, int y) {
     for (int i = 0; i < KINDS; i++)
         if (rect_contains(row_rect(i), x, y)) { pi->kinds ^= BITS[i]; focus_on(pi, i); return 1; }
     for (int i = 0; i < SLOTS; i++) if (rect_contains(field_rect(i), x, y)) { focus_on(pi, KINDS + i); return 1; }
-    int b = button_at(p, x, y);
+    int b = dialog_button_at(p, BUTTON_W, x, y);
     pi->pressed = b;
-    pi->inside = b != BTN_NONE;
-    return b != BTN_NONE;
+    pi->inside = b != DLG_NONE;
+    return b != DLG_NONE;
 }
 
 static void mouse_move(Panel *p, void *app, int x, int y) {
     (void)app;
     PartInfo *pi = p->data;
-    if (pi->pressed) pi->inside = button_at(p, x, y) == pi->pressed;
+    if (pi->pressed) pi->inside = dialog_button_at(p, BUTTON_W, x, y) == pi->pressed;
 }
 
 static void mouse_up(Panel *p, void *app, int x, int y) {
     (void)app;
     PartInfo *pi = p->data;
     int was = pi->pressed;
-    pi->pressed = BTN_NONE;
-    if (!was || button_at(p, x, y) != was) return;
-    pi->result = was == BTN_CANCEL ? -1 : 1;
+    pi->pressed = DLG_NONE;
+    if (!was || dialog_button_at(p, BUTTON_W, x, y) != was) return;
+    pi->result = was == DLG_CANCEL ? -1 : 1;
 }
 
 static int key_down(Panel *p, void *app, int key, int mods) {
