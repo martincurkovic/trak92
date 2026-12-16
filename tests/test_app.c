@@ -6598,7 +6598,7 @@ static __attribute__((noinline)) void test_drum_brush(void) {
     fb_free(&fb);
 }
 
-/* Structure > Crossfade Touching Regions...: asks for a length, then runs the earlier of two touching regions on into its file and crossfades; one undo step; told when nothing touches. */
+/* Tracks > Crossfade Touching Regions...: asks for a length, then runs the earlier of two touching regions on into its file and crossfades; one undo step; told when nothing touches. */
 static __attribute__((noinline)) void test_crossfade_command(void) {
     make_files_dir();
     write_test_wav("tone.wav", 4 * 44100, 1);                         /* four seconds: 3840 ticks at 120 bpm */

@@ -628,7 +628,6 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(st, "Repeat Parts...", "Cmd K", A_REPEAT);
     menu_add(st, "Split at Song Position", "Cmd B", A_SPLIT);
     menu_add(st, "Glue Parts", "Cmd J", A_GLUE);
-    menu_add(st, "Crossfade Touching Regions...", "", A_CROSSFADE);
     menu_add(st, "Unloop Parts", "", A_UNLOOP);
     menu_add(st, "Mute Parts", "", A_PART_MUTE);
     menu_add(st, "Part Info...", "Cmd I", A_PART_INFO);
@@ -651,6 +650,7 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(drums, "Ungroup Folder", "", A_UNGROUP_FOLDER);
     menu_add_separator(drums);
     menu_add(drums, "Track Duck...", "", A_TRACK_DUCK);
+    menu_add(drums, "Crossfade Touching Regions...", "", A_CROSSFADE);
     menu_add(drums, "Commit Swing", "", A_COMMIT_SWING);
 
     Menu *midi = menubar_add(mb, "MIDI");                    /* the ports, the clock, and the keyboard as an instrument: Options no longer had room */
