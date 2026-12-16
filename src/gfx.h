@@ -64,6 +64,8 @@ void fb_text_dim(Fb *f, int x, int y, const char *s, uint32_t c);
 #define SMALL_CAP 7
 #define SMALL_H 9
 int  text_width_small(const char *s);
+int  text_fit_small(const char *s, int max_px);   /* how many characters of `s` fit in max_px in the small face */
+int  text_fit_small(const char *s, int max_px);   /* how many characters of `s` fit in max_px in the small face */
 void fb_text_small(Fb *f, int x, int y, const char *s, uint32_t c);
 
 /* font_small.c */

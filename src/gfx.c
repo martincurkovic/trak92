@@ -162,6 +162,11 @@ int text_width_small(const char *s) {
     return n > 0 ? n * SMALL_ADVANCE - 1 : 0;
 }
 
+int text_fit_small(const char *s, int max_px) {
+    int n = (int)strlen(s), fit = max_px >= 0 ? (max_px + 1) / SMALL_ADVANCE : 0;
+    return n < fit ? n : fit;
+}
+
 void fb_text_small(Fb *f, int x, int y, const char *s, uint32_t c) {
     for (; *s; s++, x += SMALL_ADVANCE) {
         const char *art = font_small_art((unsigned char)*s);

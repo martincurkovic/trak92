@@ -1064,15 +1064,18 @@ static void draw_tempo_lane(Arrange *a, const ArrangeView *v, Pen *p, const Layo
 }
 
 /* One value in the pane: a white box with the text in it, cut to fit. */
+#define PANE_H 15                      /* a row of the Track Info pane: its text is in the small face, which is shorter and narrower, so more of a name or a port fits */
+
+static void pane_label(Pen *p, int x, int row_y, const char *text) { pen_text_small(p, x, row_y + (PANE_H - 7) / 2, text, BLACK); }
+
 static void pane_box(Pen *p, Rect r, const char *text, int field_id, Arrange *a, int combo) {
     p_fillr(p, r, WHITE);
     p_frame(p, r, BLACK);
     if (combo) for (int k = 0; k < 3; k++) p_hline(p, r.x + r.w - 12 + k, r.y + r.h / 2 - 1 + k, 7 - 2 * k, BLACK);   /* a small arrow: this opens a list */
     char shown[96];
     snprintf(shown, sizeof shown, "%s", text);
-    int fit = text_fit(shown, r.w - (combo ? 20 : 8));
-    shown[fit] = 0;
-    p_text(p, r.x + 4, r.y + (r.h - FONT_CAP) / 2, shown, BLACK, 1);
+    shown[text_fit_small(shown, r.w - (combo ? 18 : 8))] = 0;
+    pen_text_small(p, r.x + 4, r.y + (r.h - 7) / 2, shown, BLACK);
     a->pane_field[field_id] = rect_make(p->ox + r.x, p->oy + r.y, r.w, r.h);
 }
 
@@ -1198,23 +1201,23 @@ static void audio_io_text(const Track *t, int none, int pick, const char *what, 
 
 #define ROW_GAP 3                                                         /* between the audio pane's rows: it has more of them than a MIDI track's, and the knob and fader need their room at the shortest window */
 static void draw_audio_pane(Arrange *a, const ArrangeView *v, Pen *p, Rect r, const Track *t, int x, int y, int fw) {
-    int lw = text_width("Delay", 1) + 8, bx = x + lw;
-    p_text(p, x, y + 3, "In", BLACK, 1);                                         /* where it records from and plays to: the default, or nowhere (the device's channels come with recording) */
+    int lw = text_width_small("Delay") + 8, bx = x + lw;
+    pane_label(p, x, y, "In");                                         /* where it records from and plays to: the default, or nowhere (the device's channels come with recording) */
     char io_text[24];
     audio_io_text(t, strcmp(t->input, PORT_NONE) == 0, t->audio_in, "Input", io_text, sizeof io_text);
-    pane_box(p, rect_make(bx, y, fw - lw, 17), io_text, PANE_INPUT, a, 1);
-    pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_INPUT));
-    y += 17 + ROW_GAP;
-    p_text(p, x, y + 3, "Out", BLACK, 1);
+    pane_box(p, rect_make(bx, y, fw - lw, PANE_H), io_text, PANE_INPUT, a, 1);
+    pen_tip(p, rect_make(x, y, fw, PANE_H), tip_text(TIP_PANE_INPUT));
+    y += PANE_H + ROW_GAP;
+    pane_label(p, x, y, "Out");
     audio_io_text(t, strcmp(t->port, PORT_NONE) == 0, t->audio_out, "Output", io_text, sizeof io_text);
-    pane_box(p, rect_make(bx, y, fw - lw, 17), io_text, PANE_OUTPUT, a, 1);
-    pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_OUTPUT));
-    y += 17 + ROW_GAP;
-    p_text(p, x, y + 3, "Auto", BLACK, 1);                                       /* what the fader and knob do to the automation while the song plays (the track's type is changed from the track list) */
+    pane_box(p, rect_make(bx, y, fw - lw, PANE_H), io_text, PANE_OUTPUT, a, 1);
+    pen_tip(p, rect_make(x, y, fw, PANE_H), tip_text(TIP_PANE_OUTPUT));
+    y += PANE_H + ROW_GAP;
+    pane_label(p, x, y, "Auto");                                       /* what the fader and knob do to the automation while the song plays (the track's type is changed from the track list) */
     int curve_w = 26;
-    pane_box(p, rect_make(bx, y, fw - lw - curve_w - 3, 17), auto_mode_name(t->auto_mode), PANE_AUTO, a, 1);
-    pen_tip(p, rect_make(x, y, fw - curve_w - 3, 17), tip_text(TIP_PANE_AUTO));
-    Rect curve = rect_make(x + fw - curve_w, y, curve_w, 17);                  /* beside it, the shape of the lines between the points: a button that is black while they are smooth curves */
+    pane_box(p, rect_make(bx, y, fw - lw - curve_w - 3, PANE_H), auto_mode_name(t->auto_mode), PANE_AUTO, a, 1);
+    pen_tip(p, rect_make(x, y, fw - curve_w - 3, PANE_H), tip_text(TIP_PANE_AUTO));
+    Rect curve = rect_make(x + fw - curve_w, y, curve_w, PANE_H);                  /* beside it, the shape of the lines between the points: a button that is black while they are smooth curves */
     pane_box(p, curve, "", PANE_SMOOTH, a, 0);
     if (t->auto_smooth) p_fillr(p, curve, BLACK);
     for (int i = 0; i < curve.w - 8; i++) {                                    /* a small S-curve on it */
@@ -1222,28 +1225,28 @@ static void draw_audio_pane(Arrange *a, const ArrangeView *v, Pen *p, Rect r, co
         p_fill(p, curve.x + 4 + i, curve.y + curve.h - 5 - (int)lround((3 * u * u - 2 * u * u * u) * (curve.h - 10)), 1, 2, t->auto_smooth ? WHITE : BLACK);
     }
     pen_tip(p, curve, tip_text(TIP_PANE_SMOOTH));
-    y += 17 + ROW_GAP;
-    p_text(p, x, y + 3, "Chan", BLACK, 1);
-    int inv_w = text_width("Inv", 1) + 10, chan_w = fw - lw - inv_w - 3;
-    pane_box(p, rect_make(bx, y, chan_w, 17), t->audio_mono ? "Mono" : "Stereo", PANE_MONO, a, 0);
-    pen_tip(p, rect_make(x, y, lw + chan_w, 17), tip_text(TIP_PANE_MONO));
-    Rect inv = rect_make(bx + chan_w + 3, y, inv_w, 17);                        /* beside it, the phase: a button that is black while the polarity is inverted */
+    y += PANE_H + ROW_GAP;
+    pane_label(p, x, y, "Chan");
+    int inv_w = text_width_small("Inv") + 10, chan_w = fw - lw - inv_w - 3;
+    pane_box(p, rect_make(bx, y, chan_w, PANE_H), t->audio_mono ? "Mono" : "Stereo", PANE_MONO, a, 0);
+    pen_tip(p, rect_make(x, y, lw + chan_w, PANE_H), tip_text(TIP_PANE_MONO));
+    Rect inv = rect_make(bx + chan_w + 3, y, inv_w, PANE_H);                        /* beside it, the phase: a button that is black while the polarity is inverted */
     pane_box(p, inv, "Inv", PANE_INVERT, a, 0);
-    if (t->audio_invert) { p_fillr(p, inv, BLACK); p_text(p, inv.x + 4, inv.y + (inv.h - FONT_CAP) / 2, "Inv", WHITE, 1); }
+    if (t->audio_invert) { p_fillr(p, inv, BLACK); pen_text_small(p, inv.x + 5, inv.y + (inv.h - 7) / 2, "Inv", WHITE); }
     pen_tip(p, inv, tip_text(TIP_PANE_INVERT));
-    y += 17 + ROW_GAP;
-    p_text(p, x, y + 3, "Mon", BLACK, 1);                                       /* whether its input is heard through it: Auto, On or Off */
-    pane_box(p, rect_make(bx, y, fw - lw, 17), t->monitor == 1 ? "On" : t->monitor == 2 ? "Off" : "Auto", PANE_MONITOR, a, 1);
-    pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_MONITOR));
-    y += 17 + ROW_GAP;
+    y += PANE_H + ROW_GAP;
+    pane_label(p, x, y, "Mon");                                       /* whether its input is heard through it: Auto, On or Off */
+    pane_box(p, rect_make(bx, y, fw - lw, PANE_H), t->monitor == 1 ? "On" : t->monitor == 2 ? "Off" : "Auto", PANE_MONITOR, a, 1);
+    pen_tip(p, rect_make(x, y, fw, PANE_H), tip_text(TIP_PANE_MONITOR));
+    y += PANE_H + ROW_GAP;
     {                                                                            /* the duck: what it follows (a MIDI track's notes, or the grid) and how far it dips */
         char dtext[48];
         duck_text(t, v->song, dtext, sizeof dtext);
-        p_text(p, x, y + 3, "Duck", BLACK, 1);
-        pane_box(p, rect_make(bx, y, fw - lw, 17), dtext, PANE_DUCK, a, 0);
-        pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_DUCK));
+        pane_label(p, x, y, "Duck");
+        pane_box(p, rect_make(bx, y, fw - lw, PANE_H), dtext, PANE_DUCK, a, 0);
+        pen_tip(p, rect_make(x, y, fw, PANE_H), tip_text(TIP_PANE_DUCK));
     }
-    y += 17 + ROW_GAP;
+    y += PANE_H + ROW_GAP;
     {                                                                            /* the selected clips' own gain, as Logic's region inspector has: "--" with none selected, "Mixed" when they differ */
         PartRef refs[ARR_MAX_SEL + 1];
         int n = arrange_selection(a, v->song, refs, ARR_MAX_SEL + 1), audio = 0, same = 1, gain = 0;
@@ -1258,12 +1261,12 @@ static void draw_audio_pane(Arrange *a, const ArrangeView *v, Pen *p, Rect r, co
         else if (!same) snprintf(shown, sizeof shown, "Mixed");
         else if (gain <= CLIP_GAIN_MIN) snprintf(shown, sizeof shown, "-inf dB");
         else snprintf(shown, sizeof shown, "%+.1f dB", gain / 10.0);
-        p_text(p, x, y + 3, "Clip", BLACK, 1);
-        pane_box(p, rect_make(bx, y, fw - lw, 17), shown, PANE_CLIP, a, 0);
+        pane_label(p, x, y, "Clip");
+        pane_box(p, rect_make(bx, y, fw - lw, PANE_H), shown, PANE_CLIP, a, 0);
         if (audio == 0) a->pane_field[PANE_CLIP] = rect_make(0, 0, 0, 0);                  /* (nothing to set: not a button) */
-        pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_CLIP));
+        pen_tip(p, rect_make(x, y, fw, PANE_H), tip_text(TIP_PANE_CLIP));
     }
-    y += 17 + ROW_GAP;
+    y += PANE_H + ROW_GAP;
     {                                                                            /* the selected regions' fades: the first one's fade in and fade out (a dialog sets length and curve) */
         PartRef refs[ARR_MAX_SEL + 1];
         int n = arrange_selection(a, v->song, refs, ARR_MAX_SEL + 1), found = 0, in_us = 0, out_us = 0;
@@ -1275,12 +1278,12 @@ static void draw_audio_pane(Arrange *a, const ArrangeView *v, Pen *p, Rect r, co
         if (!found) snprintf(shown, sizeof shown, "--");
         else if (!in_us && !out_us) snprintf(shown, sizeof shown, "None");
         else snprintf(shown, sizeof shown, "%d / %d ms", in_us / 1000, out_us / 1000);
-        p_text(p, x, y + 3, "Fade", BLACK, 1);
-        pane_box(p, rect_make(bx, y, fw - lw, 17), shown, PANE_FADES, a, 0);
+        pane_label(p, x, y, "Fade");
+        pane_box(p, rect_make(bx, y, fw - lw, PANE_H), shown, PANE_FADES, a, 0);
         if (!found) a->pane_field[PANE_FADES] = rect_make(0, 0, 0, 0);
-        pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_FADES));
+        pen_tip(p, rect_make(x, y, fw, PANE_H), tip_text(TIP_PANE_FADES));
     }
-    y += 17 + 5;
+    y += PANE_H + 5;
 
     /* The knob and the fader hang from the bottom of the pane, the volume's reading at the very bottom; the fader takes what room there is between them and the rows above (36-120 px). */
     char text[32];
@@ -1370,53 +1373,53 @@ static void draw_pane(Arrange *a, const ArrangeView *v, Fb *fb, Rect r, int coll
     int fw = r.w - 11, x = 5, y = 22;
     char text[96];
     snprintf(text, sizeof text, "%02d  %s", a->selected + 1, t->name);
-    pane_box(p, rect_make(x, y, fw, 17), text, PANE_NAME, a, 0);
-    pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_NAME));
+    pane_box(p, rect_make(x, y, fw, PANE_H), text, PANE_NAME, a, 0);
+    pen_tip(p, rect_make(x, y, fw, PANE_H), tip_text(TIP_PANE_NAME));
     if (t->folder) {                                                       /* a folder has a name, and what is inside it, and nothing to send anywhere */
         int inside = arr_subtree_end(song, a->selected) - a->selected - 1;
         snprintf(text, sizeof text, inside == 1 ? "Folder: 1 track" : "Folder: %d tracks", inside);
-        p_text(p, x, y + 17 + 10, text, BLACK, 1);
+        pen_text_small(p, x, y + PANE_H + 10, text, BLACK);
         return;
     }
-    y += 17 + 8;
+    y += PANE_H + 8;
     if (t->audio) { draw_audio_pane(a, v, p, r, t, x, y, fw); return; }
-    p_text(p, x, y, "Input", BLACK, 1);
-    y += 12;
-    pane_box(p, rect_make(x, y, fw, 17), strcmp(t->input, PORT_NONE) == 0 ? "None" : t->input[0] ? t->input : "Default input", PANE_INPUT, a, 1);
-    pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_INPUT));
-    y += 17 + 7;
-    p_text(p, x, y, "Output", BLACK, 1);
-    y += 12;
-    pane_box(p, rect_make(x, y, fw, 17), strcmp(t->port, PORT_NONE) == 0 ? "None" : t->port[0] ? t->port : "Default output", PANE_OUTPUT, a, 1);
-    pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_OUTPUT));
-    y += 17 + 9;
-    int lw = text_width("Delay", 1) + 8, bx = x + lw;                          /* the small ones: a label, and a box beside it */
-    p_text(p, x, y + 3, "Type", BLACK, 1);
-    pane_box(p, rect_make(bx, y, fw - lw, 17), t->audio ? "Audio" : t->drum ? "Drum" : "MIDI", PANE_TYPE, a, 1);
-    pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_TYPE));
-    y += 17 + 5;
+    pane_label(p, x, y - 2, "Input");
+    y += 11;
+    pane_box(p, rect_make(x, y, fw, PANE_H), strcmp(t->input, PORT_NONE) == 0 ? "None" : t->input[0] ? t->input : "Default input", PANE_INPUT, a, 1);
+    pen_tip(p, rect_make(x, y, fw, PANE_H), tip_text(TIP_PANE_INPUT));
+    y += PANE_H + 7;
+    pane_label(p, x, y - 2, "Output");
+    y += 11;
+    pane_box(p, rect_make(x, y, fw, PANE_H), strcmp(t->port, PORT_NONE) == 0 ? "None" : t->port[0] ? t->port : "Default output", PANE_OUTPUT, a, 1);
+    pen_tip(p, rect_make(x, y, fw, PANE_H), tip_text(TIP_PANE_OUTPUT));
+    y += PANE_H + 9;
+    int lw = text_width_small("Delay") + 8, bx = x + lw;                          /* the small ones: a label, and a box beside it */
+    pane_label(p, x, y, "Type");
+    pane_box(p, rect_make(bx, y, fw - lw, PANE_H), t->audio ? "Audio" : t->drum ? "Drum" : "MIDI", PANE_TYPE, a, 1);
+    pen_tip(p, rect_make(x, y, fw, PANE_H), tip_text(TIP_PANE_TYPE));
+    y += PANE_H + 5;
     snprintf(text, sizeof text, "%d", t->channel + 1);
-    p_text(p, x, y + 3, "Chn", BLACK, 1);
-    pane_box(p, rect_make(bx, y, 50, 17), text, PANE_CHANNEL, a, 1);
-    pen_tip(p, rect_make(x, y, lw + 44, 17), tip_text(TIP_PANE_CHANNEL));
-    y += 17 + 5;
-    p_text(p, x, y + 3, "Swing", BLACK, 1);                                     /* the steps it swings, and by how much */
-    pane_box(p, rect_make(bx, y, 46, 17), t->swing_grid ? swing_grid_name(t->swing_grid) : "Off", PANE_SWING_GRID, a, 1);
-    pen_tip(p, rect_make(bx, y, 46, 17), tip_text(TIP_PANE_SWING_GRID));
+    pane_label(p, x, y, "Chn");
+    pane_box(p, rect_make(bx, y, 50, PANE_H), text, PANE_CHANNEL, a, 1);
+    pen_tip(p, rect_make(x, y, lw + 44, PANE_H), tip_text(TIP_PANE_CHANNEL));
+    y += PANE_H + 5;
+    pane_label(p, x, y, "Swing");                                     /* the steps it swings, and by how much */
+    pane_box(p, rect_make(bx, y, 46, PANE_H), t->swing_grid ? swing_grid_name(t->swing_grid) : "Off", PANE_SWING_GRID, a, 1);
+    pen_tip(p, rect_make(bx, y, 46, PANE_H), tip_text(TIP_PANE_SWING_GRID));
     if (t->swing_grid && t->swing > 50) snprintf(text, sizeof text, "%d%%", t->swing); else snprintf(text, sizeof text, t->swing_grid ? "50%%" : "--");
-    pane_box(p, rect_make(bx + 50, y, fw - lw - 50, 17), text, PANE_SWING, a, 0);
-    pen_tip(p, rect_make(x, y, lw, 17), tip_text(TIP_PANE_SWING));
-    pen_tip(p, rect_make(bx + 50, y, fw - lw - 50, 17), tip_text(TIP_PANE_SWING));
-    y += 17 + 5;
+    pane_box(p, rect_make(bx + 50, y, fw - lw - 50, PANE_H), text, PANE_SWING, a, 0);
+    pen_tip(p, rect_make(x, y, lw, PANE_H), tip_text(TIP_PANE_SWING));
+    pen_tip(p, rect_make(bx + 50, y, fw - lw - 50, PANE_H), tip_text(TIP_PANE_SWING));
+    y += PANE_H + 5;
     snprintf(text, sizeof text, "%d ms", t->latency_ms);
-    p_text(p, x, y + 3, "Delay", BLACK, 1);
-    pane_box(p, rect_make(bx, y, 56, 17), text, PANE_DELAY, a, 0);
-    pen_tip(p, rect_make(x, y, lw + 56, 17), tip_text(TIP_PANE_DELAY));
-    y += 17 + 5;
+    pane_label(p, x, y, "Delay");
+    pane_box(p, rect_make(bx, y, 56, PANE_H), text, PANE_DELAY, a, 0);
+    pen_tip(p, rect_make(x, y, lw + 56, PANE_H), tip_text(TIP_PANE_DELAY));
+    y += PANE_H + 5;
     duck_text(t, song, text, sizeof text);
-    p_text(p, x, y + 3, "Duck", BLACK, 1);
-    pane_box(p, rect_make(bx, y, fw - lw, 17), text, PANE_DUCK, a, 0);
-    pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_DUCK));
+    pane_label(p, x, y, "Duck");
+    pane_box(p, rect_make(bx, y, fw - lw, PANE_H), text, PANE_DUCK, a, 0);
+    pen_tip(p, rect_make(x, y, fw, PANE_H), tip_text(TIP_PANE_DUCK));
 }
 
 void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mouse_x) {
@@ -1724,6 +1727,7 @@ void arrange_draw(Arrange *a, Fb *fb, Rect window, const ArrangeView *v, int mou
             p_frame(p, box, BLACK);
             for (int k = 0; k < 3; k++) p_hline(p, box.x + box.w - 12 + k, box.y + box.h / 2 - 1 + k, 7 - 2 * k, BLACK);
             p_text(p, box.x + 4, box.y + (box.h - FONT_CAP) / 2, t->auto_param == AUTO_PAN ? "Pan" : "Volume", BLACK, 1);
+            pen_tip(p, box, tip_text(TIP_ARR_AUTO_PARAM));
         } else if (taller) pen_text_small(p, nx + 2, y + rh - 11, strcmp(t->port, PORT_NONE) == 0 ? "No output" : t->port, ink);
         fb_set_clip(fb, c);
         if (!t->folder) {

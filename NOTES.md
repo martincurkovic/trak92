@@ -144,6 +144,7 @@ Matched against a screenshot of MIDI-only Cubase on System 7:
 - **Part mute is playback only.** `song_events_tagged` skips muted parts; `part_messages` (what a saved file is made
   from) does not, so saving never loses a muted part's notes, but a MIDI file cannot hold the mute, so reloading unmutes.
   Muting while playing restarts the schedule from the current position (unlike a track mute, which is live).
+- **The Track Info pane is in the small face (`pane_box`, `pane_label`, `PANE_H` = 15).** Its labels and values are the 5x7 face (`font_small.c`), not the Chicago-style one: a fixed 6 px a character, shorter and narrower, so a long port or device name, "Inputs 3-4" or a Duck setting is cut much later, and each row is 15 px instead of 17, which leaves the audio pane's fader room at short windows. Only "Track Info" (the title) and the knob and fader readings stay in Chicago. `text_fit_small` is the cut.
 - **Zoom is in steps, per view, and the View menu follows the front window.** Arrange's time zoom (`px_per_tick`) and
   track height (`row_h`) are one of a few fixed values, so nothing is ever drawn at a fractional size and the ruler labels
   stay readable (it labels every 2nd, 4th... bar when bars get narrow); Key Edit's time zoom and pitch row height are the
