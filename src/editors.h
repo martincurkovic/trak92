@@ -169,14 +169,20 @@ typedef struct {
     int fresh;                   /* what was shown is replaced by the first thing typed */
 } Inspector;
 
-/* The MIDI Mixer window: which strip is first, and the drag in progress (1 a fader, 2 a pan). */
+/* The Mixer window: which column is first, the drag in progress (1 a fader, 2 a pan) and what the audio meters show (their ballistics: the level and the held peak, per channel of each audio track). */
 typedef struct {
     int first;
-    int drag, track, x0, first_change;
+    int drag, track, x0, y0, strip_h, pushed, grab;      /* drag: 1 a fader, 2 a pan, 3 the scroll bar's thumb (grab: where on it) */
     int last_pan_track, last_fader_track;      /* the strip last pressed on (track + 1; 0: none), for the double-click that resets it */
-    double last_time;
+    double last_time, last_draw;
+    float db[AUDIO_METERS][2], hold[AUDIO_METERS][2];
+    double hold_at[AUDIO_METERS][2];
 } MixerEdit;
-int mixeredit_strips(const Song *s, int *tracks, int max);       /* the tracks that have a strip: MIDI tracks that are not folders */
+int mixeredit_strips(const Song *s, int *tracks, int max);       /* the tracks that have a strip: every track that is not a folder */
+/* Where a part of a track's strip is, panel-local (w 0: the track has no strip on show): what is 0 the pan, 1 the fader's whole area, 2 Mute, 3 Solo, 4 the name. For the tests. */
+Rect mixeredit_part(const Panel *p, const struct App *app, int track, int what);
+int mixeredit_rows(const Panel *p, const struct App *app);        /* how many rows of strips the window shows now (1 or 2) */
+int mixeredit_moving(const Panel *p);                            /* a meter is still falling or has a peak held: the program keeps drawing (NULL: no Mixer: 0) */
 
 /* Where a value is, panel-local. */
 Rect inspector_cell(int row, int col);

@@ -513,6 +513,7 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(view, "Drum Edit", "Cmd D", A_DRUM_EDIT);
     menu_add(view, "List Edit", "Cmd L", A_LIST_EDIT);
     menu_add(view, "Master Track", "Cmd M", A_MASTER);
+    menu_add(view, "Mixer", "X", A_MIXER);
     menu_add(view, "Inspector", "", A_INSPECTOR);
     menu_add_separator(view);
     menu_add(view, "Add Tempo Change...", "", A_TEMPO_ADD);               /* the Master Track's: they were in Transport, which is full now */
@@ -661,7 +662,6 @@ int app_init(App *app, const AppOptions *options) {
     menu_add(midi, "Input...", "", A_MIDI_INPUT);
     menu_add(midi, "Input Filter...", "", A_INPUT_FILTER);
     menu_add(midi, "Logical Edit...", "", A_LOGICAL);
-    menu_add(midi, "MIDI Mixer", "", A_MIXER);
     menu_add(midi, "Clock Out", "", A_CLOCK_OUT);
     menu_add(midi, "Sync Input...", "", A_SYNC_INPUT);
     menu_add(midi, "Sync to Clock", "", A_SYNC_CLOCK);
@@ -1044,7 +1044,7 @@ static void poll_midi(App *app) {
 int app_midi_out_lit(const App *app) { return clock_now() < app->midi_out_until; }
 int app_midi_in_lit(const App *app) { return clock_now() < app->midi_in_until; }
 
-int app_animating(const App *app) { return app->player.playing || app_midi_out_lit(app) || app_midi_in_lit(app) || arrange_meter_moving(&app->arrange); }
+int app_animating(const App *app) { return app->player.playing || app_midi_out_lit(app) || app_midi_in_lit(app) || arrange_meter_moving(&app->arrange) || mixeredit_moving(wm_find((Wm *)&app->wm, PANEL_MIXER)); }
 int app_waiting_for_tip(const App *app) { return tips_waiting(&app->tips, clock_now()); }
 
 static int selection_start(const App *app);
@@ -1243,10 +1243,15 @@ void app_draw(App *app, Fb *fb) {
         .capture = app->capture, .ncapture = app->ncapture,
         .active = app->wm.n == 0,
     };
+    memset(app->meter_peak, 0, sizeof app->meter_peak);
+    if (app->engine)                                                                                        /* every audio track's output since the last draw, asked of the engine once (asking resets it) for whoever draws a meter */
+        for (int t = 0; t < app->song.ntracks && t < AUDIO_METERS; t++)
+            if (app->song.tracks[t].audio) audio_engine_meter(app->engine, t, &app->meter_peak[t][0], &app->meter_peak[t][1]);
     if (app->engine && app->arrange.selected >= 0 && app->arrange.selected < app->song.ntracks && app->song.tracks[app->arrange.selected].audio) {
         int sel = app->arrange.selected;
         const Track *st = &app->song.tracks[sel];
-        audio_engine_meter(app->engine, sel, &view.meter_l, &view.meter_r);                                  /* what the selected audio track has put out since the last draw */
+        view.meter_l = sel < AUDIO_METERS ? app->meter_peak[sel][0] : 0.0f;                                  /* what the selected audio track has put out since the last draw */
+        view.meter_r = sel < AUDIO_METERS ? app->meter_peak[sel][1] : 0.0f;
         view.meter_track = sel;
         int inputs = audio_engine_inputs(app->engine);
         float in[2] = {0, 0};
@@ -3374,8 +3379,8 @@ void app_open_mixer(App *app) {
     Panel *existing = wm_find(&app->wm, PANEL_MIXER);
     if (existing) { wm_raise(&app->wm, existing); return; }
     int strips[256], n = mixeredit_strips(&app->song, strips, 256);
-    int w = n * 58 + 2;
-    wm_add(&app->wm, mixeredit_new(window_rect(app, 110, 70, w < 200 ? 200 : w > 620 ? 620 : w, 300)));
+    int w = n * 62 + 2;
+    wm_add(&app->wm, mixeredit_new(window_rect(app, 90, 50, w < 200 ? 200 : w > 760 ? 760 : w, 330)));
 }
 
 void app_open_inspector(App *app) {
@@ -3987,16 +3992,25 @@ static void set_track_gain(App *app, int track, int which, int value, int first)
     audio_refresh(app);                                       /* (only the audio plan: the MIDI is left alone) */
 }
 
+void app_set_audio_gain(App *app, int track, int which, int value, int first) { set_track_gain(app, track, which, value, first); }
+void app_gain_release(App *app, int track, int which) { gain_release(app, track, which); }
+void app_select_track(App *app, int track) { if (track >= 0 && track < app->song.ntracks) select_track(app, track); }
+
 /* The eraser: the part clicked is deleted (one undo step). */
 static void tool_erase(App *app, int track, int part) {
-    if (app->recording || track < 0 || track >= app->song.ntracks || part < 0 || part >= app->song.tracks[track].nparts) return;
-    arrange_select(&app->arrange, &(PartRef){track, part}, 1);
-    delete_parts(app);
+    if (app->recording) return;
+    if (track >= 0) {
+        if (track >= app->song.ntracks || part < 0 || part >= app->song.tracks[track].nparts) return;
+        arrange_select(&app->arrange, &(PartRef){track, part}, 1);
+    }
+    delete_parts(app);                                                   /* (track -1: the parts the Eraser crossed, which are selected) */
 }
 
 /* The glue: the part clicked is joined with the next one on its track (the one that starts next), as Glue Parts does for a selection. */
 static void tool_glue(App *app, int track, int part) {
-    if (app->recording || track < 0 || track >= app->song.ntracks || part < 0 || part >= app->song.tracks[track].nparts || app->song.tracks[track].audio) return;
+    if (app->recording) return;
+    if (track < 0) { glue_parts(app); return; }                          /* the parts the Glue crossed, which are selected */
+    if (track < 0 || track >= app->song.ntracks || part < 0 || part >= app->song.tracks[track].nparts || app->song.tracks[track].audio) return;
     const Track *t = &app->song.tracks[track];
     int next = -1;
     for (int j = 0; j < t->nparts; j++)
@@ -5015,7 +5029,11 @@ void app_action(App *app, int action) {
     case A_LIST_EDIT: app_open_list_edit(app); break;
     case A_MASTER: app_open_master(app); break;
     case A_INSPECTOR: app_open_inspector(app); break;
-    case A_MIXER: app_open_mixer(app); break;
+    case A_MIXER: {                                            /* X: shows the Mixer, or hides it if it is there */
+        Panel *mixer = wm_find(&app->wm, PANEL_MIXER);
+        if (mixer) wm_remove(&app->wm, mixer); else app_open_mixer(app);
+        break;
+    }
     case A_FREEZE_PLAY: freeze_play(app); break;
     case A_PART_INFO: part_info(app); break;
     case A_PART_POSITION: part_position(app); break;
@@ -5477,6 +5495,9 @@ void app_mouse_up(App *app, int x, int y) {
     if (e.kind == AR_BEND) app_bend(app, e.index);
     if (e.kind == AR_ZOOMED && app->prefs.remember_zoom) app_save_prefs(app);
     if (e.kind == AR_BRUSH_PART) brush_part(app, e.index, e.tick, e.tick2);
+    if (e.kind == AR_NEW_PART_AT) new_part_at(app, e.index, e.tick);             /* (a click of the Pencil: made when the button comes up, as a drag would be) */
+    if (e.kind == AR_TOOL_ERASE) tool_erase(app, e.index, e.part);               /* (the Eraser and the Glue act when the button comes up, on all they crossed) */
+    if (e.kind == AR_TOOL_GLUE) tool_glue(app, e.index, e.part);
     if (e.kind == AR_GAIN_RELEASE) gain_release(app, e.index, e.part);
     if (e.kind == AR_SEEK && !app->recording) seek(app, e.tick);                  /* a click on a marker's tag, let go without moving it */
     if (e.kind == AR_TEMPO_POINT) app_set_tempo_point(app, e.index, e.tick, e.tick2 / 100.0);

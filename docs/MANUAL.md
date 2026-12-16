@@ -270,7 +270,7 @@ Select a track and the pane at the left shows:
 - **Type** (MIDI / Drum / Audio).
 - **Swing** and **Delay** (chapter 8) and **Duck** (chapter 10).
 - A **pan knob** and a **volume fader** (a MIDI track's Pan and Volume, controllers 10 and 7, 0-127): drag them; double-click
-  for the middle and for 100. An outline means nothing is set. They are the same values as the MIDI Mixer's.
+  for the middle and for 100. An outline means nothing is set. They are the same values as the Mixer's.
 - **Mute** and **Solo** buttons under the fader, on every kind of track: the same as the M box in the list and Solo Track in
   the Tracks menu.
 - **Region**: the name of the selected region (a part), which you can click to rename (the same as Structure > Rename Part);
@@ -680,17 +680,23 @@ starts (Volume is controller 7, Pan controller 10), so a part (even an empty one
 part's own value replaces the track's for that part. Entering a value sends it at once so you can hear it. In these
 four, 0 is a real value, and Delete turns one Off.
 
-### The MIDI Mixer
+### The Mixer
 
-![The MIDI Mixer: a pan slider, a volume fader and Mute and Solo for each MIDI track.](images/midi-mixer.png)
+![The Mixer: a strip for every track, with a pan slider, a volume fader, Mute and Solo, and a level meter on the audio tracks.](images/midi-mixer.png)
 
-**MIDI > MIDI Mixer** opens a strip for each MIDI track: a pan slider on top, a volume fader, and **M**ute and **S**olo
-buttons. The fader is the track's **Volume** and the slider its **Pan** (the same values as the Inspector's rows), so they
-are sent at once, on the track's output and channel, and again at the start of each part. A drag is one undo step.
-Double-click a fader to put it at 100, a pan slider to put it in the middle. A thumb drawn as an outline means nothing is
-set: no controller is sent, and the fader shows the usual 100. With more strips than fit, the wheel and the Left and Right
-arrows move along. Moving a fader during playback is heard at once but is not recorded as events (draw the controller in the automation
-view instead). The same fader and pan knob are in the **Track Info pane** of every MIDI track, below its Delay and Duck.
+Press **X** (or View > **Mixer**) to show the Mixer; press it again to hide it. It has a strip for **every track** that is not a
+folder: its number and name (click it to choose the track in Arrange), a pan slider, a volume fader with its reading, and **M**ute
+and **S**olo buttons. On an **audio track** the fader is in dB (-inf to +6, a mark every 6 dB, double-click for 0 dB), the pan runs
+from -100 (left) to +100 (right), and a **level meter** beside the fader shows what the track puts out (one bar for a mono track,
+two for a stereo one, with the peak held for a moment). They are the same controls as in the Track Info pane, so the automation modes
+apply: a track whose automation is on Read shows the envelope's value (with an "A") and cannot be dragged. On a **MIDI or drum track** the fader is the
+track's **Volume** and the slider its **Pan** (controllers 7 and 10, 0-127: the same values as the Inspector's rows), sent at once on the track's output and
+channel and again at the start of each part; double-click for 100 and the middle, and a thumb drawn as an outline means nothing is set. A drag is one undo
+step. Moving a fader during playback is heard at once but a MIDI fader is not recorded as events (draw the controller in the automation view).
+
+The strips go side by side, as many as the window's width allows (the wheel and the Left and Right arrows move along). A strip is as tall as the
+window up to a limit: once the window is tall enough for two strips of the least height (about 380 pixels), the strips go in **two rows**, the tracks split
+between them, and a still taller window makes both rows taller.
 
 ### Part Info
 
@@ -852,17 +858,17 @@ Pointer. (The letters mean something else with the palette closed, so they work 
 | Tool | Key | What it does |
 |---|---|---|
 | Pointer | T | the ordinary behaviour |
-| Pencil | P | click empty row of a MIDI track to make a part there (a bar, as a double-click does) |
-| Eraser | E | click a part to delete it |
+| Pencil | P | click empty row of a MIDI track to make a part there (a bar, as a double-click does); **drag** along it to make one as long as the drag, to the Snap setting |
+| Eraser | E | click a part to delete it; **drag** across several to delete every one in its path (they show selected until you let go) |
 | Scissors | I | click a part to cut it there, to the Snap setting (Shift for free) |
 | Trim | R | drag from anywhere on a part to trim its nearer end: the left half the start, the right half the end |
 | Fade | A | on an audio region, drag from the left half to set its fade in, from the right half its fade out |
-| Glue | G | click a part to join it with the next part on its track (MIDI parts) |
+| Glue | G | click a part to join it with the next part on its track (MIDI parts); **drag** across several to join all the ones in its path |
 | Mute | M | click a part to mute it, or unmute it |
 | Zoom | Y | click to zoom in about the pointer (Alt-click: out); drag across the tracks to zoom to fit what you drag over |
 | Brush | B | drag along an empty stretch of a MIDI track to make one part as long as the drag, from the nearest bar to the nearest bar (a click makes one bar; it stops at the next part) |
 
-When several regions are under the pointer, a tool takes the one on top (the later one). Each action is one undo step.
+When several regions are under the pointer, a tool takes the one on top (the later one). Each action, and each stroke of the Pencil, Eraser or Glue, is one undo step. The Pencil, Eraser and Glue work the same way in Key Edit on notes (and in Drum Edit on hits: the Pencil paints them, the Eraser deletes the ones it crosses; a hit is one cell, so there is nothing to glue).
 
 ### Fades and crossfades
 

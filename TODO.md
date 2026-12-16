@@ -219,7 +219,7 @@ Where it stands (Dec 2026): the MIDI sequencer is complete to the handbook's cha
 - [x] **Input filter** (MIDI > Input Filter...: drop kinds of data and up to four controllers on the way in, remembered). Still to do: dropping a channel, and **input split / layer** ["Useful: the Preferences"]. **M**
 - [x] **Multirecord** (Options > Multirecord: MIDI tracks arm with their A box, and one take gives each the notes of its own channel; one undo step). **M**
 - [x] **Logical editor / transformer** [chapter 13] in its simplest form (MIDI > Logical Edit...: a filter by pitch, velocity and length, and one operation on the notes that match). Still to do: events other than notes, filters by position, invert and random, and presets. **L**
-- [x] **MIDI Mixer** [chapter 12], first form: MIDI > MIDI Mixer, a volume fader, pan slider, Mute and Solo for each MIDI track, sent as controllers 7 and 10 and kept as the track's Volume and Pan. Still to do: recording fader moves as events, snapshots, more controllers. **L**
+- [x] **Mixer** [chapter 12], first form: View > Mixer or X, every track with a volume fader, pan, Mute and Solo (level meters on audio tracks; two rows in a tall window), MIDI ones sent as controllers 7 and 10 and kept as the track's Volume and Pan. Still to do: recording fader moves as events, snapshots, more controllers. **L**
 
 ## Polish
 

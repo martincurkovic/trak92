@@ -2436,6 +2436,7 @@ static int nearest_bar(const Song *song, int tick) {
 /* The brush's stroke as the part it would make: from the nearer bar of where it began to the nearer bar of where it is, at least one bar, and not into another part of the track. */
 static void brush_span(const Arrange *a, const Song *song, int *start, int *length) {
     int from = a->brush_from, to = a->brush_to, s = from < to ? from : to, e = from < to ? to : from;
+    if (e <= s && a->brush_pencil) { *start = s; *length = 0; return; }                   /* (the Pencil: nothing until it is dragged) */
     if (e <= s) {
         BarPos bar;
         song_bar_at(song, s, &bar);
@@ -2466,11 +2467,31 @@ static void begin_fade_drag(Arrange *a, const Part *part, int i, int j, int out)
     a->fade_pushed = 0;
 }
 
-static ArrangeEvent tool_press(Arrange *a, const Song *song, int i, int j, const Layout *l, int lx) {
+static int row_at(const Arrange *a, const Layout *l, int ly);
+
+/* The Eraser and the Glue are strokes: the parts the pointer crosses are chosen (they show selected) and the tool does its work on all of them when the button comes up. */
+static void stroke_add(Arrange *a, const Song *song, const Layout *l, int lx, int ly) {
+    int row = row_at(a, l, ly);
+    if (row < 0 || row >= a->visible_rows || a->first_track + row >= a->nvis || lx < NAME_W) return;
+    int i = arrange_track_of_row(a, a->first_track + row);
+    if (a->tool == TOOL_GLUE && song->tracks[i].audio) return;                      /* (audio regions are not glued) */
+    for (int j = song->tracks[i].nparts - 1; j >= 0; j--)
+        if (rect_contains(part_rect(a, l, &song->tracks[i].parts[j], i), lx, ly)) { sel_add(a, i, j); return; }
+}
+
+static void stroke_begin(Arrange *a, const Song *song, const Layout *l, int lx, int ly) {
+    arrange_select_none(a);
+    a->drag = DRAG_STROKE;
+    a->drag_moved = 0;
+    a->stroke_x = lx;
+    a->stroke_y = ly;
+    stroke_add(a, song, l, lx, ly);
+}
+
+static ArrangeEvent tool_press(Arrange *a, const Song *song, int i, int j, const Layout *l, int lx, int ly) {
     const Part *part = &song->tracks[i].parts[j];
     switch (a->tool) {
-    case TOOL_ERASER: return (ArrangeEvent){AR_TOOL_ERASE, i, j, 0, 0};
-    case TOOL_GLUE: return song->tracks[i].audio ? none_event() : (ArrangeEvent){AR_TOOL_GLUE, i, j, 0, 0};            /* (audio regions are not glued) */
+    case TOOL_ERASER: case TOOL_GLUE: stroke_begin(a, song, l, lx, ly); a->selected = i; return none_event();
     case TOOL_MUTE: return (ArrangeEvent){AR_TOOL_MUTE, i, j, 0, 0};
     case TOOL_SCISSORS: {
         int tick = snap_to(tick_of(a, lx), snap_of(a, song));
@@ -2955,7 +2976,7 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
             }
         if (a->tool != TOOL_POINTER && a->tool != TOOL_TRIM)                          /* a tool takes the region on top (the last of those under the pointer: later ones are drawn over earlier ones) */
             for (int j = song->tracks[i].nparts - 1; j >= 0; j--)
-                if (rect_contains(part_rect(a, &l, &song->tracks[i].parts[j], i), lx, ly)) return tool_press(a, song, i, j, &l, lx);
+                if (rect_contains(part_rect(a, &l, &song->tracks[i].parts[j], i), lx, ly)) return tool_press(a, song, i, j, &l, lx, ly);
         for (int j = 0; j < song->tracks[i].nparts; j++)
             if (rect_contains(part_rect(a, &l, &song->tracks[i].parts[j], i), lx, ly)) {
                 double now = clock_now();
@@ -3025,15 +3046,26 @@ ArrangeEvent arrange_mouse_down(Arrange *a, const Song *song, int x, int y, int 
     /* Empty space: a plain click deselects; dragging from it draws a rubber band; a double-click in a track makes a part. */
     if (lx >= NAME_W) {
         int row = (ly - l.rows.y) / row_h(a), track = arrange_track_of_row(a, a->first_track + row);
-        if (a->tool == TOOL_PENCIL && row >= 0 && row < a->visible_rows && a->first_track + row < a->nvis) {          /* the pencil: a click on empty row makes a part there */
+        if (a->tool == TOOL_ERASER || a->tool == TOOL_GLUE) { a->last_empty_track = 0; stroke_begin(a, song, &l, lx, ly); return none; }      /* the Eraser and the Glue start from empty row too, to be dragged across parts */
+        if (a->tool == TOOL_PENCIL && row >= 0 && row < a->visible_rows && a->first_track + row < a->nvis) {          /* the pencil: a click on empty row makes a part there, and a drag along it makes one as long as the drag */
             a->last_empty_track = 0;
             if (song->tracks[track].folder || song->tracks[track].audio) return none;
-            return (ArrangeEvent){AR_NEW_PART_AT, track, 0, snap_to(tick_of(a, lx), snap_of(a, song)), 0};
+            a->drag = DRAG_BRUSH;
+            a->brush_pencil = 1;
+            a->drag_moved = 0;
+            a->brush_track = track;
+            a->brush_from = a->brush_to = snap_to(tick_of(a, lx), snap_of(a, song));
+            brush_span(a, song, &a->brush_start, &a->brush_len);
+            a->press_x = x;
+            a->press_y = y;
+            a->band = rect_make(0, 0, 0, 0);
+            return none;
         }
         if (a->tool == TOOL_BRUSH && row >= 0 && row < a->visible_rows && a->first_track + row < a->nvis) {              /* the brush: a drag along an empty stretch of a MIDI track makes one part, bar to bar */
             a->last_empty_track = 0;
             if (song->tracks[track].folder || song->tracks[track].audio) return none;
             a->drag = DRAG_BRUSH;
+            a->brush_pencil = 0;
             a->drag_moved = 0;
             a->brush_track = track;
             a->brush_from = a->brush_to = nearest_bar(song, tick_of(a, lx));
@@ -3075,7 +3107,8 @@ int arrange_cursor(const Arrange *a, const Song *song, int x, int y) {
     if (a->drag == DRAG_TLANE) return ARR_CURSOR_VSIZE;
     if (a->drag == DRAG_FADE) return ARR_CURSOR_FADE;
     if (a->drag == DRAG_ZBAND) return ARR_CURSOR_ZOOM;
-    if (a->drag == DRAG_BRUSH) return ARR_CURSOR_BRUSH;
+    if (a->drag == DRAG_BRUSH) return a->brush_pencil ? ARR_CURSOR_PENCIL : ARR_CURSOR_BRUSH;
+    if (a->drag == DRAG_STROKE) return a->tool == TOOL_ERASER ? ARR_CURSOR_ERASER : ARR_CURSOR_GLUE;
     if (a->drag != DRAG_NONE) return ARR_CURSOR_ARROW;
     Rect c = a->content;
     Layout l = layout(a, c.w, c.h);
@@ -3214,8 +3247,16 @@ ArrangeEvent arrange_mouse_move(Arrange *a, const Song *song, int x, int y) {
         update_band(a, song, &l, x, y);
         return none_event();
     }
+    case DRAG_STROKE: {
+        int steps = imax(abs(lx - a->stroke_x), abs(ly - a->stroke_y)) / 3 + 1;                       /* the points the pointer passed, a few pixels apart */
+        for (int k = 1; k <= steps; k++) stroke_add(a, song, &l, a->stroke_x + (lx - a->stroke_x) * k / steps, a->stroke_y + (ly - a->stroke_y) * k / steps);
+        a->stroke_x = lx;
+        a->stroke_y = ly;
+        a->drag_moved = 1;
+        return none_event();
+    }
     case DRAG_BRUSH: {
-        a->brush_to = nearest_bar(song, tick_of(a, lx));
+        a->brush_to = a->brush_pencil ? snap_to(tick_of(a, lx), snap_of(a, song)) : nearest_bar(song, tick_of(a, lx));
         if (abs(x - a->press_x) >= DRAG_SLOP || a->brush_to != a->brush_from) a->drag_moved = 1;
         brush_span(a, song, &a->brush_start, &a->brush_len);
         int row = arrange_row_of_track(a, a->brush_track) - a->first_track;
@@ -3289,7 +3330,12 @@ ArrangeEvent arrange_mouse_up(Arrange *a, int mods) {
     a->shift_unselect_track = 0;
     if (a->drag == DRAG_MARKER && !a->marker_moved) e = (ArrangeEvent){AR_SEEK, 0, 0, a->marker_cur, 0};       /* a click on a tag goes to it */
     if (a->drag == DRAG_HZOOM || a->drag == DRAG_VZOOM) e = (ArrangeEvent){AR_ZOOMED, 0, 0, 0, 0};
-    if (a->drag == DRAG_BRUSH && a->brush_len > 0) e = (ArrangeEvent){AR_BRUSH_PART, a->brush_track, 0, a->brush_start, a->brush_len};
+    if (a->drag == DRAG_BRUSH && a->brush_pencil && !a->drag_moved) e = (ArrangeEvent){AR_NEW_PART_AT, a->brush_track, 0, a->brush_from, 0};        /* a Pencil click: the usual part */
+    else if (a->drag == DRAG_BRUSH && a->brush_len > 0) e = (ArrangeEvent){AR_BRUSH_PART, a->brush_track, 0, a->brush_start, a->brush_len};
+    if (a->drag == DRAG_STROKE && a->nsel > 0) {                                                        /* the Eraser or the Glue let go: on every part it crossed */
+        if (a->tool == TOOL_ERASER) e = (ArrangeEvent){AR_TOOL_ERASE, -1, 0, 0, 0};
+        else if (a->tool == TOOL_GLUE) e = a->nsel == 1 ? (ArrangeEvent){AR_TOOL_GLUE, a->sel[0].track, a->sel[0].part, 0, 0} : (ArrangeEvent){AR_TOOL_GLUE, -1, 0, 0, 0};
+    }
     if (a->drag == DRAG_ZBAND) {                                                   /* a drag: the span fills the view; a click: one step in (Alt: out) about it */
         int view_w = a->content.w - SCROLL_W - NAME_W;
         if (a->drag_moved && view_w > 0) {

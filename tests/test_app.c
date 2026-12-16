@@ -6612,6 +6612,30 @@ static __attribute__((noinline)) void test_drum_brush(void) {
     app_mouse_down(&app, c.x + d->brush_box.x + 3, c.y + 3);                             /* its button turns it off */
     app_mouse_up(&app, 0, 0);
     CHECK(!d->brush);
+
+    /* the Tools palette: the Pencil paints like the Brush, and the Eraser deletes the hits it is dragged over, each stroke one undo step */
+    app_action(&app, A_TOOL_PENCIL);
+    int before_pencil = app.song.tracks[3].parts[0].nnotes;
+    depth = app.history.npast;
+    app_mouse_down(&app, x0, y);
+    app_mouse_move(&app, x1, y);
+    app_mouse_up(&app, x1, y);
+    CHECK(app.song.tracks[3].parts[0].nnotes > before_pencil && app.history.npast == depth + 1);
+    app_action(&app, A_TOOL_ERASER);
+    depth = app.history.npast;
+    app_mouse_down(&app, x0, y);
+    app_mouse_move(&app, x1, y);
+    app_mouse_up(&app, x1, y);
+    part = &app.song.tracks[3].parts[0];
+    row_hits = 0;
+    for (int i = 0; i < part->nnotes; i++) if (part->notes[i].pitch == rows[1] && part->notes[i].tick >= 2 * d->step_ticks && part->notes[i].tick <= 9 * d->step_ticks) row_hits++;
+    CHECK(row_hits == 0 && app.history.npast == depth + 1);                              /* every hit on the row between the two points went */
+    app_mouse_down(&app, x0, y);                                                         /* over nothing now: no edit */
+    app_mouse_move(&app, x1, y);
+    app_mouse_up(&app, x1, y);
+    CHECK(app.history.npast == depth + 1);
+    app_action(&app, A_UNDO);
+    app_action(&app, A_TOOL_POINTER);
     app_close(&app);
     fb_free(&fb);
 }
@@ -6863,15 +6887,19 @@ static __attribute__((noinline)) void test_midi_mixer(void) {
     Panel *p = wm_find(&app.wm, PANEL_MIXER);
     CHECK(p != NULL);
     app_action(&app, A_MIXER);
-    CHECK(count_kind(&app, PANEL_MIXER) == 1);                                       /* once */
+    CHECK(wm_find(&app.wm, PANEL_MIXER) == NULL);                                    /* the same key hides it */
+    app_key(&app, SDLK_x, 0);
+    p = wm_find(&app.wm, PANEL_MIXER);
+    CHECK(p != NULL && count_kind(&app, PANEL_MIXER) == 1);                           /* X shows it (and once) */
     app_draw(&app, &fb);
     Rect c = chrome_content(p->rect);
     int tracks[256], n = mixeredit_strips(&app.song, tracks, 256);
-    CHECK(n == 4 && tracks[3] == 3);
+    CHECK(n == 4 && tracks[3] == 3 && mixeredit_rows(p, &app) == 1);
     int depth = app.history.npast;
 
     /* the first strip's fader: a drag, from near the middle of the fader down to a quarter */
-    int fx = c.x + 58 / 2, top = c.y + 24 + 24 + 2 + 5 + 1, bottom = c.y + c.h - 32 - 16 - 5;
+    Rect fa = mixeredit_part(p, &app, 0, 1);
+    int fx = c.x + fa.x + fa.w / 2, top = c.y + fa.y + 6, bottom = c.y + fa.y + fa.h - 7;
     CHECK(app.song.tracks[0].play.volume == 0);
     g_mix_n = 0;
     app_mouse_down(&app, fx, (top + bottom) / 2);
@@ -6886,23 +6914,90 @@ static __attribute__((noinline)) void test_midi_mixer(void) {
     CHECK(app.song.tracks[0].play.volume == 0);
 
     /* the pan slider of the second strip: to the far right, then a double-click puts it back in the middle */
-    int px = c.x + 58 + 6 + 58 - 12 - 2, py = c.y + 24 + 2 + 8;
+    Rect pr = mixeredit_part(p, &app, 1, 0);
+    int px = c.x + pr.x + pr.w - 2, py = c.y + pr.y + pr.h / 2;
     app_mouse_down(&app, px, py);
     app_mouse_up(&app, px, py);
     CHECK(playparam_get(&app.song.tracks[1].play, PP_PAN) >= 120);
     app_draw(&app, &fb);
-    app_mouse_down(&app, px, py);                                                    /* (a second press within 0.4 s) */
+    app_mouse_down(&app, px, py);
     app_mouse_up(&app, px, py);
     CHECK(playparam_get(&app.song.tracks[1].play, PP_PAN) == 64);
 
     /* Mute and Solo */
-    int mx = c.x + 58 * 2 + 6 + 10, my = c.y + c.h - 32 + 3 + 7;
-    app_mouse_down(&app, mx, my);
-    app_mouse_up(&app, mx, my);
+    Rect mu = mixeredit_part(p, &app, 2, 2), so = mixeredit_part(p, &app, 2, 3);
+    app_mouse_down(&app, c.x + mu.x + 4, c.y + mu.y + 4);
+    app_mouse_up(&app, c.x + mu.x + 4, c.y + mu.y + 4);
     CHECK(app.song.tracks[2].mute);
-    app_mouse_down(&app, mx + 24, my);
-    app_mouse_up(&app, mx + 24, my);
+    app_mouse_down(&app, c.x + so.x + 4, c.y + so.y + 4);
+    app_mouse_up(&app, c.x + so.x + 4, c.y + so.y + 4);
     CHECK(app.song.tracks[2].solo);
+
+    /* the name chooses the track in Arrange */
+    Rect nm = mixeredit_part(p, &app, 3, 4);
+    app_mouse_down(&app, c.x + nm.x + 8, c.y + nm.y + 8);
+    app_mouse_up(&app, c.x + nm.x + 8, c.y + nm.y + 8);
+    CHECK(app.arrange.selected == 3);
+
+    /* an audio track's strip: its volume is in tenths of a dB and its pan -100 to +100, set through the pane's own path; a double-click puts them back */
+    app.song.tracks[3].audio = 1;
+    app_draw(&app, &fb);
+    fa = mixeredit_part(p, &app, 3, 1);
+    int ax = c.x + fa.x + 15, atop = c.y + fa.y + 6, abot = c.y + fa.y + fa.h - 7;
+    depth = app.history.npast;
+    app_mouse_down(&app, ax, (atop + abot) / 2);
+    CHECK(app.song.tracks[3].volume < -150 && app.song.tracks[3].volume > -450 && app.history.npast == depth + 1);          /* about the middle of -60 to +6 dB */
+    app_mouse_move(&app, ax, atop);
+    app_mouse_up(&app, ax, atop);
+    CHECK(app.song.tracks[3].volume >= 40 && app.history.npast == depth + 1);          /* the top: +6 dB */
+    app_draw(&app, &fb);
+    ((MixerEdit *)p->data)->last_time = 0;                                            /* (the earlier presses were too close in time to count as the first of two) */
+    app_mouse_down(&app, ax, atop);
+    app_mouse_up(&app, ax, atop);
+    app_mouse_down(&app, ax, atop);
+    app_mouse_up(&app, ax, atop);
+    CHECK(app.song.tracks[3].volume == 0);
+    pr = mixeredit_part(p, &app, 3, 0);
+    app_mouse_down(&app, c.x + pr.x + pr.w - 3, c.y + pr.y + pr.h / 2);
+    app_mouse_up(&app, c.x + pr.x + pr.w - 3, c.y + pr.y + pr.h / 2);
+    CHECK(app.song.tracks[3].pan >= 90);
+    MixerEdit *me = p->data;
+    CHECK(!mixeredit_moving(p));
+    me->db[3][0] = -12.0f;                                                              /* a level on the meter: it keeps being drawn while it falls */
+    CHECK(mixeredit_moving(p));
+
+    /* tall enough for two strips of the least height: two rows, the tracks split between them */
+    p->rect.h = 2 * 190 + 60;
+    app_draw(&app, &fb);
+    CHECK(mixeredit_rows(p, &app) == 2);
+    Rect first = mixeredit_part(p, &app, 0, 4), last = mixeredit_part(p, &app, 3, 4);
+    CHECK(first.w > 0 && last.w > 0 && last.y > first.y && first.x == 0 && last.x == mixeredit_part(p, &app, 1, 4).x);   /* track 4 is under track 2: two to a row */
+    p->rect.h = 330;
+    app_draw(&app, &fb);
+    CHECK(mixeredit_rows(p, &app) == 1);
+
+    /* too narrow for all the strips: a scroll bar along the bottom moves along them, and no button is ever under the grow box in the corner */
+    int full_w = p->rect.w;
+    p->rect.w = 170;
+    app_draw(&app, &fb);
+    c = chrome_content(p->rect);
+    me = p->data;
+    me->first = 0;
+    int bar_y = c.y + c.h - 7;
+    CHECK(mixeredit_part(p, &app, 3, 2).w == 0);                                          /* (the last strip is out of view) */
+    app_mouse_down(&app, c.x + c.w - 15 - 5, bar_y);                                       /* the bar's forward arrow */
+    app_mouse_up(&app, c.x + c.w - 15 - 5, bar_y);
+    CHECK(me->first == 1);
+    app_wheel(&app, c.x + 20, c.y + 60, 0, -1);
+    CHECK(me->first >= 1);
+    app_key(&app, SDLK_LEFT, 0);
+    CHECK(me->first >= 0);
+    for (int t = 0; t < 4; t++) {
+        Rect mb = mixeredit_part(p, &app, t, 2), sb = mixeredit_part(p, &app, t, 3);
+        if (mb.w) CHECK(mb.y + mb.h <= c.h - 15 && sb.y + sb.h <= c.h - 15);               /* above the bar, which is where the grow box is at its right end */
+    }
+    p->rect.w = full_w;
+    app_draw(&app, &fb);
 
     /* the controller goes out at the start of a part, from the Volume it holds */
     Event *msgs = NULL;
@@ -7035,6 +7130,62 @@ static __attribute__((noinline)) void test_keyedit_tools(void) {
     app_draw(&app, &fb);                                                                 /* (and it draws, with the view before the start) */
     kup(&app, p, KEY_W + 1, KEY_INFO_H + 5);
     CHECK(app.song.tracks[2].parts[0].start < in_start);
+    app_close(&app);
+    fb_free(&fb);
+}
+
+/* The Pencil, Eraser and Glue in Arrange, as in the piano roll: the Pencil makes a part as long as the drag (a click: the usual bar), the Eraser deletes every part it is dragged over and the Glue joins every one, each stroke one undo step. */
+static __attribute__((noinline)) void test_arrange_stroke_tools(void) {
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    app.arrange.pane_collapsed = 0;
+    Track *t = &app.song.tracks[1];
+    while (t->nparts > 0) arr_delete_parts(&app.song, &(PartRef){1, 0}, 1);
+    arr_new_part(t, 0, 480, "a");
+    arr_new_part(t, 960, 480, "b");
+    arr_new_part(t, 1920, 480, "c");
+    app_draw(&app, &fb);
+    int depth = app.history.npast, y = row_py(&app, 1);
+
+    app_action(&app, A_TOOL_ERASER);
+    app_mouse_down(&app, part_px(&app, 240), y);
+    app_mouse_move(&app, part_px(&app, 1200), y);                                       /* one jump over the first two and the gap between */
+    app_mouse_move(&app, part_px(&app, 2160), y);
+    CHECK(app.arrange.nsel == 3);                                                       /* they show selected while the stroke is on */
+    app_mouse_up(&app, part_px(&app, 2160), y);
+    CHECK(app.song.tracks[1].nparts == 0 && app.history.npast == depth + 1);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[1].nparts == 3);
+    app_mouse_down(&app, part_px(&app, 5000), y);                                       /* a stroke over nothing: nothing happens */
+    app_mouse_move(&app, part_px(&app, 5600), y);
+    app_mouse_up(&app, part_px(&app, 5600), y);
+    CHECK(app.song.tracks[1].nparts == 3 && app.history.npast == depth);
+
+    app_action(&app, A_TOOL_GLUE);
+    app_draw(&app, &fb);
+    app_mouse_down(&app, part_px(&app, 240), y);
+    app_mouse_move(&app, part_px(&app, 1200), y);
+    app_mouse_move(&app, part_px(&app, 2160), y);
+    app_mouse_up(&app, part_px(&app, 2160), y);
+    CHECK(app.song.tracks[1].nparts == 1 && app.song.tracks[1].parts[0].start == 0 && part_end(&app.song.tracks[1].parts[0]) == 2400 && app.history.npast == depth + 1);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[1].nparts == 3);
+
+    app_action(&app, A_TOOL_PENCIL);
+    app_draw(&app, &fb);
+    depth = app.history.npast;
+    app_mouse_down(&app, part_px(&app, 4000), y);
+    app_mouse_move(&app, part_px(&app, 4500), y);
+    app_mouse_move(&app, part_px(&app, 5000), y);
+    app_mouse_up(&app, part_px(&app, 5000), y);
+    CHECK(app.song.tracks[1].nparts == 4 && app.history.npast == depth + 1);
+    const Part *made = &app.song.tracks[1].parts[3];
+    CHECK(made->length > 800 && made->length < 1200 && made->start >= 3800 && made->start <= 4200);          /* as long as the drag, to the Snap grid */
+    app_action(&app, A_UNDO);
+    app_mouse_down(&app, part_px(&app, 4000), y);                                       /* a click: the usual one-bar part, made when the button is let go */
+    app_mouse_up(&app, part_px(&app, 4000), y);
+    CHECK(app.song.tracks[1].nparts == 4 && app.song.tracks[1].parts[3].length == 1920);
     app_close(&app);
     fb_free(&fb);
 }
@@ -14891,6 +15042,7 @@ int main(int argc, char **argv) {
     if (WANT("duckaudio")) test_duck_follows_audio();
     if (WANT("logicaledit")) test_logical_edit();
     if (WANT("keytools")) test_keyedit_tools();
+    if (WANT("stroketools")) test_arrange_stroke_tools();
     if (WANT("droppreview")) test_drop_preview();
     if (WANT("midimixer")) { test_midi_mixer(); test_midi_pane_faders(); }
     if (WANT("midiauto")) test_midi_automation_view();

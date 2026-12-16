@@ -26,6 +26,7 @@
 #define DRAG_SLOP 4
 #define NOTE_EDGE_PX 4          /* how close to either end of a note counts as its edge */
 #define EDGE_PX 12              /* a drag this close to an edge of the view scrolls it */
+#define EDGE_MAX_OVER 40        /* the pointer further out than this does not scroll any faster (as in Arrange) */
 #define EDGE_STEP 2             /* pixels of scrolling a step, plus half of how far out the pointer is */
 
 static int imax(int a, int b) { return a > b ? a : b; }
@@ -1608,11 +1609,14 @@ static int autoscroll(Panel *p, void *vapp, int x, int y) {
     content_size(p, &w, &h);
     int left = KEY_W, right = w - KEY_SCROLL, top = KEY_TOP, bottom = h - KEY_SCROLL - lane_h(k);
     int moved = 0;
+    int step = imax(1, (int)(EDGE_STEP / ppt(k)));                      /* the same sum as Arrange's edge scroll: a step, plus half the distance out (to a limit) */
     if (x < left + EDGE_PX) {
-        k->first_tick -= imax(1, (int)((EDGE_STEP + (left + EDGE_PX - x) / 2) / ppt(k)));
+        int over = imin(left + EDGE_PX - x, EDGE_MAX_OVER);
+        k->first_tick -= step + (int)((over / 2) / ppt(k));
         moved = 1;
     } else if (x > right - EDGE_PX) {
-        k->first_tick += imax(1, (int)((EDGE_STEP + (x - (right - EDGE_PX)) / 2) / ppt(k)));
+        int over = imin(x - (right - EDGE_PX), EDGE_MAX_OVER);
+        k->first_tick += step + (int)((over / 2) / ppt(k));
         moved = 1;
     }
     if (k->drag != KD_RESIZE && k->drag != KD_TRIMSTART && k->drag != KD_PLAYHEAD && k->drag != KD_REGION_START && k->drag != KD_REGION_END) {    /* trimming, scrubbing and the region flags only have a horizontal meaning */

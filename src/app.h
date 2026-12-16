@@ -15,6 +15,7 @@
 #include "keymap.h"
 #include "core/model.h"
 #include "core/arrangement.h"
+#include "core/audioengine.h"      /* AUDIO_METERS */
 #include "core/player.h"
 #include "core/quantize.h"
 #include "gfx.h"
@@ -272,6 +273,7 @@ typedef struct App {
     int precount;               /* bars of count-in before a recording starts: 0, 1, 2 or 4 */
     int record_loop_end;        /* the loop end if the take being recorded is going round a loop, else 0 */
     int drop_hover, drop_x, drop_y;   /* a file is being dragged over the window from outside (see app_drop_hover): where the pointer is */
+    float meter_peak[AUDIO_METERS][2];   /* each audio track's output peak since the last draw (1.0 is full scale), read from the engine once a draw so that the pane and the Mixer both see it (the engine's are reset by asking) */
     char drop_path[1024];       /* ... and, when the system says which file it is (app_drop_preview), its path, and how long the WAV plays (0: not a WAV, or not known) */
     double drop_seconds;
     int marker_ctx;              /* a right-click on the ruler chose this song position for the marker commands to act at (-1: none; they use the song position) */
@@ -411,7 +413,11 @@ void app_open_mixer(App *app);
 void app_set_play_param(App *app, int track, int part, int which, int value);
 /* The MIDI Mixer: a track's Volume (PP_VOLUME) or Pan (PP_PAN) set to a value 0-127 and sent at once as a controller on its output; `first` is the first change of a drag, which takes the undo step. */
 void app_mix_set(App *app, int track, int which, int value, int first);
-void app_mix_button(App *app, int track, int solo);    /* Mute (solo 0) or Solo of a track, as the buttons of the track list do */
+void app_mix_button(App *app, int track, int solo);
+/* The Mixer's controls for an audio track: its volume (which 0, tenths of a dB) or pan (1, -100..100), as the pane's fader and knob set them (one undo step from `first`; the automation modes apply), and the end of a drag. */
+void app_set_audio_gain(App *app, int track, int which, int value, int first);
+void app_gain_release(App *app, int track, int which);
+void app_select_track(App *app, int track);                /* the Mixer's click on a strip's name: the track chosen in Arrange */    /* Mute (solo 0) or Solo of a track, as the buttons of the track list do */
 /* Ask for a tempo change: the numbers of change `index`, or (-1) a new one at the song position. The answer is applied by
  * the app as one undo step. app_delete_tempo removes change `index` (not the first, which is the song's starting tempo). */
 void app_tempo_prompt(App *app, int index);
