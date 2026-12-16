@@ -1164,9 +1164,9 @@ static void draw_audio_pane(Arrange *a, const ArrangeView *v, Pen *p, Rect r, co
     pane_box(p, rect_make(bx, y, fw - lw, 17), io_text, PANE_OUTPUT, a, 1);
     pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_OUTPUT));
     y += 17 + ROW_GAP;
-    p_text(p, x, y + 3, "Type", BLACK, 1);
-    pane_box(p, rect_make(bx, y, fw - lw, 17), "Audio", PANE_TYPE, a, 1);
-    pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_TYPE));
+    p_text(p, x, y + 3, "Auto", BLACK, 1);                                       /* what the fader and knob do to the automation while the song plays (the track's type is changed from the track list) */
+    pane_box(p, rect_make(bx, y, fw - lw, 17), auto_mode_name(t->auto_mode), PANE_AUTO, a, 1);
+    pen_tip(p, rect_make(x, y, fw, 17), tip_text(TIP_PANE_AUTO));
     y += 17 + ROW_GAP;
     p_text(p, x, y + 3, "Chan", BLACK, 1);
     int inv_w = text_width("Inv", 1) + 10, chan_w = fw - lw - inv_w - 3;
@@ -1237,7 +1237,7 @@ static void draw_audio_pane(Arrange *a, const ArrangeView *v, Pen *p, Rect r, co
     int lane_y = read_y - 3 - track_h;                                           /* the top of the fader's lane */
     int cy = lane_y - 14 - KNOB_R - 5;                                           /* the knob's centre */
     knob_disc(p, cx, cy, KNOB_R);
-    int pan_auto = t->nautom[AUTO_PAN] > 0, vol_auto = t->nautom[AUTO_VOLUME] > 0;                       /* an automated parameter shows the envelope's value at the playhead, and is not set by the control */
+    int pan_auto = t->nautom[AUTO_PAN] > 0 && !(t->auto_live & 2), vol_auto = t->nautom[AUTO_VOLUME] > 0 && !(t->auto_live & 1);                       /* an automated parameter shows the envelope's value at the playhead, and is not set by the control */
     int pan_val = pan_auto ? (int)lround(auto_value_at(t->autom[AUTO_PAN], t->nautom[AUTO_PAN], v->playhead, t->pan)) : t->pan;
     int vol_val = vol_auto ? (int)lround(auto_value_at(t->autom[AUTO_VOLUME], t->nautom[AUTO_VOLUME], v->playhead, t->volume)) : t->volume;
     double angle = (double)pan_val / 100.0 * (135.0 * M_PI / 180.0);              /* a pointer from the middle, 135 degrees either way from straight up */
@@ -2166,7 +2166,10 @@ static ArrangeEvent gain_press(Arrange *a, const Song *song, int field, int y) {
     int t = a->selected;
     if (t < 0 || t >= song->ntracks || !song->tracks[t].audio) return none_event();
     int pan = field == PANE_PAN, value = pan ? song->tracks[t].pan : song->tracks[t].volume;
-    if (song->tracks[t].nautom[pan ? AUTO_PAN : AUTO_VOLUME] > 0) return none_event();                 /* automated: the envelope sets it (View > Show Automation), not this */
+    const Track *tk = &song->tracks[t];
+    int lane = tk->nautom[pan ? AUTO_PAN : AUTO_VOLUME] > 0 && !(tk->auto_live & (pan ? 2 : 1));
+    if (lane && tk->auto_mode == AUTO_READ) return none_event();                                          /* automated: the envelope sets it (View > Show Automation), not this */
+    if (lane) value = (int)lround(auto_value_at(tk->autom[pan ? AUTO_PAN : AUTO_VOLUME], tk->nautom[pan ? AUTO_PAN : AUTO_VOLUME], a->playhead_tick, value));       /* (what the control shows: the envelope where the song is) */
     double now = clock_now();
     int again = a->last_gain_field == field + 1 && now - a->last_gain_time < 0.4;
     a->last_gain_field = field + 1;
@@ -2180,6 +2183,7 @@ static ArrangeEvent gain_press(Arrange *a, const Song *song, int field, int y) {
     a->gain_press_y = y;
     a->gain_pushed = 0;
     a->gain_grab = 0;
+    if (tk->auto_mode != AUTO_READ) { a->gain_touch_track = t + 1; a->gain_touch_param = pan ? 1 : 0; }     /* (writing: letting go is told) */
     if (!pan) {
         int ty = fader_y(a->fader_top, a->fader_bottom, value);
         if (abs(y - ty) <= THUMB_H / 2 + 1) a->gain_grab = ty - y;
@@ -2190,6 +2194,7 @@ static ArrangeEvent gain_press(Arrange *a, const Song *song, int field, int y) {
             return (ArrangeEvent){AR_TRACK_GAIN, t, 0, v, 1};
         }
     }
+    if (tk->auto_mode != AUTO_READ) { a->gain_pushed = 1; return (ArrangeEvent){AR_TRACK_GAIN, t, pan, value, 1}; }        /* touching is writing what is there, however little the control is moved */
     return none_event();
 }
 
@@ -2690,6 +2695,8 @@ ArrangeEvent arrange_mouse_up(Arrange *a, int mods) {
         a->last_empty_track = 0;
     }
     if (a->bend_held) { a->bend_held = 0; e = (ArrangeEvent){AR_BEND, 0, 0, 0, 0}; }
+    if (a->gain_touch_track > 0 && (a->drag == DRAG_PAN || a->drag == DRAG_VOLUME)) e = (ArrangeEvent){AR_GAIN_RELEASE, a->gain_touch_track - 1, a->gain_touch_param, 0, 0};
+    a->gain_touch_track = 0;
     a->empty_press_track = 0;
     a->empty_double = 0;
     a->pressed = -1;

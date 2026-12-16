@@ -645,3 +645,8 @@ const char *fade_curve_name(int curve) {
     static const char *const names[FADE_CURVES] = {"Linear", "Equal power", "Fast", "Slow", "S-curve"};
     return curve >= 0 && curve < FADE_CURVES ? names[curve] : names[0];
 }
+
+const char *auto_mode_name(int mode) {
+    static const char *const names[AUTO_MODES] = {"Read", "Touch", "Latch", "Write"};
+    return mode >= 0 && mode < AUTO_MODES ? names[mode] : names[0];
+}

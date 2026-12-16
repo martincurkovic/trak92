@@ -725,6 +725,8 @@ static void tool_split(App *app, int track, int part, int tick);
 static void fade_edit(App *app, int track, int part, int us, int flags);
 static int song_has_audio_regions(const Song *s);
 static void structure_changed(App *app);
+static void touch_finish_all(App *app, int end_tick);
+static void touch_write_begin(App *app);
 typedef struct { int track, start, length; int64_t offset_us; char name[96]; } AudioTakeResult;        /* what a finished audio take becomes: a region on its track */
 static int audio_record_collect(App *app, AudioTakeResult *out, int *dropped_ms);
 static int audio_take_apply(App *app, const AudioTakeResult *r);
@@ -1565,6 +1567,7 @@ static void play(App *app) {
         if (!audio_record_open(app, from, to)) { stop(app, 0); return; }                  /* a take cannot be made: it is not started */
     }
     if (started) audio_start(app);
+    if (started && !app->armed) touch_write_begin(app);                                 /* a track in Write mode writes from the start of the pass */
     if (started) app->last_start = (int)app->player.start_tick;
     if (started && app->armed) begin_recording(app);
     else if (punch_wait) begin_punch(app, app->left_loc, app->punch_out ? app->right_loc : 0);
@@ -1574,6 +1577,7 @@ static void stop(App *app, int rewind) {
     app->live_dirty = 0;
     double position = app->player.playing ? player_position(&app->player, &app->song) : app->player.playhead;
     if (app->player.playing) app->last_stop = (int)position;      /* keypad 9 goes back here */
+    touch_finish_all(app, (int)position);                         /* automation being written ends where the song does (while it still plays: the plan follows) */
     player_stop(&app->player, &app->song, rewind);
     if (app->engine) audio_engine_stop(app->engine);
     finish_recording(app, position);
@@ -1599,7 +1603,7 @@ static void play_from(App *app, int tick) {
 
 /* -- choosing outputs and inputs ---------------------------------------------------------------------------------------- */
 
-enum { PICK_NONE = 0, PICK_OUTPUT, PICK_INPUT, PICK_TRACK, PICK_SYNC, PICK_TRACK_IN, PICK_CHANNEL, PICK_SWING_GRID, PICK_TRACK_TYPE, PICK_TRACK_MONITOR };
+enum { PICK_NONE = 0, PICK_OUTPUT, PICK_INPUT, PICK_TRACK, PICK_SYNC, PICK_TRACK_IN, PICK_CHANNEL, PICK_SWING_GRID, PICK_TRACK_TYPE, PICK_TRACK_MONITOR, PICK_TRACK_AUTO };
 
 typedef struct { int track, swing; } SwingEdit;
 static int track_swing_fn(Song *s, const void *arg) {              /* the amount; a track with none of the grid yet swings sixteenths */
@@ -1797,6 +1801,10 @@ static void open_combo(App *app, int kind, int track, Rect field) {
         snprintf(label[0], sizeof label[0], "MIDI Track"); snprintf(label[1], sizeof label[1], "Drum Track"); snprintf(label[2], sizeof label[2], "Audio Track");
         labels[0] = label[0]; labels[1] = label[1]; labels[2] = label[2];
         selected = app->song.tracks[track].audio ? 2 : app->song.tracks[track].drum ? 1 : 0;
+    } else if (kind == PICK_TRACK_AUTO) {
+        n = AUTO_MODES;
+        for (int i = 0; i < n; i++) { snprintf(label[i], sizeof label[i], "%s", auto_mode_name(i)); labels[i] = label[i]; }
+        selected = app->song.tracks[track].auto_mode;
     } else if (kind == PICK_TRACK_MONITOR) {
         n = 3;
         snprintf(label[0], sizeof label[0], "Auto"); snprintf(label[1], sizeof label[1], "On"); snprintf(label[2], sizeof label[2], "Off");
@@ -1853,7 +1861,7 @@ static void open_combo(App *app, int kind, int track, Rect field) {
     }
     m->n = 0;
     for (int i = 0; i < n; i++) {
-        if (kind != PICK_CHANNEL && kind != PICK_SWING_GRID && kind != PICK_TRACK_TYPE && kind != PICK_TRACK_MONITOR && !(kind == PICK_TRACK_IN && app->song.tracks[track].audio) && !(kind == PICK_TRACK && app->song.tracks[track].audio)) snprintf(label[i], sizeof label[i], "%s", labels[i]);
+        if (kind != PICK_CHANNEL && kind != PICK_SWING_GRID && kind != PICK_TRACK_TYPE && kind != PICK_TRACK_MONITOR && kind != PICK_TRACK_AUTO && !(kind == PICK_TRACK_IN && app->song.tracks[track].audio) && !(kind == PICK_TRACK && app->song.tracks[track].audio)) snprintf(label[i], sizeof label[i], "%s", labels[i]);
         menu_add(m, label[i], "", A_COMBO0 + i);
         m->items[m->n - 1].checked = i == selected;
     }
@@ -1868,6 +1876,12 @@ static void set_track_type(App *app, int track, int type);
 static void tell(App *app, const char *message);
 
 typedef struct { int track, value; } MonitorEdit;
+static int auto_mode_edit_fn(Song *s, const void *arg) {
+    const MonitorEdit *e = arg;
+    if (e->track < 0 || e->track >= s->ntracks || !s->tracks[e->track].audio || s->tracks[e->track].auto_mode == e->value || e->value < 0 || e->value >= AUTO_MODES) return 0;
+    s->tracks[e->track].auto_mode = e->value;
+    return 1;
+}
 static int monitor_edit_fn(Song *s, const void *arg) {
     const MonitorEdit *e = arg;
     if (e->track < 0 || e->track >= s->ntracks || s->tracks[e->track].monitor == e->value) return 0;
@@ -1914,6 +1928,7 @@ static void apply_combo(App *app, int row) {
     else if (app->pick_kind == PICK_TRACK_TYPE) set_track_type(app, app->pick_track, row);
     else if (app->pick_kind == PICK_SWING_GRID) edit_map(app, track_swing_grid_fn, &(SwingEdit){app->pick_track, row});
     else if (app->pick_kind == PICK_TRACK_MONITOR) edit_map(app, monitor_edit_fn, &(MonitorEdit){app->pick_track, row});
+    else if (app->pick_kind == PICK_TRACK_AUTO) { touch_finish_all(app, song_position(app)); edit_map(app, auto_mode_edit_fn, &(MonitorEdit){app->pick_track, row}); }
     else if (app->pick_kind == PICK_TRACK_IN && app->pick_track >= 0 && app->pick_track < app->song.ntracks && app->song.tracks[app->pick_track].audio)
         edit_map(app, audio_input_edit_fn, &(AudioInEdit){app->pick_track, app->pick_name[row][0] == '#' ? atoi(app->pick_name[row] + 1) : -1, app->pick_name[row]});
     else if (app->pick_kind == PICK_TRACK_IN) app_set_track_input(app, app->pick_track, app->pick_name[row]);
@@ -3008,6 +3023,7 @@ static void apply_prompt(App *app, char text[PROMPT_MAX_FIELDS][PROMPT_TEXT]) { 
 }
 
 static void undo_redo(App *app, int redo) {
+    touch_finish_all(app, song_position(app));                  /* (automation being written is made part of the song first: it is what Undo would take back) */
     int carry_on = app->player.playing && !app->recording;      /* a song that plays carries on with the old or new one, as an edit would */
     if (!carry_on) stop(app, 0);
     unsigned char arms[MTK_MAX_TRACKS];                         /* which audio tracks are armed is not part of the song's history: it is carried across */
@@ -3015,6 +3031,7 @@ static void undo_redo(App *app, int redo) {
     for (int i = 0; i < narms; i++) arms[i] = (unsigned char)(app->song.tracks[i].rec_arm != 0);
     int ok = redo ? history_redo(&app->history, &app->song) : history_undo(&app->history, &app->song);
     if (ok) for (int i = 0; i < narms && i < app->song.ntracks; i++) app->song.tracks[i].rec_arm = app->song.tracks[i].audio && arms[i];
+    if (ok) for (int i = 0; i < app->song.ntracks; i++) app->song.tracks[i].auto_live = 0;
     if (ok && carry_on) app->live_dirty = 1;
     if (ok) {                        /* the song object was replaced: panels' selections mean nothing now */
         arrange_song_replaced(&app->arrange);
@@ -3498,10 +3515,177 @@ static void tempo_key(App *app, int key) {
 }
 
 /* The pane's fader or knob: set an audio track's volume (which 0, tenths of a dB) or pan (1). The first change of a drag is the undo step; what is heard follows at once. */
+/* -- writing automation by moving the fader or knob while the song plays ----------------------------------------------------------- */
+
+/* A pass of writing on one control of one track. What is written is kept here, not in the song, while it goes on: the track's own value is set by the control as it moves (so it is heard at once) and the lane is
+ * ignored by the mixer (Track.auto_live), so that the song's snapshots and the undo history are never half a pass. At the end the lane is made from what was there and what was written, as one undo step. */
+typedef struct TouchSession {
+    int track, param, mode;
+    int released;                    /* Latch and Write: the control has been let go of (it goes on writing the value it had) */
+    int orig_static;                 /* the control's value before the pass, where Touch glides back to if the lane was empty */
+    AutoPoint *orig; int norig;      /* the lane as it was */
+    AutoPoint *rec; int nrec, crec;  /* what was written, one point to a tick in time order */
+} TouchSession;
+
+#define TOUCH_GLIDE_S 0.5            /* Touch: seconds from the control's release back to the lane that was there */
+
+static TouchSession *touch_find(App *app, int track, int param) {
+    for (int i = 0; i < app->ntouch; i++) if (app->touch[i].track == track && app->touch[i].param == param) return &app->touch[i];
+    return NULL;
+}
+
+static int touch_value_now(const App *app, int track, int param, int tick) {      /* what the control shows: the lane where the song is, or its own value */
+    const Track *t = &app->song.tracks[track];
+    int own = param == AUTO_PAN ? t->pan : t->volume;
+    if (t->nautom[param] > 0 && !(t->auto_live & (1 << param))) return (int)lround(auto_value_at(t->autom[param], t->nautom[param], tick, own));
+    return own;
+}
+
+static void touch_sample(TouchSession *s, int tick, int value) {
+    if (s->nrec > 0 && s->rec[s->nrec - 1].tick >= tick) { s->rec[s->nrec - 1].value = value; return; }        /* the same tick: the latest value */
+    if (s->nrec == s->crec) {
+        int cap = s->crec ? s->crec * 2 : 64;
+        AutoPoint *bigger = realloc(s->rec, (size_t)cap * sizeof *bigger);
+        if (!bigger) return;
+        s->rec = bigger;
+        s->crec = cap;
+    }
+    s->rec[s->nrec++] = (AutoPoint){tick, value};
+}
+
+static TouchSession *touch_start(App *app, int track, int param, int mode, int tick, int value) {
+    if (app->ntouch >= 64) return NULL;
+    if (app->ntouch == 0) {                                                       /* the first of a pass: the undo step, taken before anything is changed */
+        if (!history_push(&app->history, &app->song)) return NULL;
+        app->touch_edits = (int)app->history.edits;
+        app->touch_changed = 0;
+    }
+    TouchSession *bigger = realloc(app->touch, (size_t)(app->ntouch + 1) * sizeof *bigger);
+    if (!bigger) { if (app->ntouch == 0) history_drop_last(&app->history); return NULL; }
+    app->touch = bigger;
+    Track *t = &app->song.tracks[track];
+    TouchSession *s = &app->touch[app->ntouch];
+    memset(s, 0, sizeof *s);
+    s->track = track; s->param = param; s->mode = mode;
+    s->orig_static = param == AUTO_PAN ? t->pan : t->volume;
+    s->norig = t->nautom[param];
+    if (s->norig > 0) {
+        s->orig = malloc((size_t)s->norig * sizeof *s->orig);
+        if (!s->orig) { if (app->ntouch == 0) history_drop_last(&app->history); return NULL; }
+        memcpy(s->orig, t->autom[param], (size_t)s->norig * sizeof *s->orig);
+    }
+    app->ntouch++;
+    t->auto_live |= 1 << param;
+    touch_sample(s, tick, value);
+    return s;
+}
+
+static int lerp_value(AutoPoint a, AutoPoint b, int tick) { return b.tick == a.tick ? b.value : (int)lround(a.value + (double)(b.value - a.value) * (tick - a.tick) / (double)(b.tick - a.tick)); }
+
+/* End a pass on one control: the lane becomes what was there before the first touch, what was written, and (Touch) a glide back to what was there, or (Latch, Write) the held value to the end of the pass. */
+static void touch_merge(App *app, int index, int end_tick) {
+    TouchSession *s = &app->touch[index];
+    if (s->track >= 0 && s->track < app->song.ntracks && s->nrec > 0) {
+        Track *t = &app->song.tracks[s->track];
+        int cap = s->norig + s->nrec + 8;
+        AutoPoint *out = malloc((size_t)cap * sizeof *out);
+        if (out) {
+            int n = 0, first = s->rec[0].tick, last_tick = s->rec[s->nrec - 1].tick, last_value = s->rec[s->nrec - 1].value;
+            #define ORIG_AT(tick) ((int)lround(auto_value_at(s->orig, s->norig, (tick), s->orig_static)))
+            for (int i = 0; i < s->norig; i++) if (s->orig[i].tick < first) out[n++] = s->orig[i];
+            if (first > 0 && (n == 0 || out[n - 1].tick < first - 1)) out[n++] = (AutoPoint){first - 1, ORIG_AT(first - 1)};       /* the old line holds up to the first touch */
+            for (int i = 0; i < s->nrec; i++) out[n++] = s->rec[i];
+            int after;                                                            /* what comes after: the old points from this tick on */
+            if (s->mode == AUTO_TOUCH) {
+                int glide = (int)lround(song_tick_at(&app->song, song_seconds_at(&app->song, last_tick) + TOUCH_GLIDE_S)) - last_tick;
+                if (glide < 1) glide = 1;
+                after = last_tick + glide;
+                out[n++] = (AutoPoint){after, ORIG_AT(after)};
+            } else {
+                int end = end_tick > last_tick ? end_tick : last_tick;
+                if (end > last_tick) out[n++] = (AutoPoint){end, last_value};
+                after = end;
+                int more = 0;
+                for (int i = 0; i < s->norig; i++) more += s->orig[i].tick > end;
+                if (more) { out[n++] = (AutoPoint){end + 1, ORIG_AT(end + 1)}; after = end + 1; }
+            }
+            #undef ORIG_AT
+            for (int i = 0; i < s->norig; i++) if (s->orig[i].tick > after) out[n++] = s->orig[i];
+            int kept = 0;                                                         /* thinned: a point on the straight line between its neighbours (to a tenth of a dB, or a percent of pan) is not needed */
+            for (int i = 0; i < n; i++) {
+                if (kept > 0 && i + 1 < n && abs(lerp_value(out[kept - 1], out[i + 1], out[i].tick) - out[i].value) <= 1 && out[i].tick > out[kept - 1].tick) continue;
+                out[kept++] = out[i];
+            }
+            n = kept;
+            int lo = s->param == AUTO_PAN ? -100 : -600, hi = s->param == AUTO_PAN ? 100 : 60;
+            if (n > AUTO_MAX) n = AUTO_MAX;
+            t->nautom[s->param] = 0;
+            for (int i = 0; i < n; i++) track_auto_set(t, s->param, out[i].tick, out[i].value < lo ? lo : out[i].value > hi ? hi : out[i].value);
+            app->touch_changed = 1;
+            free(out);
+        }
+        t->auto_live &= ~(1 << s->param);
+    } else if (s->track >= 0 && s->track < app->song.ntracks) app->song.tracks[s->track].auto_live &= ~(1 << s->param);
+    free(s->orig);
+    free(s->rec);
+    memmove(s, s + 1, (size_t)(app->ntouch - index - 1) * sizeof *s);
+    app->ntouch--;
+    if (app->ntouch == 0) {                                                       /* the pass is over: if nothing was written the undo step goes, and what is heard follows the lanes again */
+        if (!app->touch_changed && (int)app->history.edits == app->touch_edits) history_drop_last(&app->history);
+        app->touch_changed = 0;
+        free(app->touch);
+        app->touch = NULL;
+    }
+}
+
+/* The fader (part 0) or knob (part 1) of a track was let go of: Touch ends its pass and glides back to the old lane, Latch goes on writing the value it has until Stop. */
+static void gain_release(App *app, int track, int which) {
+    TouchSession *s = track >= 0 && track < app->song.ntracks ? touch_find(app, track, which ? AUTO_PAN : AUTO_VOLUME) : NULL;
+    if (!s) return;
+    if (s->mode == AUTO_TOUCH) {
+        int tick = song_position(app);
+        const Track *t = &app->song.tracks[track];
+        touch_sample(s, tick, which ? t->pan : t->volume);                    /* (the value it was held at, up to the instant it was let go of) */
+        touch_merge(app, (int)(s - app->touch), tick);
+        audio_refresh(app);
+    } else s->released = 1;
+}
+
+static void touch_finish_all(App *app, int end_tick) {
+    if (app->ntouch == 0) return;
+    while (app->ntouch > 0) touch_merge(app, app->ntouch - 1, end_tick);
+    audio_refresh(app);
+}
+
+/* A track in Write mode writes from the start of the pass: both controls, with the value they show, until Stop. */
+static void touch_write_begin(App *app) {
+    if (app->recording) return;
+    int tick = song_position(app);
+    for (int t = 0; t < app->song.ntracks; t++)
+        if (app->song.tracks[t].audio && app->song.tracks[t].auto_mode == AUTO_WRITE)
+            for (int param = 0; param < AUTO_PARAMS; param++)
+                if (!touch_find(app, t, param)) touch_start(app, t, param, AUTO_WRITE, tick, touch_value_now(app, t, param, tick));
+    audio_refresh(app);
+}
+
 static void set_track_gain(App *app, int track, int which, int value, int first) {
     if (track < 0 || track >= app->song.ntracks || !app->song.tracks[track].audio || app->recording) return;
     Track *t = &app->song.tracks[track];
     int *field = which ? &t->pan : &t->volume;
+    int param = which ? AUTO_PAN : AUTO_VOLUME;
+    if (t->auto_mode != AUTO_READ) {
+        if (app->player.playing) {                                                  /* the song plays: the control writes (Touch, Latch) */
+            int tick = song_position(app);
+            TouchSession *s = touch_find(app, track, param);
+            if (!s) s = touch_start(app, track, param, t->auto_mode, tick, value);
+            if (!s) return;
+            *field = value;                                                         /* (heard at once: the lane is ignored while it is written) */
+            touch_sample(s, tick, value);
+            audio_refresh(app);
+            return;
+        }
+        if (t->nautom[param] > 0 && !(t->auto_live & (1 << param))) return;         /* stopped, with a lane: the lane sets the control, not the other way about */
+    }
     if (*field == value) return;
     if (first && !history_push(&app->history, &app->song)) return;
     *field = value;
@@ -4829,6 +5013,7 @@ static void handle_mouse_down(App *app, int x, int y) {
             }
             break;
         }
+        case PANE_AUTO: open_combo(app, PICK_TRACK_AUTO, t, app->arrange.pane_field[PANE_AUTO]); break;
         case PANE_MONITOR: open_combo(app, PICK_TRACK_MONITOR, t, app->arrange.pane_field[PANE_MONITOR]); break;
         case PANE_INVERT:
             if (app->song.tracks[t].audio && begin_edit(app)) { app->song.tracks[t].audio_invert = !app->song.tracks[t].audio_invert; end_edit(app, 1); audio_refresh(app); }
@@ -4877,6 +5062,7 @@ void app_mouse_up(App *app, int x, int y) {
     ArrangeEvent e = arrange_mouse_up(&app->arrange, app->mods);
     if (dragged_loop && app->cycle) carry_on(app);                /* the new loop, once, not on every pixel */
     if (e.kind == AR_BEND) app_bend(app, e.index);
+    if (e.kind == AR_GAIN_RELEASE) gain_release(app, e.index, e.part);
     if (e.kind == AR_SEEK && !app->recording) seek(app, e.tick);                  /* a click on a marker's tag, let go without moving it */
     if (e.kind == AR_TEMPO_POINT) app_set_tempo_point(app, e.index, e.tick, e.tick2 / 100.0);
     if (e.kind == AR_SIG_MOVE && e.index >= 1 && e.index < app->song.nsigs && !app->recording) {         /* a tag dragged to another bar */

@@ -111,6 +111,10 @@ typedef struct {
  * A volume is in tenths of a dB (-600, off, to +60), a pan from -100 to +100. A lane with no points is not automated: the track's own fader and pan stand. */
 typedef struct { int tick, value; } AutoPoint;
 enum { AUTO_VOLUME = 0, AUTO_PAN = 1, AUTO_PARAMS = 2 };
+/* How a track's fader and knob act on its automation while the song plays: Read follows it; Touch writes while the control is held, then glides back to what was there; Latch writes from the first touch until
+ * the song stops; Write writes from the start of the pass whether the control is touched or not. */
+enum { AUTO_READ = 0, AUTO_TOUCH = 1, AUTO_LATCH = 2, AUTO_WRITE = 3, AUTO_MODES = 4 };
+const char *auto_mode_name(int mode);
 #define AUTO_MAX 4096                /* points in a lane */
 
 typedef struct {
@@ -134,6 +138,8 @@ typedef struct {
     int audio_invert;            /* (audio) the polarity is inverted: every sample is turned upside down (before the fader), for a microphone that is out of phase with another */
     int volume;                  /* (audio) in tenths of a dB, -600 (off) to +60; 0 is 0 dB */
     int pan;                     /* (audio) -100 (left) to +100 (right) */
+    int auto_mode;               /* (audio) AUTO_READ ... AUTO_WRITE: saved with the song */
+    int auto_live;               /* (audio) runtime only: the lanes whose bits (1 << AUTO_VOLUME, 1 << AUTO_PAN) are set are being written, so the plan uses the control's own value and ignores the lane until the pass is merged */
     int rec_arm;                 /* (audio) armed to record: runtime only, never saved and not an undo step (the App carries it across Undo); a copy of the track is not armed */
     int monitor;                 /* (audio) hear the input while armed: 0 Auto, 1 On, 2 Off */
     int audio_in, audio_out;     /* (audio) which input and output of the device: 0 is the default, then 1, 2... */

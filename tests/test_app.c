@@ -4312,7 +4312,7 @@ static __attribute__((noinline)) void test_track_info(void) {
     app_draw(&app, &fb);
     CHECK(app.arrange.pane.w == PANE_W && app.arrange.content.x == app.arrange.pane.x + PANE_W);
     for (int i = 0; i < PANE_FIELDS; i++) {
-        if (i == PANE_MONO || i == PANE_PAN || i == PANE_VOLUME || i == PANE_MONITOR || i == PANE_CLIP || i == PANE_INVERT || i == PANE_FADES) { CHECK(app.arrange.pane_field[i].w == 0); continue; }      /* (an audio track's) */
+        if (i == PANE_MONO || i == PANE_PAN || i == PANE_VOLUME || i == PANE_MONITOR || i == PANE_CLIP || i == PANE_INVERT || i == PANE_FADES || i == PANE_AUTO) { CHECK(app.arrange.pane_field[i].w == 0); continue; }      /* (an audio track's) */
         CHECK(app.arrange.pane_field[i].w > 0 && rect_right(app.arrange.pane_field[i]) <= rect_right(app.arrange.pane));
     }
 
@@ -5404,6 +5404,153 @@ static __attribute__((noinline)) void test_audio_recording(void) {
     app_close(&app);
     audio_engine_free(e);
     fb_free(&fb);
+    remove_files_dir();
+}
+
+/* Writing automation with the fader while the song plays: a track's Auto mode (Read, Touch, Latch, Write; replaces the Type row of the audio pane); Touch writes while the fader is held and then glides back to the old lane;
+ * Latch writes until Stop; Write writes from the start of the pass; each pass is one undo step and nothing is half done in the song. */
+static int lane_value_at(const Track *t, int param, int tick) { return (int)lround(auto_value_at(t->autom[param], t->nautom[param], tick, 0)); }
+
+static __attribute__((noinline)) void test_auto_modes(void) {
+    make_files_dir();
+    App app;
+    Fb fb = {0};
+    fresh_in_files(&app, &fb, NULL);
+    app.arrange.pane_collapsed = 0;
+    int base = app.song.ntracks;
+    Track *t = song_add_track(&app.song, "Gtr", 5);
+    t->audio = 1; t->audio_mono = 1;
+    track_auto_set(t, AUTO_VOLUME, 0, 0);
+    track_auto_set(t, AUTO_VOLUME, 8000, -300);                                       /* a line from 0 dB down to -30 dB over 8000 ticks */
+    app.arrange.selected = base;
+    app_update(&app);
+    app_draw(&app, &fb);
+    CHECK(app.arrange.pane_field[PANE_AUTO].w > 0 && app.arrange.pane_field[PANE_TYPE].w == 0 && app.song.tracks[base].auto_mode == AUTO_READ);
+
+    /* the Auto list: one undo step each, and kept in the file */
+    int depth = app.history.npast;
+    click_abs(&app, app.arrange.pane_field[PANE_AUTO]);
+    int combo = menubar_find(&app.menubar, "Combo");
+    CHECK(app.menubar.menus[combo].n == 4 && strcmp(app.menubar.menus[combo].items[2].label, "Latch") == 0 && app.menubar.menus[combo].items[0].checked);
+    app_action(&app, A_COMBO0 + 1);
+    app.menubar.open = -1;
+    CHECK(app.song.tracks[base].auto_mode == AUTO_TOUCH && app.history.npast == depth + 1);
+    size_t size;
+    uint8_t *data = mtk_write(&app.song, NULL, &size);
+    Song back;
+    const char *err = NULL;
+    CHECK(data && mtk_read(data, size, &back, NULL, &err) && back.tracks[base].auto_mode == AUTO_TOUCH);
+    if (data) song_free(&back);
+    free(data);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[base].auto_mode == AUTO_READ);
+    app_action(&app, A_REDO);
+    CHECK(app.song.tracks[base].auto_mode == AUTO_TOUCH);
+
+    /* stopped, with a lane: the fader shows the lane and is not set by the mouse */
+    app_draw(&app, &fb);
+    Rect fader = app.arrange.pane_field[PANE_VOLUME];
+    int fx = fader.x + fader.w / 2, top = app.arrange.fader_top, bottom = app.arrange.fader_bottom;
+    depth = app.history.npast;
+    app_mouse_down(&app, fx, top + (bottom - top) / 2);
+    app_mouse_move(&app, fx, top + (bottom - top) * 2 / 3);
+    app_mouse_up(&app, fx, top + (bottom - top) * 2 / 3);
+    CHECK(app.song.tracks[base].nautom[AUTO_VOLUME] == 2 && app.history.npast == depth && app.song.tracks[base].auto_live == 0);
+
+    /* Touch: the song plays; the fader is taken hold of, moved, let go of: what was written is in the lane, the lane glides back to the old line, one undo step */
+    sleep_ms(450);                                                                   /* (a second press within 0.4 s would be a double-click, which puts the fader back to 0 dB) */
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.player.playing);
+    sleep_ms(120);
+    app_update(&app);
+    int y1 = top + (bottom - top) / 3, y2 = top + (bottom - top) * 2 / 3;
+    app_mouse_down(&app, fx, y1);
+    CHECK(app.song.tracks[base].auto_live == 1 && app.ntouch == 1);                  /* the lane is being written: the mixer ignores it, the control's own value is heard */
+    int held1 = app.song.tracks[base].volume;
+    sleep_ms(120);
+    app_mouse_move(&app, fx, y2);
+    int held2 = app.song.tracks[base].volume;
+    CHECK(held1 > held2 && held1 <= 60 && held2 >= -600);
+    sleep_ms(120);
+    app_mouse_move(&app, fx, y2 + 1);
+    app_mouse_up(&app, fx, y2 + 1);
+    CHECK(app.ntouch == 0 && app.song.tracks[base].auto_live == 0 && app.history.npast == depth + 1);
+    const Track *tr = &app.song.tracks[base];
+    int n = tr->nautom[AUTO_VOLUME];
+    CHECK(n >= 4);
+    int first_written = -1, glide_to = n - 2;                                         /* (the last point is the old line's own end; the one before it is where the glide ends) */
+    for (int i = 0; i < n && first_written < 0; i++) if (tr->autom[AUTO_VOLUME][i].value == held1 && tr->autom[AUTO_VOLUME][i].tick > 0) first_written = tr->autom[AUTO_VOLUME][i].tick;
+    CHECK(first_written > 0 && glide_to > 0);
+    CHECK(lane_value_at(tr, AUTO_VOLUME, first_written) == held1 && lane_value_at(tr, AUTO_VOLUME, first_written + 50) < held1);
+    if (glide_to > 0) {
+        double old = -300.0 * (double)tr->autom[AUTO_VOLUME][glide_to].tick / 8000.0;
+        CHECK(abs(tr->autom[AUTO_VOLUME][glide_to].value - (int)lround(old)) <= 2);                  /* the glide's end is the old line there (0 dB to -30 dB over 8000 ticks) */
+        CHECK(tr->autom[AUTO_VOLUME][glide_to].tick - tr->autom[AUTO_VOLUME][glide_to - 1].tick >= 400 && tr->autom[AUTO_VOLUME][glide_to].tick - tr->autom[AUTO_VOLUME][glide_to - 1].tick <= 520);        /* about half a second at 120 bpm */
+    }
+    CHECK(tr->autom[AUTO_VOLUME][n - 1].tick == 8000 && tr->autom[AUTO_VOLUME][n - 1].value == -300);         /* the rest of the old line is as it was */
+    app_key(&app, SDLK_SPACE, 0);
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[base].nautom[AUTO_VOLUME] == 2 && lane_value_at(&app.song.tracks[base], AUTO_VOLUME, 4000) == -150);
+
+    /* Latch: the control is let go of and the value it had goes on being written until Stop */
+    app_action(&app, A_UNDO);
+    app.song.tracks[base].auto_mode = AUTO_LATCH;
+    app.player.playhead = 0;
+    app_draw(&app, &fb);
+    depth = app.history.npast;
+    app_key(&app, SDLK_SPACE, 0);
+    sleep_ms(100);
+    app_mouse_down(&app, fx, y1);
+    sleep_ms(100);
+    app_mouse_move(&app, fx, y2);
+    app_mouse_up(&app, fx, y2);
+    int latched = app.song.tracks[base].volume;
+    CHECK(app.ntouch == 1 && app.song.tracks[base].auto_live == 1);                  /* let go of, and still being written */
+    sleep_ms(150);
+    app_update(&app);
+    int stop_tick = (int)app.player.playhead;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.ntouch == 0 && app.song.tracks[base].auto_live == 0 && app.history.npast == depth + 1);
+    tr = &app.song.tracks[base];
+    CHECK(lane_value_at(tr, AUTO_VOLUME, 20) >= -10 && tr->autom[AUTO_VOLUME][0].tick == 0);     /* (the old line before the first touch) */
+    int holds = 1;
+    for (int tk = (int)(stop_tick * 0.7); tk <= stop_tick - 5; tk += 20) if (abs(lane_value_at(tr, AUTO_VOLUME, tk) - latched) > 3) holds = 0;
+    CHECK(holds);                                                                    /* the held value, from after the touch to where the song stopped */
+    CHECK(tr->autom[AUTO_VOLUME][tr->nautom[AUTO_VOLUME] - 1].tick == 8000);
+    app_action(&app, A_UNDO);
+
+    /* Write: both controls are written from the first moment of the pass, touched or not */
+    app.song.tracks[base].auto_mode = AUTO_WRITE;
+    app.song.tracks[base].pan = 40;
+    app.player.playhead = 0;
+    depth = app.history.npast;
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.ntouch == 2 && app.song.tracks[base].auto_live == 3);
+    sleep_ms(150);
+    app_key(&app, SDLK_SPACE, 0);
+    tr = &app.song.tracks[base];
+    CHECK(app.ntouch == 0 && tr->auto_live == 0 && app.history.npast == depth + 1 && tr->nautom[AUTO_PAN] >= 1);
+    CHECK(lane_value_at(tr, AUTO_PAN, 60) == 40 && lane_value_at(tr, AUTO_VOLUME, 60) == 0);       /* (the pan as it stood; the volume, from the lane that was there at the start of the pass) */
+    app_action(&app, A_UNDO);
+    CHECK(app.song.tracks[base].nautom[AUTO_PAN] == 0);
+
+    /* Read: nothing is written, and a pass in which nothing was touched leaves no undo step */
+    app.song.tracks[base].auto_mode = AUTO_READ;
+    depth = app.history.npast;
+    app_key(&app, SDLK_SPACE, 0);
+    sleep_ms(60);
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.ntouch == 0 && app.history.npast == depth);
+    app.song.tracks[base].auto_mode = AUTO_TOUCH;
+    app_key(&app, SDLK_SPACE, 0);
+    app_mouse_down(&app, fx, y1);                                                    /* touched but not moved: it holds the value it showed */
+    sleep_ms(80);
+    app_mouse_up(&app, fx, y1);
+    app_key(&app, SDLK_SPACE, 0);
+    CHECK(app.ntouch == 0 && app.song.tracks[base].auto_live == 0);
+
+    fb_free(&fb);
+    app_close(&app);
     remove_files_dir();
 }
 
@@ -7183,8 +7330,9 @@ static __attribute__((noinline)) void test_track_type(void) {
     app.menubar.open = -1;
     CHECK(app.song.tracks[3].audio && !app.song.tracks[3].drum && app.history.npast == depth + 1);
     app_draw(&app, &fb);
-    CHECK(app.arrange.pane_field[PANE_TYPE].w > 0);
-    click_abs(&app, app.arrange.pane_field[PANE_TYPE]);
+    CHECK(app.arrange.pane_field[PANE_TYPE].w == 0 && app.arrange.pane_field[PANE_AUTO].w > 0);      /* (an audio track's pane has an Auto row where the Type row was: its type is changed from the track list's type column) */
+    Rect type_cell = {type_x, c.y + 31 + 3 * 16 + 8, 1, 1};
+    click_abs(&app, type_cell);
     CHECK(app.menubar.menus[app.menubar.open].items[2].checked && !app.menubar.menus[app.menubar.open].items[0].checked);
     app.menubar.open = -1;
     app_action(&app, A_NEW_PART);                                           /* a blank part is not an audio track's thing */
@@ -7194,7 +7342,8 @@ static __attribute__((noinline)) void test_track_type(void) {
     CHECK(!app.song.tracks[3].audio);
     app_action(&app, A_REDO);
     CHECK(app.song.tracks[3].audio);
-    click_abs(&app, app.arrange.pane_field[PANE_TYPE]);
+    app_draw(&app, &fb);
+    click_abs(&app, type_cell);
     app_action(&app, A_COMBO0 + 1);                                         /* audio -> Drum: one step, the kit made */
     app.menubar.open = -1;
     CHECK(!app.song.tracks[3].audio && app.song.tracks[3].drum);
@@ -13420,6 +13569,7 @@ int main(int argc, char **argv) {
     if (WANT("loopedges")) { test_loop_edges(); test_start_trim_keeps_notes(); }
     if (WANT("noneports")) test_no_input_or_output();
     if (WANT("monitoring")) test_input_monitoring();
+    if (WANT("automodes")) test_auto_modes();
     if (WANT("audiorecord")) { test_audio_recording(); test_multi_audio_recording(); }
     if (WANT("exportaudio")) test_export_audio();
     if (WANT("clipgain")) test_clip_gain();

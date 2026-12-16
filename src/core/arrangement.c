@@ -105,7 +105,7 @@ static int append_copy(Song *s, int src_index, int with_suffix) {
     copy->latency_ms = src->latency_ms;
     copy->duck = src->duck;                                  /* (a copy is triggered by what the original is) */
     copy->audio = src->audio; copy->audio_mono = src->audio_mono; copy->audio_invert = src->audio_invert; copy->volume = src->volume; copy->pan = src->pan;
-    copy->monitor = src->monitor; copy->audio_in = src->audio_in; copy->audio_out = src->audio_out;
+    copy->auto_mode = src->auto_mode; copy->monitor = src->monitor; copy->audio_in = src->audio_in; copy->audio_out = src->audio_out;
     memcpy(copy->port, src->port, sizeof copy->port);
     memcpy(copy->input, src->input, sizeof copy->input);
     if (!track_auto_copy(copy, src)) { remove_one(s, s->ntracks - 1); return 0; }

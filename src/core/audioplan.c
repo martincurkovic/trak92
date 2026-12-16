@@ -101,7 +101,7 @@ AudioPlan *audioplan_build(const Song *song, AudioFiles *files, int rate) {
         MixAuto *au = &p->autos[p->ntracks];
         for (int k = 0; k < AUTO_PARAMS; k++) {                                     /* the automation, in frames */
             MixLane *lane = k == AUTO_VOLUME ? &au->volume : &au->pan;
-            if (!tr->nautom[k]) continue;
+            if (!tr->nautom[k] || (tr->auto_live & (1 << k))) continue;                  /* (a lane being written is ignored: the control's own value stands until the pass is merged) */
             lane->points = &p->apoints[p->napoints];
             for (int i = 0; i < tr->nautom[k]; i++) p->apoints[p->napoints++] = (MixAutoPoint){audio_frame_at_tick(song, rate, tr->autom[k][i].tick), (float)tr->autom[k][i].value};
             lane->n = tr->nautom[k];

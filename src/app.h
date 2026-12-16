@@ -150,6 +150,8 @@ typedef struct App {
     unsigned audio_sig;          /* a summary of the audio tracks' settings the engine's plan was last built for (audio_plan_ok: it was), to see when it must be again */
     int audio_plan_ok;
     unsigned char audio_mon[256]; /* which tracks the engine was last told to monitor (256 is AUDIO_METERS) */
+    struct TouchSession *touch;  /* automation being written by the fader or knob while the song plays (see set_track_gain) */
+    int ntouch, touch_edits, touch_changed;
     AudioTake atake[16];         /* the audio takes being recorded (see audio_record_open): one for each audio track that records */
     int natake;
     int arec_start, arec_from;   /* the tick the song began playing at, and where a punched take is waiting to begin (0: it is not): where the takes are drawn from */

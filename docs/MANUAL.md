@@ -639,7 +639,7 @@ as long as you like).
 
 | Control | What it does |
 |---|---|
-| Type | Audio |
+| Auto | what the fader and knob do to the automation while the song plays: Read, Touch, Latch or Write (below). It is where the Type row was; a track's type is changed from the type column of the track list |
 | Chan | Mono or Stereo (click to change). A stereo file on a mono track is mixed to one channel |
 | Inv | inverts the track's phase (polarity), for a microphone that fights another. Black while on |
 | Pan | a knob: drag up and down, double-click for centre. Mono sources pan at constant power; stereo ones as a balance |
@@ -762,6 +762,23 @@ Between points the value goes in a straight line (volume in dB); before the firs
 tied to song time, so they follow tempo changes, and are saved with the song. Playback, the meter and the export all follow
 the envelope. While a parameter has points, the fader or knob shows the envelope's value at the playhead (with an "A") and
 cannot be dragged: delete the points to hand it back.
+
+### Writing automation with the fader and knob
+
+Instead of drawing points you can **play** the automation. Choose the track's **Auto** mode in its Track Info pane:
+
+| Mode | What it does |
+|---|---|
+| Read | the fader and knob follow the automation (and cannot be moved while it has points) |
+| Touch | while the song plays, holding the fader or knob writes what you do; when you let go it glides back over about half a second to what was there before |
+| Latch | the first touch starts writing, and it goes on writing the value you left until the song stops |
+| Write | writes from the very start of the pass, touched or not, with the value the controls show, until the song stops |
+
+Press play, then move the fader (volume) or the knob (pan) as the song plays; you hear the change as you make it. Touch only
+writes while you hold the control, and even holding it still writes the value it showed. Each pass is **one undo step**, and a pass
+in which you touched nothing leaves none. The points you write are thinned (a point that lies on the straight line between its
+neighbours is not kept). With the song stopped, a track that has automation shows the envelope and the fader is not set by the mouse
+in any mode.
 
 ---
 
@@ -1023,8 +1040,7 @@ To save you looking for them: Miditrak does not have plugins, a virtual-instrume
 audio editing beyond region and fade operations, or MIDI Machine Control. In the list of things still to come:
 
 - A mark on the ruler for the punch range, preroll, and Punch Cycle.
-- Touch and Latch automation (writing automation by moving the fader while the song plays), and automation of MIDI
-  controllers.
+- Automation of MIDI controllers.
 - Triggering a duck from an audio track's own level (a true sidechain).
 - Merge File does not bring audio over.
 

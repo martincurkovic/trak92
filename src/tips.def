@@ -38,6 +38,7 @@ TIP(TIP_PANE_SWING,     "How far the swung steps are pushed, 50-74%\n50 is strai
 TIP(TIP_PANE_MONO,      "Mono or stereo: what this track records, and how\na stereo file is mixed on a mono one. Click to change")
 TIP(TIP_PANE_MONITOR,   "Hear this track's input through it: Auto while it is armed\nor selected and the song is not playing; On; Off")
 TIP(TIP_PANE_INVERT,    "Invert the phase (polarity) of this track: every sample is\nturned upside down, for a microphone that fights another")
+TIP(TIP_PANE_AUTO,       "How the fader and knob write automation while the song\nplays: Read, Touch, Latch or Write. Click to choose")
 TIP(TIP_PANE_FADES,     "The selected audio clips' fade in and fade out in\nmilliseconds. Click to set their lengths and curves")
 TIP(TIP_PANE_CLIP,      "The selected audio clips' own gain, -inf to +24 dB, on\ntop of the track's fader. Click to type a number")
 TIP(TIP_PANE_PAN,       "Pan: drag up and down. Mono pans at constant power,\nstereo as a balance. Double-click for the centre")

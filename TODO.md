@@ -265,7 +265,7 @@ Chosen not to build, because they do not fit a MIDI-only, no-notation, simple to
 - [ ] **Drag preview for files from Finder**: show the clip's outline in the timeline while a WAV is dragged over the window, before the drop. SDL2 only reports a drop on release, so this needs a small Objective-C drag destination on the window (draggingEntered/Updated reading the file URL and its length) feeding the app.
 - [ ] **Audio track Input and Output as the device's channel pairs, and Monitor, in the Track Info pane** (with recording, phase 5; today they are Default or None), a per-track audio delay, and level meters.
 - [ ] **Audio, still to do:** check the monitoring and recording latency compensation against real hardware; a way to tell when macOS has refused the audio input.
-- [ ] **Automation, still to do:** writing it by moving the fader or knob while playing (Touch / Latch), a smooth curve option, automation of the MIDI tracks' controllers as lanes, and copying points with clips.
+- [ ] **Automation, still to do:** a smooth curve option, automation of the MIDI tracks' controllers as lanes, and copying points with clips.
 - [ ] **Audio ducking from audio:** a real sidechain, triggered by another audio track's level (an envelope follower) instead of a MIDI track's notes or a grid.
 - [ ] **Fades, still to do:** fade handles drawn on a selected region, crossfading regions that only touch, and fades on MIDI-free "automation" of a track's volume at a region edge. More pointer shapes (the tools use the ones drawn in `cursorart.c`).
 
