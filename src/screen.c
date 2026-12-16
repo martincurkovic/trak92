@@ -1,6 +1,7 @@
 #include "screen.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 
 #include "geometry.h"
 
@@ -86,10 +87,12 @@ int screen_init(Screen *s, const char *title, int zoom) {
         fprintf(stderr, "window: %s\n", SDL_GetError());
         return 0;
     }
-    /* No vsync, deliberately. We only draw when something changed, so there is no
-     * busy loop for it to pace, and with it every step of a window drag waited a
-     * whole refresh: 16.4 ms per step with vsync, 8.6 ms without (M1, Retina). */
-    s->ren = SDL_CreateRenderer(s->win, -1, SDL_RENDERER_ACCELERATED);
+    /* Vsync, so that a frame is shown whole: without it a fast drag of a window across the screen tore (the top of the picture of one frame and the bottom of the last). It was left off
+     * at first, because with it each step of a drag waits for a refresh (16.4 ms against 8.6 ms on an M1); but a step is then one a refresh, which is as often as the screen can show
+     * one, and the loop draws only the latest state however many events came while it waited. TRAK92_NOVSYNC=1 turns it off again. */
+    int sync = getenv("TRAK92_NOVSYNC") == NULL;
+    s->ren = SDL_CreateRenderer(s->win, -1, SDL_RENDERER_ACCELERATED | (sync ? SDL_RENDERER_PRESENTVSYNC : 0));
+    if (!s->ren && sync) s->ren = SDL_CreateRenderer(s->win, -1, SDL_RENDERER_ACCELERATED);
     if (!s->ren) s->ren = SDL_CreateRenderer(s->win, -1, SDL_RENDERER_SOFTWARE);
     if (!s->ren) {
         fprintf(stderr, "renderer: %s\n", SDL_GetError());

@@ -184,6 +184,7 @@ typedef struct {
     int marker_tick[MARKER_MAX];      /* and where each is */
     int nmarker_rects;
     int brush_pencil;                 /* the stroke is the Pencil's: its ends are on the Snap grid, not on bars, and a click without a drag makes the usual one-bar part */
+    int stroke_pushed;                /* the Eraser stroke has made its undo step (its first deletion) */
     int stroke_x, stroke_y;           /* DRAG_STROKE (the Eraser or the Glue dragged): where the pointer was last, so that a quick stroke misses no part */
     int brush_track, brush_from, brush_to, brush_start, brush_len;   /* the Brush tool: the track, the bars (ticks) its stroke runs from and to, and the part that would make (length 0: none) */
     int zoom_end_tick;                /* the Zoom tool: the tick under the pointer while a span is dragged (the start is band_tick) */

@@ -14,6 +14,7 @@
 #include "app.h"
 #include "core/autocurve.h"
 #include "core/playparams.h"
+#include "faderscale.h"
 #include "editors.h"
 #include "tip_text.h"
 
@@ -76,7 +77,7 @@ static int fader_cx(Rect f, int audio) { return audio ? f.x + 15 : f.x + f.w / 2
 /* The fader's height for a value, and the value for a height: tenths of a dB for an audio track, 0-127 for the others. */
 static int value_y(Rect f, int audio, int v) {
     int top = fader_top(f), bottom = fader_bottom(f);
-    if (audio) { v = imax(VOL_MIN, imin(VOL_MAX, v)); return top + (int)lround((double)(VOL_MAX - v) / (VOL_MAX - VOL_MIN) * (bottom - top)); }
+    if (audio) { v = imax(VOL_MIN, imin(VOL_MAX, v)); return top + (int)lround(fader_frac(v) * (bottom - top)); }          /* (0 dB is where 100 is on the MIDI faders) */
     v = imax(0, imin(127, v));
     return top + (int)lround((double)(127 - v) / 127.0 * (bottom - top));
 }
@@ -84,7 +85,7 @@ static int y_value(Rect f, int audio, int y) {
     int top = fader_top(f), bottom = fader_bottom(f);
     if (bottom <= top) return audio ? 0 : 100;
     double frac = (double)(y - top) / (bottom - top);
-    if (audio) return imax(VOL_MIN, imin(VOL_MAX, VOL_MAX - (int)lround(frac * (VOL_MAX - VOL_MIN))));
+    if (audio) return imax(VOL_MIN, imin(VOL_MAX, fader_tenths_at(frac)));
     return imax(0, imin(127, 127 - (int)lround(frac * 127.0)));
 }
 static int pan_x(Rect r, int audio, int v) {

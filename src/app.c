@@ -769,7 +769,7 @@ static void audio_refresh(App *app);
 static void audio_sync(App *app);
 static void set_clip_gain(App *app, int tenths);
 static void auto_edit(App *app, int track);
-static void tool_erase(App *app, int track, int part);
+static void tool_erase(App *app, int track, int part, int first);
 static void tool_glue(App *app, int track, int part);
 static void tool_mute(App *app, int track, int part);
 static void brush_part(App *app, int track, int start, int length);
@@ -3997,13 +3997,23 @@ void app_gain_release(App *app, int track, int which) { gain_release(app, track,
 void app_select_track(App *app, int track) { if (track >= 0 && track < app->song.ntracks) select_track(app, track); }
 
 /* The eraser: the part clicked is deleted (one undo step). */
-static void tool_erase(App *app, int track, int part) {
+static void tool_erase(App *app, int track, int part, int first) {
     if (app->recording) return;
     if (track >= 0) {
         if (track >= app->song.ntracks || part < 0 || part >= app->song.tracks[track].nparts) return;
         arrange_select(&app->arrange, &(PartRef){track, part}, 1);
+        delete_parts(app);
+        return;
     }
-    delete_parts(app);                                                   /* (track -1: the parts the Eraser crossed, which are selected) */
+    /* the Eraser's stroke: the parts it has crossed since the last move (they are the selection) go at once, and the stroke is one undo step, taken at the first deletion */
+    PartRef refs[ARR_MAX_SEL + 1];
+    int n = selected_parts(app, refs, ARR_MAX_SEL + 1);
+    if (n == 0) return;
+    if (first && !begin_edit(app)) return;
+    int removed = arr_delete_parts(&app->song, refs, n);
+    arrange_select_none(&app->arrange);
+    if (first && removed == 0) app_drop_undo(app);
+    if (removed > 0) structure_changed(app);
 }
 
 /* The glue: the part clicked is joined with the next one on its track (the one that starts next), as Glue Parts does for a selection. */
@@ -5381,7 +5391,7 @@ static void handle_mouse_down(App *app, int x, int y) {
         break;
     case AR_TRACK_GAIN: set_track_gain(app, e.index, e.part, e.tick, e.tick2); break;
     case AR_AUTO_EDIT: auto_edit(app, e.index); break;
-    case AR_TOOL_ERASE: tool_erase(app, e.index, e.part); break;
+    case AR_TOOL_ERASE: tool_erase(app, e.index, e.part, e.tick2); break;
     case AR_TOOL_GLUE: tool_glue(app, e.index, e.part); break;
     case AR_TOOL_MUTE: tool_mute(app, e.index, e.part); break;
     case AR_NEW_PART_AT: new_part_at(app, e.index, e.tick); break;                   /* (the pencil: a press, where a double-click makes it on the release) */
@@ -5495,9 +5505,7 @@ void app_mouse_up(App *app, int x, int y) {
     if (e.kind == AR_BEND) app_bend(app, e.index);
     if (e.kind == AR_ZOOMED && app->prefs.remember_zoom) app_save_prefs(app);
     if (e.kind == AR_BRUSH_PART) brush_part(app, e.index, e.tick, e.tick2);
-    if (e.kind == AR_NEW_PART_AT) new_part_at(app, e.index, e.tick);             /* (a click of the Pencil: made when the button comes up, as a drag would be) */
-    if (e.kind == AR_TOOL_ERASE) tool_erase(app, e.index, e.part);               /* (the Eraser and the Glue act when the button comes up, on all they crossed) */
-    if (e.kind == AR_TOOL_GLUE) tool_glue(app, e.index, e.part);
+    if (e.kind == AR_TOOL_GLUE) tool_glue(app, e.index, e.part);                 /* (the Glue acts when the button comes up, on all it crossed) */
     if (e.kind == AR_GAIN_RELEASE) gain_release(app, e.index, e.part);
     if (e.kind == AR_SEEK && !app->recording) seek(app, e.tick);                  /* a click on a marker's tag, let go without moving it */
     if (e.kind == AR_TEMPO_POINT) app_set_tempo_point(app, e.index, e.tick, e.tick2 / 100.0);
@@ -5577,6 +5585,7 @@ void app_mouse_move(App *app, int x, int y) {
         else if (e.kind == AR_TRACK_GAIN) set_track_gain(app, e.index, e.part, e.tick, e.tick2);
         else if (e.kind == AR_AUTO_EDIT) auto_edit(app, e.index);
         else if (e.kind == AR_FADE) fade_edit(app, e.index, e.part, e.tick, e.tick2);
+        else if (e.kind == AR_TOOL_ERASE) tool_erase(app, e.index, e.part, e.tick2);   /* the Eraser dragged over a part: it goes at once */
         else if (e.kind == AR_SEEK && !app->recording) seek(app, e.tick);               /* dragging the playhead */
     }
 }

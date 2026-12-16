@@ -687,8 +687,8 @@ keyboard, per-sound quantize, the book's four fixed levels per sound, reordering
 - The canvas is window / zoom logical pixels, drawn at an exact integer multiple
   with nearest-neighbour, so pixels are crisp squares on Retina too.
 - Window minimum size = 640x400 x zoom (the transport bar needs about 930 to show every field; below that the last fields drop off the right), so zoom is never silently lowered.
-- No vsync. We draw only when something changed, so there is no loop to pace, and
-  with vsync each step of a window drag waited a whole refresh.
+- Vsync is on (`TRAK92_NOVSYNC=1` turns it off): a fast drag of a window tore without it. We still draw only when something changed, so there is no loop to pace; a drag
+  step now takes a whole refresh (16 ms against 9 ms on an M1), which is as often as the screen can show one, and the processor time per frame is unchanged (`--bench`).
 - macOS freezes the main loop during an edge drag; an SDL event watch repaints
   from inside it (screen.c, `watch`).
 - Do not link AddressSanitizer into the SDL app: libSDL2's initializer aborts at

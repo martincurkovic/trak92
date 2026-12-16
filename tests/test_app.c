@@ -5398,7 +5398,7 @@ static __attribute__((noinline)) void test_audio_pane(void) {
     app_draw(&app, &fb);
     fader = app.arrange.pane_field[PANE_VOLUME];
     int fx = fader.x + fader.w / 2, top = app.arrange.fader_top, bottom = app.arrange.fader_bottom;
-    int zero_y = top + (int)lround(60.0 / 660.0 * (bottom - top));
+    int zero_y = top + (int)lround(27.0 / 127.0 * (bottom - top));                      /* 0 dB is where 100 is on a MIDI fader */
     depth = app.history.npast;
     app_mouse_down(&app, fx, zero_y);
     CHECK(app.arrange.drag == DRAG_VOLUME && app.song.tracks[base].volume == 0);        /* on the thumb: no jump */
@@ -5415,7 +5415,7 @@ static __attribute__((noinline)) void test_audio_pane(void) {
     int mid_y = (top + bottom) / 2;                                                     /* a press away from the thumb jumps the thumb to the pointer */
     app.arrange.last_gain_time = 0;                                                     /* (not the second click of a double-click: the test is quicker than a person) */
     app_mouse_down(&app, fx, mid_y);
-    CHECK(app.song.tracks[base].volume < -200 && app.song.tracks[base].volume > -400 && app.history.npast == depth + 2);
+    CHECK(app.song.tracks[base].volume < -100 && app.song.tracks[base].volume > -300 && app.history.npast == depth + 2);      /* (the middle of the travel: the scale is crowded toward 0 dB, so about -19 dB)  */
     app_mouse_up(&app, fx, mid_y);
     app_draw(&app, &fb);
     app.arrange.last_gain_time = 0;
@@ -7150,9 +7150,11 @@ static __attribute__((noinline)) void test_arrange_stroke_tools(void) {
 
     app_action(&app, A_TOOL_ERASER);
     app_mouse_down(&app, part_px(&app, 240), y);
-    app_mouse_move(&app, part_px(&app, 1200), y);                                       /* one jump over the first two and the gap between */
+    CHECK(app.song.tracks[1].nparts == 2);                                              /* the one pressed on goes at once */
+    app_mouse_move(&app, part_px(&app, 1200), y);                                       /* one jump over the second and the gap between */
+    CHECK(app.song.tracks[1].nparts == 1);                                              /* ...and it goes as the pointer crosses it, not when the button comes up */
     app_mouse_move(&app, part_px(&app, 2160), y);
-    CHECK(app.arrange.nsel == 3);                                                       /* they show selected while the stroke is on */
+    CHECK(app.song.tracks[1].nparts == 0);
     app_mouse_up(&app, part_px(&app, 2160), y);
     CHECK(app.song.tracks[1].nparts == 0 && app.history.npast == depth + 1);
     app_action(&app, A_UNDO);
@@ -7161,6 +7163,33 @@ static __attribute__((noinline)) void test_arrange_stroke_tools(void) {
     app_mouse_move(&app, part_px(&app, 5600), y);
     app_mouse_up(&app, part_px(&app, 5600), y);
     CHECK(app.song.tracks[1].nparts == 3 && app.history.npast == depth);
+
+    for (int from_gap = 0; from_gap < 2; from_gap++) {                                   /* started in the empty row (between parts, or after the last) and carried across the parts, in small steps */
+        depth = app.history.npast;
+        int x0 = part_px(&app, from_gap ? 2700 : 700), x1 = part_px(&app, from_gap ? 100 : 2700);
+        app_mouse_down(&app, x0, y);
+        for (int k = 1; k <= 40; k++) { app_mouse_move(&app, x0 + (x1 - x0) * k / 40, y); app_draw(&app, &fb); }        /* (a frame between the moves, as the running program draws) */
+        app_mouse_up(&app, x1, y);
+        CHECK(app.song.tracks[1].nparts == (from_gap ? 0 : 1) && app.history.npast == depth + 1);       /* from the gap on to the right: b and c; from the right: all three */
+        app_action(&app, A_UNDO);
+        app_draw(&app, &fb);
+    }
+    CHECK(app.song.tracks[1].nparts == 3);
+
+    {                                                                                   /* a diagonal stroke over parts on several tracks: the demo's four tracks each have a part from the start */
+        int before[4];
+        for (int tr = 0; tr < 4; tr++) before[tr] = app.song.tracks[tr].nparts;
+        depth = app.history.npast;
+        int x0 = part_px(&app, 100), y0 = row_py(&app, 0), x1 = part_px(&app, 1000), y1 = row_py(&app, 3);
+        app_mouse_down(&app, x0, y0);
+        for (int k = 1; k <= 30; k++) app_mouse_move(&app, x0 + (x1 - x0) * k / 30, y0 + (y1 - y0) * k / 30);
+        app_mouse_up(&app, x1, y1);
+        int gone = 0;
+        for (int tr = 0; tr < 4; tr++) gone += before[tr] - app.song.tracks[tr].nparts;
+        CHECK(gone >= 3 && app.history.npast == depth + 1);                               /* the parts it crossed on track 1 and the tracks below, in one step */
+        app_action(&app, A_UNDO);
+        app_draw(&app, &fb);
+    }
 
     app_action(&app, A_TOOL_GLUE);
     app_draw(&app, &fb);
