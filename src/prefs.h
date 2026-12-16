@@ -34,6 +34,7 @@ typedef struct {
     int frame_rate;                 /* the SMPTE readout's frames a second: 24, 25 or 30 */
     int play_last;                  /* Play starts where playback last began (see app.c: play_pressed) */
     int play_selection;             /* Play starts at the selected part, when there is one */
+    int vsync;                      /* frames are shown at the screen's refresh (no tearing; a dragged window is drawn late in the refresh to keep close to the pointer); off: shown at once */
     int reverse_scroll;             /* the wheel and trackpad scroll the other way (for "natural" scrolling) */
     double arrange_zoom;            /* pixels per tick, one of Arrange's steps; 0: the default */
     int multirecord;                /* Options > Multirecord: the A box of a MIDI track arms it too, and a take on several tracks sorts what is played to each by its channel */

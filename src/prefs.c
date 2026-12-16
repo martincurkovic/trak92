@@ -8,6 +8,7 @@ void prefs_init(Prefs *p) {
     memset(p, 0, sizeof *p);
     p->tips = 1;
     p->remember_zoom = 1;
+    p->vsync = 1;
     p->frame_rate = 25;
     p->tempo_lane = 1;
 }
@@ -39,6 +40,7 @@ int prefs_load(Prefs *p, const char *path) {
         if (strcmp(line, "tips") == 0) p->tips = atoi(v) != 0;
         else if (strcmp(line, "remember_zoom") == 0) p->remember_zoom = atoi(v) != 0;
         else if (strcmp(line, "reverse_scroll") == 0) p->reverse_scroll = atoi(v) != 0;
+        else if (strcmp(line, "vsync") == 0) p->vsync = atoi(v) != 0;
         else if (strcmp(line, "multirecord") == 0) p->multirecord = atoi(v) != 0;
         else if (strcmp(line, "in_filter_kinds") == 0) p->in_filter_kinds = atoi(v) & 31;
         else if (strncmp(line, "in_filter_ctl", 13) == 0 && line[13] >= '0' && line[13] <= '3' && line[14] == 0) p->in_filter_ctl[line[13] - '0'] = atoi(v) < 0 ? 0 : atoi(v) > 128 ? 128 : atoi(v);
@@ -98,6 +100,7 @@ int prefs_save(const Prefs *p, const char *path) {
     fprintf(f, "tips %d\n", p->tips ? 1 : 0);
     fprintf(f, "remember_zoom %d\n", p->remember_zoom ? 1 : 0);
     fprintf(f, "reverse_scroll %d\n", p->reverse_scroll ? 1 : 0);
+    fprintf(f, "vsync %d\n", p->vsync ? 1 : 0);
     fprintf(f, "multirecord %d\n", p->multirecord ? 1 : 0);
     fprintf(f, "in_filter_kinds %d\n", p->in_filter_kinds & 31);
     for (int i = 0; i < 4; i++) fprintf(f, "in_filter_ctl%d %d\n", i, p->in_filter_ctl[i]);

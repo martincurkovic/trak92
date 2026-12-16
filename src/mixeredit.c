@@ -194,11 +194,12 @@ static void draw_strip(App *app, MixerEdit *m, Pen *pen, int t, int x0, int y0, 
     pen_hline(pen, pr.x, pr.y + pr.h / 2, pr.w, BLACK);
     pen_vline(pen, pr.x + pr.w / 2, pr.y + 1, pr.h - 2, BLACK);
     Rect thumb = rect_make(pan_x(pr, audio, pan_v) - 3, pr.y, 7, pr.h);
-    pen_fillr(pen, thumb, pan_set ? WHITE : FACE);
+    pen_fillr(pen, thumb, WHITE);                                           /* (every thumb is drawn alike; a MIDI control nothing was set on has its reading in brackets) */
     pen_frame(pen, thumb, BLACK);
-    if (pan_set) pen_vline(pen, thumb.x + 3, thumb.y + 2, thumb.h - 4, BLACK);
+    pen_vline(pen, thumb.x + 3, thumb.y + 2, thumb.h - 4, BLACK);
     pan_label(audio, pan_v, text, sizeof text);
     if (pan_auto) strcat(text, " A");
+    if (!pan_set) { char inner[40]; snprintf(inner, sizeof inner, "(%s)", text); snprintf(text, sizeof text, "%s", inner); }
     pen_text_small(pen, x0 + (STRIP_W - text_width_small(text)) / 2, pr.y + pr.h + 2, text, BLACK);
     pen_tip(pen, rect_make(x0, y0 + HEAD_H, STRIP_W - 1, PAN_H), tip_text(audio ? TIP_MIX_PAN_AUDIO : TIP_MIX_PAN));
 
@@ -223,15 +224,16 @@ static void draw_strip(App *app, MixerEdit *m, Pen *pen, int t, int x0, int y0, 
         for (int k = 0; k < 5; k++) pen_hline(pen, cx - (MARKS[k] == 100 ? 14 : 9), value_y(fr, 0, MARKS[k]), MARKS[k] == 100 ? 7 : 4, BLACK);
     }
     Rect knob = rect_make(cx - THUMB_W / 2 + 1, value_y(fr, audio, vol_v) - THUMB_H / 2, THUMB_W, THUMB_H);
-    pen_fillr(pen, knob, vol_set ? WHITE : FACE);
+    pen_fillr(pen, knob, WHITE);
     pen_frame(pen, knob, BLACK);
-    if (vol_set) pen_hline(pen, knob.x + 2, knob.y + THUMB_H / 2, THUMB_W - 4, BLACK);
+    pen_hline(pen, knob.x + 2, knob.y + THUMB_H / 2, THUMB_W - 4, BLACK);
     pen_tip(pen, fr, tip_text(audio ? TIP_MIX_FADER_AUDIO : TIP_MIX_FADER));
 
     Rect rr = read_rect(x0, y0, sh);
     if (audio) { if (vol_v <= VOL_MIN) snprintf(text, sizeof text, "-inf dB"); else snprintf(text, sizeof text, "%+.1f dB", vol_v / 10.0); }
     else snprintf(text, sizeof text, "%d", vol_v);
     if (vol_auto) strcat(text, " A");
+    if (!vol_set) { char inner[40]; snprintf(inner, sizeof inner, "(%s)", text); snprintf(text, sizeof text, "%s", inner); }
     pen_text_small(pen, rr.x + (rr.w - text_width_small(text)) / 2, rr.y + 2, text, BLACK);
 
     Rect mr = mute_rect(x0, y0, sh), sr = solo_rect(x0, y0, sh);

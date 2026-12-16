@@ -1416,6 +1416,7 @@ static __attribute__((noinline)) void test_preferences(void) {
     app_key(&app, SDLK_TAB, 0);                               /* reverse scroll */
     app_key(&app, SDLK_TAB, 0);                               /* play from the last start */
     app_key(&app, SDLK_TAB, 0);                               /* play from the selection */
+    app_key(&app, SDLK_TAB, 0);                               /* vsync */
     app_key(&app, SDLK_TAB, 0);                               /* the minutes field */
     app_key(&app, SDLK_5, 0);
     app_key(&app, SDLK_RETURN, 0);
@@ -8551,7 +8552,7 @@ static int fake_audio_configure(void *ud, const char *device, const char *input,
 
 static Rect prefs_drop(const Panel *pd, int which) {                      /* the drop-down fields, as the dialog lays them out (content coordinates made absolute) */
     Rect c = chrome_content(pd->rect);
-    int x = c.x + 12 + text_width("Audio output", 1) + 10, y = c.y + 22 + (7 + which) * 22 - 2;
+    int x = c.x + 12 + text_width("Audio output", 1) + 10, y = c.y + 22 + (8 + which) * 22 - 2;
     return rect_make(x, y, which == 2 ? 190 : 250, 20);
 }
 
@@ -8585,7 +8586,7 @@ static __attribute__((noinline)) void test_audio_prefs(void) {
     pd = wm_find(&app.wm, PANEL_PREFS);
     prefsdialog_values(pd, &v);
     CHECK(v.audio_available && v.audio_device[0] == 0 && v.audio_frames == 0 && v.rec_offset_ms == 0);
-    for (int i = 0; i < 6; i++) app_key(&app, SDLK_TAB, 0);                 /* the recording offset: a number that may be negative, held to 500 either way */
+    for (int i = 0; i < 7; i++) app_key(&app, SDLK_TAB, 0);                 /* the recording offset: a number that may be negative, held to 500 either way */
     app_key(&app, SDLK_MINUS, 0);
     app_key(&app, SDLK_1, 0);
     app_key(&app, SDLK_2, 0);
@@ -8691,7 +8692,7 @@ static __attribute__((noinline)) void test_audio_prefs(void) {
     CHECK(g_audio_calls == 1);
     app_action(&app, A_PREFS);
     pd = wm_find(&app.wm, PANEL_PREFS);
-    for (int i = 0; i < 7; i++) app_key(&app, SDLK_TAB, 0);                 /* the output drop-down: Down steps its choice, Space opens the list */
+    for (int i = 0; i < 8; i++) app_key(&app, SDLK_TAB, 0);                 /* the output drop-down: Down steps its choice, Space opens the list */
     app_key(&app, SDLK_DOWN, 0);
     prefsdialog_values(pd, &v);
     CHECK(strcmp(v.audio_device, "HDMI") == 0);
@@ -8701,7 +8702,7 @@ static __attribute__((noinline)) void test_audio_prefs(void) {
     /* the default again, and the usual buffer: both are written as nothing */
     app_action(&app, A_PREFS);
     pd = wm_find(&app.wm, PANEL_PREFS);
-    for (int i = 0; i < 7; i++) app_key(&app, SDLK_TAB, 0);
+    for (int i = 0; i < 8; i++) app_key(&app, SDLK_TAB, 0);
     for (int i = 0; i < 4; i++) app_key(&app, SDLK_UP, 0);
     app_key(&app, SDLK_TAB, 0);                                             /* (the input, which stays) */
     app_key(&app, SDLK_TAB, 0);
@@ -8715,7 +8716,7 @@ static __attribute__((noinline)) void test_audio_prefs(void) {
     g_audio_result = 0;
     app_action(&app, A_PREFS);
     pd = wm_find(&app.wm, PANEL_PREFS);
-    for (int i = 0; i < 7; i++) app_key(&app, SDLK_TAB, 0);
+    for (int i = 0; i < 8; i++) app_key(&app, SDLK_TAB, 0);
     app_key(&app, SDLK_DOWN, 0);
     app_key(&app, SDLK_RETURN, 0);
     CHECK(modal_kind(&app) == PANEL_ALERT && g_audio_calls == 3 && app.prefs.audio_device[0] == 0);
@@ -8723,7 +8724,7 @@ static __attribute__((noinline)) void test_audio_prefs(void) {
     g_audio_result = -1;
     app_action(&app, A_PREFS);
     pd = wm_find(&app.wm, PANEL_PREFS);
-    for (int i = 0; i < 7; i++) app_key(&app, SDLK_TAB, 0);
+    for (int i = 0; i < 8; i++) app_key(&app, SDLK_TAB, 0);
     app_key(&app, SDLK_DOWN, 0);
     app_key(&app, SDLK_RETURN, 0);
     CHECK(modal_kind(&app) == PANEL_ALERT && g_audio_calls == 4);
@@ -8747,7 +8748,7 @@ static __attribute__((noinline)) void test_audio_prefs(void) {
     pd = wm_find(&app.wm, PANEL_PREFS);
     prefsdialog_values(pd, &v);
     CHECK(v.audio_input[0] == 0);
-    for (int i = 0; i < 8; i++) app_key(&app, SDLK_TAB, 0);                 /* the input drop-down */
+    for (int i = 0; i < 9; i++) app_key(&app, SDLK_TAB, 0);                 /* the input drop-down */
     app_key(&app, SDLK_DOWN, 0);
     app_key(&app, SDLK_DOWN, 0);
     prefsdialog_values(pd, &v);
@@ -8758,7 +8759,7 @@ static __attribute__((noinline)) void test_audio_prefs(void) {
     g_audio_result = 2;
     app_action(&app, A_PREFS);
     pd = wm_find(&app.wm, PANEL_PREFS);
-    for (int i = 0; i < 8; i++) app_key(&app, SDLK_TAB, 0);
+    for (int i = 0; i < 9; i++) app_key(&app, SDLK_TAB, 0);
     app_key(&app, SDLK_UP, 0);                                              /* USB DAC Input */
     app_key(&app, SDLK_RETURN, 0);
     CHECK(g_audio_calls == 6 && strcmp(g_audio_input, "USB DAC Input") == 0 && modal_kind(&app) == PANEL_ALERT && strcmp(app.prefs.audio_input, "USB DAC Input") == 0);
@@ -8766,7 +8767,7 @@ static __attribute__((noinline)) void test_audio_prefs(void) {
     g_audio_result = 1;
     app_action(&app, A_PREFS);                                              /* back to the output's own inputs */
     pd = wm_find(&app.wm, PANEL_PREFS);
-    for (int i = 0; i < 8; i++) app_key(&app, SDLK_TAB, 0);
+    for (int i = 0; i < 9; i++) app_key(&app, SDLK_TAB, 0);
     app_key(&app, SDLK_UP, 0);
     app_key(&app, SDLK_UP, 0);
     app_key(&app, SDLK_RETURN, 0);

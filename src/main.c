@@ -662,6 +662,7 @@ int main(int argc, char **argv) {
     double frame_cost_ms = 0;
     double present_end = 0, refresh = 0;                            /* when the last frame's present returned (at a vblank), and the time between those: the display's refresh */
     int latch = getenv("TRAK92_NOLATCH") == NULL;
+    int vsync_applied = -1;
 
     while (app.running) {
         SDL_Event e;
@@ -705,10 +706,11 @@ int main(int argc, char **argv) {
         int cursor = app_cursor(&app);
         if (cursor != cursor_shown) { SDL_SetCursor(cursors[cursor]); cursor_shown = cursor; }
 
+        if (app.prefs.vsync != vsync_applied) { vsync_applied = app.prefs.vsync; screen_set_vsync(&screen, vsync_applied); refresh = 0; }       /* (the Preferences switch: at once) */
         app.zoom = screen.zoom;
         app_update(&app);
         if (dirty || app_animating(&app)) {
-            if (latch && app.mouse_down && refresh > 0.006 && refresh < 0.040 && clock_now() - present_end < 1.5 * refresh) {
+            if (latch && app.prefs.vsync && app.mouse_down && refresh > 0.006 && refresh < 0.040 && clock_now() - present_end < 1.5 * refresh) {
                 /* A drag, with vsync: the frame is shown at the next vblank whenever it is drawn, so draw it as late as will still make it (a few milliseconds before), and the picture is of where the pointer is
                  * then, not up to a refresh ago: what is dragged keeps closer to the pointer, which the system draws without delay. */
                 double wake = present_end + refresh - 0.005;

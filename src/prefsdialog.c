@@ -12,13 +12,13 @@
 #include "menu.h"
 
 #define WIDTH 420
-#define HEIGHT 366                   /* tall enough for an open list to show under the last row */
+#define HEIGHT 388                   /* tall enough for an open list to show under the last row */
 #define BUTTON_W 76
 #define BUTTON_H 22
 #define BOX 11
 #define FIELD_W 44
 #define FIELD_H 18
-#define SWITCHES 5
+#define SWITCHES 6
 #define NUMBERS 2                    /* controls SWITCHES .. SWITCHES + NUMBERS - 1 are number fields */
 #define DROPS 3                      /* then the three drop-downs: the audio output (SWITCHES + NUMBERS), the audio input and the buffer size */
 enum { DROP_OUT = 0, DROP_IN, DROP_BUF };
@@ -36,7 +36,7 @@ static const NumberSpec NUMBER[NUMBERS] = {
 };
 
 typedef struct {
-    int on[SWITCHES];                /* hover help, remember zoom, reverse scroll, play from last start, play from selection */
+    int on[SWITCHES];                /* hover help, remember zoom, reverse scroll, play from last start, play from selection, vsync */
     char buf[NUMBERS][8];            /* the number fields, as typed */
     int fresh[NUMBERS];              /* as offered: the first digit replaces it */
     int focus;                       /* 0-4 the switches, 5 minutes, 6 the recording offset, 7 the audio output, 8 the audio input, 9 the buffer size */
@@ -57,7 +57,7 @@ enum { BTN_NONE = 0, BTN_CANCEL, BTN_OK };
 
 static const char *const SWITCH_LABEL[SWITCHES] = {
     "Hover help", "Remember the Arrange zoom", "Reverse the scroll direction",
-    "Play starts from the last start position", "Play starts from the selection"};
+    "Play starts from the last start position", "Play starts from the selection", "Smooth screen updates (vsync)"};
 
 static const int FRAMES[] = {32, 64, 128, 256, 512, 1024, 2048, 4096};
 #define NFRAMES ((int)(sizeof FRAMES / sizeof *FRAMES))
@@ -283,6 +283,7 @@ Panel *prefsdialog_new(int canvas_w, int canvas_h, const PrefsValues *v) {
     pr->on[2] = v->reverse_scroll != 0;
     pr->on[3] = v->play_last != 0;
     pr->on[4] = v->play_selection != 0;
+    pr->on[5] = v->vsync != 0;
     snprintf(pr->buf[0], sizeof pr->buf[0], "%d", v->autosave_minutes);
     pr->fresh[0] = 1;
     snprintf(pr->buf[1], sizeof pr->buf[1], "%d", v->rec_offset_ms);
@@ -343,6 +344,7 @@ void prefsdialog_values(const Panel *p, PrefsValues *out) {
     out->reverse_scroll = pr->on[2];
     out->play_last = pr->on[3];
     out->play_selection = pr->on[4];
+    out->vsync = pr->on[5];
     out->autosave_minutes = minutes;
     int offset = atoi(pr->buf[1]);
     out->rec_offset_ms = offset < -500 ? -500 : offset > 500 ? 500 : offset;

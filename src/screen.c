@@ -158,3 +158,12 @@ void screen_to_logical(const Screen *s, int x, int y, int *lx, int *ly) {
     *lx = x / s->zoom;
     *ly = y / s->zoom;
 }
+
+/* Vsync on or off without restarting: the renderer takes it at once (SDL 2.0.18 and later; with an older one nothing changes). TRAK92_NOVSYNC in the environment keeps it off whatever is asked. */
+void screen_set_vsync(Screen *s, int on) {
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+    if (s->ren) SDL_RenderSetVSync(s->ren, on && getenv("TRAK92_NOVSYNC") == NULL);
+#else
+    (void)s; (void)on;
+#endif
+}

@@ -30,6 +30,7 @@ typedef struct Screen {
 
 int  screen_init(Screen *s, const char *title, int zoom);
 void screen_close(Screen *s);
+void screen_set_vsync(Screen *s, int on);   /* switch vsync on or off while running */
 void screen_refit(Screen *s);            /* re-read the window, resize the canvas */
 void screen_handle_resize(Screen *s);    /* a size-changed event reached the queue */
 void screen_set_zoom(Screen *s, int zoom);

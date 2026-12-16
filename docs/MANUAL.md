@@ -270,7 +270,7 @@ Select a track and the pane at the left shows:
 - **Type** (MIDI / Drum / Audio).
 - **Swing** and **Delay** (chapter 8) and **Duck** (chapter 10).
 - A **pan knob** and a **volume fader** (a MIDI track's Pan and Volume, controllers 10 and 7, 0-127): drag them; double-click
-  for the middle and for 100. An outline means nothing is set. They are the same values as the Mixer's.
+  for the middle and for 100. A reading in brackets, such as (100), means nothing is set yet and nothing is sent until you move it. They are the same values as the Mixer's.
 - **Mute** and **Solo** buttons under the fader, on every kind of track: the same as the M box in the list and Solo Track in
   the Tracks menu.
 - **Region**: the name of the selected region (a part), which you can click to rename (the same as Structure > Rename Part);
@@ -690,7 +690,7 @@ from -100 (left) to +100 (right), and a **level meter** beside the fader shows w
 two for a stereo one, with the peak held for a moment). They are the same controls as in the Track Info pane, so the automation modes
 apply: a track whose automation is on Read shows the envelope's value (with an "A") and cannot be dragged. On a **MIDI or drum track** the fader is the
 track's **Volume** and the slider its **Pan** (controllers 7 and 10, 0-127: the same values as the Inspector's rows), sent at once on the track's output and
-channel and again at the start of each part; double-click for 100 and the middle, and a thumb drawn as an outline means nothing is set. A drag is one undo
+channel and again at the start of each part; double-click for 100 and the middle, and a reading in brackets, such as (100), means nothing is set yet and nothing is sent until you move it. A drag is one undo
 step. Moving a fader during playback is heard at once but a MIDI fader is not recorded as events (draw the controller in the automation view).
 
 The strips go side by side, as many as the window's width allows (the wheel and the Left and Right arrows move along). A strip is as tall as the
@@ -1070,6 +1070,7 @@ Options > **Preferences...**:
 | Hover Help | the balloon text on or off |
 | Remember the Arrange zoom | the zoom is kept for the next run |
 | Reverse the scroll direction | the wheel and trackpad scroll the other way |
+| Smooth screen updates (vsync) | each picture is shown at the screen's refresh, so a window dragged fast does not tear; turn it off to show every picture at once (a dragged window then keeps closer to the pointer but can tear). It takes effect at once |
 | Play starts from the last start position | Play goes back to where playing last began |
 | Play starts from the selection | Play starts at the selected part (wins if both are on and something is selected) |
 | Auto save | every 2 to 30 minutes (0 is off) |

@@ -3178,6 +3178,7 @@ static void preferences_dialog(App *app) {
     now.reverse_scroll = app->prefs.reverse_scroll;
     now.play_last = app->prefs.play_last;
     now.play_selection = app->prefs.play_selection;
+    now.vsync = app->prefs.vsync;
     now.autosave_minutes = app->prefs.autosave_minutes;
     now.rec_offset_ms = app->prefs.rec_offset_ms;
     snprintf(now.audio_device, sizeof now.audio_device, "%s", app->prefs.audio_device);
@@ -4983,6 +4984,7 @@ static void pump(App *app) {
             app->prefs.reverse_scroll = got.reverse_scroll != 0;
             app->prefs.play_last = got.play_last != 0;
             app->prefs.play_selection = got.play_selection != 0;
+            app->prefs.vsync = got.vsync != 0;                  /* (main.c applies it to the screen on the next pass: no restart) */
             app->prefs.autosave_minutes = got.autosave_minutes;
             app->prefs.rec_offset_ms = got.rec_offset_ms;
             app->last_autosave = clock_now();               /* a fresh interval for a new setting */

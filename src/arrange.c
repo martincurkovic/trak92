@@ -1709,8 +1709,8 @@ static void draw_midi_faders(Arrange *a, Pen *p, Rect r, const Track *t, int y) 
     int len = KNOB_R - 3;
     for (int k = 0; k <= len; k++) {
         int px = cx + (int)lround(sin(angle) * k), py = cy - (int)lround(cos(angle) * k);
-        if (pan_set || k % 2 == 0) pen_pixel(p, px, py, BLACK);                    /* (nothing set: a thin dotted pointer) */
-        if (pan_set) pen_pixel(p, px + 1, py, BLACK);
+        pen_pixel(p, px, py, BLACK);
+        pen_pixel(p, px + 1, py, BLACK);
     }
     for (int k = -1; k <= 1; k++) {
         double ta = k * 135.0 * M_PI / 180.0;
@@ -1720,6 +1720,7 @@ static void draw_midi_faders(Arrange *a, Pen *p, Rect r, const Track *t, int y) 
     a->pane_field[PANE_PAN] = rect_make(p->ox + knob.x, p->oy + knob.y, knob.w, knob.h);
     pen_tip(p, knob, tip_text(TIP_PANE_MIDI_PAN));
     midi_pan_text(pan, text, sizeof text);
+    if (!pan_set) { char inner[32]; snprintf(inner, sizeof inner, "(%s)", text); snprintf(text, sizeof text, "%s", inner); }          /* (nothing set on it yet: the reading in brackets, the control drawn as ever) */
     pen_text_small(p, cx - text_width_small(text) / 2, cy + KNOB_R + 6, text, BLACK);
     int top = lane_y + THUMB_H / 2 + 1, bottom = lane_y + track_h - THUMB_H / 2 - 1;
     p_vline(p, cx, top, bottom - top + 1, BLACK);
@@ -1728,15 +1729,15 @@ static void draw_midi_faders(Arrange *a, Pen *p, Rect r, const Track *t, int y) 
     for (int m = 0; m < 5; m++) p_hline(p, cx - (MARKS[m] == 100 ? 14 : 9), midi_fader_y(top, bottom, MARKS[m]), MARKS[m] == 100 ? 7 : 4, BLACK);
     int ty = midi_fader_y(top, bottom, vol);
     Rect thumb = rect_make(cx - THUMB_W / 2 + 1, ty - THUMB_H / 2, THUMB_W, THUMB_H);
-    p_fillr(p, thumb, vol_set ? WHITE : FACE);
+    p_fillr(p, thumb, WHITE);
     p_frame(p, thumb, BLACK);
-    if (vol_set) p_hline(p, thumb.x + 2, ty, THUMB_W - 4, BLACK);
+    p_hline(p, thumb.x + 2, ty, THUMB_W - 4, BLACK);
     Rect lane = rect_make(cx - THUMB_W / 2 - 14, lane_y, THUMB_W + 28, track_h);
     a->pane_field[PANE_VOLUME] = rect_make(p->ox + lane.x, p->oy + lane.y, lane.w, lane.h);
     a->fader_top = p->oy + top;
     a->fader_bottom = p->oy + bottom;
     pen_tip(p, lane, tip_text(TIP_PANE_MIDI_VOLUME));
-    snprintf(text, sizeof text, "%d", vol);
+    snprintf(text, sizeof text, vol_set ? "%d" : "(%d)", vol);
     pen_text_small(p, cx - text_width_small(text) / 2, read_y + 4, text, BLACK);
     draw_mute_solo(a, p, r, t);
 }

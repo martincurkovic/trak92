@@ -52,7 +52,7 @@ int    picker_selected(const Panel *p);             /* the row chosen (or highli
  * dimmed); devices are the names to choose from, copied when the dialog opens. */
 #define PREFS_DEVICES_MAX 16
 typedef struct {
-    int tips, remember_zoom, reverse_scroll, play_last, play_selection;
+    int tips, remember_zoom, reverse_scroll, play_last, play_selection, vsync;
     int autosave_minutes;
     int rec_offset_ms;               /* audio recording: milliseconds more (or fewer, negative) than the device's own latency to move a take earlier by, -500 to 500 */
     char audio_device[128];
