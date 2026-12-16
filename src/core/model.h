@@ -202,6 +202,8 @@ int  track_auto_set(Track *t, int param, int tick, int value);
 void track_auto_remove(Track *t, int param, int index);                     /* out of range: nothing */
 int  track_auto_copy(Track *dst, const Track *src);                         /* a deep copy of both lanes into a track that has none yet; 0 on out-of-memory (dst has none then) */
 /* The lane's value at a tick (fractional): straight between points, held outside them, `dflt` with no points. */
+/* About how many bytes of memory the song holds (the notes, events and automation of every part and track: what a snapshot of it for Undo costs), for budgeting. */
+size_t song_bytes(const Song *s);
 double auto_value_at(const AutoPoint *points, int n, double tick, double dflt);
 /* The same, along a smooth curve through the points instead of straight lines when `smooth` (see core/autocurve.h). */
 double auto_value_curve(const AutoPoint *points, int n, double tick, double dflt, int smooth);

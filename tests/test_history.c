@@ -29,6 +29,27 @@ int main(void) {
     CHECK(!history_redo(&empty, &song) && pitch_of(&song) == 72);
     history_free(&empty);
 
+    /* a memory budget: with a song too big for 64 steps, the oldest go, but the last HISTORY_KEEP always stay; a song that fits keeps them all */
+    {
+        Song big = make_song(60);
+        for (int i = 0; i < 2000; i++) part_add_note(&big.tracks[0].parts[0], (Note){i * 10, 5, 60, 90, 0});
+        CHECK(song_bytes(&big) > 2000 * sizeof(Note));
+        History a, b;
+        history_init(&a, 0);
+        history_init(&b, 0);
+        a.budget = 3 * song_bytes(&big) + 1000;                       /* room for about three */
+        for (int i = 0; i < 20; i++) { CHECK(history_push(&a, &big)); CHECK(history_push(&b, &big)); }
+        CHECK(a.npast == HISTORY_KEEP);                                /* held to the floor: eight, though three would fit the budget */
+        CHECK(b.npast == 20);                                          /* the default budget is far more than twenty of these */
+        a.budget = 1 << 30;
+        for (int i = 0; i < 20; i++) CHECK(history_push(&a, &big));
+        CHECK(a.npast == 28);
+        CHECK(history_undo(&a, &big) && a.npast == 27);
+        history_free(&a);
+        history_free(&b);
+        song_free(&big);
+    }
+
     /* push clears redo and the limit drops the oldest */
     History two;
     history_init(&two, 2);

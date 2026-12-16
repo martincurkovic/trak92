@@ -6,6 +6,7 @@
 void history_init(History *h, int limit) {
     memset(h, 0, sizeof *h);
     h->limit = limit > 0 ? limit : HISTORY_LIMIT;
+    h->budget = HISTORY_BYTES;
 }
 
 static void free_stack(Song **stack, int *n, int *cap) {
@@ -45,6 +46,14 @@ int history_push(History *h, const Song *song) {
     }
     for (int i = 0; i < h->nfuture; i++) song_free(&h->future[i]);
     h->nfuture = 0;
+    size_t total = 0;                                 /* a song so big that 64 steps of it would be too much: the oldest go until it fits, but the last few always stay */
+    for (int i = 0; i < h->npast; i++) total += song_bytes(&h->past[i]);
+    while (h->npast > HISTORY_KEEP && total > h->budget) {
+        total -= song_bytes(&h->past[0]);
+        song_free(&h->past[0]);
+        memmove(&h->past[0], &h->past[1], (size_t)(h->npast - 1) * sizeof *h->past);
+        h->npast--;
+    }
     h->edits++;
     return 1;
 }

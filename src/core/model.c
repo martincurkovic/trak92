@@ -198,6 +198,17 @@ double auto_value_curve(const AutoPoint *p, int n, double tick, double dflt, int
     return p[lo].value + (p[hi].value - p[lo].value) * ((tick - p[lo].tick) / span);
 }
 
+size_t song_bytes(const Song *s) {
+    size_t n = sizeof *s;
+    for (int t = 0; t < s->ntracks; t++) {
+        const Track *tr = &s->tracks[t];
+        n += sizeof *tr;
+        for (int k = 0; k < AUTO_PARAMS; k++) n += (size_t)tr->cautom[k] * sizeof(AutoPoint);
+        for (int p = 0; p < tr->nparts; p++) n += sizeof *tr->parts + (size_t)tr->parts[p].cnotes * sizeof(Note) + (size_t)tr->parts[p].cevents * sizeof(Event);
+    }
+    return n;
+}
+
 Track *song_add_track(Song *s, const char *name, int channel) {
     if (!grow((void **)&s->tracks, &s->ctracks, s->ntracks + 1, sizeof *s->tracks)) return NULL;
     Track *t = &s->tracks[s->ntracks++];

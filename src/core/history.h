@@ -7,11 +7,14 @@
 #include "model.h"
 
 #define HISTORY_LIMIT 64
+#define HISTORY_BYTES (256u << 20)       /* the most memory the past snapshots may take together, once there are HISTORY_KEEP of them: a huge song keeps fewer steps rather than eat the machine */
+#define HISTORY_KEEP 8
 
 typedef struct {
     Song *past; int npast, cpast;
     Song *future; int nfuture, cfuture;
     int limit;
+    size_t budget;      /* the bytes the past snapshots may take together before the oldest steps are dropped (never below HISTORY_KEEP of them) */
     unsigned edits;     /* changes on every push, undo and redo: "has the song changed since I looked?" */
 } History;
 
