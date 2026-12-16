@@ -82,7 +82,7 @@ static void test_audio_duck(void) {
     src->parts[0].gain = 0;
     src->parts[0].mute = 1;                                                   /* a muted source still triggers: that is a sidechain */
     p = audioplan_build(&s, af, RATE);
-    CHECK(audioplan_autos(p)[1].duck.n == 3);
+    CHECK(audioplan_ids(p)[0] == 1 && audioplan_autos(p)[0].duck.n == 3);        /* (the muted source plays nothing, so the pad is the plan's only track) */
     audioplan_free(p);
     song_free(&s);
     af_free(af);
