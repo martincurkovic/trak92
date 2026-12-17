@@ -164,9 +164,11 @@ static void test_clock(void) {
 
     p.clock = 1;
     g_n = 0;
+    double began = clock_now();
     CHECK(player_play(&p, &song, 0));
     sleep_ms(300);
     player_stop(&p, &song, 1);
+    double ran = clock_now() - began;                                    /* 0.3 s, or more on a busy machine */
     int start_at = -1, pulses = 0, stop_at = -1;
     for (int i = 0; i < g_n; i++) {
         if (g_lens[i] == 1 && g_log[i][0] == 0xFA && start_at < 0) start_at = i;
@@ -174,7 +176,7 @@ static void test_clock(void) {
         if (g_lens[i] == 1 && g_log[i][0] == 0xFC) stop_at = i;
     }
     CHECK(start_at >= 0 && start_at < 3);                               /* Start comes first (after at most the note) */
-    CHECK(pulses >= 10 && pulses <= 17);                                /* 0.3 s at 120 bpm: 14 pulses, give or take */
+    CHECK(pulses >= 10 && pulses <= (int)(ran * 48) + 3);               /* 48 pulses a second at 120 bpm, for as long as it really ran */
     CHECK(stop_at == g_n - 1 || stop_at >= 0);                          /* and Stop is sent when it stops */
     double gap = 0;
     int seen = 0, last = -1;
@@ -341,10 +343,8 @@ static void test_rate(void) {
     p.rate = 2.0;                                                       /* twice as fast: the note at 1.0 s is heard at 0.5 s */
     g_n = 0;
     CHECK(player_play(&p, &song, 0));
-    sleep_ms(300);
-    double pos = player_position(&p, &song);
-    CHECK(fabs(pos - 0.3 * 2 * 960) < 80);                              /* ticks: 0.3 s at twice 960 ticks a second */
-    sleep_ms(350);
+    CHECK(fabs(player_tick_at(&p, &song, p.origin + 0.3) - 0.3 * 2 * 960) < 1.0);   /* ticks: 0.3 s at twice 960 ticks a second */
+    sleep_ms(650);
     player_stop(&p, &song, 1);
     double on60 = msg_time(0x90, 60, 0), on62 = msg_time(0x90, 62, 0), off60 = msg_time(0x80, 60, 0);
     CHECK(on60 > 0 && on62 > 0 && fabs(on62 - on60 - 0.5) < 0.025 && fabs(off60 - on60 - 0.25) < 0.025);
@@ -355,6 +355,7 @@ static void test_rate(void) {
     CHECK(player_play(&p, &song, 0));
     sleep_ms(200);
     double before = player_position(&p, &song);
+    double changed = clock_now() - p.origin;                            /* 0.2 s in, or later on a busy machine */
     player_set_rate(&p, &song, 1.5);
     double after = player_position(&p, &song);
     CHECK(p.playing && fabs(after - before) < 60);                      /* no jump */
@@ -363,7 +364,7 @@ static void test_rate(void) {
     on60 = msg_time(0x90, 60, 0);
     on62 = msg_time(0x90, 62, 0);
     CHECK(count_msgs(0x90, 60) == 1 && count_msgs(0x90, 62) == 1 && count_msgs(0x80, 60) == 1);
-    CHECK(fabs(on62 - on60 - (0.2 + 0.8 / 1.5)) < 0.04);                /* 1.0 s of music, 0.2 s of it slower... less: 0.2 + 0.533 */
+    CHECK(fabs(on62 - on60 - (changed + (1.0 - changed) / 1.5)) < 0.04);   /* 1.0 s of music: what had gone by at normal speed, the rest at one and a half */
 
     /* back to normal while playing, and the limits */
     p.rate = 1.25;
@@ -584,7 +585,8 @@ int main(void) {
     CHECK(!player_counting_in(&q) && count_status(0x90) == 1);               /* the song started after the click bar */
     CHECK(count_status(0x99) == 4);                                          /* four clicks in a bar */
     double after = player_position(&q, &ci);
-    CHECK(after > 300 && after < 2400);                                      /* ~0.1-0.2 s into a 600 bpm song (4800 ticks/s) */
+    double since = clock_now() - (q.origin + q.pre_roll);                    /* ~0.2 s, or more on a busy machine */
+    CHECK(after > 300 && after <= since * 4800 + 1);                         /* a 600 bpm song: 4800 ticks a second */
     player_stop(&q, &ci, 1);
 
     /* stopping during the count-in keeps the position where it was and sends no song */
@@ -633,8 +635,8 @@ int main(void) {
     g_n = 0;
     CHECK(player_play(&c, &cy, 0) && c.start_tick == 720);
     CHECK(near(c.first_seconds, 0.25));
-    sleep_ms(120);
-    CHECK(fabs(player_position(&c, &cy) - (720 + 0.12 * 960)) < 100);
+    CHECK(fabs(player_tick_at(&c, &cy, c.origin + 0.12) - (720 + 0.12 * 960)) < 1.0);    /* asked of given instants: a sleep can run long */
+    CHECK(fabs(player_tick_at(&c, &cy, c.origin + 0.25 + 0.1) - (480 + 96)) < 1.0);
     player_stop(&c, &cy, 0);
 
     /* a loop that is not a loop (end <= start) plays straight through, and cycling off does too */

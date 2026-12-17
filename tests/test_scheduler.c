@@ -297,7 +297,8 @@ static void test_loop(void) {
     dispatcher_stop(&d);
     dispatcher_join(&d);
     int n = g_logged;
-    CHECK(n >= 2 + 2 * 3 && n <= 2 + 2 * 5);               /* first pass once, then ~4 passes of two */
+    int passes = (int)((clock_now() - origin - 0.1) / 0.1) + 1;   /* 4, or more if the sleep ran long */
+    CHECK(n >= 2 + 2 * 3 && n <= 2 + 2 * passes);          /* first pass once, then the loop's passes of two */
     CHECK(g_what[0] == 1 && g_what[1] == 2);               /* the first pass is not repeated */
     for (int i = 2; i + 1 < n; i += 2) CHECK(g_what[i] == 10 && g_what[i + 1] == 11);
     /* each pass starts on the grid origin + 0.1 + k*0.1, not later and later */
@@ -888,6 +889,7 @@ static void test_sounding_and_progress(void) {
 
     /* stop a dispatcher partway: progress names the last message sent and the next one waiting; the note it started is still held, and ended on request */
     Schedule sc;
+    s.tempos[0].bpm = 30.0;                                               /* tick 240 is a second in: room for a sleep that runs long */
     CHECK(schedule_build(&s, 0, &sc));
     Dispatcher d;
     dispatcher_init(&d, any_sink, (void *)(intptr_t)0);
@@ -895,12 +897,12 @@ static void test_sounding_and_progress(void) {
     memset(a_n, 0, sizeof a_n);
     double t0 = clock_now();
     CHECK(dispatcher_start(&d, &sc, t0 + 0.01));
-    sleep_ms(150);                                                        /* 0.14 s in: the first note (tick 0) is on, the next message is at tick 240 (0.25 s) */
+    sleep_ms(150);                                                        /* 0.14 s in: the first note (tick 0) is on, the next message is at tick 240 (1 s) */
     dispatcher_suspend(&d);
     int lt, nt;
     double ltm, ntm;
     dispatcher_progress(&d, &lt, &ltm, &nt, &ntm);
-    CHECK(lt == 0 && nt == 240 && fabs(ltm - (t0 + 0.01)) < 0.005 && fabs(ntm - (t0 + 0.01 + 0.25)) < 0.005);
+    CHECK(lt == 0 && nt == 240 && fabs(ltm - (t0 + 0.01)) < 0.005 && fabs(ntm - (t0 + 0.01 + 1.0)) < 0.005);
     CHECK(dispatcher_held_count(&d, 0, 0, 60) == 1 && dispatcher_held_count(&d, 1, 3, 62) == 0 && dispatcher_held_count(&d, 9, 0, 60) == 0);
     int sent = a_n[0];
     dispatcher_end_held(&d, 0, 0, 60);

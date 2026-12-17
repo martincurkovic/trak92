@@ -4568,7 +4568,8 @@ static __attribute__((noinline)) void test_sync_clock(void) {
     CHECK(app.player.playing && app.sync_following && app.clk.running);
     double bpm = clocksync_bpm(&app.clk), heard = 60.0 / (took / 40 * 24);  /* what the clocks that really went in add up to */
     CHECK(fabs(bpm - heard) < heard * 0.12);
-    CHECK(fabs(app.player.rate - bpm / 120.0) < 0.25);                      /* the song is at 120: the rate is the master's tempo over that, give or take the pull on the position */
+    double want = bpm / 120.0 < 0.5 ? 0.5 : bpm / 120.0;                   /* (the player goes no slower than half: a very busy machine's clocks can) */
+    CHECK(fabs(app.player.rate - want) < 0.25);                             /* the song is at 120: the rate is the master's tempo over that, give or take the pull on the position */
     double now = clock_now(), master = clocksync_tick_at(&app.clk, now), mine = player_position(&app.player, &app.song);
     CHECK(fabs(master - mine) < 130 && master > 300);                      /* together, to within a sixteenth */
     app_draw(&app, &fb);
@@ -5493,16 +5494,17 @@ static __attribute__((noinline)) void test_audio_pane(void) {
 
 /* Monitoring: the device's input heard through an audio track (Auto while it is the track you record on and nothing plays back, On, Off), the In list of an audio track naming the device's inputs,
  * and the track's meter showing the level coming in when it is not heard. The device is played by hand: inputs are fed to the engine as a callback would. */
-static float render_input(AudioEngine *e, int channels, const float *levels, int buffers) {
+static float render_input_at(AudioEngine *e, int channels, const float *levels, int buffers, double buffer_time) {
     static float in[4 * 256], out[2 * 256];
     float loudest = 0;
     for (int i = 0; i < 256; i++) for (int c = 0; c < channels; c++) in[i * channels + c] = levels[c];
     for (int b = 0; b < buffers; b++) {
-        audio_engine_render_in(e, out, in, channels, 256, clock_now());
+        audio_engine_render_in(e, out, in, channels, 256, buffer_time);
         for (int i = 0; i < 512; i++) if (fabsf(out[i]) > loudest) loudest = fabsf(out[i]);
     }
     return loudest;
 }
+static float render_input(AudioEngine *e, int channels, const float *levels, int buffers) { return render_input_at(e, channels, levels, buffers, clock_now()); }
 
 static __attribute__((noinline)) void test_input_monitoring(void) {
     App app;
@@ -5973,7 +5975,7 @@ static __attribute__((noinline)) void test_multi_audio_recording(void) {
     depth = app.history.npast;
     app_key(&app, SDLK_SPACE, 0);
     CHECK(app.recording && app.natake == 1);
-    for (int i = 0; i < 120; i++) render_input(e, 2, levels, 1);                       /* (more than the half second: the window ends it) */
+    render_input_at(e, 2, levels, 120, app.player.origin);                             /* (more than the half second: the window ends it. Rendered as of the song's start: by the clock, the take would begin as late as the test got here) */
     sleep_ms(700);
     app_update(&app);                                                                  /* the player reaches the right locator: the take ends and the song goes on */
     CHECK(!app.recording && app.player.playing && app.natake == 0 && app.history.npast == depth + 1);

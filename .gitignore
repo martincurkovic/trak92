@@ -2,3 +2,4 @@ build/
 .DS_Store
 *.mid
 reference/
+__pycache__/

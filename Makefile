@@ -12,6 +12,8 @@ CFLAGS  += -DTRAK92_VERSION='"$(TRAK92_VERSION)"'
 SDL_CFLAGS := $(shell sdl2-config --cflags)
 SDL_LIBS   := $(shell sdl2-config --libs)
 BUILD := build
+# for the tests that link libSDL2 and so cannot have AddressSanitizer (see test_beep)
+TEST_UBSAN := -fsanitize=undefined
 
 # The platform: CoreMIDI and CoreAudio on macOS, ALSA (the sequencer for MIDI, PCM for audio) on Linux. Everything outside src/core/*_macos.c / *_linux.c is portable.
 UNAME_S := $(shell uname -s)
@@ -42,6 +44,8 @@ PLAT_TRASH   := src/core/trash_win.c
 PLAT_TRASH_LIBS := -lshell32
 # the program's icon, linked into the .exe (windres, from MinGW)
 PLAT_RES     := $(BUILD)/trak92_res.o
+# (MinGW's gcc comes without the UBSan runtime, so asking for it fails at the link)
+TEST_UBSAN :=
 PLAT_PINCH   := src/pinch_other.c
 PLAT_DRAG    := src/dragpreview_other.c
 PLAT_PINCH_LIBS :=
@@ -138,7 +142,7 @@ $(BUILD)/test_beepvoice: tests/test_beepvoice.c src/beepvoice.c $(wildcard src/b
 	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc -o $@ tests/test_beepvoice.c src/beepvoice.c -lm
 # The audio device needs libSDL2, which cannot be linked into an AddressSanitizer binary (see above): UBSan only.
 $(BUILD)/test_beep: tests/test_beep.c src/beep.c src/beepvoice.c $(wildcard src/beep.h tests/check.h) | $(BUILD)
-	$(CC) $(CFLAGS) -fsanitize=undefined -Isrc $(SDL_CFLAGS) -o $@ tests/test_beep.c src/beep.c src/beepvoice.c $(SDL_LIBS) -lm
+	$(CC) $(CFLAGS) $(TEST_UBSAN) -Isrc $(SDL_CFLAGS) -o $@ tests/test_beep.c src/beep.c src/beepvoice.c $(SDL_LIBS) $(LIBM)
 $(BUILD)/test_tips: tests/test_tips.c src/tips.c src/tip_text.c src/gfx.c src/font.c src/font_small.c $(wildcard src/*.h src/*.def tests/check.h) | $(BUILD)
 	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc -o $@ tests/test_tips.c src/tips.c src/tip_text.c src/gfx.c src/font.c src/font_small.c $(LIBM)
 $(BUILD)/test_wm: tests/test_wm.c src/wm.c src/chrome.c src/tips.c src/tip_text.c src/gfx.c src/font.c src/font_small.c $(wildcard src/*.h tests/check.h) | $(BUILD)
@@ -181,7 +185,7 @@ $(BUILD)/test_gfx: tests/test_gfx.c src/gfx.c src/font.c src/font_small.c | $(BU
 
 test: $(TESTS)
 	@for t in $(TESTS); do echo "== $$t"; ./$$t || exit 1; done
-	@if command -v python3 >/dev/null 2>&1; then echo "== tests/test_md2html.py"; PYTHONDONTWRITEBYTECODE=1 python3 -I tests/test_md2html.py || exit 1; fi
+	@if command -v python3 >/dev/null 2>&1; then echo "== tests/test_md2html.py"; python3 -I -B tests/test_md2html.py || exit 1; fi
 
 # The user manual: docs/MANUAL.md as one self-contained page, build/Trak92-Manual.html (what the program opens, and what `make app` puts in the bundle),
 # and, if a Chromium-based browser is installed, a PDF of it (make manual-pdf).
