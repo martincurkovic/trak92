@@ -10,10 +10,7 @@
 
 **A MIDI and audio sequencer that looks like a Mac System 7 application.**
 
-Trak92 is modelled on Cubase 1.x and 2.x and Cubase Audio, the Atari ST and Macintosh programs of 1989-1994.
-You record MIDI, edit it in a piano roll, a drum grid or a list, lay audio recordings beside it, and play the
-whole song from one transport. It has no plugins and no notation: your synthesizers, drum machines and audio
-interface make the sound.
+Trak92 is modelled on Cubase 1.x and 2.x and Cubase Audio, the Atari ST and Macintosh programs of 1989-1994. Record, edit and play back MIDI. Layer audio recordings alongside MIDI.
 
 It is written in plain C11 with SDL2 and runs on macOS, Windows and Linux. The program is under a megabyte and
 starts quickly.
@@ -22,27 +19,15 @@ starts quickly.
 
 ## What you can do
 
-- **Record MIDI** from a keyboard, into a new part, over what is there, or replacing it. Record several tracks at
-  once, with a count-in, a metronome, and punch in and out. No keyboard? Musical Typing turns the letter keys into
-  a piano, and Step Input enters notes one at a time.
-- **Edit notes** in Key Edit (a piano roll), Drum Edit (a grid with a drum map) or List Edit (every event on a
-  row). Quantize in several ways, add swing, transpose, or pick notes out with the Logical Editor.
-- **Arrange** tracks and parts: move, copy, repeat, split and glue them, loop a part by dragging its end, and
-  group tracks in folders.
-- **Set the tempo and time signature** as the song goes, and draw tempo changes in the tempo lane. Add markers,
+- **Record, edit and play back** MIDI.
+- **Edit notes** in Key Edit (piano roll), Drum Edit or List Edit.
+- **Arrange** tracks and parts: move, copy, split and loop a part, and group tracks in folders.
+- **Set the tempo and time signature**, and draw tempo changes in the tempo lane. Add markers,
   locators and cycle points.
-- **Record and mix audio** on audio tracks beside the MIDI: import WAV files, fade and crossfade regions, automate
-  volume and pan, duck one track under another, and export a stereo mix.
-- **Shape the sound without editing the notes.** Each track and part has play parameters (transpose, velocity,
-  compression, length and delay), and there is a Mixer with faders, pan, mute and solo.
-- **Keep in time with other gear.** Send MIDI clock, or follow the clock of another machine. Bend the tempo while
-  you play.
-- **Save everything.** Trak92 has its own song format, `.mtk`, that keeps loops, mutes, locators and the rest. It
-  also opens and exports Standard MIDI Files.
-
-Everything you do can be undone, most things can be changed while the song plays, and you can rest the pointer on
-any control to see what it does. The keyboard shortcuts can be changed, with sets that match Cubase, Ableton Live
-and Logic.
+- **Record and mix audio** on audio tracks: import WAV files, fade and crossfade regions, automate
+  volume and pan, duck (sidechain) tracks, and export a stereo mix.
+- **Sync with external equipment.** Send MIDI clock, or follow the clock of another machine.
+- **Custom keyboard shortcuts** with multiple presets.
 
 ## Getting Trak92
 
@@ -59,19 +44,15 @@ it first.
 
 ## What you need
 
-| | Minimum | Comfortable |
+| | Minimum | Recommended |
 | --- | --- | --- |
-| **macOS** | 10.13 High Sierra on an Intel Mac, 11 Big Sur on Apple Silicon | A Mac from the last five years |
+| **macOS** | 10.13 High Sierra or higher | A Mac from the last five years |
 | **Windows** | Windows 10 or 11, 64-bit | |
-| **Linux** | A 64-bit distribution with ALSA and SDL 2.0.10 or newer | PipeWire or PulseAudio, with their ALSA layer |
+| **Linux** | A 64-bit distro with ALSA and SDL 2.0.10 or newer | PipeWire or PulseAudio, with their ALSA layer |
 | **Processor** | Any 64-bit x86 or Apple silicon processor from about 2010 or later, with two cores | Any recent processor |
 | **Memory** | 256 MB free | 1 GB free |
 | **Disk** | 30 MB for the program | A few GB for songs with audio |
-| **Screen** | 640 x 448 pixels | 1024 x 768 or larger |
-
-Trak92 draws everything itself and is light on the machine. These figures are estimates from one M-series Mac, not
-from tests on old or slow hardware. A MIDI keyboard or interface is optional. To record audio you need an audio
-input; recordings are 24-bit WAV files of about 16 MB a minute for a stereo track at 44.1 kHz.
+| **Screen** | 640 x 480 | 1024 x 768 or larger |
 
 ## Quick start
 
@@ -123,25 +104,14 @@ ALSA on Linux.
 
 ## Status
 
-Trak92 is working software that you can make music with. The MIDI sequencer does nearly everything in *The
-Complete Cubase Handbook* (Weyers, 1992), and audio tracks can record, play, edit and export.
-
-A few things to know before you use it:
-
-- **Only the Mac version has been tried on real hardware.** Windows and Linux build and pass the tests, but their
-  MIDI and audio timing, latency and device handling still need testing on real machines. If you have one, please
-  try Trak92 on it and say what you find.
-- **Some things are still to come:** Mix cycle and Punch Cycle, a mark on the ruler for the punch range, preroll,
-  Match Quantize and Auto Quantize, and the rest of the list in [TODO.md](TODO.md).
-- **Some things are not planned:** plugins, virtual instruments, notation, MIDI Machine Control, and a sample
-  editor (audio is cut, faded and crossfaded as regions, not sample by sample).
+Early, pre `1.0`. Anticipate bugs and weak points.
 
 ## Licence
 
 Trak92 is free software under the GNU General Public License, version 3 or later. The licence is in
 [`LICENSE`](LICENSE).
 
-It uses SDL2 (zlib licence) and, for its Chicago-style text, the ChiKareGo2 typeface by Giles Booth (CC BY 4.0;
+It uses SDL2 (zlib licence) and the ChiKareGo2 typeface by Giles Booth (CC BY 4.0;
 the credit is in `tools/ChiKareGo2.txt` and in the About box). Trak92 is not affiliated with Apple or Steinberg.
 
 ## Documentation
