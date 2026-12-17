@@ -106,7 +106,9 @@ static void test_relocate(void) {
     CHECK(exists(check));
     snprintf(check, sizeof check, "%s/%s", project, b);
     CHECK(exists(check));
-    CHECK(!af_relocate(af, "/dev/null/impossible", two, 2) && strcmp(af_base(af), second) == 0 && af_get(af, a) != NULL);        /* a failure leaves things as they were */
+    char impossible[700];
+    snprintf(impossible, sizeof impossible, "%s/%s/impossible", project, a);                              /* a folder inside a file: no system makes one (there is no /dev/null on Windows) */
+    CHECK(!af_relocate(af, impossible, two, 2) && strcmp(af_base(af), second) == 0 && af_get(af, a) != NULL);     /* a failure leaves things as they were */
     CHECK(!af_relocate(af, "", two, 2) && !af_relocate(af, NULL, two, 2));
     af_free(af);
 
