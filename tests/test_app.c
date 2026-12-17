@@ -4464,9 +4464,9 @@ static __attribute__((noinline)) void test_live_edit(void) {
             CHECK(!(g_live[i].status == g_live[j].status && g_live[i].pitch == g_live[j].pitch && g_live[i].status >= 0x90 && g_live[j].when - g_live[i].when < 0.03));
 
     /* an undo while playing goes on playing, and takes the note out of what is still to come */
-    app.player.playhead = 0;
     app_key(&app, SDLK_SPACE, 0);                                          /* stop */
     CHECK(!app.player.playing);
+    app.player.playhead = 0;                                               /* (after the stop, which leaves the position where it was) */
     CHECK(app_push_undo(&app));
     bass = &app.song.tracks[1].parts[0];
     part_add_note(bass, (Note){1800, 120, 98, 100, 1});                    /* 1.9 s in */
@@ -4526,12 +4526,15 @@ static void sync_send(App *app, int status, int d1, int d2) {
     uint8_t msg[3] = {(uint8_t)status, (uint8_t)d1, (uint8_t)d2};
     CHECK(inbox_push(&app->sync_inbox, clock_now(), msg, status == 0xF2 ? 3 : 2));
 }
-/* n clocks, `period` seconds apart in real time, the app looking after each */
+/* n more of the master's clocks, `period` seconds apart. Each is stamped with the time it was due, as a MIDI driver stamps it when it arrives, however late the test gets round to
+ * handing it over, so that a busy machine does not change the master's tempo. Those that have come due go in together and the app looks after them, as after a long frame. */
+static double g_clock_due;                                          /* when the master's next clock is due (0: it has sent none) */
 static void sync_clocks(App *app, int n, double period) {
-    for (int i = 0; i < n; i++) {
-        sync_send(app, 0xF8, 0, 0);
+    if (g_clock_due == 0) g_clock_due = clock_now();
+    for (int i = 0; i < n;) {
+        while (clock_now() < g_clock_due) sleep_ms(1);
+        for (; i < n && g_clock_due <= clock_now(); i++, g_clock_due += period) CHECK(inbox_push(&app->sync_inbox, g_clock_due, (uint8_t[]){0xF8, 0}, 2));
         app_update(app);
-        sleep_ms((int)(period * 1000));
     }
 }
 
@@ -4562,15 +4565,12 @@ static __attribute__((noinline)) void test_sync_clock(void) {
     sync_send(&app, 0xFA, 0, 0);
     sync_clocks(&app, 1, 0.025);
     CHECK(app.player.playing && app.sync_following);
-    double began = clock_now();
-    sync_clocks(&app, 40, 0.025);                                          /* a second, or a little more on a busy machine */
-    double took = clock_now() - began;
+    sync_clocks(&app, 40, 0.025);                                          /* a second */
     CHECK(app.player.playing && app.sync_following && app.clk.running);
-    double bpm = clocksync_bpm(&app.clk), heard = 60.0 / (took / 40 * 24);  /* what the clocks that really went in add up to */
-    CHECK(fabs(bpm - heard) < heard * 0.12);
-    double want = bpm / 120.0 < 0.5 ? 0.5 : bpm / 120.0;                   /* (the player goes no slower than half: a very busy machine's clocks can) */
-    CHECK(fabs(app.player.rate - want) < 0.25);                             /* the song is at 120: the rate is the master's tempo over that, give or take the pull on the position */
-    double now = clock_now(), master = clocksync_tick_at(&app.clk, now), mine = player_position(&app.player, &app.song);
+    double bpm = clocksync_bpm(&app.clk);
+    CHECK(fabs(bpm - 100.0) < 0.5);
+    CHECK(fabs(app.player.rate - bpm / 120.0) < 0.25);                      /* the song is at 120: the rate is the master's tempo over that, give or take the pull on the position */
+    double master = app.clk.tick, mine = player_tick_at(&app.player, &app.song, app.clk.last_time);      /* both as of the last clock: by now the test may be late */
     CHECK(fabs(master - mine) < 130 && master > 300);                      /* together, to within a sixteenth */
     app_draw(&app, &fb);
     CHECK(app_animating(&app));
@@ -5632,11 +5632,6 @@ static __attribute__((noinline)) void test_input_monitoring(void) {
  * it on the track as a region that begins where the song did, entered by the device's round trip and the Preferences offset; one undo step. */
 static int take_file_path(App *app, const Part *part, char *out, size_t size) { snprintf(out, size, "%s/%s", af_base(app->audio), part->file); return part->file[0] != 0; }
 
-#ifdef _WIN32
-#define START_SLOP 20            /* (Windows timers and thread wake-ups are coarser than the others'; the start is where the first buffer was asked for, a few milliseconds after the key) */
-#else
-#define START_SLOP 2
-#endif
 static __attribute__((noinline)) void test_audio_recording(void) {
     make_files_dir();
     App app;
@@ -5659,11 +5654,11 @@ static __attribute__((noinline)) void test_audio_recording(void) {
     app.player.playhead = 0;
     app_key(&app, SDLK_SPACE, 0);
     CHECK(app.player.playing && app.recording && app.natake == 1);
-    for (int i = 0; i < 400; i++) render_input(e, 2, levels, 1);                       /* a little over two seconds of 256-frame buffers (they are not played in real time: the position they say is what counts) */
+    render_input_at(e, 2, levels, 400, app.player.origin);                             /* a little over two seconds of 256-frame buffers, rendered as of the song's start (they are not played in real time: the position they say is what counts) */
     app_key(&app, SDLK_SPACE, 0);
     CHECK(!app.player.playing && !app.recording && app.natake == 0);
     const Part *r = &app.song.tracks[base].parts[0];
-    CHECK(app.song.tracks[base].nparts == 1 && r->file[0] && r->start <= START_SLOP && r->file_offset_us < 3000 && r->length > 2000 && r->length < 2240);       /* (it begins where the engine's first buffer did: the test's clock is not the play request's, so it may be a frame or two in) */       /* 400 * 256 frames: 2.32 s, 2230 ticks (less the first buffer's lead) */
+    CHECK(app.song.tracks[base].nparts == 1 && r->file[0] && r->start == 0 && r->file_offset_us < 3000 && r->length > 2000 && r->length < 2240);       /* 400 * 256 frames: 2.32 s, 2230 ticks */
     char path[1500];
     take_file_path(&app, r, path, sizeof path);
     Wav *w = wav_open(path, NULL);
@@ -10451,12 +10446,13 @@ static __attribute__((noinline)) void test_tooltip_timing(void) {
     app_mouse_move(&app, b.x + 5, b.y + 5);
     app_draw(&app, &fb);
     CHECK(app_waiting_for_tip(&app) && tips_current(&app.tips, clock_now(), NULL) == NULL);   /* not yet: the pointer must rest */
+    double first_move = app.tips.moved_at;
     sleep_ms(250);
     app_mouse_move(&app, b.x + 6, b.y + 5);                  /* moving about restarts the wait */
+    CHECK(app_waiting_for_tip(&app));
     app_draw(&app, &fb);
-    sleep_ms(300);                                           /* more than the wait since the first move, less since the second: 200 ms either way for a slow machine */
-    CHECK(tips_current(&app.tips, clock_now(), NULL) == NULL && app_waiting_for_tip(&app));
-    sleep_ms(300);
+    CHECK(tips_current(&app.tips, first_move + TIP_DELAY + 0.05, NULL) == NULL);   /* the wait is over if counted from the first move, not from the second */
+    sleep_ms(650);                                           /* and past the wait since the second */
     app_draw(&app, &fb);
     CHECK(has(tips_current(&app.tips, clock_now(), NULL), "Play") && !app_waiting_for_tip(&app));
     app_mouse_move(&app, b.x + 8, b.y + 8);                  /* still inside: stays up */
@@ -11253,11 +11249,12 @@ static __attribute__((noinline)) void test_punch_replace_range(void) {
     app_key(&app, SDLK_SPACE, 0);
     sleep_ms(80);
     app_update(&app);
-    double origin = app.player.origin;
     click_button(&app, BTN_RECORD);
     int from = app.record_start;
-    send_at(&app, origin + 0.30, 0x90, 99, 100);
-    send_at(&app, origin + 0.35, 0x80, 99, 0);
+    double note_on = clock_now() + 0.2;                                /* (from when recording began, which a busy machine puts late) */
+    int note_tick = (int)lround(player_tick_at(&app.player, &app.song, note_on));
+    send_at(&app, note_on, 0x90, 99, 100);
+    send_at(&app, note_on + 0.05, 0x80, 99, 0);
     sleep_ms(600);
     app_update(&app);
     int to = (int)player_position(&app.player, &app.song);
@@ -11275,7 +11272,7 @@ static __attribute__((noinline)) void test_punch_replace_range(void) {
             if (at >= from && at < to) inside_left++; else kept_outside++;
         }
     CHECK(inside_left == 0 && kept_outside == expected_outside && expected_outside < nb);
-    CHECK(has_note_near(&app, 1, 288, 99, 3));
+    CHECK(has_note_near(&app, 1, note_tick, 99, 3));
     fb_free(&fb);
     app_close(&app);
 }
