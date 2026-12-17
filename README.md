@@ -773,7 +773,7 @@ code however you like. CoreMIDI is part of macOS.
 
 ## Releases
 
-A release is a tag: `git tag v1.2.3 && git push --tags`. `.github/workflows/ci.yml` then builds and tests on Linux, macOS and Windows, packages them (`Trak92-macos.dmg`, a universal image for Intel from macOS 10.13 and Apple Silicon from 11; `Trak92-linux.AppImage`; `Trak92-Setup.exe`, an Inno Setup installer made from `assets/windows/Trak92.iss`) and makes a **draft** GitHub release with the three attached, to look over and publish by hand. The program's version is the tag: `tools/version.sh` gives the nearest `v1.2.3` tag without its v (else the default in `src/app.h`), the Makefile passes it as `TRAK92_VERSION`, and the program, the manual and the packages show it as `v1.2.3`.
+`.github/workflows/test.yml` builds and tests on Linux, macOS and Windows on every push and pull request. A release is a tag: `git tag v1.2.3 && git push --tags`. `.github/workflows/build.yml` then runs those tests and, if they pass, packages the programs (`Trak92-macos.dmg`, a universal image for Intel from macOS 10.13 and Apple Silicon from 11; `Trak92-linux.AppImage`; `Trak92-Setup.exe`, an Inno Setup installer made from `assets/windows/Trak92.iss`) and makes a **draft** GitHub release with the three attached, to look over and publish by hand. The program's version is the tag: `tools/version.sh` gives the nearest `v1.2.3` tag without its v (else the default in `src/app.h`), the Makefile passes it as `TRAK92_VERSION`, and the program, the manual and the packages show it as `v1.2.3`.
 
 ## Windows (work in progress)
 
@@ -781,7 +781,7 @@ Trak92 builds for Windows with MSYS2's MinGW-w64 (`pacman -S make python mingw-w
 
 **Windows has no virtual MIDI ports**, so where the other systems make a port called "Trak92" the program opens the first MIDI output device instead (the built-in "Microsoft GS Wavetable Synth", so that it makes sound out of the box) and records from the first MIDI input; every track can still be pointed at any device by name, and a loopback driver such as loopMIDI gives you ports to other programs. A MIDI clock input needs a real port too.
 
-What is checked: the program and the whole test suite are cross-compiled from the Mac with `zig cc -target x86_64-windows-gnu` and run under Wine (the portable suites, the application suite, the real audio device test and a `--shot` of the window, which draws pixel for pixel as on the Mac), and `.github/workflows/ci.yml` builds and tests it natively on a Windows runner. What is **not** checked is anything on real Windows hardware: the MIDI devices, the WASAPI timing and latency, and the Recycle Bin. The loopback tests skip themselves (there is nothing to loop through). Timing-sensitive suites may need a wider margin on a busy runner.
+What is checked: the program and the whole test suite are cross-compiled from the Mac with `zig cc -target x86_64-windows-gnu` and run under Wine (the portable suites, the application suite, the real audio device test and a `--shot` of the window, which draws pixel for pixel as on the Mac), and `.github/workflows/test.yml` builds and tests it natively on a Windows runner on every push. What is **not** checked is anything on real Windows hardware: the MIDI devices, the WASAPI timing and latency, and the Recycle Bin. The loopback tests skip themselves (there is nothing to loop through). Timing-sensitive suites may need a wider margin on a busy runner.
 
 ## Linux (work in progress)
 

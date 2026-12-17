@@ -31,7 +31,7 @@ PLAT_MIDI_LIBS  := -framework CoreMIDI -framework CoreFoundation
 PLAT_AUDIO_LIBS := -framework AudioToolbox -framework CoreAudio -framework CoreFoundation
 LIBM :=
 else ifneq (,$(or $(findstring MINGW,$(UNAME_S)),$(findstring MSYS,$(UNAME_S)),$(findstring Windows,$(OS))))
-# Windows, built with MSYS2's MinGW-w64 (gcc, make, SDL2 from its repositories): WinMM for MIDI, WASAPI for audio, the Recycle Bin for the trash. See .github/workflows/ci.yml.
+# Windows, built with MSYS2's MinGW-w64 (gcc, make, SDL2 from its repositories): WinMM for MIDI, WASAPI for audio, the Recycle Bin for the trash. See .github/workflows/test.yml.
 BUILD := build/windows
 CFLAGS  += -D_USE_MATH_DEFINES -D__USE_MINGW_ANSI_STDIO=1 -D_DEFAULT_SOURCE -Wno-format-truncation
 PLAT_MIDIOUT := src/core/midiout_win.c

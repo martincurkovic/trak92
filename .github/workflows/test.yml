@@ -1,0 +1,68 @@
+# Builds and tests Trak92 on the three systems it runs on, on every push and pull request, and when build.yml calls it to gate a
+# release: the packages of a version tag are only made once the tests pass on all three. Each job uses its own system's toolchain
+# and the platform backends (CoreMIDI/CoreAudio, ALSA, WinMM/WASAPI); nothing is cross-compiled. A runner has no MIDI hardware and,
+# on Linux and Windows, no sound card: the tests that need one say so and skip (see "SKIPPED" in their output), which is the machine
+# and not the code. The program's version is the tag (tools/version.sh), shown as v1.2.3.
+name: Test
+
+on:
+  workflow_dispatch: # run by hand from the Actions tab
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_call: # build.yml runs this as its release gate
+
+# A newer push to a branch replaces the run still going for the older one (a release tag has its own group, so it is never cancelled).
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0                     # (the tags: the version comes from the nearest one)
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libasound2-dev python3 libfuse2t64
+      - name: Build
+        run: make
+      - name: Test
+        run: make test
+
+  test-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install build dependencies
+        run: brew install sdl2
+      - name: Build
+        run: make
+      - name: Test
+        run: make test
+
+  test-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            git
+            make
+            python
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-SDL2
+      - name: Build
+        shell: msys2 {0}
+        run: make
+      - name: Test
+        shell: msys2 {0}
+        run: make test

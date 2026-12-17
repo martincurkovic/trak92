@@ -1,23 +1,20 @@
-# Builds and tests Trak92 on the three systems it runs on, and on a version tag (git tag v1.2.3 && git push --tags) also packages it and
-# makes a draft GitHub release with the packages attached: a macOS disk image, a Linux AppImage and a Windows installer. Each job uses its own system's toolchain and the
-# platform backends (CoreMIDI/CoreAudio, ALSA, WinMM/WASAPI); nothing is cross-compiled. A runner has no MIDI hardware and, on Linux and Windows, no sound card: the tests that
-# need one say so and skip (see "SKIPPED" in their output), which is the machine and not the code. The program's version is the tag (tools/version.sh), shown as v1.2.3.
-name: CI
+# Packages Trak92 on a version tag (git tag v1.2.3 && git push --tags): a macOS disk image, a Linux AppImage and a Windows installer,
+# attached to a draft GitHub release to look over and publish by hand. The tests in test.yml run first on all three systems; a tag
+# whose tests fail builds nothing. Each job uses its own system's toolchain and the platform backends (CoreMIDI/CoreAudio, ALSA,
+# WinMM/WASAPI); nothing is cross-compiled. The program's version is the tag (tools/version.sh), shown as v1.2.3.
+name: Build
 
 on:
   workflow_dispatch:
   push:
-    branches: ["**"]
     tags: ["v*.*.*"]
-  pull_request:
-
-# A newer push to a branch replaces the run still going for the older one (a release tag has its own group, so it is never cancelled).
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
-  linux:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  build-linux:
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -27,10 +24,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libasound2-dev python3 libfuse2t64
       - name: Build
         run: make
-      - name: Test
-        run: make test
       - name: Build the AppImage
-        if: startsWith(github.ref, 'refs/tags/v')
         run: |
           make manual
           mkdir -p AppDir/usr/bin AppDir/usr/lib AppDir/usr/share/doc/trak92
@@ -46,12 +40,12 @@ jobs:
           chmod +x appimagetool
           ARCH=x86_64 ./appimagetool --appimage-extract-and-run AppDir Trak92-linux.AppImage
       - uses: actions/upload-artifact@v4
-        if: startsWith(github.ref, 'refs/tags/v')
         with:
           name: Trak92-linux
           path: Trak92-linux.AppImage
 
-  macos:
+  build-macos:
+    needs: test
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -59,23 +53,18 @@ jobs:
           fetch-depth: 0
       - name: Install build dependencies
         run: brew install sdl2
-      - name: Build
-        run: make
-      - name: Test
-        run: make test
       - name: Build the disk image
-        if: startsWith(github.ref, 'refs/tags/v')
         run: |
           make app          # the universal binary (Intel from macOS 10.13, Apple Silicon from 11) against the official SDL2 framework
           make dmg
           mv build/Trak92-*.dmg Trak92-macos.dmg
       - uses: actions/upload-artifact@v4
-        if: startsWith(github.ref, 'refs/tags/v')
         with:
           name: Trak92-macos
           path: Trak92-macos.dmg
 
-  windows:
+  build-windows:
+    needs: test
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -94,11 +83,7 @@ jobs:
       - name: Build
         shell: msys2 {0}
         run: make
-      - name: Test
-        shell: msys2 {0}
-        run: make test
       - name: Collect the program
-        if: startsWith(github.ref, 'refs/tags/v')
         shell: msys2 {0}
         run: |
           make manual
@@ -110,19 +95,17 @@ jobs:
           test "$VERSION" = "$GITHUB_REF_NAME" || { echo "version $VERSION is not the tag $GITHUB_REF_NAME"; exit 1; }
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
       - name: Build the installer
-        if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         run: |
           choco install innosetup -y
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DMyAppVersion=$env:VERSION" "/DDistDir=..\..\dist" assets\windows\Trak92.iss
       - uses: actions/upload-artifact@v4
-        if: startsWith(github.ref, 'refs/tags/v')
         with:
           name: Trak92-windows
           path: Trak92-Setup.exe
 
   release:
-    needs: [linux, macos, windows]
+    needs: [build-linux, build-macos, build-windows]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
