@@ -691,9 +691,9 @@ int main(void) {
     CHECK(player_play(&cq, &chase, 0));
     sleep_ms(30);
     player_stop(&cq, &chase, 0);
-    int ccs_before_note = 0;
-    for (int i = 0; i < g_n && g_log[i][0] != 0x90; i++) if (g_log[i][0] == 0xB0 && g_log[i][1] != 123 && g_log[i][1] != 120) ccs_before_note++;
-    CHECK(ccs_before_note <= 2);                                   /* just the events that really sit at the start: no chase */
+    int first_volumes = 0;                                         /* no chase: the volume at the start is sent first, and once. (What follows it depends on how long the sleep really took.) */
+    for (int i = 0; i < g_n; i++) if (g_log[i][0] == 0xB0 && g_log[i][1] == 7 && g_log[i][2] == 100) first_volumes++;
+    CHECK(g_n > 0 && g_log[0][0] == 0xB0 && g_log[0][1] == 7 && g_log[0][2] == 100 && first_volumes == 1);
     player_free(&cq);
     song_free(&chase);
 

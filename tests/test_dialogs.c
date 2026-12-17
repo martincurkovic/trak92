@@ -22,6 +22,15 @@ static void touch(const char *rel) {
     if (f) fclose(f);
 }
 
+/* Windows makes no symlinks here (check.h), so the listings there have no "link". */
+#ifdef _WIN32
+#define LINKS 0
+#define LINK_ENTRY
+#else
+#define LINKS 1
+#define LINK_ENTRY "link",
+#endif
+
 static void make_dir(const char *rel) {
     char path[512];
     snprintf(path, sizeof path, "%s/%s", g_root, rel);
@@ -29,8 +38,7 @@ static void make_dir(const char *rel) {
 }
 
 static void build_tree(void) {
-    const char *base = getenv("TMPDIR");
-    snprintf(g_root, sizeof g_root, "%s/trak92-dialogs-XXXXXX", base && base[0] ? base : "/tmp");
+    snprintf(g_root, sizeof g_root, "%s/trak92-dialogs-XXXXXX", test_tmp());
     if (!mkdtemp(g_root)) { perror("mkdtemp"); exit(2); }
     char clean[PATH_MAX];
     if (realpath(g_root, clean)) snprintf(g_root, sizeof g_root, "%s", clean);   /* no "//" from a TMPDIR with a trailing slash */
@@ -53,9 +61,7 @@ static void build_tree(void) {
 }
 
 static void remove_tree(void) {
-    char cmd[600];
-    snprintf(cmd, sizeof cmd, "rm -rf '%s'", g_root);
-    if (system(cmd) != 0) printf("could not remove %s\n", g_root);
+    if (!test_remove_tree(g_root)) printf("could not remove %s\n", g_root);
 }
 
 /* -- helpers ---------------------------------------------------------------- */
@@ -94,13 +100,15 @@ static void test_listing(void) {
     CHECK(strcmp(filedialog_dir(p), g_root) == 0);
 
     /* ".." first, then folders, then songs and MIDI files, each alphabetical ignoring case */
-    const char *want[] = {"..", "link", "many", "sub", "zdir", "a.mid", "B.MID", "c.midi", "song.mtk", "Zed.MTK"};
+    const char *want[] = {"..", LINK_ENTRY "many", "sub", "zdir", "a.mid", "B.MID", "c.midi", "song.mtk", "Zed.MTK"};
     int n = (int)(sizeof want / sizeof *want);
     CHECK(filedialog_count(p) == n);
     for (int i = 0; i < n && i < filedialog_count(p); i++) CHECK(strcmp(filedialog_entry(p, i, NULL), want[i]) == 0);
     int is_dir = 0;
+#if LINKS
     filedialog_entry(p, index_of(p, "link"), &is_dir);
     CHECK(is_dir);                                           /* a symlink to a folder is a folder */
+#endif
     filedialog_entry(p, index_of(p, "a.mid"), &is_dir);
     CHECK(!is_dir);
     CHECK(index_of(p, "notes.txt") < 0 && index_of(p, ".hidden.mid") < 0 && index_of(p, ".hiddendir") < 0);
@@ -226,7 +234,7 @@ static void test_open_by_mouse(void) {
     Panel *p = open_dialog(&wm, FILE_OPEN, g_root, NULL);
     char path[1100];
     int ay = index_of(p, "a.mid");
-    CHECK(ay == 5);
+    CHECK(ay == 4 + LINKS);
 
     click(&wm, p, 100, row_y(ay));                           /* a single click selects */
     CHECK(filedialog_selected(p) == ay && filedialog_result(p, path, sizeof path) == 0);
@@ -358,7 +366,7 @@ static void test_save_song(void) {
     char path[1100], want[400];
     Panel *p = open_dialog(&wm, FILE_SAVE, g_root, "Untitled.mtk");
     CHECK(strcmp(filedialog_name(p), "Untitled.mtk") == 0);
-    const char *list[] = {"..", "link", "many", "sub", "zdir", "song.mtk", "Zed.MTK"};   /* no MIDI files */
+    const char *list[] = {"..", LINK_ENTRY "many", "sub", "zdir", "song.mtk", "Zed.MTK"};   /* no MIDI files */
     int n = (int)(sizeof list / sizeof *list);
     CHECK(filedialog_count(p) == n);
     for (int i = 0; i < n && i < filedialog_count(p); i++) CHECK(strcmp(filedialog_entry(p, i, NULL), list[i]) == 0);

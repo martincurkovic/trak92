@@ -49,7 +49,8 @@ PLAT_MIDI_TESTS :=
 PLAT_LIBS       := -lwinmm -lole32 -luuid -lshell32 -lm -lpthread
 PLAT_MIDI_LIBS  := -lwinmm -lm -lpthread
 PLAT_AUDIO_LIBS := -lwinmm -lole32 -luuid -lm -lpthread
-LIBM := -lm -lpthread
+# (scheduler.c sets the system timer with winmm, so every test with the engine in it needs that library)
+LIBM := -lwinmm -lm -lpthread
 else
 BUILD := build/linux
 CFLAGS  += -D_DEFAULT_SOURCE -Wno-format-truncation      # (gcc warns of every snprintf into a name field that could in theory be cut; they are all meant to cut)

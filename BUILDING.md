@@ -95,9 +95,8 @@ cross-compiled.
   can be built with `zig cc -target x86_64-windows-gnu` and run. You also need the official SDL2 MinGW
   development package (`SDL2-devel-<version>-mingw.tar.gz`). The flags are
   `-D_USE_MATH_DEFINES -lwinmm -lole32 -luuid -lshell32 -lpthread`, plus SDL's
-  `-lmingw32 -lSDL2main -lSDL2 -lgdi32 -lsetupapi -limm32 -lversion -loleaut32`. Under Wine the tests that
-  shell out to `cp` and `rm`, and the MIDI loopback tests, fail or skip; the Windows runner of the CI runs them
-  properly.
+  `-lmingw32 -lSDL2main -lSDL2 -lgdi32 -lsetupapi -limm32 -lversion -loleaut32`. The MIDI loopback tests skip
+  themselves (Windows has no virtual MIDI ports); everything else should pass under Wine.
 - **Linux.** `tools/linux/run.sh` builds and tests everything in a Docker container. The container has no sound
   card, so the audio device test runs on ALSA's null device and the MIDI loopback test skips itself.
 

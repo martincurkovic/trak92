@@ -169,8 +169,7 @@ static void test_list(void) {
 }
 
 int main(void) {
-    const char *base = getenv("TMPDIR");
-    snprintf(g_root, sizeof g_root, "%s%strak92-af-XXXXXX", base && base[0] ? base : "/tmp", base && base[0] && base[strlen(base) - 1] == '/' ? "" : "/");
+    snprintf(g_root, sizeof g_root, "%s/trak92-af-XXXXXX", test_tmp());
     if (!mkdtemp(g_root)) { perror("mkdtemp"); return 2; }
     test_session_and_names();
     test_import();

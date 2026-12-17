@@ -16,8 +16,7 @@ static void write_file(const char *path, const char *text) {
 
 int main(void) {
     char dir[256], path[512], bad[600];
-    const char *base = getenv("TMPDIR");
-    snprintf(dir, sizeof dir, "%s/trak92-prefs-XXXXXX", base && base[0] ? base : "/tmp");
+    snprintf(dir, sizeof dir, "%s/trak92-prefs-XXXXXX", test_tmp());
     if (!mkdtemp(dir)) { perror("mkdtemp"); return 2; }
     snprintf(path, sizeof path, "%s/preferences", dir);
     snprintf(bad, sizeof bad, "%s/no-such-dir/preferences", dir);

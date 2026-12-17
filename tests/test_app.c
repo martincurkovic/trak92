@@ -249,8 +249,7 @@ static __attribute__((noinline)) void test_robust_drawing(void) {
 static char g_dir[300];
 
 static void make_files_dir(void) {
-    const char *base = getenv("TMPDIR");
-    snprintf(g_dir, sizeof g_dir, "%s/trak92-app-XXXXXX", base && base[0] ? base : "/tmp");
+    snprintf(g_dir, sizeof g_dir, "%s/trak92-app-XXXXXX", test_tmp());
     if (!mkdtemp(g_dir)) { perror("mkdtemp"); exit(2); }
     char clean[PATH_MAX];                                     /* (realpath writes up to PATH_MAX bytes, whatever the path) */
     if (realpath(g_dir, clean)) snprintf(g_dir, sizeof g_dir, "%s", clean);
@@ -258,9 +257,7 @@ static void make_files_dir(void) {
 }
 
 static void remove_files_dir(void) {
-    char cmd[400];
-    snprintf(cmd, sizeof cmd, "rm -rf '%s'", g_dir);
-    if (system(cmd) != 0) printf("could not remove %s\n", g_dir);
+    if (!test_remove_tree(g_dir)) printf("could not remove %s\n", g_dir);
 }
 
 static void in_dir(char *out, size_t size, const char *name) { snprintf(out, size, "%s/%s", g_dir, name); }
@@ -6080,17 +6077,19 @@ static __attribute__((noinline)) void test_merge_audio(void) {
     CHECK(merged->audio && merged->nparts == 1 && merged->parts[0].file[0]);
     CHECK(strcmp(merged->parts[0].file, app.song.tracks[tracks - 1].parts[0].file) != 0);      /* a copy of its own, not the file already there */
     CHECK(af_exists(app.audio, merged->parts[0].file) && af_get(app.audio, merged->parts[0].file) != NULL);
-    char cmd[400];
-    snprintf(cmd, sizeof cmd, "rm -rf '%s/mproj'", g_dir);                             /* the other project goes away: the copy still plays */
-    CHECK(system(cmd) == 0);
+    char proj[400];
+    in_dir(proj, sizeof proj, "mproj");
+    CHECK(test_remove_tree(proj));                                                     /* the other project goes away: the copy still plays */
     af_forget(app.audio);
     CHECK(af_get(app.audio, app.song.tracks[app.song.ntracks - 1].parts[0].file) != NULL);
 
     /* a song whose audio is not there: the region has no file, and the user is told */
     app_key(&app, SDLK_z, MOD_CMD);
     CHECK(app.song.ntracks == tracks);
-    snprintf(cmd, sizeof cmd, "mkdir -p '%s/mproj' && cp '%s/loop.wav' '%s/mproj/x.wav'", g_dir, g_dir, g_dir);
-    CHECK(system(cmd) == 0);
+    char loop[400], copy[400];
+    in_dir(loop, sizeof loop, "loop.wav");
+    in_dir(copy, sizeof copy, "mproj/x.wav");
+    CHECK(mkdir(proj, 0755) == 0 && test_copy_file(loop, copy));
     Song bare;
     song_init(&bare, 480);
     Track *t = song_add_track(&bare, "Ghost", 0);
@@ -6109,8 +6108,7 @@ static __attribute__((noinline)) void test_merge_audio(void) {
     CHECK(app.song.ntracks == tracks + 1 && app.song.tracks[tracks].parts[0].file[0] == 0);
     CHECK(modal_kind(&app) == PANEL_ALERT);
     answer_alert(&app, 0);
-    snprintf(cmd, sizeof cmd, "rm -rf '%s/mproj'", g_dir);
-    CHECK(system(cmd) == 0);
+    CHECK(test_remove_tree(proj));
     app_close(&app);
     fb_free(&fb);
 }
@@ -6142,9 +6140,17 @@ static __attribute__((noinline)) void test_clean_audio(void) {
     answer_alert(&app, 0);
     CHECK(g_ntrashed == 0 && modal_kind(&app) == 0);
 
-    char cmd[1200];
-    snprintf(cmd, sizeof cmd, "cp '%s/stray1.wav' '%s/stray2.wav' '%s/cp/Audio/' && echo notes > '%s/cp/Audio/notes.txt'", g_dir, g_dir, g_dir, g_dir);
-    CHECK(system(cmd) == 0);
+    const char *extra[] = {"stray1.wav", "stray2.wav"};
+    for (int i = 0; i < 2; i++) {
+        char from[400], to[400], name[64];
+        in_dir(from, sizeof from, extra[i]);
+        snprintf(name, sizeof name, "cp/Audio/%s", extra[i]);
+        in_dir(to, sizeof to, name);
+        CHECK(test_copy_file(from, to));
+    }
+    char notes[400];
+    in_dir(notes, sizeof notes, "cp/Audio/notes.txt");
+    CHECK(test_write_file(notes, "notes\n"));
     app_action(&app, A_CLEAN_AUDIO);
     CHECK(modal_kind(&app) == PANEL_ALERT);
     app_draw(&app, &fb);
@@ -14004,10 +14010,14 @@ static __attribute__((noinline)) void test_manual(void) {
     CHECK(!manual_find(base, found, sizeof found));                         /* nothing there yet */
     CHECK(!manual_find("", found, sizeof found) && !manual_find(NULL, found, sizeof found));
 
-    char dir[500], cmd[1200];
-    snprintf(dir, sizeof dir, "%s/app/Contents/Resources", g_dir);
-    snprintf(cmd, sizeof cmd, "mkdir -p '%s/app/Contents/MacOS' '%s' && echo hi > '%s/Trak92-Manual.html'", g_dir, dir, dir);
-    CHECK(system(cmd) == 0);
+    const char *folders[] = {"app", "app/Contents", "app/Contents/MacOS", "app/Contents/Resources"};
+    char path[500];
+    for (int i = 0; i < 4; i++) {
+        in_dir(path, sizeof path, folders[i]);
+        CHECK(mkdir(path, 0755) == 0);
+    }
+    in_dir(path, sizeof path, "app/Contents/Resources/Trak92-Manual.html");
+    CHECK(test_write_file(path, "hi\n"));
     CHECK(manual_find(base, found, sizeof found));                         /* a bundle: ../Resources/ */
     CHECK(strstr(found, "/Contents/MacOS/../Resources/Trak92-Manual.html") != NULL);
     CHECK(!manual_find(base, found, 20));                                   /* a path that does not fit is not cut short */

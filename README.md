@@ -16,7 +16,7 @@ whole song from one transport. It has no plugins and no notation: your synthesiz
 interface make the sound.
 
 It is written in plain C11 with SDL2 and runs on macOS, Windows and Linux. The program is under a megabyte and
-starts quickly. (The working title was Miditrak; the 92 is the year Cubase Audio arrived.)
+starts quickly.
 
 ![The Trak92 Arrange window, with a menu bar, a ruler, a list of tracks and their parts, and the transport bar along the bottom](docs/images/window.png)
 
@@ -58,7 +58,7 @@ it first.
 ## What you need
 
 | | Minimum | Comfortable |
-|---|---|---|
+| --- | --- | --- |
 | **macOS** | 10.13 High Sierra on an Intel Mac, 11 Big Sur on Apple Silicon | A Mac from the last five years |
 | **Windows** | Windows 10 or 11, 64-bit | |
 | **Linux** | A 64-bit distribution with ALSA and SDL 2.0.10 or newer | PipeWire or PulseAudio, with their ALSA layer |
@@ -91,7 +91,7 @@ input; recordings are 24-bit WAV files of about 16 MB a minute for a stereo trac
 ## Useful keys
 
 | Key | What it does |
-|---|---|
+| --- | --- |
 | Space | Play, or stop |
 | Return, Esc | Play, stop |
 | Home | Rewind |
@@ -145,7 +145,7 @@ the credit is in `tools/ChiKareGo2.txt` and in the About box). Trak92 is not aff
 ## Documentation
 
 | File | What it is for |
-|---|---|
+| --- | --- |
 | [docs/MANUAL.md](docs/MANUAL.md) | The user manual. It is also inside the program, under the diamond menu's **User Manual**. |
 | [BUILDING.md](BUILDING.md) | How to build, run, test and package Trak92 on each system. |
 | [TODO.md](TODO.md) | What is done and what is next. |
