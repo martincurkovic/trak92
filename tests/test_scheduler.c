@@ -481,6 +481,15 @@ static int count_msg(int status, int data1) {
     return c;
 }
 
+static int wait_count(int status, int data1, int at_least, double timeout) {
+    double deadline = clock_now() + timeout;
+    while (count_msg(status, data1) < at_least) {
+        if (clock_now() >= deadline) return 0;
+        sleep_ms(1);
+    }
+    return 1;
+}
+
 static void test_live_mute(void) {
     /* track 0 plays 60 (0.00-0.30 s) and 62 (0.35-0.40 s); track 1 plays 70 (0.05-0.40 s); a click at 0.38 s (no track) */
     double secs[] = {0.00, 0.05, 0.30, 0.35, 0.38, 0.40, 0.40};
@@ -493,7 +502,6 @@ static void test_live_mute(void) {
     m_n = 0;
     Schedule sc = timed_events(secs, (const uint8_t (*)[3])msgs, tracks, 7);
     CHECK(dispatcher_start(&d, &sc, clock_now() + 0.01));
-    sleep_ms(520);
     dispatcher_join(&d);
     CHECK(m_n == 7);
 
@@ -503,43 +511,41 @@ static void test_live_mute(void) {
     m_n = 0;
     sc = timed_events(secs, (const uint8_t (*)[3])msgs, tracks, 7);
     CHECK(dispatcher_start(&d, &sc, clock_now() + 0.01));
-    sleep_ms(520);
     dispatcher_join(&d);
     CHECK(count_msg(0x90, 70) == 0 && count_msg(0x80, 70) == 0);   /* nothing from track 1, no stray off either */
     CHECK(count_msg(0x90, 60) == 1 && count_msg(0x80, 60) == 1 && count_msg(0x99, 76) == 1);
     CHECK(m_n == 5);
 
-    /* silencing a track in mid-note releases the note at once; its later events are skipped; restoring it plays on */
+    /* silencing a track in mid-note releases the note at once; its later events are skipped; restoring it plays on.
+     * The same events with wider gaps for the live changes: 60 ends at 0.30 s, 62 starts at 0.80 s and ends at 0.90 s. */
+    double live_secs[] = {0.00, 0.05, 0.30, 0.80, 0.84, 0.90, 0.90};
     dispatcher_prepare_mutes(&d, (uint8_t[]){0, 0}, 2);
     m_n = 0;
-    sc = timed_events(secs, (const uint8_t (*)[3])msgs, tracks, 7);
+    sc = timed_events(live_secs, (const uint8_t (*)[3])msgs, tracks, 7);
     double origin = clock_now() + 0.01;
     CHECK(dispatcher_start(&d, &sc, origin));
-    sleep_ms(120);                                           /* 70 is sounding (since 0.05 s); 60 too */
+    CHECK(wait_count(0x90, 70, 1, 2.0));                      /* 70 is sounding (since 0.05 s); 60 too */
     CHECK(count_msg(0x90, 70) == 1 && count_msg(0x80, 70) == 0);
     double before = clock_now();
     dispatcher_set_mute(&d, 1, 1);
-    sleep_ms(30);
-    CHECK(count_msg(0x80, 70) == 1);                         /* released well before its scheduled end at 0.40 s */
+    CHECK(wait_count(0x80, 70, 1, 2.0));                      /* released well before its scheduled end at 0.90 s */
     int released_at = -1;
     for (int i = 0; i < m_n; i++) if (m_msg[i][0] == 0x80 && m_msg[i][1] == 70) released_at = i;
-    CHECK(released_at >= 0 && m_when[released_at] - before < 0.03 && m_when[released_at] < origin + 0.3);
-    sleep_ms(120);
+    CHECK(released_at >= 0 && m_when[released_at] >= before && m_when[released_at] - before < 0.15 && m_when[released_at] < origin + 0.85);
+    CHECK(wait_count(0x80, 60, 1, 2.0));
     dispatcher_set_mute(&d, 0, 1);                           /* track 0's note 60 ended at 0.30; 62 is yet to come: silenced */
-    sleep_ms(300);
     dispatcher_join(&d);
-    CHECK(count_msg(0x80, 70) == 1);                         /* the scheduled off at 0.40 s did not repeat it */
+    CHECK(count_msg(0x80, 70) == 1);                         /* the scheduled off at 0.90 s did not repeat it */
     CHECK(count_msg(0x90, 62) == 0 && count_msg(0x80, 62) == 0);
     CHECK(count_msg(0x99, 76) == 1);
 
     /* restoring a track lets its next events through, but it does not re-trigger what it already skipped */
     dispatcher_prepare_mutes(&d, (uint8_t[]){1, 0}, 2);
     m_n = 0;
-    sc = timed_events(secs, (const uint8_t (*)[3])msgs, tracks, 7);
+    sc = timed_events(live_secs, (const uint8_t (*)[3])msgs, tracks, 7);
     CHECK(dispatcher_start(&d, &sc, clock_now() + 0.01));
-    sleep_ms(100);
-    dispatcher_set_mute(&d, 0, 0);                           /* unmuted at ~0.1 s: 60 (0.00) was skipped, so its off at 0.30 too */
-    sleep_ms(420);
+    CHECK(wait_count(0x90, 70, 1, 2.0));
+    dispatcher_set_mute(&d, 0, 0);                           /* 60 (0.00) was skipped, so its off at 0.30 is too */
     dispatcher_join(&d);
     CHECK(count_msg(0x90, 60) == 0 && count_msg(0x80, 60) == 0);
     CHECK(count_msg(0x90, 62) == 1 && count_msg(0x80, 62) == 1);
@@ -555,7 +561,6 @@ static void test_live_mute(void) {
     m_n = 0;
     sc = timed_events(secs, (const uint8_t (*)[3])msgs, tracks, 7);
     CHECK(dispatcher_start(&d, &sc, clock_now() + 0.01));
-    sleep_ms(520);
     dispatcher_join(&d);
     CHECK(m_n == 7);
     dispatcher_destroy(&d);
@@ -635,14 +640,20 @@ static void test_click_routing(void) {
         CHECK(g_clicks_midi == cases[c].want_midi && g_clicks_beep == cases[c].want_beep);
     }
 
-    /* the mode can change while it plays: first half to MIDI, second half to the beep */
+    /* the mode can change while it plays: after two clicks the rest go to the beep. Wider apart so a loaded machine
+     * still gives the test thread time to make the change before the last clicks. */
+    double live_secs[10];
+    for (int i = 0; i < 8; i++) live_secs[i] = i * 0.15;
+    live_secs[8] = 0.0;
+    live_secs[9] = 1.12;
     dispatcher_set_click_mode(&d, 1, 0);
     g_clicks_midi = g_clicks_beep = 0;
-    Schedule sc = timed_events(secs, (const uint8_t (*)[3])msgs, tracks, 10);
+    Schedule sc = timed_events(live_secs, (const uint8_t (*)[3])msgs, tracks, 10);
     CHECK(dispatcher_start(&d, &sc, clock_now() + 0.01));
-    sleep_ms(80);                                                  /* clicks at 0, 20, 40, 60 ms have gone to MIDI */
+    double deadline = clock_now() + 2.0;
+    while (g_clicks_midi < 2 && clock_now() < deadline) sleep_ms(1);
+    CHECK(g_clicks_midi >= 2);                                     /* clicks at 0 and 0.15 s have gone to MIDI */
     dispatcher_set_click_mode(&d, 0, 1);
-    sleep_ms(200);
     dispatcher_join(&d);
     CHECK(g_clicks_beep >= 2 && g_clicks_beep <= 6 && g_clicks_midi >= 2 + 2 && g_clicks_midi + g_clicks_beep == 8 + 2);
 

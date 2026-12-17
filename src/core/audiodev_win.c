@@ -11,6 +11,10 @@
 #include <functiondiscoverykeys_devpkey.h>
 #include <ksmedia.h>
 
+/* mingw-w64's ks.h/ksmedia.h only declare the KS GUIDs for INITGUID; define the one used here (ksguid.h would make
+ * mmreg.h and ksmedia.h both define the data-format subtypes, which clash). */
+DEFINE_GUID(KSDATAFORMAT_SUBTYPE_IEEE_FLOAT, 0x00000003, 0x0000, 0x0010, 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71);
+
 #include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>

@@ -114,7 +114,7 @@ $(BUILD):
 
 # The two files that show the version are rebuilt when it changes (a new tag), and not otherwise.
 $(BUILD)/version.txt: FORCE | $(BUILD)
-	@echo '$(TRAK92_VERSION)' | cmp -s - $@ || echo '$(TRAK92_VERSION)' > $@
+	@[ "`cat $@ 2>/dev/null`" = '$(TRAK92_VERSION)' ] || printf '%s\n' '$(TRAK92_VERSION)' > $@
 $(BUILD)/app.o $(BUILD)/main.o: $(BUILD)/version.txt
 FORCE:
 
