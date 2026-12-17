@@ -1,5 +1,13 @@
 # Trak92
 
+[![Build](https://github.com/martincurkovic/trak92/actions/workflows/build.yml/badge.svg)](https://github.com/martincurkovic/trak92/actions/workflows/build.yml)
+[![Tests](https://github.com/martincurkovic/trak92/actions/workflows/test.yml/badge.svg)](https://github.com/martincurkovic/trak92/actions/workflows/test.yml)
+[![Downloads](https://img.shields.io/github/downloads/martincurkovic/trak92/total?label=downloads)](https://github.com/martincurkovic/trak92/releases)
+[![C11](https://img.shields.io/badge/language-C11-blue)](https://en.cppreference.com/w/c/11)
+[![SDL2](https://img.shields.io/badge/SDL-2.0-orange)](https://www.libsdl.org/)
+[![Platforms: macOS, Windows, Linux](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)](#what-you-need)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
+
 **A MIDI and audio sequencer that looks like a Mac System 7 application.**
 
 Trak92 is modelled on Cubase 1.x and 2.x and Cubase Audio, the Atari ST and Macintosh programs of 1989-1994.
