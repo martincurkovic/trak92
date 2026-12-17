@@ -84,7 +84,7 @@ enum { A_LIST_SHOW0 = 320, A_LIST_SHOW_LAST = A_LIST_SHOW0 + 5, A_LIST_INSERT0 =
  * app.c), A_LANE_OTHER asks for a controller number. */
 enum { A_LANE_VELOCITY = 300, A_LANE_BEND, A_LANE_PRESSURE, A_LANE_CC0, A_LANE_CC_LAST = A_LANE_CC0 + 7, A_LANE_OTHER, A_LANE_PROGRAM };
 
-enum { A_ABOUT = 260, A_MIDI_OUTPUT, A_MIDI_INPUT, A_TRACK_OUTPUT, A_TRACK_SWING, A_TRACK_DELAY, A_ZOOM_FIT, A_CLOCK_OUT, A_SYNC_CLOCK, A_SYNC_INPUT, A_TRACK_INFO, A_TRACK_INPUT, A_TEMPO_LANE, A_NEW_FOLDER, A_TRACK_INDENT, A_TRACK_OUTDENT, A_UNGROUP_FOLDER };
+enum { A_ABOUT = 260, A_MIDI_OUTPUT, A_MIDI_INPUT, A_TRACK_OUTPUT, A_TRACK_SWING, A_TRACK_DELAY, A_ZOOM_FIT, A_CLOCK_OUT, A_SYNC_CLOCK, A_SYNC_INPUT, A_TRACK_INFO, A_TRACK_INPUT, A_TEMPO_LANE, A_NEW_FOLDER, A_TRACK_INDENT, A_TRACK_OUTDENT, A_UNGROUP_FOLDER, A_CHECK_UPDATE };
 
 /* Commands that the keyboard shortcuts (keymap.c) can reach: the transport, and the dialog that sets them. */
 enum { A_PLAY_STOP = 360, A_PLAY, A_STOP, A_REWIND, A_MUTE_TRACK, A_KEYS_DIALOG, A_TRACK_DUCK, A_COMMIT_SWING, A_IMPORT_AUDIO, A_EXPORT_NORMALISE, A_AUTO_VIEW, A_SONG_START, A_SONG_END, A_SONG_CLEAR,
@@ -96,6 +96,13 @@ enum { A_COMBO0 = 400, A_COMBO_LAST = A_COMBO0 + 38 };
 enum { A_MARKER_ADD = 250, A_MARKER_RENAME, A_MARKER_DELETE, A_MARKER_NEXT, A_MARKER_PREV };
 
 enum { MOD_CMD = 1, MOD_SHIFT = 2, MOD_ALT = 4 };
+
+/* A check for a newer release (update.h): where one is in flight and what its
+ * state is. The platform's thread writes its answer into App.update and the UI
+ * thread reads it in app_update, exactly the way the MIDI driver's thread fills
+ * the inbox; only `state` crosses threads by itself. */
+enum { UPD_IDLE = 0, UPD_RUNNING, UPD_DONE, UPD_FAILED };
+#define UPDATE_ERR_MAX 160      /* why a check failed, in one line */
 
 #ifndef TRAK92_VERSION                  /* (the Makefile sets it from the nearest v1.2.3 tag: tools/version.sh; this is for a build without one) */
 #define TRAK92_VERSION "0.1.0"
@@ -173,6 +180,15 @@ typedef struct App {
     void *audio_ud;
     int (*trash)(const char *path, const char **err);   /* moves a file to the system Trash (core/trash.h; a test gives it a stand-in) */
     void (*open_url)(const char *url);   /* how the manual is shown (main.c gives it SDL_OpenURL; a test gives it a recorder); NULL: it cannot be */
+    void (*check_update)(void *ud, int manual);   /* how the platform starts a check for a newer release (update.h): off the UI thread, so startup never waits; NULL: this build cannot (a test, --shot) */
+    void *check_update_ud;
+    struct {                    /* the check in flight and its answer; see the UPD_* above */
+        _Atomic int state;
+        int manual;              /* the diamond menu's item asked (a failure is then reported), not the once-a-day startup check */
+        char *data;               /* UPD_DONE: GitHub's answer, malloc'd by the thread and freed by the app once read */
+        size_t len;               /* how many bytes of it there are */
+        char error[UPDATE_ERR_MAX];   /* UPD_FAILED: why, in one line */
+    } update;
     char manual_base[1024];     /* the folder the program runs from, where the manual is looked for (see manual.h) */
     Tips tips;                  /* hover help: regions are registered as things are drawn */
     int canvas_w, canvas_h;     /* last drawn size, so new windows open where they fit */
@@ -438,6 +454,12 @@ int  app_commit_tempo(App *app, const char *text);
 /* Write the preferences file: hover help, the Arrange zoom (when it is remembered), the auto-save
  * interval and the recent files. Does nothing when the app was given no path (tests). */
 void app_save_prefs(App *app);
+
+/* Look for a newer release (update.h). `manual`: the diamond menu's item asked, so a failure is
+ * reported and no notice is skipped; otherwise this is the once-a-day startup check, which stays
+ * quiet whatever happens. Does nothing while a check is already in flight, or when this build has
+ * no way to run one (then it says so, if asked by hand). */
+void app_check_updates(App *app, int manual);
 
 /* The built-in four-bar song, so there is something to play. */
 void demo_song(Song *song);

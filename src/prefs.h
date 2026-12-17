@@ -6,6 +6,8 @@
 #ifndef PREFS_H
 #define PREFS_H
 
+#include <stdint.h>
+
 #define PREFS_MAX_RECENT 5
 #define PREFS_PATH_MAX 1024
 
@@ -46,6 +48,8 @@ typedef struct {
     char keys_preset[24];           /* the name of the keyboard shortcut set in use (empty: Trak92's), built in or one of the custom ones */
     PrefKeySet keysets[PREFS_MAX_SETS];
     int nkeysets;
+    char update_skip[16];           /* the release whose notice was told to go away (empty: none); a newer one still shows */
+    int64_t update_checked;         /* when a check last finished, unix seconds (0: never): the automatic check runs once a day */
 } Prefs;
 
 void prefs_init(Prefs *p);

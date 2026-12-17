@@ -84,6 +84,11 @@ int prefs_load(Prefs *p, const char *path) {
             p->arrange_zoom = z > 0 ? z : 0;
         } else if (strcmp(line, "autosave") == 0) {
             p->autosave_minutes = clamp_minutes(atoi(v));
+        } else if (strcmp(line, "update_skip") == 0 && v[0]) {
+            snprintf(p->update_skip, sizeof p->update_skip, "%s", v);
+        } else if (strcmp(line, "update_checked") == 0) {
+            long long when = strtoll(v, NULL, 10);
+            p->update_checked = when > 0 ? (int64_t)when : 0;
         } else if (strcmp(line, "recent") == 0 && p->nrecent < PREFS_MAX_RECENT && v[0]) {
             snprintf(p->recent[p->nrecent], PREFS_PATH_MAX, "%s", v);
             p->nrecent++;
@@ -129,6 +134,8 @@ int prefs_save(const Prefs *p, const char *path) {
     fprintf(f, "play_selection %d\n", p->play_selection ? 1 : 0);
     fprintf(f, "arrange_zoom %.6g\n", p->remember_zoom && p->arrange_zoom > 0 ? p->arrange_zoom : 0.0);
     fprintf(f, "autosave %d\n", clamp_minutes(p->autosave_minutes));
+    if (p->update_skip[0]) fprintf(f, "update_skip %s\n", p->update_skip);
+    if (p->update_checked > 0) fprintf(f, "update_checked %lld\n", (long long)p->update_checked);
     for (int i = 0; i < p->nrecent && i < PREFS_MAX_RECENT; i++)
         if (p->recent[i][0]) fprintf(f, "recent %s\n", p->recent[i]);
     int ok = fclose(f) == 0;

@@ -79,6 +79,13 @@ Rest the pointer on almost anything for half a second and a small box explains i
 Help. **Options > Hover Help** turns it off and on. The box goes away when you click, press a key or move out of the
 control.
 
+The diamond menu at the far left of the menu bar also has the **User Manual** (the page this text is built into) and
+**Check for Updates**, which looks for a newer release on GitHub. Trak92 looks by itself, too, once a day at startup:
+when there is a newer release, a small window says so, shows what changed in it — and, if you are more than one
+release behind, in every release since yours, newest first — and links to the release's page for the download.
+**Skip This Version** keeps it quiet about that one until a newer one than it appears; the automatic check never says
+anything when there is nothing to show, or when the network fails.
+
 ---
 
 ## 2. A tour of the window
@@ -87,7 +94,8 @@ control.
 
 The main window is the **Arrange** window. From top to bottom:
 
-- **The menu bar.** The diamond at the far left is the About menu, as in System 7. Then File, Edit, View, Options,
+- **The menu bar.** The diamond at the far left is the About menu, as in System 7: **About Trak92**, **User Manual**
+  and **Check for Updates** (see "Getting help while you work"). Then File, Edit, View, Options,
   Transport, Snap, Quantize, Structure, Tracks and MIDI.
 - **The info strip** along the top of the window. It shows the record mode (**Rec**), the **Snap** and **Quantize**
   values, what the song position is, and the song position as SMPTE time (`hh:mm:ss:ff`). The Rec, Snap and Quantize fields

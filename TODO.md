@@ -232,6 +232,12 @@ Where it stands (Dec 2026): the MIDI sequencer is complete to the handbook's cha
 - [x] **A macOS app bundle**: `make app` (universal arm64 + x86_64, macOS 10.13+ on Intel and 11+ on Apple Silicon, official SDL2
   inside, ad hoc signed, temporary icon; the older CoreMIDI calls are used where the newer ones do not exist). Still to do: a real
   icon (drop a 1024x1024 `tools/icon.png`), a Developer ID signature and notarisation (`make dmg` makes an unsigned `.dmg` of the app); trying it on a real 10.13-10.15 Mac.
+- [x] **The update check**: at startup, once a day, GitHub's list of recent releases is fetched (by the system's curl, wget where
+  there is no curl, in a thread of its own so nothing waits on the network) and, when a newer release is out, a notice shows
+  the release notes of every release newer than the installed one, newest first, and links to the release's page — the download
+  stays a browser click, since the packages are unsigned. The diamond menu's **Check for Updates** asks by hand; **Skip This
+  Version** is remembered. See NOTES.md "The update check". Still to do: nothing on the code side; the release workflow's draft
+  releases are skipped exactly as designed, so the first real check happens after `v1.0.0` is tagged.
 
 ## Out of scope
 

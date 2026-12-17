@@ -10,7 +10,7 @@
 #include "chrome.h"
 #include "wm.h"
 
-enum { PANEL_FILE = 10, PANEL_ALERT = 11, PANEL_PROMPT = 12, PANEL_PREFS = 13, PANEL_PARTINFO = 14, PANEL_PICKER = 15, PANEL_KEYS = 16, PANEL_DUCK = 17, PANEL_SIG = 18, PANEL_FADES = 19, PANEL_PROGRESS = 20 };
+enum { PANEL_FILE = 10, PANEL_ALERT = 11, PANEL_PROMPT = 12, PANEL_PREFS = 13, PANEL_PARTINFO = 14, PANEL_PICKER = 15, PANEL_KEYS = 16, PANEL_DUCK = 17, PANEL_SIG = 18, PANEL_FADES = 19, PANEL_PROGRESS = 20, PANEL_UPDATE = 21 };
 
 /* The OK and Cancel buttons every dialog has in its lower right corner (OK at the right edge, Cancel to its left), as `which` (DLG_CANCEL or DLG_OK) of a dialog `w` by `h` pixels with buttons `bw`
  * wide, and which of them a point is on: they were written out in each of the six dialogs. */

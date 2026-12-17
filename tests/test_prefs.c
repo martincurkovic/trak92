@@ -54,6 +54,8 @@ int main(void) {
     snprintf(p.audio_device, sizeof p.audio_device, "USB Audio Interface (2 outputs)");
     p.audio_frames = 128;
     p.autosave_minutes = 10;
+    snprintf(p.update_skip, sizeof p.update_skip, "1.3.0");
+    p.update_checked = 1765432100;
     prefs_add_recent(&p, "/one/song one.mid");
     prefs_add_recent(&p, "/two/song2.mid");
     CHECK(prefs_save(&p, path));
@@ -68,11 +70,11 @@ int main(void) {
     CHECK(q.keys_preset[0] == 0 && q.nkeysets == 0);
     CHECK(q.nrecent == 2 && strcmp(q.recent[0], "/two/song2.mid") == 0);
     CHECK(strcmp(q.recent[1], "/one/song one.mid") == 0);
+    CHECK(strcmp(q.update_skip, "1.3.0") == 0 && q.update_checked == 1765432100);
 
     /* custom shortcut sets, whole, and the one in use; a hostile line is ignored */
     snprintf(p.keys_preset, sizeof p.keys_preset, "Custom 2");
-    p.nkeysets = 2;
-    snprintf(p.keysets[0].name, sizeof p.keysets[0].name, "Custom 1");
+    p.nkeysets = 2;    snprintf(p.keysets[0].name, sizeof p.keysets[0].name, "Custom 1");
     p.keysets[0].nbinds = 1;
     snprintf(p.keysets[0].binds[0].id, sizeof p.keysets[0].binds[0].id, "metronome");
     p.keysets[0].binds[0].key = 1073741886;              /* SDLK_F5 */
@@ -108,11 +110,27 @@ int main(void) {
     prefs_init(&q);
     prefs_load(&q, path);
     CHECK(q.audio_frames == 0 && strcmp(q.audio_device, "USB Audio Interface (2 outputs)") == 0);
+
+    /* the update check's lines: nothing written until there is something to say (a skipped
+     * release, or a check that finished), a nonsense value is ignored, and a check before
+     * the epoch counts as never */
     p.audio_device[0] = 0;
     p.audio_frames = 0;
+    p.update_skip[0] = 0;
+    p.update_checked = 0;
     CHECK(prefs_save(&p, path));
-    FILE *check = fopen(path, "r");
     char line[600];
+    FILE *none = fopen(path, "r");
+    int update_lines = 0;
+    while (none && fgets(line, sizeof line, none)) if (strncmp(line, "update_", 7) == 0) update_lines++;
+    if (none) fclose(none);
+    CHECK(update_lines == 0);
+    FILE *extra3 = fopen(path, "a");
+    if (extra3) { fputs("update_skip 1.4.0\nupdate_checked junk\nupdate_checked -5\n", extra3); fclose(extra3); }
+    prefs_init(&q);
+    prefs_load(&q, path);
+    CHECK(strcmp(q.update_skip, "1.4.0") == 0 && q.update_checked == 0);
+    FILE *check = fopen(path, "r");
     int mentions = 0;
     while (check && fgets(line, sizeof line, check)) if (strncmp(line, "audio_", 6) == 0) mentions++;
     if (check) fclose(check);

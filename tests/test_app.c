@@ -33,6 +33,7 @@
 #include "core/smf.h"
 #include "dialogs.h"
 #include "keymap.h"
+#include "update.h"
 #include "core/duck.h"
 #include "core/swing.h"
 #include "core/audiofiles.h"
@@ -14059,8 +14060,8 @@ static __attribute__((noinline)) void test_about(void) {
     app_draw(&app, &fb);
     int diamond = -1;
     for (int m = 0; m < app.menubar.n; m++) if (app.menubar.menus[m].title[0] == 0) diamond = m;
-    CHECK(diamond >= 0 && app.menubar.menus[diamond].n == 2 && app.menubar.menus[diamond].items[0].action == A_ABOUT &&
-          app.menubar.menus[diamond].items[1].action == A_MANUAL);
+    CHECK(diamond >= 0 && app.menubar.menus[diamond].n == 3 && app.menubar.menus[diamond].items[0].action == A_ABOUT &&
+          app.menubar.menus[diamond].items[1].action == A_MANUAL && app.menubar.menus[diamond].items[2].action == A_CHECK_UPDATE);
     CHECK(app.menubar.title[diamond].x == 0 && app.menubar.title[diamond].w > 8 && app.menubar.title[diamond].w <= 20);   /* at the far left */
     CHECK(app.menubar.title[0].x >= 16);                                   /* and File starts after it, where it always did */
 
@@ -14080,6 +14081,121 @@ static __attribute__((noinline)) void test_about(void) {
     answer_alert(&app, 0);
     CHECK(modal_kind(&app) == 0);
     CHECK(strlen(TRAK92_VERSION) >= 3);
+    fb_free(&fb);
+    app_close(&app);
+}
+
+/* The check for a newer release, end to end. The platform's part is faked: a
+ * test cannot reach the network, and the real thread's whole job is to fill
+ * the same mailbox this stand-in fills. Everything after the answer is the
+ * real path -- app_update reading it, the notice, and what its buttons do. */
+static const char *g_check_answer;
+static const char *g_check_error;
+static void fake_check(void *ud, int manual) {
+    (void)manual;
+    App *app = ud;
+    if (g_check_error) {
+        snprintf(app->update.error, sizeof app->update.error, "%s", g_check_error);
+        atomic_store(&app->update.state, UPD_FAILED);
+        return;
+    }
+    free(app->update.data);                        /* an answer no one read (cannot happen: only one check runs) */
+    size_t n = strlen(g_check_answer);
+    app->update.data = malloc(n + 1);
+    CHECK(app->update.data != NULL);
+    if (app->update.data) memcpy(app->update.data, g_check_answer, n + 1);
+    app->update.len = n;
+    atomic_store(&app->update.state, UPD_DONE);
+}
+
+static __attribute__((noinline)) void test_update_check(void) {
+    static const char answer[] =
+        "[{\"tag_name\":\"v1.3.0\",\"name\":\"v1.3.0\",\"draft\":false,\"prerelease\":false,"
+        "\"html_url\":\"https://github.com/martincurkovic/trak92/releases/tag/v1.3.0\","
+        "\"body\":\"- The notice a newer release brings.\"},"
+        "{\"tag_name\":\"v1.2.5\",\"name\":\"v1.2.5\",\"draft\":false,\"prerelease\":false,"
+        "\"html_url\":\"https://github.com/martincurkovic/trak92/releases/tag/v1.2.5\","
+        "\"body\":\"- An older one, still newer than this build.\"}]";
+    App app;
+    Fb fb = {0};
+    fresh_app(&app, &fb);
+    g_opened[0] = 0;
+    app.open_url = record_url;
+    app.check_update = fake_check;
+    app.check_update_ud = &app;
+    g_check_answer = answer;
+    g_check_error = NULL;
+
+    /* the once-a-day startup check: quiet, and it brings the notice when there is one */
+    CHECK(app.prefs.update_checked == 0);
+    app_check_updates(&app, 0);
+    app_update(&app);
+    Panel *notice = wm_find(&app.wm, PANEL_UPDATE);
+    CHECK(notice && update_dialog_result(notice) == -1);
+    CHECK(app.prefs.update_checked > 0);                              /* the next quiet check is a day away */
+    CHECK(atomic_load(&app.update.state) == UPD_IDLE);
+    CHECK(count_kind(&app, PANEL_ALERT) == 0);
+    app_draw(&app, &fb);                                              /* the notice drawn over Arrange */
+
+    /* Skip This Version: remembered, and the quiet check no longer brings it */
+    click_rect(&app, update_dialog_button_rect(notice, 0));
+    CHECK(strcmp(app.prefs.update_skip, "1.3.0") == 0);
+    CHECK(wm_find(&app.wm, PANEL_UPDATE) == NULL);
+    app_check_updates(&app, 0);
+    app_update(&app);
+    CHECK(wm_find(&app.wm, PANEL_UPDATE) == NULL && count_kind(&app, PANEL_ALERT) == 0);
+
+    /* asked by hand, it shows even the skipped one */
+    app_check_updates(&app, 1);
+    app_update(&app);
+    notice = wm_find(&app.wm, PANEL_UPDATE);
+    CHECK(notice);
+
+    /* View Release: the page opens in the browser, and the notice goes */
+    click_rect(&app, update_dialog_button_rect(notice, 2));
+    CHECK(strcmp(g_opened, "https://github.com/martincurkovic/trak92/releases/tag/v1.3.0") == 0);
+    CHECK(wm_find(&app.wm, PANEL_UPDATE) == NULL);
+
+    /* Remind Me Later: nothing written, and the notice comes back with the next check */
+    app_check_updates(&app, 1);
+    app_update(&app);
+    notice = wm_find(&app.wm, PANEL_UPDATE);
+    CHECK(notice);
+    click_rect(&app, update_dialog_button_rect(notice, 1));
+    CHECK(wm_find(&app.wm, PANEL_UPDATE) == NULL && strcmp(app.prefs.update_skip, "1.3.0") == 0);
+
+    /* nothing newer: said aloud when asked by hand */
+    g_check_answer = "[{\"tag_name\":\"v0.0.1\",\"draft\":false,\"prerelease\":false}]";
+    app_check_updates(&app, 1);
+    app_update(&app);
+    CHECK(modal_kind(&app) == PANEL_ALERT);
+    answer_alert(&app, 0);
+
+    /* a failed check: quiet when it was the startup one, said aloud when asked by hand */
+    g_check_error = "the network is down";
+    app_check_updates(&app, 0);
+    app_update(&app);
+    CHECK(modal_kind(&app) == 0);
+    app_check_updates(&app, 1);
+    app_update(&app);
+    CHECK(modal_kind(&app) == PANEL_ALERT);
+    answer_alert(&app, 0);
+
+    /* a build that cannot check at all says so, when asked by hand */
+    app.check_update = NULL;
+    app_check_updates(&app, 1);
+    CHECK(modal_kind(&app) == PANEL_ALERT);
+    answer_alert(&app, 0);
+    app_check_updates(&app, 0);
+    CHECK(atomic_load(&app.update.state) == UPD_IDLE);
+
+    /* an answer that arrives and is never read is freed with the app (the sanitizers watch) */
+    g_check_error = NULL;
+    g_check_answer = answer;
+    app.check_update = fake_check;
+    atomic_store(&app.update.state, UPD_RUNNING);
+    fake_check(&app, 0);
+    CHECK(atomic_load(&app.update.state) == UPD_DONE);
     fb_free(&fb);
     app_close(&app);
 }
@@ -15135,7 +15251,7 @@ int main(int argc, char **argv) {
     if (WANT("markers")) test_markers();
     if (WANT("songmarkers")) test_song_markers();
     if (WANT("ports")) { test_midi_ports(); test_track_output_display(); test_track_delay(); }
-    if (WANT("about")) test_about();
+    if (WANT("about")) { test_about(); test_update_check(); }
     if (WANT("manual")) test_manual();
     if (WANT("progress")) test_export_progress();
     if (WANT("cleanaudio")) test_clean_audio();

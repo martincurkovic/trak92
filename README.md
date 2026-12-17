@@ -48,6 +48,8 @@ and Logic.
 
 - **Download it.** Every release is three files on the [Releases page](https://github.com/martincurkovic/trak92/releases):
   `Trak92-<version>.dmg` for macOS, `Trak92-linux.AppImage` for Linux and `Trak92-Setup.exe` for Windows.
+  The program looks there by itself: once a day at startup it quietly checks for a newer release, and when there is one
+  it says so, shows the release notes and links to the page for the download (Skip This Version keeps it quiet).
 - **Or build it yourself.** It takes a C compiler, SDL2 and one `make`. [BUILDING.md](BUILDING.md) has the steps
   for each system.
 

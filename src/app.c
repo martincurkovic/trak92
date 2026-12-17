@@ -1,4 +1,6 @@
 #include "app_internal.h"
+#include <time.h>
+#include "update.h"
 
 
 _Static_assert((int)ARR_MOD_SHIFT == (int)MOD_SHIFT && (int)ARR_MOD_ALT == (int)MOD_ALT, "Arrange reads the app's modifier bits");
@@ -681,6 +683,7 @@ int app_init(App *app, const AppOptions *options) {
     Menu *about = menubar_add(mb, "");                       /* an empty title is the diamond menu: drawn first, whatever its place in this list */
     menu_add(about, "About Trak92...", "", A_ABOUT);
     menu_add(about, "User Manual", "", A_MANUAL);
+    menu_add(about, "Check for Updates...", "", A_CHECK_UPDATE);
 
     sync_recent_menu(app);
     sync_shortcut_text(app);
@@ -729,6 +732,8 @@ void app_close(App *app) {
     audio_drop(app);                                   /* (the engine's plan points into the files that are about to close) */
     af_free(app->audio);                               /* (a song with no project folder yet has a temporary one, removed here) */
     app->audio = NULL;
+    free(app->update.data);                            /* an update check's answer that never got read */
+    app->update.data = NULL;
     typing_release_all(app);
     app_save_prefs(app);
     stop(app, 0);                                      /* a take in progress is kept, not lost */
@@ -923,6 +928,66 @@ void app_beep_failed(App *app) {
 
 static void poll_midi(App *app);
 
+/* The answer of a check for a newer release, read once app_update sees it
+ * arrive. Whatever comes of it, this is also where the check is marked done
+ * and its buffer freed: the platform's thread is finished by now (it wrote the
+ * answer, and only that, before its last word of state). */
+static void update_arrived(App *app) {
+    int state = atomic_load(&app->update.state);
+    if (state != UPD_DONE && state != UPD_FAILED) return;
+    int manual = app->update.manual;
+    atomic_store(&app->update.state, UPD_IDLE);
+    if (state == UPD_FAILED) {
+        if (manual) {
+            char message[240];
+            snprintf(message, sizeof message, "Could not check for updates: %s.", app->update.error);
+            tell_user(app, message);
+        }
+        return;                                             /* a quiet startup check says nothing about a flaky connection */
+    }
+    char *data = app->update.data;
+    app->update.data = NULL;
+    UpdateInfo info;
+    char why[UPDATE_ERR_MAX];
+    int found = update_find(data, app->update.len, TRAK92_VERSION, &info, why, sizeof why);
+    free(data);
+    if (found < 0) {
+        if (manual) {
+            char message[240];
+            snprintf(message, sizeof message, "Could not check for updates: %s.", why);
+            tell_user(app, message);
+        }
+        return;
+    }
+    app->prefs.update_checked = (int64_t)time(NULL);        /* the next automatic check is a day from now */
+    if (found == 0) {
+        if (manual) {
+            char message[120];
+            snprintf(message, sizeof message, "You are up to date: v%s is the newest release.", TRAK92_VERSION);
+            tell_user(app, message);
+        }
+        return;
+    }
+    if (!manual && strcmp(app->prefs.update_skip, info.version) == 0) {
+        update_info_free(&info);                            /* skipped: quiet, until a newer one than it appears */
+        return;
+    }
+    Panel *notice = update_dialog_new(app->canvas_w, app->canvas_h, &info, TRAK92_VERSION);
+    update_info_free(&info);
+    if (notice) wm_add(&app->wm, notice);
+}
+
+void app_check_updates(App *app, int manual) {
+    if (atomic_load(&app->update.state) != UPD_IDLE) return; /* one at a time; the platform will not be asked again until this one is read */
+    if (!app->check_update) {
+        if (manual) tell_user(app, "This copy of Trak92 cannot look for updates: it has no way to reach the network.");
+        return;
+    }
+    app->update.manual = manual;
+    atomic_store(&app->update.state, UPD_RUNNING);
+    app->check_update(app->check_update_ud, manual);
+}
+
 void app_update(App *app) {
     audio_sync(app);
     poll_midi(app);
@@ -930,6 +995,7 @@ void app_update(App *app) {
     update_thru(app);
     sync_update(app);
     drain_input(app);
+    update_arrived(app);
     if (edit_loop_on(app) != app->edit_loop_seen) app_edit_loop_changed(app);                 /* (an editor with its Loop on was closed) */
     /* While recording, keep going past the end of the song: that is how an empty
      * song gets its first part. */
@@ -2109,6 +2175,18 @@ void pump(App *app) {
         if (result < 0) { app->then = THEN_NONE; app->exporting = EXPORT_NONE; app->merging = 0; }   /* cancelling Save As abandons the open/quit it was part of */
         else chosen(app, app->file_mode, path);
     }
+    Panel *notice = wm_find(&app->wm, PANEL_UPDATE);
+    int notice_answer = notice ? update_dialog_result(notice) : -1;
+    if (notice_answer >= 0) {
+        char version[16], url[256];
+        update_dialog_values(notice, version, sizeof version, url, sizeof url);
+        wm_remove(&app->wm, notice);
+        if (notice_answer == 1) {                           /* Skip This Version: quiet about it until one newer than this appears */
+            snprintf(app->prefs.update_skip, sizeof app->prefs.update_skip, "%s", version);
+            app_save_prefs(app);
+        } else if (notice_answer == 2 && app->open_url && strncmp(url, "https://", 8) == 0)
+            app->open_url(url);
+    }
 }
 void app_open_file(App *app, const char *path) {
     if (wm_modal(&app->wm) || !path || !path[0]) return;
@@ -2212,6 +2290,7 @@ void app_action(App *app, int action) {
         break;
     }
     case A_GOTO_LEFT: if (!app->recording) seek(app, app->left_loc); break;
+    case A_CHECK_UPDATE: app_check_updates(app, 1); break;
     case A_ABOUT:
         tell_user(app, "Trak92 v" TRAK92_VERSION ": a linear MIDI and audio sequencer in the spirit of Cubase Audio, with the look of Mac System 7. "
                   "Plain C and SDL2. The type is ChiKareGo2 by Giles Booth (CC BY 4.0), a recreation of Chicago. "

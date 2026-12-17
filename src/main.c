@@ -33,6 +33,7 @@
 #include "editors.h"
 #include "pinch.h"
 #include "screen.h"
+#include "update.h"
 
 /* Keys that auto-repeat when held: the ones for moving and deleting, never the ones
  * that toggle (Space, Return, letters). */
@@ -103,6 +104,18 @@ static int audio_configure(void *ud, const char *device, const char *input, int 
 static void redraw(void *ud, Fb *fb) { app_draw(ud, fb); }
 
 static void open_url(const char *url) { SDL_OpenURL(url); }
+
+/* App.check_update: the check runs in a thread of its own, so neither startup
+ * nor anything else waits on the network. Only one is ever out at a time: the
+ * app asks again only after it has read the previous answer, and by then this
+ * thread has finished, so waiting for it here is instant. The thread touches
+ * nothing but the answer's mailbox (App.update), whose state it sets last. */
+static SDL_Thread *update_thread;
+static void spawn_update_check(void *ud, int manual) {
+    (void)manual;
+    if (update_thread) { SDL_WaitThread(update_thread, NULL); update_thread = NULL; }
+    update_thread = SDL_CreateThread(update_thread_fn, "update", ud);
+}
 
 /* A pinch arrived while the loop waits for events: an event of its own wakes it. */
 static void wake_loop(void) {
@@ -293,6 +306,25 @@ static int shot(const char *file, const char *path, int w, int h, int menu, unsi
         app.job.on = 1; app.job.delay = 1e-9; snprintf(app.job.title, sizeof app.job.title, "Export Audio Mix"); snprintf(app.job.label, sizeof app.job.label, "Writing the file...");
         app_draw(&app, &fb);
         app_job_progress(&app, 0.33);
+    }
+    if (editors & 562949953421312ull) {                                                      /* update: the notice a newer release brings, with two releases' notes */
+        static const char notes[] =
+            "v1.3.0\n\n"
+            "- Audio export of the locators now writes the tail of the song's last chord instead of cutting it at the right locator.\n"
+            "- Fixed a crash when a part's loop seam was dragged (https://github.com/martincurkovic/trak92/issues/12).\n\n"
+            "----------------------------------------\n\n"
+            "v1.2.1\n\n"
+            "- The metronome's beep follows the Preferences buffer size again, instead of the size the device happened to pick.";
+        UpdateInfo info = {0};
+        snprintf(info.version, sizeof info.version, "1.3.0");
+        snprintf(info.tag, sizeof info.tag, "v1.3.0");
+        snprintf(info.name, sizeof info.name, "v1.3.0");
+        snprintf(info.url, sizeof info.url, "https://github.com/martincurkovic/trak92/releases");
+        info.notes = malloc(sizeof notes);
+        if (info.notes) memcpy(info.notes, notes, sizeof notes);
+        Panel *notice = update_dialog_new(app.canvas_w, app.canvas_h, &info, "1.2.0");
+        if (notice) wm_add(&app.wm, notice);
+        update_info_free(&info);
     }
     if (editors & 1099511627776ull) { app.song_start = 1920; app.song_end = 7680; }                  /* songmarks */
     if (editors & 549755813888ull) {                                                              /* automation: the automation view with a volume envelope and a pan envelope on the audio track */
@@ -548,6 +580,7 @@ int main(int argc, char **argv) {
                 else if (strcmp(argv[j], "punch") == 0) editors |= 4096;
                 else if (strcmp(argv[j], "inspector") == 0) editors |= 8192;
                 else if (strcmp(argv[j], "ccauto") == 0) editors |= 281474976710656ull;
+                else if (strcmp(argv[j], "update") == 0) editors |= 562949953421312ull;
                 else if (strcmp(argv[j], "faders") == 0) editors |= 140737488355328ull;
                 else if (strcmp(argv[j], "zoomout") == 0) editors |= 524288;
                 else if (strcmp(argv[j], "dmgbg") == 0) editors |= 70368744177664ull;
@@ -608,6 +641,8 @@ int main(int argc, char **argv) {
     screen.redraw = redraw;
     screen.redraw_ud = &app;
     app.open_url = open_url;
+    app.check_update = spawn_update_check;
+    app.check_update_ud = &app;
     pinch_init(wake_loop);
     dragpreview_install(screen.win);                              /* (a Mac: learn of a file being dragged in before it is dropped) */
     if (getenv("TRAK92_DRAG_SELFTEST")) { int ok = dragpreview_selftest(); screen_close(&screen); return ok ? 0 : 1; }
@@ -624,6 +659,12 @@ int main(int argc, char **argv) {
     app.set_zoom = set_zoom;
     app.set_zoom_ud = &screen;
     app.zoom = screen.zoom;
+
+    /* The once-a-day look for a newer release, quietly: a failure says nothing, and a notice only
+     * appears when there is one to show (see update.h). No preferences file (a machine with no
+     * home folder): no check. */
+    if (prefs_path[0] && (int64_t)time(NULL) - app.prefs.update_checked > UPDATE_CHECK_PERIOD)
+        app_check_updates(&app, 0);
 
     /* The metronome's own sound. No audio device (or no sound card) is not an error: the MIDI click stays. */
     Beep *beep = beep_open_with(app.prefs.audio_device, app.prefs.audio_frames);       /* the device and buffer size from the preferences */
@@ -734,6 +775,7 @@ int main(int argc, char **argv) {
 
     SDL_SetCursor(cursors[0]);
     for (int kind = 1; kind < ARR_CURSORS; kind++) if (cursors[kind] != cursors[0]) SDL_FreeCursor(cursors[kind]);
+    if (update_thread) SDL_WaitThread(update_thread, NULL);    /* a check still fetching finishes first: curl gives up after 6 s */
     screen_close(&screen);
     app_close(&app);                                      /* the dispatcher thread is gone before the beep is */
     audiodev_close(g_audio.dev);                          /* (the app let go of its plan in app_close) */
