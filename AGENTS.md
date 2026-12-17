@@ -1,8 +1,9 @@
 # Trak92: notes for agents
 
 A linear MIDI and audio sequencer in the spirit of Cubase 1.x/2.x and Cubase Audio, with a Mac System 7 look. Plain C11 + SDL2, macOS
-(CoreMIDI, CoreAudio), Linux (ALSA) and Windows (WinMM, WASAPI), intended to be open source. It used to be called Miditrak. "Simple is best." Read `NOTES.md` for why things are the way they are,
-`README.md` for features and layout, `TODO.md` for what is next.
+(CoreMIDI, CoreAudio), Linux (ALSA) and Windows (WinMM, WASAPI), intended to be open source. It used to be called Miditrak. "Simple is best." Read `NOTES.md` for why things are the way they are (it also has a map of the source files),
+`README.md` for what Trak92 is, `BUILDING.md` for how to build, test and package it, `docs/MANUAL.md` for how to use it,
+and `TODO.md` for what is next.
 
 ## Build and test
 
@@ -13,7 +14,7 @@ A linear MIDI and audio sequencer in the spirit of Cubase 1.x/2.x and Cubase Aud
 
 A change is done when: no compiler warnings, `make SAN=1 test` passes, `leaks --atExit` is clean on the suites you
 touched, timing-sensitive suites (scheduler, player, app, midiout) pass several runs in a row, and the release build
-launches. Add tests with the change, and update README / TODO / NOTES where they describe it.
+launches. Add tests with the change, and update the manual (`docs/MANUAL.md`) and README / TODO / NOTES where they describe it.
 
 ## Rules that are not obvious
 

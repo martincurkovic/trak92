@@ -249,7 +249,7 @@ Chosen not to build, because they do not fit a no-notation, simple tool (or were
 ## Known bugs / rough edges
 
 - [ ] A CoreMIDI `-304` can refuse a client for minutes at a time (OS behaviour; see
-  README). The app retries for 2 s and then carries on silently with a message.
+  BUILDING.md, "Tests"). The app retries for 2 s and then carries on silently with a message.
 - [ ] The manual (`docs/MANUAL.md`) was written from the README and the menus, not from sitting at every screen: read it through at the program and correct what is wrong. (Its pictures are made by `tools/make_manual_images.sh`; run it again when a screen changes.)
 - [ ] Untested on the original target hardware (old ThinkPads / Linux). There is now a Linux backend (ALSA sequencer, PCM) that builds and passes the suite in a container (`tools/linux/run.sh`); what is left is trying it on a real machine: the sequencer, a real card, PipeWire / PulseAudio, a second interface as input, and real-time priority.
 - [x] **Drag preview for files from Finder** (built, but only the parts that can be tested without a real drag are: see NOTES.md "The drag preview"): show the clip's outline in the timeline while a WAV is dragged over the window, before the drop. SDL2 only reports a drop on release, so this needs a small Objective-C drag destination on the window (draggingEntered/Updated reading the file URL and its length) feeding the app.

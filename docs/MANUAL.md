@@ -44,11 +44,11 @@ Throughout, **Cmd** is the Command key on a Mac and the Ctrl key on Linux and Wi
 Apple, the first launch needs one extra step: right-click (or Control-click) the app, choose **Open**, and confirm. After
 that it opens like any other.
 
-**Linux.** Trak92 is built from source against SDL2 and ALSA; see the README for the two or three commands. The Linux
+**Linux.** Trak92 is built from source against SDL2 and ALSA; see `BUILDING.md` in the source for the two or three commands. The Linux
 version is newer and has been tested far less than the Mac one (see chapter 17).
 
 **Windows.** Trak92 comes as an installer, `Trak92-Setup.exe` (from the project's releases; it can also be built from source with
-MSYS2, see the README). It is the newest of the three and has not yet been tried on a real PC. Windows has
+MSYS2, see `BUILDING.md` in the source). It is the newest of the three and has not yet been tried on a real PC. Windows has
 no virtual MIDI ports, so MIDI goes to the first output device (the built-in GS Wavetable Synth, which makes sound at
 once) and comes from the first input; choose another device by name in a track's Output and Input boxes, and install a
 loopback driver such as loopMIDI if you want to send MIDI to another program. Where this manual says Cmd, use Ctrl.
