@@ -14,8 +14,13 @@
 
 #include "model.h"
 
-/* Seconds before the due time at which the dispatcher stops sleeping and spins. */
+/* Seconds before the due time at which the dispatcher stops sleeping and spins. Windows sleeps in whole milliseconds, and even
+ * with its timer at 1 ms a sleep can end almost 2 ms later than asked, so it has to stop sleeping sooner there. */
+#ifdef _WIN32
+#define DISPATCH_SPIN 0.002
+#else
 #define DISPATCH_SPIN 0.0005
+#endif
 /* Seconds early to send. 0: C has no interpreter overhead to absorb. */
 #define DISPATCH_EARLY 0.0
 

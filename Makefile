@@ -183,9 +183,11 @@ $(BUILD)/test_geometry: tests/test_geometry.c src/geometry.c | $(BUILD)
 $(BUILD)/test_gfx: tests/test_gfx.c src/gfx.c src/font.c src/font_small.c | $(BUILD)
 	$(CC) $(CFLAGS) $(TEST_SAN) -Isrc -o $@ $^ $(LIBM)
 
+# Every suite runs even after one has failed, so one run shows all that is wrong; the failed ones are named at the end.
 test: $(TESTS)
-	@for t in $(TESTS); do echo "== $$t"; ./$$t || exit 1; done
-	@if command -v python3 >/dev/null 2>&1; then echo "== tests/test_md2html.py"; python3 -I -B tests/test_md2html.py || exit 1; fi
+	@failed=; for t in $(TESTS); do echo "== $$t"; ./$$t || failed="$$failed $$t"; done; \
+	if command -v python3 >/dev/null 2>&1; then echo "== tests/test_md2html.py"; python3 -I -B tests/test_md2html.py || failed="$$failed tests/test_md2html.py"; fi; \
+	if [ -n "$$failed" ]; then echo "FAILED:$$failed"; exit 1; fi
 
 # The user manual: docs/MANUAL.md as one self-contained page, build/Trak92-Manual.html (what the program opens, and what `make app` puts in the bundle),
 # and, if a Chromium-based browser is installed, a PDF of it (make manual-pdf).

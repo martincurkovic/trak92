@@ -53,15 +53,19 @@ int main(void) {
     wait_for_callbacks(d, 3);
     CHECK(!audio_engine_playing(e));
 
-    /* a start at an instant 200 ms ahead: the cursor does not move until then, and has moved by (about) the right amount shortly after */
-    double at = clock_now() + 0.2;
+    /* a start at an instant a second ahead: the cursor does not move until then, and has moved by (about) the right amount shortly after. (A second, so that neither a long sleep
+     * nor a device that renders well ahead of what is heard gets there first.) */
+    double at = clock_now() + 1.0;
     audio_engine_play(e, 0, at, 0, 0, 0);
     usleep(100000);
     CHECK(audio_engine_position(e) == 0);
-    usleep(300000);                                                                        /* 400 ms after the request: 200 ms of play */
-    double elapsed = clock_now() - at;
-    double expected = elapsed * audiodev_rate(d);
-    CHECK(fabs((double)audio_engine_position(e) - expected) < 0.08 * audiodev_rate(d));    /* (the cursor is as of the last callback, and the sleeps are only so exact) */
+    usleep(1100000);                                                                       /* 1.2 s after the request: 200 ms of play */
+    double before = clock_now() - at;
+    double position = (double)audio_engine_position(e);
+    double after = clock_now() - at;
+    double slack = 0.08 * audiodev_rate(d);                                                /* (the cursor is as of the last callback, */
+    CHECK(position > before * audiodev_rate(d) - slack);
+    CHECK(position < after * audiodev_rate(d) + audiodev_latency_frames(d) + slack);       /* which renders ahead by as much as the latency) */
     audio_engine_stop(e);
 
     /* a name that is not there: the default is used, and it says so */
