@@ -18,10 +18,10 @@ if [ ! -x "$VENV/bin/dmgbuild" ]; then
     "$VENV/bin/pip" install -q dmgbuild
 fi
 
-# the background, at 1x and 2x, as one hi-DPI TIFF (Finder takes the half that suits the screen)
-BIN=build/trak92
-[ -x "$BIN" ] || BIN=build/universal/trak92
-[ -x "$BIN" ] || { echo "no program to draw the background with: run make first" >&2; exit 1; }
+# the background, at 1x and 2x, as one hi-DPI TIFF (Finder takes the half that suits the screen), drawn by the binary from
+# inside the app: it finds SDL2.framework through the bundle's rpath, which the loose build/universal/trak92 cannot
+BIN="$APP/Contents/MacOS/trak92"
+[ -x "$BIN" ] || { echo "no program to draw the background with: run make app first" >&2; exit 1; }
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 "$BIN" --shot "$TMP/bg1.bmp" 660x400 dmgbg >/dev/null 2>&1

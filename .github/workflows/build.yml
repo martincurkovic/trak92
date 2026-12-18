@@ -80,6 +80,13 @@ jobs:
             python
             mingw-w64-x86_64-gcc
             mingw-w64-x86_64-SDL2
+      - name: Check the version is the tag
+        shell: msys2 {0}
+        run: |
+          git config --global --add safe.directory '*'                                              # (MSYS2's git refuses a checkout Windows git made, and version.sh would quietly fall back)
+          VERSION="$(tools/version.sh)"
+          test "v$VERSION" = "$GITHUB_REF_NAME" || { echo "version $VERSION is not the tag $GITHUB_REF_NAME"; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
       - name: Build
         shell: msys2 {0}
         run: make
@@ -90,10 +97,7 @@ jobs:
           mkdir -p dist
           cp build/windows/trak92.exe build/Trak92-Manual.html LICENSE dist/
           ldd build/windows/trak92.exe | awk '/\/mingw64\// {print $3}' | xargs -I{} cp {} dist/        # SDL2.dll and whatever else of MinGW's it needs
-          git config --global --add safe.directory '*'                                              # (MSYS2's git refuses a checkout Windows git made, and version.sh would quietly fall back)
-          VERSION="$(tools/version.sh)"
-          test "$VERSION" = "$GITHUB_REF_NAME" || { echo "version $VERSION is not the tag $GITHUB_REF_NAME"; exit 1; }
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          git config --global --add safe.directory '*'                                              # (again, in case it did not carry over: make manual runs version.sh too)
       - name: Build the installer
         shell: pwsh
         run: |
