@@ -35,6 +35,8 @@ starts quickly.
   `Trak92-<version>.dmg` for macOS, `Trak92-linux.AppImage` for Linux and `Trak92-Setup.exe` for Windows.
   The program looks there by itself: once a day at startup it quietly checks for a newer release, and when there is one
   it says so, shows the release notes and links to the page for the download (Skip This Version keeps it quiet).
+- **Or install it with [Homebrew](https://brew.sh)** (macOS): `brew install --cask martincurkovic/tap/trak92`. The tap's
+  cask is bumped when a release is published.
 - **Or build it yourself.** It takes a C compiler, SDL2 and one `make`. [BUILDING.md](BUILDING.md) has the steps
   for each system.
 
@@ -139,4 +141,6 @@ the credit is in `tools/ChiKareGo2.txt` and in the About box). Trak92 is not aff
 
 A release is a git tag, `v1.2.3`. Pushing the tag runs the tests on all three systems and, if they pass, builds a
 disk image, an AppImage and a Windows installer and attaches them to a draft GitHub release, to look over and
-publish by hand. [BUILDING.md](BUILDING.md) has the details.
+publish by hand. Publishing it also updates the [Homebrew tap](https://github.com/martincurkovic/homebrew-tap)
+automatically, so `brew install --cask martincurkovic/tap/trak92` (and `brew upgrade`) get the release.
+[BUILDING.md](BUILDING.md) has the details.

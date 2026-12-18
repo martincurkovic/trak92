@@ -124,6 +124,12 @@ The version is the tag. `tools/version.sh` finds the nearest `v1.2.3` tag and re
 passes the result to the compiler as `TRAK92_VERSION`; without a tag the program shows the default in `src/app.h`.
 So do not write a version number into the code.
 
+Publishing the draft also runs `homebrew-tap.yml`, which bumps only the version and sha256 lines of
+`Casks/trak92.rb` in [martincurkovic/homebrew-tap](https://github.com/martincurkovic/homebrew-tap) — the cask
+itself, caveats included, lives in the tap repo — so `brew install --cask martincurkovic/tap/trak92` gets the
+release. It pushes with a fine-grained PAT with Contents read/write on only the tap repo, kept as the
+`TAP_REPO_TOKEN` secret of this repository.
+
 ## Tools for working on the program
 
     ./build/trak92 --shot out.bmp 640x480
