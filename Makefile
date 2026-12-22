@@ -37,6 +37,8 @@ PLAT_MIDI_TESTS := $(BUILD)/test_midiin $(BUILD)/test_midiout
 PLAT_LIBS       := -framework CoreMIDI -framework CoreAudio -framework AudioToolbox -framework AudioUnit -framework CoreFoundation
 PLAT_MIDI_LIBS  := -framework CoreMIDI -framework CoreFoundation
 PLAT_AUDIO_LIBS := -framework AudioToolbox -framework AudioUnit -framework CoreAudio -framework CoreFoundation
+# Before macOS 10.13 (Darwin 17) `make app` makes a native bundle with the installed SDL2 dylib (see tools/make_app_legacy.sh).
+MACOS_PRE_10_13 := $(shell test `uname -r | cut -d. -f1` -lt 17 2>/dev/null && echo 1)
 LIBM :=
 else ifneq (,$(or $(findstring MINGW,$(UNAME_S)),$(findstring MSYS,$(UNAME_S)),$(findstring Windows,$(OS))))
 # Windows, built with MSYS2's MinGW-w64 (gcc, make, SDL2 from its repositories): WinMM for MIDI, WASAPI for audio, the Recycle Bin for the trash. See .github/workflows/test.yml.
@@ -219,11 +221,17 @@ build/Trak92-Manual.html: docs/MANUAL.md $(wildcard docs/images/*.png) tools/md2
 manual-pdf: manual
 	tools/manual_pdf.sh
 
-# A double-clickable build/Trak92.app with SDL inside it (see tools/make_app.sh).
+# A double-clickable build/Trak92.app with SDL inside it (see tools/make_app.sh; on macOS before 10.13,
+# tools/make_app_legacy.sh uses the installed SDL2 dylib and the native binary).
+ifeq ($(MACOS_PRE_10_13),1)
+app: manual $(BUILD)/trak92
+	tools/make_app_legacy.sh
+else
 app: manual
 	tools/fetch_sdl.sh
 	$(MAKE) UNIVERSAL=1 build/universal/trak92
 	tools/make_app.sh
+endif
 
 # A disk image of it, build/Trak92-<version>.dmg (make app first).
 dmg:

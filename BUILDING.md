@@ -62,7 +62,9 @@ Things to know:
   at load time on macOS, before `main()` runs. The program gets UBSan alone.
 - **`make app` and `make dmg` need the network the first time.** `make app` downloads the official SDL2 framework
   (checking its SHA-256) into `build/sdl2`; `make dmg` installs `dmgbuild` into `build/dmgenv`. Both are under
-  `build/`, so `make clean` removes them and they are fetched again next time.
+  `build/`, so `make clean` removes them and they are fetched again next time. On macOS before 10.13, `make app`
+  instead builds a native single-architecture bundle with the installed SDL2 dylib copied inside it (no download
+  needed, but `sdl2-config`/the dylib must be installed, for example from MacPorts).
 - **The app and the disk image are not signed for distribution.** `make app` signs the bundle ad hoc, which is
   enough to run it on the Mac that built it. To give it to other people it needs a Developer ID signature and
   notarisation (see NOTES.md).

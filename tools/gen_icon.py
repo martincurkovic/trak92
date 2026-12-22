@@ -41,8 +41,9 @@ for i, h in enumerate(heights):
     rect(136 + i * 31, mid - h, 20, 2 * h, BLACK)
 rect(124, mid - 2, 704, 4, BLACK)                                  # (the centre line)
 
-# macOS rounds (or masks) an icon's corners, so the picture is drawn smaller, with room all round: the window and its shadow (which falls below and to the right) are cropped out
-# as one group and scaled down by area averaging, so that the window is centred on a white square.
+# Old macOS (10.9) does not mask an icon's corners, so the white square itself is a rounded square on a transparent canvas. The picture is drawn smaller, with
+# room all round: the window and its shadow (which falls below and to the right) are cropped out as one group and scaled down by area averaging, so that the
+# window is centred on the white square.
 GX0, GY0, GX1, GY1 = 64, 64, 924, 924                              # the window with its shadow
 G = 700                                                            # the size of the group in the finished icon
 src_n = GX1 - GX0
@@ -71,9 +72,32 @@ for oy in range(G):
         out[off + oy][off + ox] = (int(r / wsum + 0.5), int(g / wsum + 0.5), int(b / wsum + 0.5))
 px = out
 
-raw = b"".join(b"\x00" + b"".join(bytes(p) for p in row) for row in px)
+# Rounded-square alpha: fully opaque inside a 1024-pixel square with 180-pixel corner radius, transparent outside, anti-aliased with 4x4 subsamples.
+R = 180
+def corner_hit(x, y):
+    # inside the rounded rectangle (x, y in pixel coordinates 0..N)
+    cx = min(max(x, R), N - R)
+    cy = min(max(y, R), N - R)
+    return (x - cx) * (x - cx) + (y - cy) * (y - cy) <= R * R
+
+raw = bytearray()
+for y in range(N):
+    raw.append(0)
+    for x in range(N):
+        r, g, b = px[y][x]
+        if R <= x < N - R or R <= y < N - R:
+            a = 255
+        else:
+            hits = 0
+            for sy in range(4):
+                for sx in range(4):
+                    if corner_hit(x + (sx + 0.5) / 4.0, y + (sy + 0.5) / 4.0):
+                        hits += 1
+            a = (hits * 255 + 8) // 16
+        raw += bytes((r, g, b, a))
+
 def chunk(tag, data):
     c = struct.pack(">I", len(data)) + tag + data
     return c + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
-png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", N, N, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
+png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", N, N, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + chunk(b"IEND", b"")
 open(sys.argv[1], "wb").write(png)
