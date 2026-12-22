@@ -2,6 +2,7 @@
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreMIDI/CoreMIDI.h>
+#include <Availability.h>
 #include <stdio.h>
 #include <time.h>
 
@@ -11,8 +12,12 @@ int coremidi_works(int seconds) {
         MIDIClientRef c = 0;
         MIDIEndpointRef src = 0;
         OSStatus a = MIDIClientCreate(CFSTR("trak92-test-probe"), NULL, NULL, &c);
+#if defined(__MAC_OS_X_VERSION_MAX_ALLOWED) && __MAC_OS_X_VERSION_MAX_ALLOWED >= 110000
         OSStatus b = a == noErr ? MIDISourceCreateWithProtocol(c, CFSTR("trak92-test-probe-src"),
                                                                kMIDIProtocol_1_0, &src) : a;
+#else
+        OSStatus b = a == noErr ? MIDISourceCreate(c, CFSTR("trak92-test-probe-src"), &src) : a;
+#endif
         if (b == noErr) { MIDIEndpointDispose(src); MIDIClientDispose(c); return 1; }
         if (a == noErr) MIDIClientDispose(c);
         last = b;

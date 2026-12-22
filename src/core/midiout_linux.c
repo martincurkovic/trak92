@@ -1,7 +1,7 @@
 #include "midiout.h"
 
 #include <pthread.h>
-#include <stdatomic.h>
+#include "atomic_compat.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

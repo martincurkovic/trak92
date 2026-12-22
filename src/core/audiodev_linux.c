@@ -5,7 +5,7 @@
 #include <math.h>
 #include <pthread.h>
 #include <sched.h>
-#include <stdatomic.h>
+#include "atomic_compat.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

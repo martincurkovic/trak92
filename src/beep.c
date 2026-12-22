@@ -1,6 +1,6 @@
 #include "beep.h"
 
-#include <stdatomic.h>
+#include "core/atomic_compat.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

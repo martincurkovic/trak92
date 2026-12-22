@@ -3,7 +3,7 @@
  * malformed and hostile answers are as interesting as well-formed ones), and
  * the notice itself, driven through the window manager as the app drives it. */
 #include <SDL_keycode.h>
-#include <stdatomic.h>
+#include "core/atomic_compat.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

@@ -2,7 +2,7 @@
 
 #include <math.h>
 #include <sched.h>
-#include <stdatomic.h>
+#include "atomic_compat.h"
 #include <stdlib.h>
 #include <string.h>
 

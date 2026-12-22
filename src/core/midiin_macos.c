@@ -6,7 +6,7 @@
 #include <CoreMIDI/CoreMIDI.h>
 #include <ctype.h>
 #include <mach/mach_time.h>
-#include <stdatomic.h>
+#include "atomic_compat.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -88,6 +88,7 @@ static void read_proc(const MIDIPacketList *list, void *refcon, void *src) {
     handle_packets(refcon, list);
 }
 
+#ifdef TRAK92_HAVE_MIDI_UMP
 static void handle(MidiIn *m, const MIDIEventList *list) {
     const MIDIEventPacket *pk = &list->packet[0];
     for (UInt32 i = 0; i < list->numPackets; i++) {
@@ -115,6 +116,7 @@ static void handle(MidiIn *m, const MIDIEventList *list) {
         pk = MIDIEventPacketNext(pk);
     }
 }
+#endif
 
 /* CoreMIDI sometimes refuses a new client for a while (-304: the system MIDI
  * server is unreachable; it is started on demand and exits when idle). Seen in
@@ -126,20 +128,24 @@ static int g_last_error;
 int midiin_last_error(void) { return g_last_error; }
 
 static OSStatus create_destination(MidiIn *m, CFStringRef name) {
+#ifdef TRAK92_HAVE_MIDI_UMP
     if (!g_force_legacy) {
         if (__builtin_available(macOS 11.0, *))
             return MIDIDestinationCreateWithProtocol(m->client, name, kMIDIProtocol_1_0, &m->endpoint,
                        ^(const MIDIEventList *list, void *src) { (void)src; handle(m, list); });
     }
+#endif
     return MIDIDestinationCreate(m->client, name, read_proc, m, &m->endpoint);
 }
 
 static OSStatus create_port(MidiIn *m, CFStringRef name) {
+#ifdef TRAK92_HAVE_MIDI_UMP
     if (!g_force_legacy) {
         if (__builtin_available(macOS 11.0, *))
             return MIDIInputPortCreateWithProtocol(m->client, name, kMIDIProtocol_1_0, &m->port,
                        ^(const MIDIEventList *list, void *src) { (void)src; handle(m, list); });
     }
+#endif
     return MIDIInputPortCreate(m->client, name, read_proc, m, &m->port);
 }
 

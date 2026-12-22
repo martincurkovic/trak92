@@ -6,7 +6,7 @@
 #include <CoreMIDI/CoreMIDI.h>
 #include <ctype.h>
 #include <pthread.h>
-#include <stdatomic.h>
+#include "atomic_compat.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -39,9 +39,11 @@ static int g_last_error;
 int midiout_last_error(void) { return g_last_error; }
 
 static OSStatus create_source(MidiOut *m, CFStringRef name) {
+#ifdef TRAK92_HAVE_MIDI_UMP
     if (!g_force_legacy) {
         if (__builtin_available(macOS 11.0, *)) return MIDISourceCreateWithProtocol(m->client, name, kMIDIProtocol_1_0, &m->source);
     }
+#endif
     return MIDISourceCreate(m->client, name, &m->source);
 }
 
@@ -143,6 +145,7 @@ void midiout_send(MidiOut *m, const uint8_t *msg, int len) {
     if (!m || len < 1 || len > 3) return;
     if (len == 1 && msg[0] < 0xF8) return;                       /* one byte is only a real-time message (clock, start, stop...) */
     atomic_fetch_add(&m->sent, 1);
+#ifdef TRAK92_HAVE_MIDI_UMP
     if (g_force_legacy) { send_legacy(m, msg, len); return; }
     if (__builtin_available(macOS 11.0, *)) {
     /* MIDI 1.0 channel voice message in a Universal MIDI Packet: type 2, group 0. System messages (clock, start, stop, song position)
@@ -161,6 +164,7 @@ void midiout_send(MidiOut *m, const uint8_t *msg, int len) {
     pthread_mutex_unlock(&m->lock);
     return;
     }
+#endif
     send_legacy(m, msg, len);
 }
 

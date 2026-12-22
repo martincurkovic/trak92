@@ -14,16 +14,34 @@ __declspec(dllimport) int __stdcall SetThreadPriority(void *thread, int priority
 __declspec(dllimport) unsigned __stdcall timeBeginPeriod(unsigned ms);       /* winmm */
 #endif
 #ifdef __APPLE__
+#include <Availability.h>
 #include <mach/mach.h>
 #include <mach/mach_time.h>
 #include <mach/thread_policy.h>
+#if defined(__has_include)
+#if __has_include(<pthread/qos.h>)
 #include <pthread/qos.h>
+#define TRAK92_HAVE_QOS 1
+#endif
+#endif
 #endif
 
 double clock_now(void) {
+#ifdef __APPLE__
+#if defined(__MAC_OS_X_VERSION_MAX_ALLOWED) && __MAC_OS_X_VERSION_MAX_ALLOWED < 101200
+    static mach_timebase_info_data_t tb;
+    if (tb.denom == 0) mach_timebase_info(&tb);
+    return (double)mach_absolute_time() * (double)tb.numer / (double)tb.denom * 1e-9;
+#else
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+#endif
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+#endif
 }
 
 static int cmp_timed(const void *a, const void *b) {
@@ -426,7 +444,9 @@ static void *dispatch_thread(void *arg) {
 #ifdef __APPLE__
     /* Timing is this thread's whole job: ask for interactive priority so a busy
      * desktop does not delay it, and so it stays off the slow efficiency cores. */
+#ifdef TRAK92_HAVE_QOS
     pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+#endif
     realtime_policy();
 #elif defined(_WIN32)
     realtime_policy();

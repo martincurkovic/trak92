@@ -9,7 +9,7 @@
 #define CORE_SCHEDULER_H
 
 #include <pthread.h>
-#include <stdatomic.h>
+#include "atomic_compat.h"
 #include <stdint.h>
 
 #include "model.h"

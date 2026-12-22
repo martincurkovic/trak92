@@ -3,7 +3,8 @@
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreAudio/CoreAudio.h>
 #include <CoreFoundation/CoreFoundation.h>
-#include <stdatomic.h>
+#include <Availability.h>
+#include "atomic_compat.h"
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -31,6 +32,10 @@ struct AudioDev {
 /* -- finding devices --------------------------------------------------------------------------------------------------------- */
 
 #define AGGREGATE_NAME "Trak92 Input + Output"          /* our own private device (see make_aggregate): never offered in a list */
+
+#if defined(__MAC_OS_X_VERSION_MAX_ALLOWED) && __MAC_OS_X_VERSION_MAX_ALLOWED < 120000
+#define kAudioObjectPropertyElementMain kAudioObjectPropertyElementMaster
+#endif
 
 static int has_streams(AudioDeviceID id, AudioObjectPropertyScope scope) {
     AudioObjectPropertyAddress a = {kAudioDevicePropertyStreams, scope, kAudioObjectPropertyElementMain};
@@ -162,6 +167,38 @@ static CFStringRef device_uid(AudioDeviceID id) {
     return s;                                                         /* (owned by the caller) */
 }
 
+#if defined(__MAC_OS_X_VERSION_MAX_ALLOWED) && __MAC_OS_X_VERSION_MAX_ALLOWED < 101000
+/* The C functions that create and destroy aggregate devices are not in the 10.9
+ * CoreAudio: the same jobs are done through the HAL plug-in's properties. */
+static AudioObjectID coreaudio_plugin(void) {
+    AudioObjectPropertyAddress a = {kAudioHardwarePropertyTranslateBundleIDToPlugIn, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
+    CFStringRef bundle = CFSTR("com.apple.audio.CoreAudio");
+    AudioObjectID plugin = kAudioObjectUnknown;
+    UInt32 n = sizeof plugin;
+    if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &a, sizeof bundle, &bundle, &n, &plugin) != noErr) return kAudioObjectUnknown;
+    return plugin;
+}
+
+static OSStatus create_aggregate_device(CFDictionaryRef desc, AudioDeviceID *out) {
+    AudioObjectID plugin = coreaudio_plugin();
+    if (plugin == kAudioObjectUnknown) return kAudioHardwareBadObjectError;
+    AudioObjectPropertyAddress a = {kAudioPlugInCreateAggregateDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
+    UInt32 n = sizeof *out;
+    return AudioObjectGetPropertyData(plugin, &a, sizeof desc, &desc, &n, out);
+}
+
+static void destroy_aggregate_device(AudioDeviceID id) {
+    AudioObjectID plugin = coreaudio_plugin();
+    if (plugin == kAudioObjectUnknown) return;
+    AudioObjectPropertyAddress a = {kAudioPlugInDestroyAggregateDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
+    UInt32 n = sizeof id;
+    AudioObjectGetPropertyData(plugin, &a, 0, NULL, &n, &id);
+}
+#else
+static OSStatus create_aggregate_device(CFDictionaryRef desc, AudioDeviceID *out) { return AudioHardwareCreateAggregateDevice(desc, out); }
+static void destroy_aggregate_device(AudioDeviceID id) { AudioHardwareDestroyAggregateDevice(id); }
+#endif
+
 static CFDictionaryRef sub_device(CFStringRef uid, int drift_correct) {
     int v = drift_correct;
     CFNumberRef drift = CFNumberCreate(NULL, kCFNumberIntType, &v);
@@ -193,7 +230,7 @@ static AudioDeviceID make_aggregate(AudioDeviceID out_id, AudioDeviceID in_id) {
                                CFSTR(kAudioAggregateDeviceIsStackedKey), CFSTR(kAudioAggregateDeviceMasterSubDeviceKey), CFSTR(kAudioAggregateDeviceSubDeviceListKey)};
         const void *vals[6] = {name_s, uid_s, yes, no, out_uid, list};
         CFDictionaryRef desc = CFDictionaryCreate(NULL, keys, vals, 6, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-        if (AudioHardwareCreateAggregateDevice(desc, &agg) != noErr) agg = kAudioObjectUnknown;
+        if (create_aggregate_device(desc, &agg) != noErr) agg = kAudioObjectUnknown;
         CFRelease(desc);
         CFRelease(list);
         CFRelease(subs[0]);
@@ -208,7 +245,7 @@ static AudioDeviceID make_aggregate(AudioDeviceID out_id, AudioDeviceID in_id) {
     if (agg == kAudioObjectUnknown) return kAudioObjectUnknown;
     for (int i = 0; i < 100 && !(input_channel_count(agg) > 0 && has_streams(agg, kAudioObjectPropertyScopeOutput)); i++) usleep(20000);     /* it takes a moment to show its streams */
     if (input_channel_count(agg) > 0 && has_streams(agg, kAudioObjectPropertyScopeOutput)) return agg;
-    AudioHardwareDestroyAggregateDevice(agg);
+    destroy_aggregate_device(agg);
     return kAudioObjectUnknown;
 }
 
@@ -226,11 +263,16 @@ static OSStatus render_cb(void *ref, AudioUnitRenderActionFlags *flags, const Au
     /* When this buffer will be heard, on clock_now()'s clock: the time the unit says it is for (mach time, which does not count sleep) moved onto CLOCK_MONOTONIC, and
      * on by the device's own latency. */
     double when;
+#if defined(__MAC_OS_X_VERSION_MAX_ALLOWED) && __MAC_OS_X_VERSION_MAX_ALLOWED < 101200
+    double now_mono = clock_now();
+    double now_mach = now_mono;
+#else
     struct timespec mono;
     clock_gettime(CLOCK_MONOTONIC, &mono);
     double now_mono = (double)mono.tv_sec + (double)mono.tv_nsec * 1e-9;
+    double now_mach = (double)clock_gettime_nsec_np(CLOCK_UPTIME_RAW) * 1e-9;
+#endif
     if (ts && (ts->mFlags & kAudioTimeStampHostTimeValid)) {
-        double now_mach = (double)clock_gettime_nsec_np(CLOCK_UPTIME_RAW) * 1e-9;
         double host = (double)AudioConvertHostTimeToNanos(ts->mHostTime) * 1e-9;
         when = now_mono + (host - now_mach);
     } else when = now_mono;
@@ -266,7 +308,7 @@ static void shut(AudioDev *d) {
         AudioComponentInstanceDispose(d->unit);
         d->unit = NULL;
     }
-    if (d->aggregate) { AudioHardwareDestroyAggregateDevice(d->aggregate); d->aggregate = 0; }
+    if (d->aggregate) { destroy_aggregate_device(d->aggregate); d->aggregate = 0; }
 }
 
 /* Open `id` for output and for the input of `in_id` (kAudioObjectUnknown or the same device: the output's own inputs). */

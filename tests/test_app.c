@@ -3,7 +3,7 @@
 /* Every test function is noinline on purpose: each holds its own App (over 100 KB), and when the compiler folds them into main, as -O2 will,
  * their frames add up past the 8 MB stack and AddressSanitizer aborts in app_init. */
 #include <SDL_keycode.h>
-#include <stdatomic.h>
+#include "core/atomic_compat.h"
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>

@@ -4,7 +4,7 @@
 #ifndef APP_H
 #define APP_H
 
-#include <stdatomic.h>
+#include "core/atomic_compat.h"
 
 #include "arrange.h"
 #include "core/history.h"

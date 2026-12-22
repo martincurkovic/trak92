@@ -5,7 +5,7 @@
 #ifndef CORE_INBOX_H
 #define CORE_INBOX_H
 
-#include <stdatomic.h>
+#include "atomic_compat.h"
 #include <stdint.h>
 
 #define INBOX_SIZE 1024          /* power of two */

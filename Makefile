@@ -14,6 +14,11 @@ SDL_LIBS   := $(shell sdl2-config --libs)
 BUILD := build
 # for the tests that link libSDL2 and so cannot have AddressSanitizer (see test_beep)
 TEST_UBSAN := -fsanitize=undefined
+# Apple LLVM 6 (Xcode 6, macOS 10.9) has no sanitizer runtimes; ask the compiler rather than guessing its version.
+HAVE_SANITIZERS := $(shell printf 'int main(void){return 0;}\n' | $(CC) -x c -fsyntax-only -fsanitize=undefined - >/dev/null 2>&1 && echo 1)
+ifeq ($(HAVE_SANITIZERS),)
+TEST_UBSAN :=
+endif
 
 # The platform: CoreMIDI and CoreAudio on macOS, ALSA (the sequencer for MIDI, PCM for audio) on Linux. Everything outside src/core/*_macos.c / *_linux.c is portable.
 UNAME_S := $(shell uname -s)
@@ -29,9 +34,9 @@ PLAT_DRAG    := src/dragpreview_macos.m
 PLAT_FETCH   := src/fetch_posix.c
 PLAT_PINCH_LIBS := -framework Cocoa
 PLAT_MIDI_TESTS := $(BUILD)/test_midiin $(BUILD)/test_midiout
-PLAT_LIBS       := -framework CoreMIDI -framework CoreAudio -framework AudioToolbox -framework CoreFoundation
+PLAT_LIBS       := -framework CoreMIDI -framework CoreAudio -framework AudioToolbox -framework AudioUnit -framework CoreFoundation
 PLAT_MIDI_LIBS  := -framework CoreMIDI -framework CoreFoundation
-PLAT_AUDIO_LIBS := -framework AudioToolbox -framework CoreAudio -framework CoreFoundation
+PLAT_AUDIO_LIBS := -framework AudioToolbox -framework AudioUnit -framework CoreAudio -framework CoreFoundation
 LIBM :=
 else ifneq (,$(or $(findstring MINGW,$(UNAME_S)),$(findstring MSYS,$(UNAME_S)),$(findstring Windows,$(OS))))
 # Windows, built with MSYS2's MinGW-w64 (gcc, make, SDL2 from its repositories): WinMM for MIDI, WASAPI for audio, the Recycle Bin for the trash. See .github/workflows/test.yml.
@@ -86,9 +91,11 @@ SDL_CFLAGS := -Fbuild/sdl2 -Ibuild/sdl2/SDL2.framework/Headers
 SDL_LIBS   := -Fbuild/sdl2 -framework SDL2
 endif
 ifdef SAN
+ifeq ($(HAVE_SANITIZERS),1)
 CFLAGS  += -fsanitize=undefined -fno-omit-frame-pointer
 LDFLAGS += -fsanitize=undefined
 TEST_SAN := -fsanitize=address
+endif
 endif
 
 CORE_ALL := src/core/portable.c src/core/model.c src/core/fileio.c src/core/smf.c src/core/mtk.c src/core/scheduler.c src/core/history.c src/core/player.c \

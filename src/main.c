@@ -17,6 +17,11 @@
 #include <sys/stat.h>
 #include <time.h>
 
+#ifdef __APPLE__
+#include <Availability.h>
+#include <mach/mach.h>
+#endif
+
 #include <SDL.h>
 
 #include "app.h"
@@ -127,8 +132,20 @@ static void wake_loop(void) {
 
 #define SLOW_FRAME_MS 6.0                                         /* a frame that takes more processor time than this on average (a slow machine) is shown 30 times a second, not 60 */
 static double thread_cpu_ms(void) {
+#if defined(__APPLE__) && defined(__MAC_OS_X_VERSION_MAX_ALLOWED) && __MAC_OS_X_VERSION_MAX_ALLOWED < 101200
+    thread_basic_info_data_t info;
+    mach_msg_type_number_t count = THREAD_BASIC_INFO_COUNT;
+    mach_port_t thread = mach_thread_self();
+    double ms = 0.0;
+    if (thread_info(thread, THREAD_BASIC_INFO, (thread_info_t)&info, &count) == KERN_SUCCESS)
+        ms = ((double)info.user_time.seconds + (double)info.user_time.microseconds / 1e6 +
+              (double)info.system_time.seconds + (double)info.system_time.microseconds / 1e6) * 1000.0;
+    mach_port_deallocate(mach_task_self(), thread);
+    return ms;
+#else
     struct timespec ts;
     return clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) == 0 ? ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6 : 0.0;
+#endif
 }
 #define PINCH_PER_MAGNIFICATION 0.25                              /* AppKit's magnification (about 1 for a pinch of the whole pad) in app_pinch's units, whose step is 0.05 */
 

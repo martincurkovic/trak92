@@ -2,6 +2,7 @@
  * so the bytes that leave the engine are the bytes we check. macOS only. */
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreMIDI/CoreMIDI.h>
+#include <Availability.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -23,6 +24,7 @@ static void sleep_ms(int ms) {
     nanosleep(&ts, NULL);
 }
 
+#if defined(__MAC_OS_X_VERSION_MAX_ALLOWED) && __MAC_OS_X_VERSION_MAX_ALLOWED >= 110000
 static void on_events(const MIDIEventList *list) {
     const MIDIEventPacket *pk = &list->packet[0];
     for (UInt32 i = 0; i < list->numPackets; i++) {
@@ -41,6 +43,32 @@ static void on_events(const MIDIEventList *list) {
         pk = MIDIEventPacketNext(pk);
     }
 }
+#else
+static void on_packets(const MIDIPacketList *list, void *ref, void *src) {
+    (void)ref;
+    (void)src;
+    const MIDIPacket *pk = &list->packet[0];
+    for (UInt32 i = 0; i < list->numPackets; i++) {
+        for (UInt16 b = 0; b < pk->length;) {
+            uint8_t status = pk->data[b];
+            if (status < 0x80 || status >= 0xF0) { b++; continue; }
+            int two = (status & 0xF0) == 0xC0 || (status & 0xF0) == 0xD0;
+            int len = two ? 2 : 3;
+            if (b + len > pk->length) break;
+            if (g_rx_n < MAX_RX) {
+                g_rx[g_rx_n][0] = status;
+                g_rx[g_rx_n][1] = pk->data[b + 1];
+                g_rx[g_rx_n][2] = two ? 0 : pk->data[b + 2];
+                g_rx_len[g_rx_n] = len;
+                g_rx_time[g_rx_n] = clock_now();
+                g_rx_n++;
+            }
+            b = (UInt16)(b + len);
+        }
+        pk = MIDIPacketNext(pk);
+    }
+}
+#endif
 
 static int wait_for(int count) {
     for (int i = 0; i < 400 && g_rx_n < count; i++) sleep_ms(5);
@@ -56,8 +84,12 @@ int main(void) {
     MIDIClientRef client;
     MIDIPortRef in;
     CHECK(MIDIClientCreate(CFSTR("trak92-test-client"), NULL, NULL, &client) == noErr);
+#if defined(__MAC_OS_X_VERSION_MAX_ALLOWED) && __MAC_OS_X_VERSION_MAX_ALLOWED >= 110000
     CHECK(MIDIInputPortCreateWithProtocol(client, CFSTR("in"), kMIDIProtocol_1_0, &in,
           ^(const MIDIEventList *list, void *src) { (void)src; on_events(list); }) == noErr);
+#else
+    CHECK(MIDIInputPortCreate(client, CFSTR("in"), on_packets, NULL, &in) == noErr);
+#endif
 
     /* find our own virtual source among the system's sources */
     MIDIEndpointRef source = 0;

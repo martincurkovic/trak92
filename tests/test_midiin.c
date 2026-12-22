@@ -1,6 +1,6 @@
 /* MIDI loopback for input (CoreMIDI on macOS, the ALSA sequencer on Linux): our virtual output feeds a MidiIn in the same
  * process. Checks the bytes, the timestamps, thru, and the virtual destination. */
-#include <stdatomic.h>
+#include "core/atomic_compat.h"
 #include <string.h>
 #include <time.h>
 

@@ -1,7 +1,7 @@
 #include "audiorec.h"
 
 #include <pthread.h>
-#include <stdatomic.h>
+#include "atomic_compat.h"
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
